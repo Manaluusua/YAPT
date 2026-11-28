@@ -1,6 +1,7 @@
 #include <Renderer/Shared/Utility/SpectralUtility.h>
 #include <Common/Common.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererCache.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <glm/glm.hpp>
 #include <array>
@@ -220,25 +221,9 @@ namespace YAPT
 		return res;
 	}
 
-	bool SpectralUtility::loadRGBToSPDLUT(vec3p* lutData, ColorSpace s)
+	RendererCacheProvider::ImageDefinition SpectralUtility::getRGBToSPDDefinition(ColorSpace s)
 	{
-
 		uint32_t res = getResolution(s);
-
-		bool success = tryToLoadFromfile(getFilename(s), ResourceDimension::TEXTURE_3D, RGB_TO_SPD_STORAGE_FORMAT, glm::uvec3(res, res, res), lutData);
-		return success;
-	}
-	void SpectralUtility::storeRGBToSPDLUT(vec3p* lutData, ColorSpace s)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return;
-		}
-
-		uint32_t res = getResolution(s);
-
-
 		RendererCacheProvider::ImageDefinition def;
 		def.width = res;
 		def.height = res;
@@ -246,8 +231,30 @@ namespace YAPT
 		def.format = RGB_TO_SPD_STORAGE_FORMAT;
 		def.dimension = ResourceDimension::TEXTURE_3D;
 		def.mips = 1;
+		return def;
+	}
 
-		cache->storeImage(getFilename(s), def, lutData);
+	RendererCacheKey SpectralUtility::getRGBToSPDKey(ColorSpace s)
+	{
+		// Bump whenever the fitting code, its iteration counts or the CIE / illuminant tables change.
+		constexpr uint32_t RGB_TO_SPD_LUT_VERSION = 1;
+		RendererCacheKeyBuilder kb;
+		kb.addString("Spectral.RGBToSPD")
+			.addPod(RGB_TO_SPD_LUT_VERSION)
+			.addPod(uint32_t(s))
+			.addPod(uint32_t(CIE_LUT_LAMBDA_MIN))
+			.addPod(uint32_t(CIE_LUT_LAMBDA_MAX))
+			.addPod(uint32_t(CIE_LUT_RESOLUTION));
+		return RendererCache::makeImageKey(getFilename(s), kb.finalize(), getRGBToSPDDefinition(s));
+	}
+
+	bool SpectralUtility::loadRGBToSPDLUT(vec3p* lutData, ColorSpace s)
+	{
+		return m_renderer->getRendererCache().loadImage(getFilename(s), getRGBToSPDKey(s), getRGBToSPDDefinition(s), lutData);
+	}
+	void SpectralUtility::storeRGBToSPDLUT(vec3p* lutData, ColorSpace s)
+	{
+		m_renderer->getRendererCache().storeImage(getFilename(s), getRGBToSPDKey(s), getRGBToSPDDefinition(s), lutData);
 	}
 
 	void SpectralUtility::calculateRGBToSPDLUT(vec3p* lutDataOut, ColorSpace s, bool printError)
@@ -438,29 +445,6 @@ namespace YAPT
 	}
 
 	
-	bool SpectralUtility::tryToLoadFromfile(const char* filename, ResourceDimension dim, ResourceFormat f, const glm::uvec3& expectedDimensions, void* dataOut)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return false;
-		}
-
-		RendererCacheProvider::ImageDefinition def;
-		def.width = expectedDimensions.x;
-		def.height = expectedDimensions.y;
-		def.depthOrSlices = expectedDimensions.z;
-		def.format = f;
-		def.dimension = dim;
-		def.mips = 1;
-
-		bool succesful = cache->loadImage(filename, def, dataOut);
-		return succesful;
-	}
-
-	
-
-
 	//RGB to SPD LUT generation
 	double sigmoid(double x) 
 	{

@@ -3,7 +3,7 @@ from yapt.conversions import ConvUtility
 from yapt.mesh_utils import MeshUtility, MeshLoader
 from pathlib import Path
 from yapt.texture_loader_ktx import TextureLoader, KtxToolInvocationError
-from yapt.settings import resolve_asset_path, OPTIMIZE_MESH_LAYOUT
+from yapt.settings import resolve_asset_path, MESHLET_MODE
 from cffi import FFI
 ffi = FFI()
 
@@ -19,7 +19,7 @@ class Resources:
         self._textures = {}
         self._texture_min_alpha = {}
         self._meshes = {}
-        self._optimize_mesh_layout = OPTIMIZE_MESH_LAYOUT
+        self._meshlet_mode = MESHLET_MODE
 
     def clear(self):
         self._textures = None
@@ -49,18 +49,18 @@ class Resources:
         gltf = GLTF2().load(path_str)
         return self.load_meshes_from_gltf(gltf, path_str, verbose)
 
-    #True: repack vertex data into one interleaved layout per mesh (slow), False: upload the gltf buffer views as is
-    def get_optimize_mesh_layout(self):
-        return self._optimize_mesh_layout
+    #"async": meshlets are built in the background and meshes appear once done, "sync": built while loading, "off": no meshlets
+    def get_meshlet_mode(self):
+        return self._meshlet_mode
 
-    def set_optimize_mesh_layout(self, enabled):
-        self._optimize_mesh_layout = bool(enabled)
+    def set_meshlet_mode(self, mode):
+        self._meshlet_mode = mode
 
     def load_meshes_from_gltf(self, gltf, cache_name, verbose = False):
 
-        #meshes loaded with the other layout mode are not reused, so toggling the mode and reloading takes effect
-        optimize_layout = self._optimize_mesh_layout
-        cache_key = (cache_name, optimize_layout)
+        #meshes loaded with another meshlet mode are not reused, so toggling the mode and reloading takes effect
+        meshlet_mode = self._meshlet_mode
+        cache_key = (cache_name, meshlet_mode)
         if cache_key in self._meshes:
             print(f"found mesh {cache_name} from cache, reusing")
             return self._meshes[cache_key]
@@ -71,7 +71,7 @@ class Resources:
         cache = {}
         for gltf_mesh in gltf.meshes:
             name = gltf_mesh.name
-            meshes, prim_map = self._mesh_loader.create_and_upload_from_gltf(gltf, name, gltf_mesh, cache, verbose, optimize_layout = optimize_layout)
+            meshes, prim_map = self._mesh_loader.create_and_upload_from_gltf(gltf, name, gltf_mesh, cache, verbose, meshlet_mode = meshlet_mode)
             results.append((meshes, prim_map))
 
         self._meshes[cache_key] = results

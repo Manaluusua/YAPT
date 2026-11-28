@@ -1,11 +1,85 @@
 #include <Renderer/Shared/Utility/MultipleScatterLUT.h>
 #include <Renderer/Shared/Utility/MultipleScatterLUTUtility.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererCache.h>
 #include <thread>
 #include <chrono>
 
+namespace
+{
+	using YAPT::ResourceFormat;
 
-const bool g_overrideLutCache = false;
+	// Bump the matching version whenever the integration code or its sample counts change.
+	constexpr uint32_t SINGLE_SCATTER_LUT_VERSION = 1;
+	constexpr uint32_t MULTI_SCATTER_LUT_VERSION = 1;
+	constexpr uint32_t TRANSLUCENT_LUT_VERSION = 1;
+	constexpr uint32_t SHEEN_LUT_VERSION = 1;
+
+	struct EtaMapping
+	{
+		float scale;
+		float bias;
+		float min;
+		float max;
+	};
+	constexpr EtaMapping DENSER_ETA_MAPPING = { 3.f, 1.f, 1.0001f, 4.0f };
+	constexpr EtaMapping LIGHTER_ETA_MAPPING = { 0.69f, 0.3f, 0.3f, 0.99f };
+
+	struct LutEntry
+	{
+		const char* name;
+		YAPT::ResourceDimension dimension;
+		glm::uvec3 size;
+		float* data;
+	};
+
+	YAPT::RendererCacheProvider::ImageDefinition makeDefinition(const LutEntry& e)
+	{
+		YAPT::RendererCacheProvider::ImageDefinition def;
+		def.dimension = e.dimension;
+		def.format = MS_LUT_FORMAT;
+		def.width = e.size.x;
+		def.height = e.size.y;
+		def.depthOrSlices = e.size.z;
+		def.mips = 1;
+		return def;
+	}
+
+	YAPT::RendererCacheKey makeGroupKey(const char* group, uint32_t version, const YAPT::RendererCacheKey* parent)
+	{
+		YAPT::RendererCacheKeyBuilder kb;
+		kb.addString(group)
+			.addPod(version)
+			.addPod(MIN_ROUGHNESS)
+			.addPod(MIN_COS_THETA)
+			.addPod(ETA_EPSILON_MIN_FROM_1);
+		if (parent)
+		{
+			kb.addKey(*parent);
+		}
+		return kb.finalize();
+	}
+
+	bool loadGroup(YAPT::RendererCache& cache, const YAPT::RendererCacheKey& groupKey, const LutEntry* entries, size_t count)
+	{
+		bool success = true;
+		for (size_t i = 0; i < count && success; ++i)
+		{
+			const YAPT::RendererCacheProvider::ImageDefinition def = makeDefinition(entries[i]);
+			success = cache.loadImage(entries[i].name, YAPT::RendererCache::makeImageKey(entries[i].name, groupKey, def), def, entries[i].data);
+		}
+		return success;
+	}
+
+	void storeGroup(YAPT::RendererCache& cache, const YAPT::RendererCacheKey& groupKey, const LutEntry* entries, size_t count)
+	{
+		for (size_t i = 0; i < count; ++i)
+		{
+			const YAPT::RendererCacheProvider::ImageDefinition def = makeDefinition(entries[i]);
+			cache.storeImage(entries[i].name, YAPT::RendererCache::makeImageKey(entries[i].name, groupKey, def), def, entries[i].data);
+		}
+	}
+}
 
 namespace YAPT
 { 
@@ -298,10 +372,10 @@ namespace YAPT
 			batchesDense[i].from = i * steps;
 			batchesDense[i].to = min((i + 1) * steps, size_t(SS_ALBEDO_TRANSLUCENT_LUT_DIM));
 
-			batchesDense[i].etaScale = 3.f;
-			batchesDense[i].etaBias = 1.f;
-			batchesDense[i].etaMin = 1.0001f;
-			batchesDense[i].etaMax = 4.0f;
+			batchesDense[i].etaScale = DENSER_ETA_MAPPING.scale;
+			batchesDense[i].etaBias = DENSER_ETA_MAPPING.bias;
+			batchesDense[i].etaMin = DENSER_ETA_MAPPING.min;
+			batchesDense[i].etaMax = DENSER_ETA_MAPPING.max;
 		}
 
 		 
@@ -360,10 +434,10 @@ namespace YAPT
 			batchesLight[i].from = i * steps;
 			batchesLight[i].to = min((i + 1) * steps, size_t(SS_ALBEDO_TRANSLUCENT_LUT_DIM));
 
-			batchesLight[i].etaScale = 0.69f;
-			batchesLight[i].etaBias = 0.3f;
-			batchesLight[i].etaMin = 0.3f;
-			batchesLight[i].etaMax = 0.99f;
+			batchesLight[i].etaScale = LIGHTER_ETA_MAPPING.scale;
+			batchesLight[i].etaBias = LIGHTER_ETA_MAPPING.bias;
+			batchesLight[i].etaMin = LIGHTER_ETA_MAPPING.min;
+			batchesLight[i].etaMax = LIGHTER_ETA_MAPPING.max;
 		}
 
 
@@ -406,34 +480,59 @@ namespace YAPT
 		std::vector<float> dirAlbedoSheen;
 		dirAlbedoSheen.resize(SS_ALBEDO_SHEEN_LUT_DIM * SS_ALBEDO_SHEEN_LUT_DIM);
 
-		if (!loadSingleScatterAlbedoLUTs(singleScatterDirAlbedo.data(), singleScatterAvgDirAlbedo.data()))
+		RendererCache& cache = m_renderer->getRendererCache();
+
+		const RendererCacheKey singleScatterKey = makeGroupKey("MS.SingleScatter", SINGLE_SCATTER_LUT_VERSION, nullptr);
+		const LutEntry singleScatterLuts[] = {
+			{ "DirectionalAlbedoNoFresnel", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_LUT_DIM, SS_ALBEDO_LUT_DIM, 1), singleScatterDirAlbedo.data() },
+			{ "AverageAlbedoNoFresnel", ResourceDimension::TEXTURE_1D, glm::uvec3(SS_ALBEDO_LUT_DIM, 1, 1), singleScatterAvgDirAlbedo.data() } };
+		if (!loadGroup(cache, singleScatterKey, singleScatterLuts, countOf(singleScatterLuts)))
 		{
 			generateSingleScatterAlbedoLUTs(singleScatterDirAlbedo.data(), singleScatterAvgDirAlbedo.data());
-			storeSingleScatterAlbedoLUTs(singleScatterDirAlbedo.data(), singleScatterAvgDirAlbedo.data());
+			storeGroup(cache, singleScatterKey, singleScatterLuts, countOf(singleScatterLuts));
 		}
 
-		if (!loadMultiScatterAlbedoLUTs(singleAndMultiScatterDirAlbedo.data(), multiScatterAvgDirAlbedo.data()))
+		const RendererCacheKey multiScatterKey = makeGroupKey("MS.MultiScatter", MULTI_SCATTER_LUT_VERSION, &singleScatterKey);
+		const LutEntry multiScatterLuts[] = {
+			{ "DirectionalMultiscatteringAlbedo", ResourceDimension::TEXTURE_3D, glm::uvec3(SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM), singleAndMultiScatterDirAlbedo.data() },
+			{ "AverageMultiscatteringAlbedo", ResourceDimension::TEXTURE_2D, glm::uvec3(SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM, 1), multiScatterAvgDirAlbedo.data() } };
+		if (!loadGroup(cache, multiScatterKey, multiScatterLuts, countOf(multiScatterLuts)))
 		{
 			generateMultiScatterAlbedoLUTs(singleScatterDirAlbedo.data(), singleScatterAvgDirAlbedo.data(), singleAndMultiScatterDirAlbedo.data(), multiScatterAvgDirAlbedo.data());
-			storeMultiScatterAlbedoLUTs(singleAndMultiScatterDirAlbedo.data(), multiScatterAvgDirAlbedo.data());
+			storeGroup(cache, multiScatterKey, multiScatterLuts, countOf(multiScatterLuts));
 		}
-		
-		if (!loadTranslucentScatterAlbedoLUTs(singleScatterTranslucentDirAlbedoDenser.data(), singleScatterTranslucentDirAlbedoLighter.data(),
-			singleScatterTranslucentAvgAlbedoDenser.data(), singleScatterTranslucentAvgAlbedoLighter.data()))
+
+		RendererCacheKey translucentKey;
+		{
+			RendererCacheKeyBuilder kb;
+			kb.addKey(makeGroupKey("MS.Translucent", TRANSLUCENT_LUT_VERSION, nullptr))
+				.addPod(DENSER_ETA_MAPPING)
+				.addPod(LIGHTER_ETA_MAPPING);
+			translucentKey = kb.finalize();
+		}
+		const glm::uvec3 translucent3D(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM);
+		const glm::uvec3 translucent2D(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, 1);
+		const LutEntry translucentLuts[] = {
+			{ "DirectionalAlbedoTranslucentDenser", ResourceDimension::TEXTURE_3D, translucent3D, singleScatterTranslucentDirAlbedoDenser.data() },
+			{ "AverageAlbedoTranslucentDenser", ResourceDimension::TEXTURE_2D, translucent2D, singleScatterTranslucentAvgAlbedoDenser.data() },
+			{ "DirectionalAlbedoTranslucentLighter", ResourceDimension::TEXTURE_3D, translucent3D, singleScatterTranslucentDirAlbedoLighter.data() },
+			{ "AverageAlbedoTranslucentLighter", ResourceDimension::TEXTURE_2D, translucent2D, singleScatterTranslucentAvgAlbedoLighter.data() } };
+		if (!loadGroup(cache, translucentKey, translucentLuts, countOf(translucentLuts)))
 		{
 			generateTranslucentScatterAlbedoLUTs(singleScatterTranslucentDirAlbedoDenser.data(), singleScatterTranslucentDirAlbedoLighter.data(),
 				singleScatterTranslucentAvgAlbedoDenser.data(), singleScatterTranslucentAvgAlbedoLighter.data());
-			storeTranslucentScatterAlbedoLUTs(singleScatterTranslucentDirAlbedoDenser.data(), singleScatterTranslucentDirAlbedoLighter.data(),
-				singleScatterTranslucentAvgAlbedoDenser.data(), singleScatterTranslucentAvgAlbedoLighter.data());
+			storeGroup(cache, translucentKey, translucentLuts, countOf(translucentLuts));
 		}
-		
-		if (!loadDirectionalAlbedoSheenLUT(dirAlbedoSheen.data()))
+
+		const RendererCacheKey sheenKey = makeGroupKey("MS.Sheen", SHEEN_LUT_VERSION, nullptr);
+		const LutEntry sheenLuts[] = {
+			{ "DirectionalAlbedoSheen", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_SHEEN_LUT_DIM, SS_ALBEDO_SHEEN_LUT_DIM, 1), dirAlbedoSheen.data() } };
+		if (!loadGroup(cache, sheenKey, sheenLuts, countOf(sheenLuts)))
 		{
 			generateDirectionalAlbedoSheenLUT(dirAlbedoSheen.data());
-			storeDirectionalAlbedoSheenLUT(dirAlbedoSheen.data());
+			storeGroup(cache, sheenKey, sheenLuts, countOf(sheenLuts));
 		}
-		 
-                                                                                                                             
+
 		TextureDataDefinition texData;         
 		texData.rowPitchInBytes = size_t(getFormatSizeInBytes(MS_LUT_FORMAT)) * SS_ALBEDO_LUT_DIM;
 		texData.data = singleScatterDirAlbedo.data();
@@ -513,172 +612,6 @@ namespace YAPT
 		m_ssAvgAlbedoTranslucentToLighterLUT.textureView = Gfx::getTextureView(m_renderer->getGfxHandle(), m_ssAvgAlbedoTranslucentToLighterLUT.texture, { MS_LUT_FORMAT });
 		
 		m_dirAlbedoSheen.textureView = Gfx::getTextureView(m_renderer->getGfxHandle(), m_dirAlbedoSheen.texture, { MS_LUT_FORMAT });
-	}
-
-	bool MultiScatteringLUTs::loadSingleScatterAlbedoLUTs(float* directionalAlbedoOUT, float* avgAlbedoOUT)
-	{
-		if (g_overrideLutCache)
-		{
-			return false;
-		}
-
-		bool success = tryToLoadFromfile("DirectionalAlbedoNoFresnel", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_LUT_DIM, SS_ALBEDO_LUT_DIM, 1), directionalAlbedoOUT);
-		bool success2 = tryToLoadFromfile("AverageAlbedoNoFresnel", ResourceDimension::TEXTURE_1D, glm::uvec3(SS_ALBEDO_LUT_DIM, 1, 1), avgAlbedoOUT);
-
-		return success && success2;
-	}
-	bool MultiScatteringLUTs::loadMultiScatterAlbedoLUTs(float* directionalMultiScatterAlbedoOUT, float* avgMultiScatterAlbedoOUT)
-	{
-		if (g_overrideLutCache)
-		{
-			return false;
-		}
-		bool success = tryToLoadFromfile("DirectionalMultiscatteringAlbedo", ResourceDimension::TEXTURE_3D, glm::uvec3(SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM), directionalMultiScatterAlbedoOUT);
-		bool success2 = tryToLoadFromfile("AverageMultiscatteringAlbedo", ResourceDimension::TEXTURE_2D, glm::uvec3(SSMS_ALBEDO_LUT_DIM, SSMS_ALBEDO_LUT_DIM, 1), avgMultiScatterAlbedoOUT);
-
-		return success && success2;
-	}
-	bool MultiScatteringLUTs::loadTranslucentScatterAlbedoLUTs(float* directionalTranslucentScatterAlbedoDenserOUT, float* directionalTranslucentScatterAlbedoLighterOUT,
-		float* avgTranslucentScatterAlbedoDenserOUT, float* avgTranslucentScatterAlbedoLighterOUT)
-	{
-		if (g_overrideLutCache)
-		{
-			return false;
-		}
-
-		bool success = tryToLoadFromfile("DirectionalAlbedoTranslucentDenser", ResourceDimension::TEXTURE_3D,
-			glm::uvec3(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM), directionalTranslucentScatterAlbedoDenserOUT);
-
-		bool success2 = tryToLoadFromfile("AverageAlbedoTranslucentDenser", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, 1), avgTranslucentScatterAlbedoDenserOUT);
-
-		bool success3 = tryToLoadFromfile("DirectionalAlbedoTranslucentLighter", ResourceDimension::TEXTURE_3D,
-			glm::uvec3(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM), directionalTranslucentScatterAlbedoLighterOUT);
-
-		bool success4 = tryToLoadFromfile("AverageAlbedoTranslucentLighter", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_TRANSLUCENT_LUT_DIM, SS_ALBEDO_TRANSLUCENT_LUT_DIM, 1), avgTranslucentScatterAlbedoLighterOUT);
-
-		return success && success2 && success3 && success4;
-	}
-
-	bool MultiScatteringLUTs::loadDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT)
-	{
-		if (g_overrideLutCache)
-		{
-			return false;
-		}
-		  
-		bool success = tryToLoadFromfile("DirectionalAlbedoSheen", ResourceDimension::TEXTURE_2D, glm::uvec3(SS_ALBEDO_SHEEN_LUT_DIM, SS_ALBEDO_SHEEN_LUT_DIM, 1), directionalAlbedoOUT);
-		return success;
-	}
-
-	void MultiScatteringLUTs::storeSingleScatterAlbedoLUTs(const float* directionalAlbedoOUT, const float* avgAlbedoOUT)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return;
-		}
-		RendererCacheProvider::ImageDefinition def;
-		def.width = SS_ALBEDO_LUT_DIM;
-		def.height = SS_ALBEDO_LUT_DIM;
-		def.depthOrSlices = 1;
-		def.format = MS_LUT_FORMAT;
-		def.dimension = ResourceDimension::TEXTURE_2D;
-		def.mips = 1;
-
-		cache->storeImage("DirectionalAlbedoNoFresnel", def, directionalAlbedoOUT);
-
-		def.height = 1;
-		def.dimension = ResourceDimension::TEXTURE_1D;
-
-		cache->storeImage("AverageAlbedoNoFresnel", def, avgAlbedoOUT);
-
-	}
-	void MultiScatteringLUTs::storeMultiScatterAlbedoLUTs(const float* directionalMultiScatterAlbedoOUT, const float* avgMultiScatterAlbedoOUT)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return;
-		}
-
-		RendererCacheProvider::ImageDefinition def;
-		def.width = SSMS_ALBEDO_LUT_DIM;
-		def.height = SSMS_ALBEDO_LUT_DIM;
-		def.depthOrSlices = SSMS_ALBEDO_LUT_DIM;
-		def.format = MS_LUT_FORMAT;
-		def.dimension = ResourceDimension::TEXTURE_3D;
-		def.mips = 1;
-		cache->storeImage("DirectionalMultiscatteringAlbedo", def, directionalMultiScatterAlbedoOUT);
-
-		def.depthOrSlices = 1;
-		def.dimension = ResourceDimension::TEXTURE_2D;
-		cache->storeImage("AverageMultiscatteringAlbedo", def, avgMultiScatterAlbedoOUT);
-	}
-	void MultiScatteringLUTs::storeTranslucentScatterAlbedoLUTs(const float* directionalTranslucentScatterAlbedoDenserOUT, const float* directionalTranslucentScatterAlbedoLighterOUT,
-		const float* avgTranslucentScatterAlbedoDenserOUT, const float* avgTranslucentScatterAlbedoLighterOUT)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return;
-		}
-		        
-		RendererCacheProvider::ImageDefinition def;
-		def.width = SS_ALBEDO_TRANSLUCENT_LUT_DIM;
-		def.height = SS_ALBEDO_TRANSLUCENT_LUT_DIM;
-		def.depthOrSlices = SS_ALBEDO_TRANSLUCENT_LUT_DIM;
-		def.format = MS_LUT_FORMAT;
-		def.dimension = ResourceDimension::TEXTURE_3D;
-		def.mips = 1;
-		cache->storeImage("DirectionalAlbedoTranslucentDenser", def, directionalTranslucentScatterAlbedoDenserOUT);
-		cache->storeImage("DirectionalAlbedoTranslucentLighter", def, directionalTranslucentScatterAlbedoLighterOUT);
-
-		def.depthOrSlices = 1;
-		def.dimension = ResourceDimension::TEXTURE_2D;
-		cache->storeImage("AverageAlbedoTranslucentDenser", def, avgTranslucentScatterAlbedoDenserOUT);
-		cache->storeImage("AverageAlbedoTranslucentLighter", def, avgTranslucentScatterAlbedoLighterOUT);
-
-	}
-	void MultiScatteringLUTs::storeDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return;
-		}
-		RendererCacheProvider::ImageDefinition def;
-		def.width = SS_ALBEDO_SHEEN_LUT_DIM;
-		def.height = SS_ALBEDO_SHEEN_LUT_DIM;
-		def.depthOrSlices = 1;
-		def.format = MS_LUT_FORMAT;
-		def.dimension = ResourceDimension::TEXTURE_2D;
-		def.mips = 1;
-
-		cache->storeImage("DirectionalAlbedoSheen", def, directionalAlbedoOUT);
-
-	}
-
-	bool MultiScatteringLUTs::tryToLoadFromfile(const char* filename, ResourceDimension dim, const glm::uvec3& expectedDimensions, float* dataOut)
-	{
-		RendererCacheProvider* cache = m_renderer->getCacheProvider();
-		if (!cache)
-		{
-			return false;
-		}
-
-		RendererCacheProvider::ImageDefinition def;
-		def.width = expectedDimensions.x;
-		def.height = expectedDimensions.y;
-		def.depthOrSlices = expectedDimensions.z;
-		def.format = MS_LUT_FORMAT;
-		def.dimension = dim;
-		def.mips = 1;
-
-
-		bool succesful = cache->loadImage(filename, def, dataOut);
-
-
-		return succesful;
 	}
 
 }

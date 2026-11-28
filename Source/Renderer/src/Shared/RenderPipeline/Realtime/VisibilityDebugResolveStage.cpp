@@ -2,11 +2,14 @@
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/BindlessMeshManager.h>
+#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
 
 namespace YAPT
 {
-	VisibilityDebugResolveStage::VisibilityDebugResolveStage()
-		:m_resolveNode(nullptr),
+	VisibilityDebugResolveStage::VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources)
+		:m_sceneResources(sceneResources),
+		m_resolveNode(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE)
 	{
 
@@ -90,9 +93,17 @@ namespace YAPT
 	JobHandle VisibilityDebugResolveStage::update(const UpdateData& data)
 	{
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 1);
+		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
+		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
+		BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
 
 		DescriptorSetUpdate updates[] = {
-			{0, 0, 1, DescriptorPtr(&visibility)}
+			{0, 0, 1, DescriptorPtr(&viewConstants)},
+			{2, 0, 1, DescriptorPtr(&visibility)},
+			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{8, 0, 1, DescriptorPtr(&meshlets)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		return {};

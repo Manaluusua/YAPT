@@ -46,7 +46,7 @@ namespace YAPT
 		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, &m_matManager, &m_meshManager);
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
-		m_resolveStage = new VisibilityDebugResolveStage();
+		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources);
 		m_copyStage = new CopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
 		m_swapChainStage = new SwapChainStage;
 

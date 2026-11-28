@@ -1,10 +1,10 @@
 from PySide6.QtWidgets import QMainWindow, QWidget, QFileDialog, QVBoxLayout
-from PySide6.QtGui import QAction, QPalette, QColor
+from PySide6.QtGui import QAction, QActionGroup, QPalette, QColor
 from yapt.renderer_vars_window import RendererVarsWindow
 from yapt.objects_dialog import ObjectsDialog
 from yapt.screenshot_dialog import ScreenshotDialog
 from yapt.scene_loader import SceneLoader
-from yapt.settings import ASSET_PATH, OPTIMIZE_MESH_LAYOUT
+from yapt.settings import ASSET_PATH, MESHLET_MODE, MESHLET_MODES
 import os
 import traceback
 from pathlib import Path
@@ -85,13 +85,24 @@ class MainWindow(QMainWindow):
 
         # Settings Menu
         settings_menu = menu_bar.addMenu("Settings")
-        optimize_mesh_layout_action = QAction("Optimize Mesh Layout", self)
-        optimize_mesh_layout_action.setCheckable(True)
-        #Resources doesn't exist yet when the menu is built, it starts from the same setting
-        optimize_mesh_layout_action.setChecked(OPTIMIZE_MESH_LAYOUT)
-        optimize_mesh_layout_action.setToolTip("Repack glTF vertex data into one interleaved layout per mesh when loading (slow for big scenes). Applies to scenes loaded after toggling.")
-        optimize_mesh_layout_action.toggled.connect(self.set_optimize_mesh_layout)
-        settings_menu.addAction(optimize_mesh_layout_action)
+        meshlets_menu = settings_menu.addMenu("Meshlets")
+        meshlets_menu.setToolTipsVisible(True)
+        meshlet_group = QActionGroup(self)
+        meshlet_group.setExclusive(True)
+        meshlet_tooltips = {
+            "async": "Build meshlets in the background, meshes appear once done",
+            "sync": "Build meshlets while loading",
+            "off": "No meshlets, each submesh is a single meshlet",
+        }
+        for mode in MESHLET_MODES:
+            action = QAction(mode, self)
+            action.setCheckable(True)
+            #Resources doesn't exist yet when the menu is built, it starts from the same setting
+            action.setChecked(mode == MESHLET_MODE)
+            action.setToolTip(meshlet_tooltips[mode] + ". Applies to scenes loaded after toggling.")
+            action.triggered.connect(lambda checked, m=mode: self.set_meshlet_mode(m))
+            meshlet_group.addAction(action)
+            meshlets_menu.addAction(action)
         settings_menu.setToolTipsVisible(True)
 
     def setup_render_area(self):
@@ -131,9 +142,9 @@ class MainWindow(QMainWindow):
             sceneLoader = SceneLoader(resources, scene, renderer)
             sceneLoader.load_scene_gltf(os.path.abspath(file_name))
 
-    def set_optimize_mesh_layout(self, enabled):
-        self._app.get_resources().set_optimize_mesh_layout(enabled)
-        print(f"mesh layout optimization {'enabled' if enabled else 'disabled'} for subsequently loaded scenes")
+    def set_meshlet_mode(self, mode):
+        self._app.get_resources().set_meshlet_mode(mode)
+        print(f"meshlet mode '{mode}' for subsequently loaded scenes")
 
     def show_rvars(self):
         if self._rvars_window == None:

@@ -13,6 +13,8 @@ namespace YAPT
 		m_meshMngr(nullptr),
 		m_drawInstanceIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_VERTEX_BUFFER | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
 		m_drawArgs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
+		m_drawCount(0),
+		m_debugView(0),
 		m_firstUpdate(true)
 	{
 
@@ -35,6 +37,7 @@ namespace YAPT
 		m_drawArgs.init(rend->getGfxHandle());
 
 		m_drawBuckets.clear();
+		m_drawCount = 0;
 		m_firstUpdate = true;
 	}
 
@@ -44,6 +47,7 @@ namespace YAPT
 		m_drawInstanceIndices.free();
 		m_drawArgs.free();
 		m_drawBuckets.clear();
+		m_drawCount = 0;
 	}
 
 	bool RealtimeSceneResources::hasSceneChanged() const
@@ -53,6 +57,7 @@ namespace YAPT
 
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
+		m_debugView = m_renderer->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_REALTIME_DEBUG_VIEW);
 		if (m_firstUpdate || hasSceneChanged())
 		{
 			rebuildDraws();
@@ -62,6 +67,7 @@ namespace YAPT
 		RealtimeViewConstants* constants = m_viewConstants.getData();
 		constants->worldToClip = m_renderer->getCurrentRenderView().getViewProjectionPlatform();
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
+		constants->debugView = uvec4p(uint32_t(m_debugView), 0, 0, 0);
 		m_viewConstants.flush();
 	}
 
@@ -103,7 +109,7 @@ namespace YAPT
 				return a.key != b.key ? a.key < b.key : a.instanceIndex < b.instanceIndex;
 			});
 
-		std::vector<DrawIndirectArguments> args;
+		std::vector<size_t> bucketFirstKey;
 		m_drawBuckets.clear();
 		for (size_t i = 0; i < keys.size(); ++i)
 		{
@@ -115,17 +121,23 @@ namespace YAPT
 				bucket.firstInstance = (uint32_t)i;
 				bucket.instanceCount = 0;
 				m_drawBuckets.push_back(bucket);
-
-				DrawIndirectArguments arg;
-				arg.vertexCount = keys[i].indexCount;
-				arg.instanceCount = 0;
-				arg.firstVertex = 0;
-				arg.firstInstance = (uint32_t)i;
-				args.push_back(arg);
+				bucketFirstKey.push_back(i);
 			}
 			m_drawBuckets.back().instanceCount += 1;
-			args.back().instanceCount += 1;
 		}
+
+		std::vector<DrawIndirectArguments> args;
+		for (size_t b = 0; b < m_drawBuckets.size(); ++b)
+		{
+			const DrawBucket& bucket = m_drawBuckets[b];
+			DrawIndirectArguments arg;
+			arg.vertexCount = keys[bucketFirstKey[b]].indexCount;
+			arg.instanceCount = bucket.instanceCount;
+			arg.firstVertex = 0;
+			arg.firstInstance = bucket.firstInstance;
+			args.push_back(arg);
+		}
+		m_drawCount = (uint32_t)args.size();
 
 		size_t instanceEntries = max((size_t)1, keys.size());
 		if (m_drawInstanceIndices.getAllocatedEntryCount() < instanceEntries)

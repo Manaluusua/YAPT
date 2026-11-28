@@ -14,6 +14,8 @@
 #include <Renderer/Shared/LightProxy.h>
 #include <Renderer/Shared/RendererVarsList.h>
 #include <Renderer/Shared/ReadBackManager.h>
+#include <Renderer/Shared/RendererCache.h>
+#include <Renderer/Shared/Meshlets/MeshletBuildService.h>
 
 #define MAX_BINDLESS_TEXTURES_COUNT 0xFFFF
 #define MAX_BINDLESS_BUFFERS_COUNT 0xFFFF
@@ -49,7 +51,8 @@ namespace YAPT
 		m_renderPipelineMngr(nullptr),
 		m_coreResourcesUtility(nullptr),
 		m_shaderLoader(nullptr),
-		m_cacheProvider(nullptr),
+		m_rendererCache(nullptr),
+		m_meshletBuildService(nullptr),
 		m_renderWorkPending(false),
 		m_shutDownRequested(false),
 		m_currentRenderView(nullptr),
@@ -73,6 +76,9 @@ namespace YAPT
 
 	void CRenderer::render(const RenderParameters& renderParams)
 	{
+		// same as the caller uploading and setting the submeshes right before this call
+		m_meshletBuildService->applyCompleted();
+
 		waitForRenderThreadIdle();
 
 		{
@@ -135,12 +141,13 @@ namespace YAPT
 
 		m_frameIndex = 0;
 
-		m_cacheProvider = config.cache;
-
 		if (m_gfxHandle == YAPT_NULL_HANDLE)
 		{
 			return false;
 		}
+
+		m_rendererCache = new RendererCache(config.cache);
+		m_meshletBuildService = new MeshletBuildService(*m_rendererCache);
 		
 		initVariables();
 		m_jobSystem.init(MAX_NUMBER_RENDERJOBS_PER_FRAME, RESERVED_NUMBER_OF_DEPS_PER_JOB, 8);
@@ -179,6 +186,11 @@ namespace YAPT
 	void CRenderer::deinit()
 	{
 		if (m_gfxHandle == YAPT_NULL_HANDLE) return;
+
+		if (m_meshletBuildService)
+		{
+			m_meshletBuildService->shutdown();
+		}
 
 		m_jobSystem.deinit();
 		//First shutdown the (highlevel) renderthread
@@ -229,6 +241,16 @@ namespace YAPT
 		{
 			delete m_coreResourcesUtility;
 			m_coreResourcesUtility = nullptr;
+		}
+
+		delete m_meshletBuildService;
+		m_meshletBuildService = nullptr;
+
+		if (m_rendererCache)
+		{
+			m_rendererCache->logStatistics();
+			delete m_rendererCache;
+			m_rendererCache = nullptr;
 		}
 
 		delete m_textureManager;
@@ -318,6 +340,26 @@ namespace YAPT
 	Light* CRenderer::createLight(LightType type)
 	{
 		return m_lightManager->createLight(type);
+	}
+
+	MeshletBuildResult* CRenderer::buildMeshlets(const MeshletBuildInput& input)
+	{
+		MeshletBuildData data;
+		if (!MeshletBuilder::buildCached(*m_rendererCache, input, data))
+		{
+			return nullptr;
+		}
+		return new CMeshletBuildResult(std::move(data));
+	}
+
+	void CRenderer::buildMeshletsAsync(const MeshletAsyncBuildRequest& request)
+	{
+		m_meshletBuildService->submit(request);
+	}
+
+	bool CRenderer::hasPendingMeshletBuilds() const
+	{
+		return m_meshletBuildService->hasPending();
 	}
 
 	void CRenderer::textureToBeCreated(TextureDesc& d)

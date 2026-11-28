@@ -49,6 +49,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
+		std::vector<RenderObjectProxy*> waitingForMesh;
+
 		for (size_t i = 0; i < m_changedRenderObjects.size(); ++i)
 		{
 			RenderObjectProxy* ro = m_changedRenderObjects[i];
@@ -57,6 +59,15 @@ namespace YAPT
 			if ((state & RenderObjectProxy::RENDEROBJECTSTATE_CREATED) != 0 && (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) != 0)
 			{
 				delete ro;
+				continue;
+			}
+
+			//meshes can complete later (e.g. async meshlet builds), keep the object pending until its mesh is committed
+			const bool needsMesh = (state & RenderObjectProxy::RENDEROBJECTSTATE_CREATED) != 0 || (state & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0;
+			const MeshProxy* meshProxy = static_cast<const MeshProxy*>(ro->m_mesh.get());
+			if (needsMesh && (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) == 0 && (meshProxy == nullptr || !meshProxy->isCommitted()))
+			{
+				waitingForMesh.push_back(ro);
 				continue;
 			}
 
@@ -93,7 +104,7 @@ namespace YAPT
 			m_renderObjects.removeEntry(entry);
 		}
 
-		m_changedRenderObjects.clear();
+		m_changedRenderObjects.swap(waitingForMesh);
 	}
 
 	void RenderObjectManager::renderObjectChanged(RenderObjectProxy* obj)
@@ -323,13 +334,7 @@ namespace YAPT
 				MeshInternal* mesh = item->meshMngr->getMeshInternal(meshID);
 				const mat4& t = item->transforms[index];
 
-				AABB meshBounds = AABB::createEmpty();
-
-				for (size_t sm = 0; sm < mesh->getSubmeshCount(); ++sm)
-				{
-					const AABB& submeshBounds = mesh->getSubmesh(sm).bounds;
-					meshBounds.encapsulate(submeshBounds);
-				}
+				const AABB& meshBounds = mesh->getBounds();
 
 				AABB transformedBounds = AABB::createEmpty();
 

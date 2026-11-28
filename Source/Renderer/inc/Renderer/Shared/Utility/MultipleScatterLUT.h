@@ -41,20 +41,6 @@ namespace YAPT
 
 		void generateDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
 
-		bool loadSingleScatterAlbedoLUTs(float* directionalAlbedoOUT, float* avgAlbedoOUT);
-		bool loadMultiScatterAlbedoLUTs(float* directionalMultiScatterAlbedoOUT, float* avgMultiScatterAlbedoOUT);
-		bool loadTranslucentScatterAlbedoLUTs(float* directionalTranslucentScatterAlbedoDenserOUT, float* directionalTranslucentScatterAlbedoLighterOUT,
-			float* avgTranslucentScatterAlbedoDenserOUT, float* avgTranslucentScatterAlbedoLighterOUT);
-		bool loadDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
-
-		void storeSingleScatterAlbedoLUTs(const float* directionalAlbedoOUT, const float* avgAlbedoOUT);
-		void storeMultiScatterAlbedoLUTs(const float* directionalMultiScatterAlbedoOUT, const float* avgMultiScatterAlbedoOUT);
-		void storeTranslucentScatterAlbedoLUTs(const float* directionalTranslucentScatterAlbedoDenserOUT, const float* directionalTranslucentScatterAlbedoLighterOUT,
-			const float* avgTranslucentScatterAlbedoDenserOUT, const float* avgTranslucentScatterAlbedoLighterOUT);
-		void storeDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
-
-		bool tryToLoadFromfile(const char* filename, ResourceDimension dim, const glm::uvec3& expectedDimensions, float* dataOut);
-
 		TextureHandleAndView m_ssDirAlbedoNoFresnelLUT;
 		TextureHandleAndView m_ssAvgDirAlbedoNoFresnelLUT;
 

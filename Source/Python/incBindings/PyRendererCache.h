@@ -14,7 +14,7 @@ namespace YAPT
 
 		RendererCacheProvider* getRendererCache();
 
-		static PyRendererCache* getDefaultRendererCache();
+		static PyRendererCache* getDefaultRendererCache(const char* rootDirectory);
 	private:
 		RendererCacheProvider* m_rendererCache;
 

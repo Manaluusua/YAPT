@@ -22,6 +22,7 @@ set(HEADERS
 	inc/Renderer/RendererConfiguration.h
 	inc/Renderer/RendererCacheProvider.h
 	inc/Renderer/ReadbackHandle.h
+	inc/Renderer/Meshlet.h
 	
 	inc/Renderer/Shared/CRendererConfiguration.h
 	inc/Renderer/Shared/RenderObjectManager.h
@@ -50,6 +51,10 @@ set(HEADERS
 	
 	inc/Renderer/Shared/RendererVarsList.h
 	inc/Renderer/Shared/RenderView.h
+	inc/Renderer/Shared/RendererCache.h
+
+	inc/Renderer/Shared/Meshlets/MeshletBuilder.h
+	inc/Renderer/Shared/Meshlets/MeshletBuildService.h
 
 	inc/Renderer/Shared/Utility/RenderUtility.h
 	inc/Renderer/Shared/Utility/PipelineStateDescriptionUtility.h
@@ -128,6 +133,10 @@ set(SOURCE
 	src/Shared/BindlessMaterialManager.cpp
 	src/Shared/BindlessMeshManager.cpp
 	src/Shared/SceneInstanceData.cpp
+	src/Shared/RendererCache.cpp
+
+	src/Shared/Meshlets/MeshletBuilder.cpp
+	src/Shared/Meshlets/MeshletBuildService.cpp
 
 	src/Shared/Utility/RenderUtility.cpp
 	src/Shared/Utility/PipelineStateDescriptionUtility.cpp
@@ -187,6 +196,14 @@ target_sources(Renderer PRIVATE ${SOURCE} ${HEADERS})
 
 target_include_directories(Renderer PUBLIC inc ${SHADER_SHARED_HEADERS})
 target_link_libraries(Renderer PUBLIC Gfx)
+
+#meshoptimizer
+set(MESHOPT_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(MESHOPT_INSTALL OFF CACHE BOOL "" FORCE)
+if(NOT TARGET meshoptimizer)
+	add_subdirectory("${YAPT_EXTERNALS_PATH}/meshoptimizer" "${CMAKE_BINARY_DIR}/External/meshoptimizer" EXCLUDE_FROM_ALL)
+endif()
+target_link_libraries(Renderer PRIVATE meshoptimizer)
 
 target_compile_definitions(Renderer 
 		PRIVATE

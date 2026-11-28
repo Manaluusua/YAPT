@@ -4,9 +4,9 @@ namespace YAPT
 {
 	DEFINE_BINDING_CLASS(PyRendererCache);
 
-	PyRendererCache* PyRendererCache::getDefaultRendererCache()
+	PyRendererCache* PyRendererCache::getDefaultRendererCache(const char* rootDirectory)
 	{
-		return new PyRendererCache(getDefaultRendererCacheProvider());
+		return new PyRendererCache(getDefaultRendererCacheProvider(rootDirectory));
 	}
 
 	PyRendererCache::PyRendererCache(RendererCacheProvider* cache)
@@ -27,7 +27,7 @@ namespace YAPT
 	BINDING_FUNC(PyRendererCache, m)
 	{
 		pybind11::class_<PyRendererCache>(m, "RendererCache")
-			.def_static("getDefaultRendererCache", &PyRendererCache::getDefaultRendererCache);
+			.def_static("getDefaultRendererCache", &PyRendererCache::getDefaultRendererCache, pybind11::arg("root_directory"));
 	}
 
 }

@@ -17,7 +17,8 @@ namespace YAPT
 
 	BindlessMeshManager::BindlessMeshManager() 
 		:m_renderer(nullptr),
-		m_gpuBuffer(ResourceUsageBits::RESOURCE_USAGE_COPY_DESTINATION | ResourceUsageBits::RESOURCE_USAGE_STORAGE_BUFFER)
+		m_gpuBuffer(ResourceUsageBits::RESOURCE_USAGE_COPY_DESTINATION | ResourceUsageBits::RESOURCE_USAGE_STORAGE_BUFFER),
+		m_meshletBuffer(ResourceUsageBits::RESOURCE_USAGE_COPY_DESTINATION | ResourceUsageBits::RESOURCE_USAGE_STORAGE_BUFFER, false, false)
 	{
 
 	}
@@ -31,6 +32,8 @@ namespace YAPT
 		m_renderer = renderer;
 		m_gpuBuffer.init(renderer->getGfxHandle());
 		m_gpuBuffer.allocate(MESH_BUFFER_INITIAL_SIZE, "MeshesBuffer");
+		m_meshletBuffer.init(renderer->getGfxHandle());
+		m_meshletBuffer.allocate(MESH_BUFFER_INITIAL_SIZE, "MeshletsBuffer");
 
 		syncMeshStateToGPU();
 	}
@@ -62,6 +65,25 @@ namespace YAPT
 		}
 
 		if (sizeNeeded == 0) return;
+
+		size_t meshletsNeeded = 0;
+		{
+			auto countIter = meshManager.getMeshIterator();
+			for (MeshInternal* m = countIter.getCurrent(); m != nullptr; m = countIter.getNextValidEntry())
+			{
+				for (size_t i = 0; i < m->getSubmeshCount(); ++i)
+				{
+					meshletsNeeded += m->getSubmeshMeshlets(i).size();
+				}
+			}
+		}
+		if (m_meshletBuffer.getAllocatedEntryCount() < meshletsNeeded)
+		{
+			m_meshletBuffer.free();
+			m_meshletBuffer.allocate(meshletsNeeded, "MeshletsBuffer");
+		}
+		char* meshletGpuBuffer = meshletsNeeded > 0 ? m_meshletBuffer.map(0, meshletsNeeded) : nullptr;
+		size_t meshletIndex = 0;
 
 		auto getPackedBufferInfo = [](const MeshLayoutInfo& info, const AttributeMapping& attrMapping, const MeshInternal* mesh, const SubmeshDefinition& sm)
 		{
@@ -102,10 +124,19 @@ namespace YAPT
 
 			for (size_t i = 0; i < mesh->getSubmeshCount(); ++i)
 			{
-				MeshEntryGPU dst;
+				MeshEntryGPU dst = {};
 
 				const SubmeshDefinition& sm = mesh->getSubmesh(i);
 				dst.indexCount = (uint32_t)sm.indexCount;
+				dst.boundsMin = vec3p(sm.bounds.min);
+				dst.boundsMax = vec3p(sm.bounds.max);
+				{
+					const std::vector<MeshletDefinition>& meshlets = mesh->getSubmeshMeshlets(i);
+					dst.meshletOffset = uint32_t(meshletIndex);
+					dst.meshletCount = uint32_t(meshlets.size());
+					memcpy(meshletGpuBuffer + m_meshletBuffer.getAlignedEntrySize() * meshletIndex, meshlets.data(), meshlets.size() * sizeof(MeshletDefinition));
+					meshletIndex += meshlets.size();
+				}
 				//index buffer
 				{
 					const MeshBufferBinding& indexBufferBinding = mesh->getIndexBuffer();
@@ -134,10 +165,15 @@ namespace YAPT
 		}
 
 		m_gpuBuffer.unmap();
+		if (meshletGpuBuffer)
+		{
+			m_meshletBuffer.unmap();
+		}
 	}
 
 	void BindlessMeshManager::shutdown()
 	{
 		m_gpuBuffer.free();
+		m_meshletBuffer.free();
 	}
 }

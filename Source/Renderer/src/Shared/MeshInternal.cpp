@@ -11,6 +11,43 @@ namespace YAPT
 	{
 		m_vertexBuffers.resize(m_info.vertexBufferConfigurations.size());
 		m_SubmeshRanges.resize(submeshCount);
+		m_submeshMeshlets.resize(submeshCount);
+		m_bounds = AABB(vec3(0.f), vec3(0.f));
+	}
+
+	void MeshInternal::setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets)
+	{
+		assert(subMeshIndex < getSubmeshCount());
+		m_SubmeshRanges[subMeshIndex] = range;
+
+		std::vector<MeshletDefinition>& dst = m_submeshMeshlets[subMeshIndex];
+		if (!meshlets.empty())
+		{
+			dst = meshlets;
+			return;
+		}
+
+		AABB bounds = range.bounds;
+		MeshletDefinition whole;
+		whole.firstIndex = 0;
+		whole.triangleCount = uint32_t(range.indexCount / 3);
+		whole.boundsMin = vec3p(bounds.min);
+		whole.boundsMax = vec3p(bounds.max);
+		whole.sphereCenter = vec3p(bounds.center());
+		whole.sphereRadius = bounds.radius();
+		whole.coneAxis = vec3p(0.f, 0.f, 1.f);
+		whole.coneCutoff = 1.f;
+		dst.assign(1, whole);
+	}
+
+	void MeshInternal::updateBounds()
+	{
+		AABB bounds = AABB::createEmpty();
+		for (const SubmeshDefinition& sm : m_SubmeshRanges)
+		{
+			bounds.encapsulate(sm.bounds);
+		}
+		m_bounds = bounds.isEmpty() ? AABB(vec3(0.f), vec3(0.f)) : bounds;
 	}
 
 	void MeshInternal::setVertexBuffer(size_t bufferIndex, BufferImpl* buffer, size_t offsetInBytes)

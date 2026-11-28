@@ -67,11 +67,17 @@ namespace YAPT
 			assert(subMeshIndex < getSubmeshCount());
 			return m_SubmeshRanges[subMeshIndex];
 		}
-		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range)
-		{ 
+		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets);
+
+		// Always at least one meshlet per submesh.
+		const std::vector<MeshletDefinition>& getSubmeshMeshlets(size_t subMeshIndex) const
+		{
 			assert(subMeshIndex < getSubmeshCount());
-			m_SubmeshRanges[subMeshIndex] = range;
+			return m_submeshMeshlets[subMeshIndex];
 		}
+
+		void updateBounds();
+		const AABB& getBounds() const { return m_bounds; }
 
 		MeshLayoutID getMeshLayoutID() const { return m_meshLayoutId; }
 
@@ -85,6 +91,8 @@ namespace YAPT
 		std::vector<MeshBufferBinding> m_vertexBuffers;
 		MeshBufferBinding m_indexBuffer;
 		std::vector<SubmeshDefinition> m_SubmeshRanges;
+		std::vector<std::vector<MeshletDefinition>> m_submeshMeshlets;
+		AABB m_bounds;
 		MeshLayoutID m_meshLayoutId;
 		ResourceFormat m_indexFormat;
 		const MeshIndex m_id;

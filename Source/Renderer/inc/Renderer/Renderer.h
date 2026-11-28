@@ -3,6 +3,7 @@
 #include <Gfx/WindowSurfaceDefinition.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
+#include <Renderer/Meshlet.h>
 #include <Math/Math.h>
 #include <Renderer/RenderObject.h>
 #include <Renderer/Light.h>
@@ -61,6 +62,11 @@ namespace YAPT
 		virtual Material* createMaterial() = 0;
 		virtual RenderObject* createRenderObject() = 0;
 		virtual Light* createLight(LightType type) = 0;
+
+		// Builds meshlets on the calling thread, using the renderer cache. Returns nullptr for invalid input. The caller owns one reference.
+		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) = 0;
+		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) = 0;
+		virtual bool hasPendingMeshletBuilds() const = 0;
 
 		virtual RendererConfiguration* getRendererConfiguration() = 0;
 

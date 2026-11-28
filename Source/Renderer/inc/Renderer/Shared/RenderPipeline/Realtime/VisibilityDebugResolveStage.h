@@ -6,6 +6,8 @@
 
 namespace YAPT
 {
+	class RealtimeSceneResources;
+
 	//colors the visibility target entries based on instance id, primitive id and uv
 	class VisibilityDebugResolveStage final : public RenderStage
 	{
@@ -17,7 +19,7 @@ namespace YAPT
 			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY
 		};
 
-		VisibilityDebugResolveStage();
+		VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources);
 		~VisibilityDebugResolveStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -36,6 +38,7 @@ namespace YAPT
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 
+		RealtimeSceneResources* m_sceneResources;
 		PostProcessGraphicsPassUtility m_resolvePass;
 		RenderNode* m_resolveNode;
 		TextureHandle m_colorTarget;

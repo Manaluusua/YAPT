@@ -177,7 +177,18 @@ class TestHarness:
             source = source.replace(old, new)
         context = {"yapt_instance": self._app}
         exec(source, context, context)
+        self.wait_for_meshlet_builds()
         return context
+
+    def wait_for_meshlet_builds(self, timeout_s=120):
+        """Pump the event loop until meshes waiting on background meshlet builds have been added to the scene."""
+        end = time.monotonic() + timeout_s
+        while self._renderer.hasPendingMeshletBuilds():
+            if time.monotonic() > end:
+                raise HarnessError(f"meshlet builds still pending after {timeout_s}s")
+            self.process_events(0.05)
+        #results are applied by the next render call
+        self.process_events(0.1)
 
     def resize(self, width, height):
         self._window.resize(width, height)

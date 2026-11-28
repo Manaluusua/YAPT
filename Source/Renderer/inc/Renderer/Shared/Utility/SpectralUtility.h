@@ -3,6 +3,7 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Math/Math.h>
 #include <Renderer/Shared/Utility/SpectralData.h>
+#include <Renderer/RendererCacheProvider.h>
 namespace YAPT
 {
 	class CRenderer;
@@ -54,7 +55,8 @@ namespace YAPT
 
 		uint32_t getResolution(ColorSpace s);
 
-		bool tryToLoadFromfile(const char* filename, ResourceDimension dim, ResourceFormat f, const glm::uvec3& expectedDimensions, void* dataOut);
+		RendererCacheProvider::ImageDefinition getRGBToSPDDefinition(ColorSpace s);
+		RendererCacheKey getRGBToSPDKey(ColorSpace s);
 
 		const char* getFilename(ColorSpace s);
 

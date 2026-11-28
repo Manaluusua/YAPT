@@ -4,6 +4,7 @@
 #include <Common/RCObject.h>
 #include <Gfx/GfxBasicTypes.h>
 #include <Math/AABB.h>
+#include <Renderer/Meshlet.h>
 
 namespace YAPT
 {
@@ -22,19 +23,28 @@ namespace YAPT
 			:indexOffset(0),
 			indexCount(0),
 			vertexOffset(0),
-			bounds(vec3(0.f), vec3(0.f))
+			bounds(vec3(0.f), vec3(0.f)),
+			meshlets(nullptr),
+			meshletCount(0)
 		{}
 		SubmeshDefinition(size_t indexOffset, size_t indexCount, size_t vertexOffset, const vec3p& min, const vec3p& max)
 			:indexOffset(indexOffset),
 			indexCount(indexCount),
 			vertexOffset(vertexOffset),
-			bounds(min, max)
+			bounds(min, max),
+			meshlets(nullptr),
+			meshletCount(0)
 		{}
 
+		// Ignored when meshlets are given, the submesh bounds are then the union of the meshlet bounds.
 		AABB bounds;
 		size_t indexOffset;
 		size_t indexCount;
 		size_t vertexOffset;
+
+		// Optional. Must tile [0, indexCount) in order; copied by setSubmesh. Without meshlets the whole submesh is one meshlet.
+		const MeshletDefinition* meshlets;
+		size_t meshletCount;
 	};
 
 	class Buffer;

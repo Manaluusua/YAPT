@@ -3,6 +3,7 @@ from yapt.main_window import MainWindow
 from yapt.resources import Resources
 from yapt.scene_wrapper import SceneWrapper
 from yapt.screenshot_controller import ScreenshotController
+from yapt.settings import CACHE_PATH
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer, QDateTime
 import sys
@@ -13,7 +14,7 @@ class Application:
     def __init__(self):
         self._qapp = QApplication(sys.argv)
         self._main_window = MainWindow(self)
-        renderer_cache = RendererCache.getDefaultRendererCache()
+        renderer_cache = RendererCache.getDefaultRendererCache(str(CACHE_PATH))
         self._renderer = Renderer()
         self._renderer.init(
             renderer_cache, self._main_window.get_render_area_widget().winId(), False

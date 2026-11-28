@@ -49,13 +49,17 @@ namespace YAPT
 		uint32_t numberOfMips;
 		ResourceFormat format;
 		const void** dataPtrs; //order is index = mip + slice * mips
+		const char* const* metadataKeys = nullptr;
+		const char* const* metadataValues = nullptr;
+		uint32_t metadataCount = 0;
 	};
 
 	class AssetLoader;
 	class RendererCacheProvider;
 
 	ASSETLOADER_MODULE_INTERFACE AssetLoader* getAssetLoader();
-	ASSETLOADER_MODULE_INTERFACE RendererCacheProvider* getDefaultRendererCacheProvider();
+	// Returns the shared disk-based provider; files go under rootDirectory, which is created if needed.
+	ASSETLOADER_MODULE_INTERFACE RendererCacheProvider* getDefaultRendererCacheProvider(const char* rootDirectory);
 
 	class TextureLoadingContext
 	{
@@ -63,6 +67,8 @@ namespace YAPT
 		virtual const TextureLoadInfo& getTextureInfo() = 0;
 		virtual const SubTextureLoadInfo& getSubTextureInfo(uint32_t mip, uint32_t arraySlice) = 0;
 		virtual const void* getData(uint32_t mip, uint32_t arraySlice) = 0;
+		// Returns nullptr if the key is not present.
+		virtual const char* getMetadata(const char* key) = 0;
 		virtual void release() = 0;
 	};
 

@@ -15,6 +15,7 @@ namespace YAPT
 	class PyBuffer;
 	class PyMaterial;
 	class PyReadbackObject;
+	class PyMeshletBuildResult;
 
 	class PyRenderer
 	{
@@ -37,6 +38,11 @@ namespace YAPT
 		std::shared_ptr<PyMesh> createMesh(const char* name, const std::vector<PyVertexBufferLayout>& layouts, size_t vertexCount, size_t submeshCount, bool use16BitIndices);
 
 		std::shared_ptr<PyReadbackObject> readback(ReadbackTarget target);
+
+		std::shared_ptr<PyMeshletBuildResult> buildMeshlets(uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat);
+		void buildMeshletsAsync(std::shared_ptr<PyMesh> mesh, size_t submeshIndex, size_t indexOffset, size_t vertexOffset, PyBuffer* indexBuffer, size_t indexBufferOffsetInBytes,
+			uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat, pybind11::object keepAlive);
+		bool hasPendingMeshletBuilds() const;
 
 		PyRendererVar getRendererVariable(const char* varName);
 		std::vector<const char*> getAllRendererVariableNames();

@@ -8,6 +8,7 @@
 #include <PyBuffer.h>
 #include <PyMaterial.h>
 #include <PyReadback.h>
+#include <PyMeshlet.h>
 
 namespace YAPT
 {
@@ -120,6 +121,71 @@ namespace YAPT
 		return std::make_shared<PyReadbackObject>(readback.get());
 	}
 
+	namespace
+	{
+		MeshletBuildInput makeMeshletBuildInput(uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat)
+		{
+			MeshletBuildInput input;
+			input.indices = reinterpret_cast<const void*>(indices);
+			input.indexCount = indexCount;
+			input.use16BitIndices = use16BitIndices;
+			input.positions = reinterpret_cast<const void*>(positions);
+			input.positionStrideInBytes = positionStrideInBytes;
+			input.vertexCount = vertexCount;
+			input.positionFormat = positionFormat;
+			return input;
+		}
+
+		void releasePythonObject(void* userData)
+		{
+			pybind11::gil_scoped_acquire gil;
+			pybind11::handle(static_cast<PyObject*>(userData)).dec_ref();
+		}
+	}
+
+	std::shared_ptr<PyMeshletBuildResult> PyRenderer::buildMeshlets(uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat)
+	{
+		assert(m_renderer != nullptr);
+		const MeshletBuildInput input = makeMeshletBuildInput(indices, indexCount, use16BitIndices, positions, positionStrideInBytes, vertexCount, positionFormat);
+		MeshletBuildResult* result = nullptr;
+		{
+			pybind11::gil_scoped_release noGil;
+			result = m_renderer->buildMeshlets(input);
+		}
+		if (!result)
+		{
+			return nullptr;
+		}
+		auto pyResult = std::make_shared<PyMeshletBuildResult>(result);
+		result->Release();
+		return pyResult;
+	}
+
+	void PyRenderer::buildMeshletsAsync(std::shared_ptr<PyMesh> mesh, size_t submeshIndex, size_t indexOffset, size_t vertexOffset, PyBuffer* indexBuffer, size_t indexBufferOffsetInBytes,
+		uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat, pybind11::object keepAlive)
+	{
+		assert(m_renderer != nullptr);
+		MeshletAsyncBuildRequest request;
+		request.mesh = mesh->getMesh();
+		request.submeshIndex = submeshIndex;
+		request.indexOffset = indexOffset;
+		request.vertexOffset = vertexOffset;
+		request.indexBuffer = indexBuffer->getBuffer().get();
+		request.indexBufferOffsetInBytes = indexBufferOffsetInBytes;
+		request.input = makeMeshletBuildInput(indices, indexCount, use16BitIndices, positions, positionStrideInBytes, vertexCount, positionFormat);
+		if (!keepAlive.is_none())
+		{
+			request.releaseData = &releasePythonObject;
+			request.userData = keepAlive.release().ptr();
+		}
+		m_renderer->buildMeshletsAsync(request);
+	}
+
+	bool PyRenderer::hasPendingMeshletBuilds() const
+	{
+		return m_renderer && m_renderer->hasPendingMeshletBuilds();
+	}
+
 	BINDING_FUNC(PyRenderer, m)
 	{
 		pybind11::class_<PyRenderer>(m, "Renderer")
@@ -134,7 +200,17 @@ namespace YAPT
 			.def("createBuffer", &PyRenderer::createBuffer)
 			.def("createMesh", &PyRenderer::createMesh)
 			.def("createMaterial", &PyRenderer::createMaterial)
-			.def("readback", &PyRenderer::readback);
+			.def("readback", &PyRenderer::readback)
+			.def("buildMeshlets", &PyRenderer::buildMeshlets,
+				pybind11::arg("indices"), pybind11::arg("index_count"), pybind11::arg("use_16bit_indices"),
+				pybind11::arg("positions"), pybind11::arg("position_stride"), pybind11::arg("vertex_count"), pybind11::arg("position_format"))
+			.def("buildMeshletsAsync", &PyRenderer::buildMeshletsAsync,
+				pybind11::arg("mesh"), pybind11::arg("submesh_index"), pybind11::arg("index_offset"), pybind11::arg("vertex_offset"),
+				pybind11::arg("index_buffer"), pybind11::arg("index_buffer_offset"),
+				pybind11::arg("indices"), pybind11::arg("index_count"), pybind11::arg("use_16bit_indices"),
+				pybind11::arg("positions"), pybind11::arg("position_stride"), pybind11::arg("vertex_count"), pybind11::arg("position_format"),
+				pybind11::arg("keep_alive") = pybind11::none())
+			.def("hasPendingMeshletBuilds", &PyRenderer::hasPendingMeshletBuilds);
 	
 	}
 }

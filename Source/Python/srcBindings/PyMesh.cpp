@@ -3,6 +3,7 @@
 #include <Renderer/Renderer.h>
 #include <pybind11/stl.h>
 #include <PyBuffer.h>
+#include <PyMeshlet.h>
 
 namespace YAPT
 {
@@ -103,6 +104,19 @@ namespace YAPT
 		m_mesh->setSubmesh(submeshIndex, smRange);
 	}
 
+	void PyMesh::setSubmeshWithMeshlets(size_t submeshIndex, size_t indexOffset, size_t indexCount, size_t vertexOffset, const PyMeshletBuildResult& meshlets)
+	{
+		const MeshletBuildResult* result = meshlets.getResult();
+		SubmeshDefinition smRange;
+		smRange.indexOffset = indexOffset;
+		smRange.indexCount = indexCount;
+		smRange.vertexOffset = vertexOffset;
+		smRange.bounds = AABB(vec3(result->getBoundsMin()), vec3(result->getBoundsMax()));
+		smRange.meshlets = result->getMeshlets();
+		smRange.meshletCount = result->getMeshletCount();
+		m_mesh->setSubmesh(submeshIndex, smRange);
+	}
+
 	BINDING_FUNC(PyMesh, m)
 	{
 		pybind11::class_<PyMeshAttribute>(m, "MeshAttribute")
@@ -126,6 +140,7 @@ namespace YAPT
 			.def("setVertexBuffer", &PyMesh::setVertexBuffer)
 			.def("setIndexBuffer", &PyMesh::setIndexBuffer)
 			.def("setSubmesh", &PyMesh::setSubmesh)
+			.def("setSubmeshWithMeshlets", &PyMesh::setSubmeshWithMeshlets)
 			.def("getSubmeshCount", &PyMesh::getSubmeshCount)
 			.def_static("calculateBoundsFromVertexBuffer", &PyMesh::calculateBoundsFromVertexBuffer);
 

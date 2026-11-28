@@ -18,6 +18,7 @@ namespace YAPT
 	{
 		mat4p worldToClip;
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
+		uvec4p debugView; //x: Realtime.DebugView option
 	};
 
 	class RealtimeSceneResources
@@ -46,7 +47,7 @@ namespace YAPT
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
 
 		const std::vector<DrawBucket>& getDrawBuckets() const { return m_drawBuckets; }
-		uint32_t getDrawCount() const { return (uint32_t)m_drawBuckets.size(); }
+		uint32_t getDrawCount() const { return m_drawCount; }
 		BufferHandle getDrawArgumentsBuffer() const { return m_drawArgs.getBufferHandle(); }
 		BufferViewHandle getDrawInstanceIndicesView() const { return m_drawInstanceIndices.getBufferViewHandle(); }
 
@@ -67,6 +68,8 @@ namespace YAPT
 
 		std::vector<DrawBucket> m_drawBuckets;
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
+		uint32_t m_drawCount;
+		int32_t m_debugView;
 		bool m_firstUpdate;
 	};
 }

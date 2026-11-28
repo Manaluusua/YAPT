@@ -11,9 +11,10 @@ namespace YAPT
 		return &loader;
 	}
 
-	RendererCacheProvider* getDefaultRendererCacheProvider()
+	RendererCacheProvider* getDefaultRendererCacheProvider(const char* rootDirectory)
 	{
 		static CDefaultRendererCacheProvider provider;
+		provider.setRootDirectory(rootDirectory);
 		return &provider;
 	}
 

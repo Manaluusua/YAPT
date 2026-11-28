@@ -36,6 +36,8 @@ namespace YAPT
 
 		bool has16BitIndices() const { return m_use16BitIndices; }
 
+		bool isCommitted() const { return _id != InvalidMeshIndex; }
+
 		bool hasAllRequiredBuffers() const { return m_vertexBuffersNotSet == 0 && m_submeshRangesNotSet == 0 && !m_indexBufferNotSet; }
 
 	protected:
@@ -54,6 +56,7 @@ namespace YAPT
 		std::vector<MeshBufferBinding> m_vertexBuffers;
 		MeshBufferBinding m_indexBuffer;
 		std::vector<SubmeshDefinition> m_submeshes;
+		std::vector<std::vector<MeshletDefinition>> m_submeshMeshlets;
 
 		MeshLayoutInfo m_data;
 		uint32_t m_vertexBuffersNotSet;

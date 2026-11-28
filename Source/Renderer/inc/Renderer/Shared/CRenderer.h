@@ -22,6 +22,7 @@
 #define RVARNAME_CAMERA_FOCUS_DISTANCE "Camera.FocusDistance"
 
 #define RVARNAME_ACTIVE_RENDERPIPELINE "RenderPipeline"
+#define RVARNAME_REALTIME_DEBUG_VIEW "Realtime.DebugView"
 #define RVARNAME_REGULARIZE_AFTER_VERTICES "Firefly.RegularizeAfterVertices"
 #define RVARNAME_FIREFLY_CLAMP_SCALE "Firefly.FireflyClampScale"
 #define RVARNAME_FIREFLY_CLAMP_RELAX_POWER "Firefly.FireflyClampRelaxPower"
@@ -57,6 +58,8 @@ namespace YAPT
 	class BindlessBufferManager;
 	class LightManager;
 	class ReadbackManager;
+	class RendererCache;
+	class MeshletBuildService;
 
 	using RendererFrameAllocator = ArenaAllocator;
 
@@ -83,6 +86,10 @@ namespace YAPT
 		virtual Material* createMaterial() final;
 		virtual RenderObject* createRenderObject() final;
 		virtual Light* createLight(LightType type) final;
+
+		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) final;
+		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) final;
+		virtual bool hasPendingMeshletBuilds() const final;
 
 		virtual RendererConfiguration* getRendererConfiguration() final;
 
@@ -117,7 +124,7 @@ namespace YAPT
 		JobSystem& getJobSystem() { return m_jobSystem; }
 		RendererFrameAllocator& getRenderFrameAllocator() { return m_perFrameAllocator; }
 
-		RendererCacheProvider* getCacheProvider() const { return m_cacheProvider; }
+		RendererCache& getRendererCache() { return *m_rendererCache; }
 
 		float getFrameDeltaInSeconds() const { return m_frameDeltaInSeconds; }
 
@@ -151,7 +158,8 @@ namespace YAPT
 		CoreRenderResourcesUtility* m_coreResourcesUtility;
 		ShaderLoader* m_shaderLoader;
 
-		RendererCacheProvider* m_cacheProvider;
+		RendererCache* m_rendererCache;
+		MeshletBuildService* m_meshletBuildService;
 		ReadbackManager* m_readbackManager;
 
 		CRendererConfiguration m_rendererConfig;

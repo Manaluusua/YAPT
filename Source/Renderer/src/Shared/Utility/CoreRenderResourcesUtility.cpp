@@ -4,6 +4,7 @@
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererCache.h>
 
 #define NOISE_TEXTURE_DIM 128
 
@@ -202,8 +203,9 @@ namespace YAPT
 			Gfx::uploadTexture(m_gfx, m_whiteTex.texture, 0, 1, 0, 1, &data[1], GpuUploadStage::BEFORE_RENDER);
 		}
 		{
-			RendererCacheProvider* cache = m_renderer->getCacheProvider();
-			bool loadedFromCache = false;
+			constexpr uint32_t NOISE_LUT_VERSION = 1;
+			constexpr unsigned int NOISE_SEED = 1;
+			RendererCache& cache = m_renderer->getRendererCache();
 			std::vector<uint8_t> data(NOISE_TEXTURE_DIM * NOISE_TEXTURE_DIM * 4);
 			RendererCacheProvider::ImageDefinition def;
 			def.width = NOISE_TEXTURE_DIM;
@@ -213,13 +215,13 @@ namespace YAPT
 			def.dimension = ResourceDimension::TEXTURE_2D;
 			def.mips = 1;
 
-			if (cache)
-			{
-				loadedFromCache = cache->loadImage("noise", def, data.data());
-			}
+			RendererCacheKeyBuilder kb;
+			kb.addPod(NOISE_LUT_VERSION).addPod(NOISE_SEED);
+			const RendererCacheKey key = RendererCache::makeImageKey("noise", kb.finalize(), def);
 
-			if (!loadedFromCache)
+			if (!cache.loadImage("noise", key, def, data.data()))
 			{
+				std::srand(NOISE_SEED);
 				for (size_t i = 0; i < NOISE_TEXTURE_DIM * NOISE_TEXTURE_DIM; ++i)
 				{
 					size_t componentIndex = i * 4;
@@ -228,11 +230,7 @@ namespace YAPT
 					data[componentIndex++] = uint8_t(((float(std::rand()) / RAND_MAX) * 255.f));
 					data[componentIndex++] = uint8_t(((float(std::rand()) / RAND_MAX) * 255.f));
 				}
-			}
-
-			if (cache)
-			{
-				cache->storeImage("noise", def, data.data());
+				cache.storeImage("noise", key, def, data.data());
 			}
 			
 			TextureDataDefinition texDataDef;

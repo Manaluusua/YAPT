@@ -163,8 +163,9 @@ namespace YAPT
 
 		for (size_t i = 0; i < src->m_submeshes.size(); ++i)
 		{
-			dst.setSubmesh(i, src->m_submeshes[i]);
+			dst.setSubmesh(i, src->m_submeshes[i], src->m_submeshMeshlets[i]);
 		}
+		dst.updateBounds();
 
 		
 	}
@@ -172,8 +173,6 @@ namespace YAPT
 	void MeshManager::destroyMeshEntry(MeshProxy* obj)
 	{
 		//release resources
-		MeshInternal& mesh = m_meshes.getDataEntryWithId(obj->_id);
-		m_totalSubmeshCount -= mesh.getSubmeshCount();
 		
 	}
 }

@@ -3,6 +3,7 @@
 #include <Common/CommonUtilities.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <assert.h>
+#include <cstring>
 
 
 //required openGL defines
@@ -662,6 +663,18 @@ namespace YAPT
         uint32_t index = m_tex->numLevels * arraySlice + mip;
 		return m_subTextureInfo[index];
 	}
+	const char* CKtxTexture::getMetadata(const char* key)
+	{
+		unsigned int valueLength = 0;
+		void* value = nullptr;
+		if (ktxHashList_FindValue(&m_tex->kvDataHead, key, &valueLength, &value) != KTX_SUCCESS || valueLength == 0)
+		{
+			return nullptr;
+		}
+		const char* str = static_cast<const char*>(value);
+		return str[valueLength - 1] == '\0' ? str : nullptr;
+	}
+
 	const void* CKtxTexture::getData(uint32_t mip, uint32_t arraySliceOrDepth)
 	{
 		ktx_uint8_t* data = ktxTexture_GetData(m_tex);
@@ -731,6 +744,11 @@ namespace YAPT
         result = ktxTexture2_Create(&createInfo,
             KTX_TEXTURE_CREATE_ALLOC_STORAGE,
             &texture2);
+        if (result != KTX_SUCCESS)
+        {
+            YAPT_LOG_ERROR("Failed to create texture %s (%s)", path, ktxErrorString(result));
+            return;
+        }
 
         ktxTexture* texture = ktxTexture(texture2);
         uint32_t subTextureIndex = 0;
@@ -770,7 +788,17 @@ namespace YAPT
         }
         
 
-        ktxTexture_WriteToNamedFile(texture, path);
+        for (uint32_t i = 0; i < info.metadataCount; ++i)
+        {
+            const char* value = info.metadataValues[i];
+            ktxHashList_AddKVPair(&texture->kvDataHead, info.metadataKeys[i], ktx_uint32_t(strlen(value) + 1), value);
+        }
+
+        result = ktxTexture_WriteToNamedFile(texture, path);
+        if (result != KTX_SUCCESS)
+        {
+            YAPT_LOG_ERROR("Failed to write texture %s (%s)", path, ktxErrorString(result));
+        }
         ktxTexture_Destroy(texture);
     }
 }
