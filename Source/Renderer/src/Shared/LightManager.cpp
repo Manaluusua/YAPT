@@ -50,10 +50,8 @@ namespace YAPT
 	{
 		m_punctualLightsChanged = m_changedLights.count() > 0;
 
-		LightProxy** proxies = m_changedLights.getAll();
-		for (size_t i = 0; i < m_changedLights.count(); ++i)
+		for (LightProxy* light : m_changedLights.getAll())
 		{
-			LightProxy* light = proxies[i];
 			size_t state = light->_lightState;
 			bool created = (state & LightProxy::LIGHTSTATE_CREATED) != 0;
 			bool destroyed = (state & LightProxy::LIGHTSTATE_DESTROYED) != 0;

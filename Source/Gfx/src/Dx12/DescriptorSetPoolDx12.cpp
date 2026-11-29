@@ -80,7 +80,7 @@ namespace YAPT
 
 		if (m_allocatedSamplerRange.numElements > 0)
 		{
-			m_nonSamplerHeap->release(m_allocatedNonSamplerRange, m_resMngr.getFrameNumber());
+			m_samplerHeap->release(m_allocatedSamplerRange, m_resMngr.getFrameNumber());
 		}
 	}
 

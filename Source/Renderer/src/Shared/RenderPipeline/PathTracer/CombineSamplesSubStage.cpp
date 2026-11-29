@@ -495,8 +495,6 @@ namespace YAPT
 		float fireflyClampRelaxPower = config.getRendererVarValueInternal<float>(RVARNAME_FIREFLY_CLAMP_RELAX_POWER);
 		bool killNaNSamples = config.getRendererVarValueInternal<int32_t>(RVARNAME_KILL_NAN_SAMPLES) != 0;
 
-		bool disableAccum = config.getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_DISABLE) != 0;
-
 		if (haveTexturesChanged)
 		{
 			//clear accumulation buffer
@@ -665,6 +663,11 @@ namespace YAPT
 
 	void CombineSamplesSubStage::executeMergeToPrevious(const RenderGraphNodeExecutionContext& exec)
 	{
+		if (m_lastUpdateParams.skipMerge)
+		{
+			return;
+		}
+
 		uint32_t rtWidth = m_lastUpdateParams.targetTextureResolution.x;
 		uint32_t rtHeight = m_lastUpdateParams.targetTextureResolution.y;
 

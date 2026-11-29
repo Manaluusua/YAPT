@@ -478,6 +478,8 @@ namespace YAPT
 		}
 		m_readbackManager->onAfterRender(m_renderPipelineMngr);
 		Gfx::executeEnd(m_gfxHandle);
+
+		++m_frameIndex;
 	}
 
 

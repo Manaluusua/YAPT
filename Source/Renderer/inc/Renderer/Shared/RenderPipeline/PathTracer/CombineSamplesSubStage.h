@@ -31,6 +31,7 @@ namespace YAPT
 			uvec2p targetTextureResolution;
 			uint64_t samplesPerPixel;
 			bool clearAccumulated;
+			bool skipMerge = false;
 			
 		};
 

@@ -34,11 +34,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
-		MeshProxy** proxies = m_changedMeshes.getAll();
-
-		for (size_t i = 0; i < m_changedMeshes.count(); ++i)
+		for (MeshProxy* meshImpl : m_changedMeshes.getAll())
 		{
-			MeshProxy* meshImpl = proxies[i];
 			size_t meshState = meshImpl->_meshState;
 			//check cornercase of being created and destroyed in the same frame
 			if (((meshState & MeshProxy::MESHSTATE_CREATED) != 0 || (meshState & MeshProxy::MESHSTATE_INCOMPLETE) != 0) && (meshState & MeshProxy::MESHSTATE_DESTROYED) != 0)

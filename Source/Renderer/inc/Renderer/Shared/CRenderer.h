@@ -35,6 +35,7 @@
 #define RVARNAME_DENOISE_FEATURE_VARIANCE_SCALE "Denoise.FeatureVarianceScale"
 #define RVARNAME_DENOISE_FEATURE_PREFILTER "Denoise.FeaturePrefilter"
 #define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
+#define RVARNAME_ACCUMULATION_MAX_FRAMES "_DEBUG.Accumulation.MaxFrames"
 #define RVARNAME_DEBUG_BDPT_LIGHTPATHNODES "_DEBUG.BDPT.EffectiveLightPathNodes"
 #define RVARNAME_DEBUG_BDPT_CAMERAPATHNODES "_DEBUG.BDPT.EffectiveCameraPathNodes"
 

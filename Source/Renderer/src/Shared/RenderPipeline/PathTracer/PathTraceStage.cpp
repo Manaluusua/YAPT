@@ -155,10 +155,15 @@ namespace YAPT
 
 		bool punctualLightsChanged = getRenderer()->getLightManager()->hasPunctualLightChanges();
 
-		if (m_accelerationStructureNeedsRebuild || hasCameraMoved() || envIntensityChanged || lensChanged || punctualLightsChanged)
+		bool accumulationDisabled = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_DISABLE) != 0;
+		int32_t maxAccumulatedFrames = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_MAX_FRAMES);
+
+		if (m_accelerationStructureNeedsRebuild || hasCameraMoved() || envIntensityChanged || lensChanged || punctualLightsChanged || accumulationDisabled)
 		{
 			clearAccumulatedFrames();
 		}
+
+		bool accumulationFull = maxAccumulatedFrames > 0 && m_framesAccumulated >= (uint64_t)maxAccumulatedFrames;
 
 
 		if (m_accelerationStructureNeedsRebuild || m_firstTimeUpdate)
@@ -176,6 +181,7 @@ namespace YAPT
 
 		CombineSamplesSubStage::UpdateParams combineUpdate;
 		combineUpdate.clearAccumulated = m_framesAccumulated == 0;
+		combineUpdate.skipMerge = accumulationFull;
 		combineUpdate.sourceTextureResolution = uvec2p(m_raysPerFrameWidth, m_raysPerFrameHeight);
 		combineUpdate.samplesPerPixel = getCurrentNumberOfSamplesPerPixel() + 1;
 		combineUpdate.targetOffsetScaleBias = getCurrentResolveTargetTexelOffsetParams();
@@ -189,8 +195,10 @@ namespace YAPT
 		integratorUpdate.raysPerFrame = uvec2p(m_raysPerFrameWidth, m_raysPerFrameHeight);
 		JobHandle h = m_rtStage->update(integratorUpdate);
 
-
-		updateAccumulatedFrames();
+		if (!accumulationFull)
+		{
+			updateAccumulatedFrames();
+		}
 
 		return h;
 	}

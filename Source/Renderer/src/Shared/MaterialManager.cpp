@@ -33,10 +33,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 		m_alphaMaskChanged = false;
-		MaterialProxy** proxies = m_changedMaterials.getAll();
-		for (size_t i = 0; i < m_changedMaterials.count(); ++i)
+		for (MaterialProxy* mat : m_changedMaterials.getAll())
 		{
-			MaterialProxy* mat = proxies[i];
 			size_t matState = mat->_materialState;
 			//check cornercase of being created and destroyed in the same frame
 			if ((matState & MaterialProxy::MATERIALSTATE_CREATED) != 0 && (matState & MaterialProxy::MATERIALSTATE_DESTROYED) != 0)
