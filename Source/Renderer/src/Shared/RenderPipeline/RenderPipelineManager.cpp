@@ -155,7 +155,7 @@ namespace YAPT
 
 		for (ActivePipeline& active : m_activePipelines)
 		{
-			active.output.commandBuffers.clear();
+			active.output.commandBuffers = { active.commandBufferStorage, 0, MAX_COMMAND_BUFFERS_PER_PIPELINE };
 			active.pipeline->prepareExecute(cntx);
 		}
 
@@ -184,9 +184,9 @@ namespace YAPT
 		GfxApiHandle gfxHandle = m_renderer->getGfxHandle();
 		for (ActivePipeline& active : m_activePipelines)
 		{
-			if (!active.output.commandBuffers.empty())
+			if (active.output.commandBuffers.count > 0)
 			{
-				Gfx::submitCommandBuffers(gfxHandle, active.output.commandBuffers.data(), active.output.commandBuffers.size());
+				Gfx::submitCommandBuffers(gfxHandle, active.output.commandBuffers.data, active.output.commandBuffers.count);
 			}
 		}
 
@@ -241,7 +241,7 @@ namespace YAPT
 		m_activePipelines.erase(iter);
 	}
 
-	JobHandle RenderPipelineManager::combineCollectedJobHandles(JobSystem* jobSystem)
+	JobHandle RenderPipelineManager::combineCollectedJobHandles(JobScheduler* jobSystem)
 	{
 		if (m_jobHandles.empty()) return {};
 		if (m_jobHandles.size() == 1) return m_jobHandles[0];

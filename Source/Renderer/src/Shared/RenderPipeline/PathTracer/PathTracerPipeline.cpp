@@ -40,9 +40,9 @@ namespace YAPT
 	void PathTracerPipeline::createStages()
 	{
 		m_pathTraceStage = new PathTraceStage(&m_matManager, &m_meshManager, m_pathTraceType);
-		m_tonemapStage = new TonemapStage(false);
-		m_copyStage = new CopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
-		m_swapChainStage = new SwapChainStage;
+		m_tonemapStage = createTonemapStage(false);
+		m_copyStage = createCopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
+		m_swapChainStage = createSwapChainStage();
 
 		addRenderStage(m_pathTraceStage);
 		addRenderStage(m_tonemapStage);

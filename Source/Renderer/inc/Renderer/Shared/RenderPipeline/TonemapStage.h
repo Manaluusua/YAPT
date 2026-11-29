@@ -2,6 +2,7 @@
 #define YAPT_SHARED_TONEMAPSTAGE_H
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
@@ -103,5 +104,8 @@ namespace YAPT
 		bool m_outputToSwapchain;
 		bool m_isFirstRun;
 	};
+
+	//stages are created and destroyed inside the Renderer module
+	RENDERER_MODULE_INTERFACE RenderStage* createTonemapStage(bool outputDirectlyToSwapchain);
 }
 #endif

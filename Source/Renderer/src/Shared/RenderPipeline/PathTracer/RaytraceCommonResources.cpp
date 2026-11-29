@@ -480,7 +480,7 @@ namespace YAPT
 		m_instanceLightSelectionPDFs.unmap();
 	}
 
-	JobHandle RaytraceCommonResources::setupLightDataJob(JobSystem* threadPool)
+	JobHandle RaytraceCommonResources::setupLightDataJob(JobScheduler* threadPool)
 	{
 		auto uploadLightDataJob = [](void* usrData)
 		{
@@ -491,7 +491,7 @@ namespace YAPT
 	}
 
 
-	JobHandle RaytraceCommonResources::setupWorldBoundsJob(JobSystem* threadPool)
+	JobHandle RaytraceCommonResources::setupWorldBoundsJob(JobScheduler* threadPool)
 	{
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		const AABB* objectBounds = m_renderer->getRenderObjectManager().getAllBounds();

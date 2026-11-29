@@ -2,55 +2,39 @@
 #define YAPT_SHARED_RENDERRESOURCESPOOL_H
 
 #include <Gfx/GfxApi.h>
+#include <Renderer/CommonDefines.h>
 #include <Common/CommonUtilities.h>
-#include <vector>
-#include <string>
+#include <Common/ImplPtr.h>
 
 namespace YAPT
 {
-	
+
 	class RenderResourcesPool
 	{
 		YAPT_NOCOPY(RenderResourcesPool);
 	public:
-		RenderResourcesPool(GfxApiHandle apiHandle);
-		~RenderResourcesPool();
+		RENDERER_MODULE_INTERFACE RenderResourcesPool(GfxApiHandle apiHandle);
+		RENDERER_MODULE_INTERFACE ~RenderResourcesPool();
 
-		TextureHandle requestTexture(const YAPT::TextureDesc& desc,  const char* name = "unnamed texture");
-		BufferHandle requestBuffer(const YAPT::BufferDesc& desc,const char* name = "unnamed buffer");
-		
-		TextureHandle requestTexture(const YAPT::TextureDesc& desc, const ResourceStateDescription& initialState, const char* name = "unnamed texture");
-		BufferHandle requestBuffer(const YAPT::BufferDesc& desc, const ResourceStateDescription& initialState, const char* name = "unnamed buffer");
+		RENDERER_MODULE_INTERFACE TextureHandle requestTexture(const YAPT::TextureDesc& desc,  const char* name = "unnamed texture");
+		RENDERER_MODULE_INTERFACE BufferHandle requestBuffer(const YAPT::BufferDesc& desc,const char* name = "unnamed buffer");
+
+		RENDERER_MODULE_INTERFACE TextureHandle requestTexture(const YAPT::TextureDesc& desc, const ResourceStateDescription& initialState, const char* name = "unnamed texture");
+		RENDERER_MODULE_INTERFACE BufferHandle requestBuffer(const YAPT::BufferDesc& desc, const ResourceStateDescription& initialState, const char* name = "unnamed buffer");
 
 		//requests between begin and end reuse unclaimed resources with the same name and desc, end destroys the unclaimed ones
-		void beginGeneration();
-		void endGeneration();
+		RENDERER_MODULE_INTERFACE void beginGeneration();
+		RENDERER_MODULE_INTERFACE void endGeneration();
 
-		void deallocate();
+		RENDERER_MODULE_INTERFACE void deallocate();
 
 		GfxApiHandle getGfxHandle() const { return m_apiHandle; }
 
 	private:
-		struct TextureEntry
-		{
-			TextureHandle handle;
-			TextureDesc desc;
-			std::string name;
-			bool claimed;
-		};
-
-		struct BufferEntry
-		{
-			BufferHandle handle;
-			BufferDesc desc;
-			std::string name;
-			bool claimed;
-		};
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 
 		GfxApiHandle m_apiHandle;
-		
-		std::vector<TextureEntry> m_textures;
-		std::vector<BufferEntry> m_buffers;
 		bool m_inGeneration;
 
 	};

@@ -1,7 +1,6 @@
 #pragma once
 #include "CommonDefines.h"
 #include <Math/Math.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -9,8 +8,6 @@ namespace YAPT
 	class Transform
 	{
 	public:
-		inline static constexpr size_t CHILD_INDEX_INVALID = size_t(-1);
-
 		Transform(TransformDirtyCallback dirtyCallback = nullptr, void* usrData = nullptr);
 		~Transform();
 
@@ -45,9 +42,8 @@ namespace YAPT
 		void setDirty();
 		void calculateMatrixOS(mat4& matOut) const;
 
-		void setChildIndex(size_t index);
-		size_t addChild(Transform* c);
-		void removeChild(size_t index);
+		void addChild(Transform* c);
+		void removeChild(Transform* c);
 		void removeFromParentChain();
 
 		mutable mat4 m_worldMatrix;
@@ -55,9 +51,11 @@ namespace YAPT
 		TransformDirtyCallback m_dirtyCallback;
 		void* m_usrData;
 
+		//children form an intrusive doubly linked list, no allocations and no STL in the layout
 		Transform* m_parent;
-		std::vector<Transform*> m_children;
-		size_t m_childIndex;
+		Transform* m_firstChild;
+		Transform* m_prevSibling;
+		Transform* m_nextSibling;
 
 		quat m_orientation;
 		vec3 m_scale;

@@ -6,7 +6,7 @@
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <spectralConstants.h>
 #include <Gfx/GfxTypes.h>
-#include <Common/JobSystem.h>
+#include <Common/JobScheduler.h>
 
 namespace YAPT
 {

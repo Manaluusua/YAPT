@@ -58,7 +58,7 @@ namespace YAPT
 
 			Gfx::destroyShaderPipelineReflection(shaderPipelineInfo.reflection);
 
-			for (size_t stageIndex = 0; stageIndex < shaderPipelineInfo.shaderModules.size(); ++stageIndex)
+			for (size_t stageIndex = 0; stageIndex < shaderPipelineInfo.shaderModuleCount; ++stageIndex)
 			{
 				Gfx::destroyShaderModule(m_gfx, shaderPipelineInfo.shaderModules[stageIndex].handle);
 			}
@@ -67,7 +67,7 @@ namespace YAPT
 		}
 	}
 
-	const ShaderLoader::ShaderPipelineInfo* ShaderLoader::getShaderPipeline(const std::string& name)
+	const ShaderLoader::ShaderPipelineInfo* ShaderLoader::getShaderPipeline(const char* name)
 	{
 
 		auto iter = m_loadedShaderPipelines.find(name);
@@ -98,7 +98,9 @@ namespace YAPT
 		{
 			ShaderPipelineInternal& shaderPipelineDef = pipelineIter->second;
 			
-			shaderPipelineDef.info.shaderModules.resize(shaderPipelineDef.stages.size());
+			shaderPipelineDef.moduleStorage.resize(shaderPipelineDef.stages.size());
+			shaderPipelineDef.info.shaderModules = shaderPipelineDef.moduleStorage.data();
+			shaderPipelineDef.info.shaderModuleCount = shaderPipelineDef.moduleStorage.size();
 
 			shaderModHandles.clear();
 
@@ -116,9 +118,9 @@ namespace YAPT
 				std::string pathToShaderFile = shaderFolderRootPath + stageDef.filePath;
 				ShaderModuleHandle shdMod = Gfx::createShaderModuleFromFile(m_gfx, pathToShaderFile.c_str(), stageDef.moduletype, stageDef.entryPoint.c_str(), definesTemp.data(), definesTemp.size());
 				assert(shdMod != YAPT_NULL_HANDLE);
-				shaderPipelineDef.info.shaderModules[stageIndex].handle = shdMod;
-				shaderPipelineDef.info.shaderModules[stageIndex].moduletype = stageDef.moduletype;
-				shaderPipelineDef.info.shaderModules[stageIndex].entryPoint = stageDef.entryPoint.c_str();
+				shaderPipelineDef.moduleStorage[stageIndex].handle = shdMod;
+				shaderPipelineDef.moduleStorage[stageIndex].moduletype = stageDef.moduletype;
+				shaderPipelineDef.moduleStorage[stageIndex].entryPoint = stageDef.entryPoint.c_str();
 
 				shaderModHandles.push_back(shdMod);
 			}

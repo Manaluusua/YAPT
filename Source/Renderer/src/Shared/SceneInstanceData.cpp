@@ -1,4 +1,5 @@
 #include <Renderer/Shared/SceneInstanceData.h>
+#include <vector>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
@@ -6,8 +7,14 @@
 
 namespace YAPT
 {
+	struct SceneInstanceData::Impl
+	{
+		std::vector<size_t> m_instanceOffsetPerRenderObject;
+	};
+
 	SceneInstanceData::SceneInstanceData()
-		:m_renderer(nullptr),
+		:m_impl(new Impl),
+		m_renderer(nullptr),
 		m_materialMngr(nullptr),
 		m_meshMngr(nullptr),
 		m_materialAndMeshIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
@@ -35,10 +42,15 @@ namespace YAPT
 	{
 		m_materialAndMeshIndices.free();
 		m_transformData.free();
-		m_instanceOffsetPerRenderObject.clear();
+		m_impl->m_instanceOffsetPerRenderObject.clear();
 	}
 
-	size_t SceneInstanceData::computeInstanceOffsets(CRenderer* rend, std::vector<size_t>& offsetsOut)
+	size_t SceneInstanceData::getInstanceOffset(size_t renderObjectDataIndex) const
+	{
+		return m_impl->m_instanceOffsetPerRenderObject[renderObjectDataIndex];
+	}
+
+	size_t SceneInstanceData::computeInstanceOffsets(CRenderer* rend, size_t* offsetsOut)
 	{
 		RenderObjectManager& roMngr = rend->getRenderObjectManager();
 		MeshManager& meshMngr = rend->getMeshManager();
@@ -46,7 +58,6 @@ namespace YAPT
 		MeshIndex* meshes = roMngr.getAllMeshes();
 		size_t entryCount = roMngr.getNumberOfObjects();
 
-		offsetsOut.resize(entryCount);
 
 		size_t instanceCount = 0;
 		for (size_t i = 0; i < entryCount; ++i)
@@ -57,7 +68,7 @@ namespace YAPT
 		return instanceCount;
 	}
 
-	SceneInstanceData::SceneData SceneInstanceData::gatherSceneData(CRenderer* rend, const std::vector<size_t>& instanceOffsets, size_t instanceCount)
+	SceneInstanceData::SceneData SceneInstanceData::gatherSceneData(CRenderer* rend, const size_t* instanceOffsets, size_t instanceCount)
 	{
 		RenderObjectManager& roMngr = rend->getRenderObjectManager();
 
@@ -65,7 +76,7 @@ namespace YAPT
 		sceneData.ids = roMngr.getAllIds();
 		sceneData.materials = roMngr.getAllMaterials();
 		sceneData.meshes = roMngr.getAllMeshes();
-		sceneData.instanceOffsetPerRenderObject = instanceOffsets.data();
+		sceneData.instanceOffsetPerRenderObject = instanceOffsets;
 		sceneData.objectCount = roMngr.getNumberOfObjects();
 		sceneData.instancesCount = instanceCount;
 		sceneData.objToWorldMatrices = roMngr.getAllWorldMatrices();
@@ -83,7 +94,7 @@ namespace YAPT
 		m_transformData.allocate(numberOfEntriesNeeded, "RenderObjectsTransformsBuffer");
 		char* matAndMeshData = m_materialAndMeshIndices.map(0, numberOfEntriesNeeded);
 		char* transformsData = m_transformData.map(0, numberOfEntriesNeeded);
-		m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
+		m_impl->m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
 
 		if (!emptyScene)
 		{
@@ -91,7 +102,7 @@ namespace YAPT
 			{
 				MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
 				size_t entryOffset = sceneData.instanceOffsetPerRenderObject[i];
-				m_instanceOffsetPerRenderObject[i] = entryOffset;
+				m_impl->m_instanceOffsetPerRenderObject[i] = entryOffset;
 
 				//glm keeps things in column major order, tranpose to get rows out easily
 				mat4 wMatT = glm::transpose(sceneData.objToWorldMatrices[i]);

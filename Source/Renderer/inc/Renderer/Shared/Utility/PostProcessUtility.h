@@ -1,6 +1,7 @@
 #pragma once
-#include <vector>
 
+#include <Common/ImplPtr.h>
+#include <Renderer/CommonDefines.h>
 #include <renderer/Shared/Utility/PipelineLayoutHelper.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Renderer/Shared/Utility/CommonGpuBufferStructs.h>
@@ -28,19 +29,20 @@ namespace YAPT
 	class PostProcessGraphicsPassUtility
 	{
 	public:
-		PostProcessGraphicsPassUtility();
-		~PostProcessGraphicsPassUtility();
-		void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0 );
-		void setRenderPass(RenderNode* node);
-		void createPso();
-		void createPsoIfRenderPassChanged();
-		void deinit();
+		RENDERER_MODULE_INTERFACE PostProcessGraphicsPassUtility();
+		RENDERER_MODULE_INTERFACE ~PostProcessGraphicsPassUtility();
+		YAPT_NOCOPY(PostProcessGraphicsPassUtility);
+		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0 );
+		RENDERER_MODULE_INTERFACE void setRenderPass(RenderNode* node);
+		RENDERER_MODULE_INTERFACE void createPso();
+		RENDERER_MODULE_INTERFACE void createPsoIfRenderPassChanged();
+		RENDERER_MODULE_INTERFACE void deinit();
 
-		void reserveNewDescriptorSet(size_t index);
-		void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
-		void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
+		RENDERER_MODULE_INTERFACE void reserveNewDescriptorSet(size_t index);
+		RENDERER_MODULE_INTERFACE void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
+		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
-		void drawFullscreenPass(CommandBufferHandle commandBuffer);
+		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer);
 
 		PipelineLayoutHelper& getPipelineLayoutHelper()  { return m_layout; }
 		GraphicsPipelineStateHandle getPso() { return m_pso; }
@@ -48,7 +50,7 @@ namespace YAPT
 
 	private:
 
-		void freeDescSet(size_t index);
+		RENDERER_MODULE_INTERFACE void freeDescSet(size_t index);
 
 		CRenderer* m_renderer;
 		PipelineLayoutHelper m_layout;
@@ -56,48 +58,44 @@ namespace YAPT
 		GraphicsPipelineStateHandle m_pso;
 		uint64_t m_renderPassSignature;
 		uint64_t m_psoRenderPassSignature;
-		std::vector<DescriptorSetHandle> m_descSetHandles;
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 		uint64_t m_externallyOwnedDescSets;
 	};
 
 	class PostProcessComputePassUtility
 	{
 	public:
-		PostProcessComputePassUtility();
-		~PostProcessComputePassUtility();
-		void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers = nullptr, size_t numberOfStaticSamplers = 0, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0);
+		RENDERER_MODULE_INTERFACE PostProcessComputePassUtility();
+		RENDERER_MODULE_INTERFACE ~PostProcessComputePassUtility();
+		RENDERER_MODULE_INTERFACE PostProcessComputePassUtility(PostProcessComputePassUtility&&) noexcept;
+		RENDERER_MODULE_INTERFACE PostProcessComputePassUtility& operator=(PostProcessComputePassUtility&&) noexcept;
+		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers = nullptr, size_t numberOfStaticSamplers = 0, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0);
 
 
-		void createPipelineState();
-		void deinit();
+		RENDERER_MODULE_INTERFACE void createPipelineState();
+		RENDERER_MODULE_INTERFACE void deinit();
 
-		void reserveNewDescriptorSet(size_t index);
-		void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
+		RENDERER_MODULE_INTERFACE void reserveNewDescriptorSet(size_t index);
+		RENDERER_MODULE_INTERFACE void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
 
-		void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
+		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
-		void dispatch(CommandBufferHandle commandBuffer, uint32_t x, uint32_t y, uint32_t z);
-		DescriptorSetHandle getDescriptorSet(size_t index)
-		{ 
-			if (index >= m_descSetHandles.size())
-			{
-				return YAPT_NULL_HANDLE;
-			}
-
-			return m_descSetHandles[index]; 
-		}
+		RENDERER_MODULE_INTERFACE void dispatch(CommandBufferHandle commandBuffer, uint32_t x, uint32_t y, uint32_t z);
+		RENDERER_MODULE_INTERFACE DescriptorSetHandle getDescriptorSet(size_t index);
 		PipelineLayoutHelper& getPipelineLayoutHelper() { return m_layout; }
 		ComputePipelineStateHandle getPso() { return m_pso; }
 
 	private:
 
-		void freeDescSet(size_t index);
+		RENDERER_MODULE_INTERFACE void freeDescSet(size_t index);
 
 		CRenderer* m_renderer;
 		PipelineLayoutHelper m_layout;
 		ComputePipelineStateHandle m_pso;
 		ComputePipelineStateDesc m_stateDesc;
-		std::vector<DescriptorSetHandle> m_descSetHandles;
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 		uint64_t m_externallyOwnedDescSets;
 	};
 }

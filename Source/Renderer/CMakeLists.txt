@@ -78,6 +78,7 @@ set(HEADERS
 	inc/Renderer/Shared/Utility/SpectralData.h
 
 	inc/Renderer/Shared/RenderPipeline/RenderPipeline.h
+	inc/Renderer/Shared/RenderPipeline/CommandBufferList.h
 	inc/Renderer/Shared/RenderPipeline/RenderPipelineBase.h
 	inc/Renderer/Shared/RenderPipeline/RenderPipelineManager.h
 	

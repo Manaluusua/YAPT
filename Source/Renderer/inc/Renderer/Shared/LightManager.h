@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderObjectManager.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Light.h>
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <vector>
@@ -54,13 +55,13 @@ namespace YAPT
 
 		JobHandle update(JobSystem& pool, JobHandle deps);
 
-		const LightReference* getAllLightReferences() const { checkLightCacheValid();  return m_lightReferencesCache.data(); }
-		size_t getLightReferenceCount() const { checkLightCacheValid(); return m_lightReferencesCache.size(); }
+		RENDERER_MODULE_INTERFACE const LightReference* getAllLightReferences() const;
+		RENDERER_MODULE_INTERFACE size_t getLightReferenceCount() const;
 
-		const PunctualLightParameters* getAllPunctualLights() const { return m_punctualLightsPacked.data(); }
-		size_t getPunctualLightCount() const { return m_punctualLightsPacked.size(); }
+		RENDERER_MODULE_INTERFACE const PunctualLightParameters* getAllPunctualLights() const;
+		RENDERER_MODULE_INTERFACE size_t getPunctualLightCount() const;
 
-		bool hasPunctualLightChanges() const { return m_punctualLightsChanged; }
+		RENDERER_MODULE_INTERFACE bool hasPunctualLightChanges() const;
 
 	private:
 

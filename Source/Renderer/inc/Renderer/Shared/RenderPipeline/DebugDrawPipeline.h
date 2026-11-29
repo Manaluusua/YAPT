@@ -19,7 +19,7 @@ namespace YAPT
 		virtual void connectStages() override;
 
 		MeshDebugStage* m_meshDebugStage;
-		SwapChainStage* m_swapChainStage;
+		RenderStage* m_swapChainStage;
 
 
 	};

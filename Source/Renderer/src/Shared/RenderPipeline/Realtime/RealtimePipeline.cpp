@@ -47,8 +47,8 @@ namespace YAPT
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources);
-		m_copyStage = new CopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
-		m_swapChainStage = new SwapChainStage;
+		m_copyStage = createCopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
+		m_swapChainStage = createSwapChainStage();
 
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_resolveStage);

@@ -1,59 +1,46 @@
 #pragma once
 #include <Gfx/ShaderPipelineReflection.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/Utility/DescriptorSetUtility.h>
-#include <vector>
-#include <unordered_map>
+#include <Common/ImplPtr.h>
 namespace YAPT
 {
 	class PipelineLayoutHelper
 	{
 	public:
-		PipelineLayoutHelper();
-		~PipelineLayoutHelper();
+		RENDERER_MODULE_INTERFACE PipelineLayoutHelper();
+		RENDERER_MODULE_INTERFACE ~PipelineLayoutHelper();
+		RENDERER_MODULE_INTERFACE PipelineLayoutHelper(PipelineLayoutHelper&&) noexcept;
+		RENDERER_MODULE_INTERFACE PipelineLayoutHelper& operator=(PipelineLayoutHelper&&) noexcept;
 
-		void initFromShaderReflection(GfxApiHandle gfx, ShaderPipelineReflection* refl);
-		void initRaytraceLayoutFromShaderReflections(GfxApiHandle gfx, ShaderPipelineReflection** reflections, size_t numberOfReflectionData); //relevant only for raytracing
+		RENDERER_MODULE_INTERFACE void initFromShaderReflection(GfxApiHandle gfx, ShaderPipelineReflection* refl);
+		RENDERER_MODULE_INTERFACE void initRaytraceLayoutFromShaderReflections(GfxApiHandle gfx, ShaderPipelineReflection** reflections, size_t numberOfReflectionData); //relevant only for raytracing
 
-		void setStaticSamplers(uint32_t descSetInd, uint32_t bindingDefinitionIndex, SamplerHandle* samplers);
-		void setStaticSamplers(const ShaderPipelineReflection::NameMapping& mapping, SamplerHandle* samplers);
-		bool setStaticSamplers(const char* name, const ShaderPipelineReflection& refl, ShaderModuleType module, SamplerHandle* samplers);
+		RENDERER_MODULE_INTERFACE void setStaticSamplers(uint32_t descSetInd, uint32_t bindingDefinitionIndex, SamplerHandle* samplers);
+		RENDERER_MODULE_INTERFACE void setStaticSamplers(const ShaderPipelineReflection::NameMapping& mapping, SamplerHandle* samplers);
+		RENDERER_MODULE_INTERFACE bool setStaticSamplers(const char* name, const ShaderPipelineReflection& refl, ShaderModuleType module, SamplerHandle* samplers);
 
-		void setExplicitDescriptorSetLayout(size_t descSetIndex, const DescriptorSetLayoutBinding* bindings, size_t bindingCount, DescriptorSetLayoutHandle layoutHandle);
+		RENDERER_MODULE_INTERFACE void setExplicitDescriptorSetLayout(size_t descSetIndex, const DescriptorSetLayoutBinding* bindings, size_t bindingCount, DescriptorSetLayoutHandle layoutHandle);
 
-		void setDynamic(size_t descSetIndex, size_t bindingPointIndex);
+		RENDERER_MODULE_INTERFACE void setDynamic(size_t descSetIndex, size_t bindingPointIndex);
 
-		void compile();
-		
+		RENDERER_MODULE_INTERFACE void compile();
+
 		PipelineLayoutHandle getPipelineLayoutHandle() const { return m_pipelineLayout; }
-		DescriptorSetLayoutHandle getDescriptorSetLayoutHandle(size_t index) const { return index < m_descriptorSetLayouts.size() ? m_descriptorSetLayouts[index] : YAPT_NULL_HANDLE; }
+		RENDERER_MODULE_INTERFACE DescriptorSetLayoutHandle getDescriptorSetLayoutHandle(size_t index) const;
 
-		DescriptorSetUtility& getDescriptorSetUtility(size_t index) { return m_descriptorSetUtilities[index]; }
+		RENDERER_MODULE_INTERFACE DescriptorSetUtility& getDescriptorSetUtility(size_t index);
 
-		DescriptorSetHandle allocateDescriptorSet(size_t index);
-		void deallocateDescriptorSet(size_t index, DescriptorSetHandle handle);
+		RENDERER_MODULE_INTERFACE DescriptorSetHandle allocateDescriptorSet(size_t index);
+		RENDERER_MODULE_INTERFACE void deallocateDescriptorSet(size_t index, DescriptorSetHandle handle);
 
-		size_t getDescriptorSetCount() const { return m_descriptorSetLayouts.size(); }
+		RENDERER_MODULE_INTERFACE size_t getDescriptorSetCount() const;
 
 	private:
 
-		struct ExtraData
-		{
-			std::vector<SamplerHandle> samplerHandles;
-		};
-
-		struct DescriptorSetLayoutDef
-		{
-			std::vector<DescriptorSetLayoutBinding> bindings;
-			std::vector<ExtraData> extraData;
-		};
-
-		std::vector<DescriptorSetLayoutDef> m_descriptorSetLayoutDefinitions;
-		std::vector<DescriptorSetLayoutHandle> m_descriptorSetLayouts;
-		std::vector<DescriptorSetUtility> m_descriptorSetUtilities;
-		std::vector<size_t> m_externalDescSetLayouts;
-
-		std::unordered_map<uint64_t, size_t> m_bindingPointToDescriptorSetLayoutDefIndex;
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 
 		PipelineLayoutHandle m_pipelineLayout;
 

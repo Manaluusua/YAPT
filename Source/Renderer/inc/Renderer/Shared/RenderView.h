@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Gfx/GfxApi.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Math/Math.h>
 #include <Common/JobSystem.h>
@@ -16,24 +17,24 @@ namespace YAPT
 		RenderView(GfxApiHandle gfx);
 
 		void setView(const mat4& view);
-		const mat4& getView() const;
+		RENDERER_MODULE_INTERFACE const mat4& getView() const;
 
 		void setProjection(const mat4& proj);
-		const mat4& getProjection() const;
+		RENDERER_MODULE_INTERFACE const mat4& getProjection() const;
 
-		const mat4& getViewProjectionEngine() const;
-		const mat4& getViewProjectionPlatform() const;
-		const mat4& getProjectionPlatform() const;
+		RENDERER_MODULE_INTERFACE const mat4& getViewProjectionEngine() const;
+		RENDERER_MODULE_INTERFACE const mat4& getViewProjectionPlatform() const;
+		RENDERER_MODULE_INTERFACE const mat4& getProjectionPlatform() const;
 
 		void setNearFar(const vec2& nearFar);
-		const vec2& getNearFar() const;
+		RENDERER_MODULE_INTERFACE const vec2& getNearFar() const;
 
 		JobHandle issueViewDependantRenderObjectJobs(JobSystem& jobSystem, JobHandle dep, RenderObjectManager& renderObjectManager);
 
 		void updatePerPerViewObjectGPUData();
 
-		BufferViewHandle getMVPBufferView() const { return m_gpuData.getBufferViewHandle(); }
-		size_t getMVPBufferPerEntrySize() const { return m_gpuData.getAlignedEntrySize(); }
+		RENDERER_MODULE_INTERFACE BufferViewHandle getMVPBufferView() const;
+		RENDERER_MODULE_INTERFACE size_t getMVPBufferPerEntrySize() const;
 
 	private:
 

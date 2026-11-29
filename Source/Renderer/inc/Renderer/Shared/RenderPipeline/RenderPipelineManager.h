@@ -23,11 +23,14 @@ namespace YAPT
 
 	private:
 
+		static constexpr uint32_t MAX_COMMAND_BUFFERS_PER_PIPELINE = 32;
+
 		struct ActivePipeline
 		{
 			RenderPipeline* pipeline;
 			int32_t priority;
 			RenderPipeline::ExecuteOutput output;
+			CommandBufferHandle commandBufferStorage[MAX_COMMAND_BUFFERS_PER_PIPELINE];
 		};
 
 		struct ExecuteJobData
@@ -42,7 +45,7 @@ namespace YAPT
 
 		void checkPipelineChange();
 
-		JobHandle combineCollectedJobHandles(JobSystem* jobSystem);
+		JobHandle combineCollectedJobHandles(JobScheduler* jobSystem);
 
 		std::vector<RenderPipeline*> m_pipelines;
 		std::vector<ActivePipeline> m_activePipelines;

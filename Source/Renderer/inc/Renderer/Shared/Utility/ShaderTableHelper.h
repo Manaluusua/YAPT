@@ -1,7 +1,8 @@
 #pragma once
-#include <vector>
 
 #include <Gfx/GfxApi.h>
+#include <Renderer/CommonDefines.h>
+#include <Common/ImplPtr.h>
 
 namespace YAPT
 {
@@ -9,24 +10,26 @@ namespace YAPT
 	class ShaderTableHelper
 	{
 	public:
-		ShaderTableHelper();
-		~ShaderTableHelper();
+		RENDERER_MODULE_INTERFACE ShaderTableHelper();
+		RENDERER_MODULE_INTERFACE ~ShaderTableHelper();
+		RENDERER_MODULE_INTERFACE ShaderTableHelper(ShaderTableHelper&&) noexcept;
+		RENDERER_MODULE_INTERFACE ShaderTableHelper& operator=(ShaderTableHelper&&) noexcept;
 
-		void init(CRenderer* renderer, RaytracePipelineStateHandle pso, size_t rayGenExtraConstantsSizeInBytes, size_t missExtraConstantsSizeInBytes, size_t hitGroupExtraConstantsSizeInBytes);
-		void deinit();
+		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer, RaytracePipelineStateHandle pso, size_t rayGenExtraConstantsSizeInBytes, size_t missExtraConstantsSizeInBytes, size_t hitGroupExtraConstantsSizeInBytes);
+		RENDERER_MODULE_INTERFACE void deinit();
 
-		void resize(size_t rayGenEntries, size_t numberOfMissEntries, size_t numberOfHitgroupEntries);
+		RENDERER_MODULE_INTERFACE void resize(size_t rayGenEntries, size_t numberOfMissEntries, size_t numberOfHitgroupEntries);
 
 		ShaderTableHandle getShaderTable() const { return m_shaderTableHandle; }
-		ShaderTableEntry* appendRayGenUpdate();
-		ShaderTableEntry* appendMissShaderUpdate();
-		ShaderTableEntry* appendHitGroupUpdate();
+		RENDERER_MODULE_INTERFACE ShaderTableEntry* appendRayGenUpdate();
+		RENDERER_MODULE_INTERFACE ShaderTableEntry* appendMissShaderUpdate();
+		RENDERER_MODULE_INTERFACE ShaderTableEntry* appendHitGroupUpdate();
 
 		size_t getNumberOfRayGenEntries() const { return m_numberOfRayGenEntries; }
 		size_t getNumberOfMissEntries() const { return m_numberOfMissEntries; }
 		size_t getNumberOfHitGroupEntries() const { return m_numberOfHitGroupEntries; }
 
-		void flush();
+		RENDERER_MODULE_INTERFACE void flush();
 
 	private:
 		CRenderer* m_renderer;
@@ -40,15 +43,8 @@ namespace YAPT
 		size_t m_missExtraConstantsSizeInBytes;
 		size_t m_hitGroupExtraConstantsSizeInBytes;
 
-		std::vector<uint8_t> m_rayGenExtraData;
-		std::vector<uint8_t> m_missExtraData;
-		std::vector<uint8_t> m_hitGroupExtraData;
-
-		std::vector<ShaderTableEntry> m_updatedRayGenEntries;
-		std::vector<ShaderTableEntry> m_updatedMissEntries;
-		std::vector<ShaderTableEntry> m_updatedHitGroupEntries;
-
-
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 	};
 
 }

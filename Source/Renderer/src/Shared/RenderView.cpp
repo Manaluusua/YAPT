@@ -133,4 +133,14 @@ namespace YAPT
 		}
 		m_gpuData.unmap();
 	}
+
+	BufferViewHandle RenderView::getMVPBufferView() const
+	{
+		return m_gpuData.getBufferViewHandle();
+	}
+
+	size_t RenderView::getMVPBufferPerEntrySize() const
+	{
+		return m_gpuData.getAlignedEntrySize();
+	}
 }

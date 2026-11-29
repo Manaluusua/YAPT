@@ -1,4 +1,6 @@
 #include <Renderer/Shared/Utility/PipelineLayoutHelper.h>
+#include <unordered_map>
+#include <vector>
 #include <Gfx/GfxApi.h>
 #include <Common/CommonUtilities.h>
 #include <algorithm>
@@ -6,6 +8,27 @@
 #include <assert.h>
 namespace YAPT
 {
+	struct PipelineLayoutHelper::Impl
+	{
+		struct ExtraData
+		{
+			std::vector<SamplerHandle> samplerHandles;
+		};
+
+		struct DescriptorSetLayoutDef
+		{
+			std::vector<DescriptorSetLayoutBinding> bindings;
+			std::vector<ExtraData> extraData;
+		};
+
+		std::vector<DescriptorSetLayoutDef> m_descriptorSetLayoutDefinitions;
+		std::vector<DescriptorSetLayoutHandle> m_descriptorSetLayouts;
+		std::vector<DescriptorSetUtility> m_descriptorSetUtilities;
+		std::vector<size_t> m_externalDescSetLayouts;
+
+		std::unordered_map<uint64_t, size_t> m_bindingPointToDescriptorSetLayoutDefIndex;
+	};
+
 	uint64_t packToLayoutDefKey(uint32_t descSet, uint32_t bindingPoint)
 	{
 		uint64_t key = uint64_t(descSet) << 32 | bindingPoint;
@@ -13,33 +36,53 @@ namespace YAPT
 	}
 
 	PipelineLayoutHelper::PipelineLayoutHelper()
-		:m_gfx(YAPT_NULL_HANDLE),
+		:m_impl(new Impl),
+		m_gfx(YAPT_NULL_HANDLE),
 		m_pipelineLayout(YAPT_NULL_HANDLE)
 
 	{
 
 	}
+	PipelineLayoutHelper::PipelineLayoutHelper(PipelineLayoutHelper&&) noexcept = default;
+	PipelineLayoutHelper& PipelineLayoutHelper::operator=(PipelineLayoutHelper&&) noexcept = default;
+
+	DescriptorSetLayoutHandle PipelineLayoutHelper::getDescriptorSetLayoutHandle(size_t index) const
+	{
+		return index < m_impl->m_descriptorSetLayouts.size() ? m_impl->m_descriptorSetLayouts[index] : YAPT_NULL_HANDLE;
+	}
+
+	DescriptorSetUtility& PipelineLayoutHelper::getDescriptorSetUtility(size_t index)
+	{
+		return m_impl->m_descriptorSetUtilities[index];
+	}
+
+	size_t PipelineLayoutHelper::getDescriptorSetCount() const
+	{
+		return m_impl->m_descriptorSetLayouts.size();
+	}
+
 	PipelineLayoutHelper::~PipelineLayoutHelper()
 	{
+		if (!m_impl) return;
 		if (m_pipelineLayout != YAPT_NULL_HANDLE)
 		{
 			Gfx::destroyPipelineLayout(m_gfx, m_pipelineLayout);
 		}
 
 		//when layout explicitly given from outside, its assumed to be owned by something else
-		for (size_t i = 0; i < m_externalDescSetLayouts.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_externalDescSetLayouts.size(); ++i)
 		{
-			size_t externalDescSetIndex = m_externalDescSetLayouts[i];
-			m_descriptorSetLayouts[externalDescSetIndex] = YAPT_NULL_HANDLE;
+			size_t externalDescSetIndex = m_impl->m_externalDescSetLayouts[i];
+			m_impl->m_descriptorSetLayouts[externalDescSetIndex] = YAPT_NULL_HANDLE;
 		}
 
 		
 
-		for (size_t i = 0; i < m_descriptorSetLayouts.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_descriptorSetLayouts.size(); ++i)
 		{
-			if (m_descriptorSetLayouts[i] != YAPT_NULL_HANDLE)
+			if (m_impl->m_descriptorSetLayouts[i] != YAPT_NULL_HANDLE)
 			{
-				Gfx::destroyDescriptorSetLayout(m_gfx, m_descriptorSetLayouts[i]);
+				Gfx::destroyDescriptorSetLayout(m_gfx, m_impl->m_descriptorSetLayouts[i]);
 			}
 			
 		}
@@ -48,10 +91,10 @@ namespace YAPT
 	void PipelineLayoutHelper::initFromShaderReflection(GfxApiHandle gfx, ShaderPipelineReflection* refl)
 	{
 		m_gfx = gfx;
-		m_descriptorSetLayoutDefinitions.resize(refl->getHighestDescSetIndex() + 1);
-		for (size_t descSetIndex = 0; descSetIndex < m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
+		m_impl->m_descriptorSetLayoutDefinitions.resize(refl->getHighestDescSetIndex() + 1);
+		for (size_t descSetIndex = 0; descSetIndex < m_impl->m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
 		{
-			DescriptorSetLayoutDef& layoutDef = m_descriptorSetLayoutDefinitions[descSetIndex];
+			Impl::DescriptorSetLayoutDef& layoutDef = m_impl->m_descriptorSetLayoutDefinitions[descSetIndex];
 			const ShaderPipelineReflection::ResourceBinding* shdResBindings = refl->getBindingDefinitionsForDescSet(descSetIndex);
 			size_t numBindings = refl->getNumberOfBindingDefinitionsForDescSet(descSetIndex);
 			layoutDef.bindings.resize(numBindings);
@@ -68,19 +111,19 @@ namespace YAPT
 				binding.type = shdResBinding.type;
 				binding.staticSamplers = nullptr;
 
-				m_bindingPointToDescriptorSetLayoutDefIndex[packToLayoutDefKey((uint32_t)descSetIndex, binding.bindingIndex)] = bindingDefinitionIndex;
+				m_impl->m_bindingPointToDescriptorSetLayoutDefIndex[packToLayoutDefKey((uint32_t)descSetIndex, binding.bindingIndex)] = bindingDefinitionIndex;
 			}
 
 		}
 
-		m_descriptorSetLayouts.resize(m_descriptorSetLayoutDefinitions.size(), YAPT_NULL_HANDLE);
+		m_impl->m_descriptorSetLayouts.resize(m_impl->m_descriptorSetLayoutDefinitions.size(), YAPT_NULL_HANDLE);
 	}
 
 	void PipelineLayoutHelper::setExplicitDescriptorSetLayout(size_t descSetIndex, const DescriptorSetLayoutBinding* bindings, size_t bindingCount, DescriptorSetLayoutHandle layoutHandle)
 	{
-		m_descriptorSetLayoutDefinitions[descSetIndex].bindings.assign(bindings, bindings + bindingCount);
-		m_descriptorSetLayouts[descSetIndex] = layoutHandle;
-		m_externalDescSetLayouts.push_back(descSetIndex);
+		m_impl->m_descriptorSetLayoutDefinitions[descSetIndex].bindings.assign(bindings, bindings + bindingCount);
+		m_impl->m_descriptorSetLayouts[descSetIndex] = layoutHandle;
+		m_impl->m_externalDescSetLayouts.push_back(descSetIndex);
 	}
 
 	void PipelineLayoutHelper::initRaytraceLayoutFromShaderReflections(GfxApiHandle gfx, ShaderPipelineReflection** reflections, size_t numberOfReflectionData)
@@ -95,11 +138,11 @@ namespace YAPT
 			highestDescSetIndex = max(highestDescSetIndex, refl->getHighestDescSetIndex());
 		}
 
-		m_descriptorSetLayoutDefinitions.resize(highestDescSetIndex + 1);
+		m_impl->m_descriptorSetLayoutDefinitions.resize(highestDescSetIndex + 1);
 		 
 		std::unordered_map<size_t, DescriptorSetLayoutBinding> bindings;
 
-		for (size_t descSetIndex = 0; descSetIndex < m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
+		for (size_t descSetIndex = 0; descSetIndex < m_impl->m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
 		{
 			bindings.clear();
 			for (size_t reflIndex = 0; reflIndex < numberOfReflectionData; ++reflIndex)
@@ -141,7 +184,7 @@ namespace YAPT
 				}
 			}
 
-			DescriptorSetLayoutDef& layoutDef = m_descriptorSetLayoutDefinitions[descSetIndex];
+			Impl::DescriptorSetLayoutDef& layoutDef = m_impl->m_descriptorSetLayoutDefinitions[descSetIndex];
 			layoutDef.bindings.reserve(bindings.size());
 			layoutDef.extraData.resize(bindings.size());
 
@@ -156,14 +199,14 @@ namespace YAPT
 					return a.bindingIndex < b.bindingIndex;
 				});
 		}
-		m_descriptorSetLayouts.resize(m_descriptorSetLayoutDefinitions.size(), YAPT_NULL_HANDLE);
+		m_impl->m_descriptorSetLayouts.resize(m_impl->m_descriptorSetLayoutDefinitions.size(), YAPT_NULL_HANDLE);
 
-		for (size_t descSetIndex = 0; descSetIndex < m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
+		for (size_t descSetIndex = 0; descSetIndex < m_impl->m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
 		{
-			const DescriptorSetLayoutDef& def = m_descriptorSetLayoutDefinitions[descSetIndex];
+			const Impl::DescriptorSetLayoutDef& def = m_impl->m_descriptorSetLayoutDefinitions[descSetIndex];
 			for (size_t bindingDefIndex = 0; bindingDefIndex < def.bindings.size(); ++bindingDefIndex)
 			{
-				m_bindingPointToDescriptorSetLayoutDefIndex[packToLayoutDefKey((uint32_t)descSetIndex, def.bindings[bindingDefIndex].bindingIndex)] = bindingDefIndex;
+				m_impl->m_bindingPointToDescriptorSetLayoutDefIndex[packToLayoutDefKey((uint32_t)descSetIndex, def.bindings[bindingDefIndex].bindingIndex)] = bindingDefIndex;
 			}
 
 		}
@@ -176,12 +219,12 @@ namespace YAPT
 
 	void PipelineLayoutHelper::setStaticSamplers(uint32_t descSetInd, uint32_t bindingPoint, SamplerHandle* samplers)
 	{
-		assert(descSetInd < m_descriptorSetLayoutDefinitions.size());
-		assert(bindingPoint <= m_descriptorSetLayoutDefinitions[descSetInd].bindings.back().bindingIndex);
+		assert(descSetInd < m_impl->m_descriptorSetLayoutDefinitions.size());
+		assert(bindingPoint <= m_impl->m_descriptorSetLayoutDefinitions[descSetInd].bindings.back().bindingIndex);
 
-		auto iter = m_bindingPointToDescriptorSetLayoutDefIndex.find(packToLayoutDefKey(descSetInd, bindingPoint));
+		auto iter = m_impl->m_bindingPointToDescriptorSetLayoutDefIndex.find(packToLayoutDefKey(descSetInd, bindingPoint));
 
-		if (iter == m_bindingPointToDescriptorSetLayoutDefIndex.end())
+		if (iter == m_impl->m_bindingPointToDescriptorSetLayoutDefIndex.end())
 		{
 			YAPT_LOG_FATAL_ERROR("Can't set static sampler to descset %d, binding point %d, can't find definition for it", descSetInd, bindingPoint);
 			return;
@@ -189,12 +232,12 @@ namespace YAPT
 
 		size_t defIndex = iter->second;
 
-		DescriptorSetLayoutBinding& binding = m_descriptorSetLayoutDefinitions[descSetInd].bindings[defIndex];
-		ExtraData& extra = m_descriptorSetLayoutDefinitions[descSetInd].extraData[defIndex];
+		DescriptorSetLayoutBinding& binding = m_impl->m_descriptorSetLayoutDefinitions[descSetInd].bindings[defIndex];
+		Impl::ExtraData& extra = m_impl->m_descriptorSetLayoutDefinitions[descSetInd].extraData[defIndex];
 		
 		extra.samplerHandles.assign(samplers, samplers + binding.descriptorCount);
 
-		m_descriptorSetLayoutDefinitions[descSetInd].bindings[defIndex].staticSamplers = extra.samplerHandles.data();
+		m_impl->m_descriptorSetLayoutDefinitions[descSetInd].bindings[defIndex].staticSamplers = extra.samplerHandles.data();
 		
 	}
 
@@ -211,11 +254,11 @@ namespace YAPT
 
 	void PipelineLayoutHelper::setDynamic(size_t descSetIndex, size_t bindingPointIndex)
 	{
-		if (descSetIndex >= m_descriptorSetLayoutDefinitions.size()) return;
+		if (descSetIndex >= m_impl->m_descriptorSetLayoutDefinitions.size()) return;
 
-		for (size_t i = 0; i < m_descriptorSetLayoutDefinitions[descSetIndex].bindings.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_descriptorSetLayoutDefinitions[descSetIndex].bindings.size(); ++i)
 		{
-			DescriptorSetLayoutBinding& binding = m_descriptorSetLayoutDefinitions[descSetIndex].bindings[i];
+			DescriptorSetLayoutBinding& binding = m_impl->m_descriptorSetLayoutDefinitions[descSetIndex].bindings[i];
 			if (binding.bindingIndex != bindingPointIndex) continue;
 
 			if (binding.type == DescriptorType::UNIFORM_BUFFER)
@@ -234,28 +277,28 @@ namespace YAPT
 	void PipelineLayoutHelper::compile()
 	{
 		assert(m_gfx != YAPT_NULL_HANDLE);
-		m_descriptorSetUtilities.resize(m_descriptorSetLayoutDefinitions.size());
-		for (size_t i = 0; i < m_descriptorSetLayouts.size(); ++i)
+		m_impl->m_descriptorSetUtilities.resize(m_impl->m_descriptorSetLayoutDefinitions.size());
+		for (size_t i = 0; i < m_impl->m_descriptorSetLayouts.size(); ++i)
 		{
-			if (m_descriptorSetLayouts[i] == YAPT_NULL_HANDLE)
+			if (m_impl->m_descriptorSetLayouts[i] == YAPT_NULL_HANDLE)
 			{
-				m_descriptorSetLayouts[i] = Gfx::createDescriptorSetLayout(m_gfx, m_descriptorSetLayoutDefinitions[i].bindings.data(), m_descriptorSetLayoutDefinitions[i].bindings.size(), DESCRIPTORSETLAYOUTFLAG_NONE);
+				m_impl->m_descriptorSetLayouts[i] = Gfx::createDescriptorSetLayout(m_gfx, m_impl->m_descriptorSetLayoutDefinitions[i].bindings.data(), m_impl->m_descriptorSetLayoutDefinitions[i].bindings.size(), DESCRIPTORSETLAYOUTFLAG_NONE);
 			}
 			
-			m_descriptorSetUtilities[i].init(m_gfx, m_descriptorSetLayouts[i]);
+			m_impl->m_descriptorSetUtilities[i].init(m_gfx, m_impl->m_descriptorSetLayouts[i]);
 		}
-		m_pipelineLayout = Gfx::createPipelineLayout(m_gfx, m_descriptorSetLayouts.data(), m_descriptorSetLayouts.size());
+		m_pipelineLayout = Gfx::createPipelineLayout(m_gfx, m_impl->m_descriptorSetLayouts.data(), m_impl->m_descriptorSetLayouts.size());
 		 
 	}
 
 	DescriptorSetHandle PipelineLayoutHelper::allocateDescriptorSet(size_t index)
 	{
-		assert(index < m_descriptorSetUtilities.size());
-		return m_descriptorSetUtilities[index].getNewDescriptorSet();
+		assert(index < m_impl->m_descriptorSetUtilities.size());
+		return m_impl->m_descriptorSetUtilities[index].getNewDescriptorSet();
 	}
 	void PipelineLayoutHelper::deallocateDescriptorSet(size_t index, DescriptorSetHandle handle)
 	{
-		m_descriptorSetUtilities[index].freeDescriptorSet(handle);
+		m_impl->m_descriptorSetUtilities[index].freeDescriptorSet(handle);
 	}
 
 }

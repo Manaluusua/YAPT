@@ -3,9 +3,32 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <algorithm>
+#include <vector>
 
 namespace YAPT
 {
+	struct RenderPipelineBase::Impl
+	{
+		struct NamedTextureMapping
+		{
+			NamedRenderPipelineTexture namedTexture;
+			size_t nodeIndex;
+			size_t slotIndex;
+		};
+
+		struct NamedBufferMapping
+		{
+			NamedRenderPipelineBuffer namedBuffer;
+			size_t nodeIndex;
+			size_t slotIndex;
+		};
+
+		std::vector<RenderStage*> stages;
+		std::vector<JobHandle> jobsToWait;
+		std::vector<NamedTextureMapping> namedTextureMappings;
+		std::vector<NamedBufferMapping> namedBufferMappings;
+	};
+
 	RenderPipelineBase::RenderPipelineBase()
 		:m_gfxHandle(YAPT_NULL_HANDLE),
 		m_graph(nullptr),
@@ -17,13 +40,14 @@ namespace YAPT
 		m_pipelineLifetimeResources(nullptr),
 		m_numberOfCommandBuffers(1),
 		m_firstPrepareAfterInit(false),
-		m_resolutionDependantResourcesNeedRebind(false)
+		m_resolutionDependantResourcesNeedRebind(false),
+		m_impl(new Impl)
 	{
 
 	}
 	RenderPipelineBase::~RenderPipelineBase()
 	{
-
+		delete m_impl;
 	}
 
 
@@ -44,12 +68,12 @@ namespace YAPT
 
 	void RenderPipelineBase::shutdown()
 	{
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			m_stages[i]->shutdown();
-			delete m_stages[i];
+			m_impl->stages[i]->shutdown();
+			delete m_impl->stages[i];
 		}
-		m_stages.clear();
+		m_impl->stages.clear();
 
 		RenderResourcesPool** pools[] = { &m_renderResolutionDependantResources, &m_renderGraphLifetimeResources, &m_pipelineLifetimeResources };
 		for (RenderResourcesPool** pool : pools)
@@ -59,8 +83,8 @@ namespace YAPT
 			*pool = nullptr;
 		}
 
-		m_namedTextureMappings.clear();
-		m_namedBufferMappings.clear();
+		m_impl->namedTextureMappings.clear();
+		m_impl->namedBufferMappings.clear();
 
 		Gfx::destroyRenderGraph(m_gfxHandle, m_graph);
 		m_graph = nullptr;
@@ -69,9 +93,9 @@ namespace YAPT
 	bool RenderPipelineBase::anyStageNeedsRecompile()
 	{
 		bool needsRecompile = false;
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			needsRecompile = m_stages[i]->needsRecompile() || needsRecompile;
+			needsRecompile = m_impl->stages[i]->needsRecompile() || needsRecompile;
 		}
 		return needsRecompile;
 	}
@@ -80,26 +104,26 @@ namespace YAPT
 	{
 		m_graph->reset();
 
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			m_stages[i]->createNodes();
+			m_impl->stages[i]->createNodes();
 		}
 		connectStages();
 
 		m_graph->compile();
 		m_graph->setupScheduling(m_numberOfCommandBuffers);
 
-		m_namedTextureMappings.clear();
-		m_namedBufferMappings.clear();
+		m_impl->namedTextureMappings.clear();
+		m_impl->namedBufferMappings.clear();
 		afterRenderGraphCompiled();
 
 		RenderStage::RenderGraphLifetimeData data;
 		data.renderGraphLifetimeResources = m_renderGraphLifetimeResources;
 
 		m_renderGraphLifetimeResources->beginGeneration();
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			m_stages[i]->onRenderGraphCompiled(data);
+			m_impl->stages[i]->onRenderGraphCompiled(data);
 		}
 		m_renderGraphLifetimeResources->endGeneration();
 
@@ -128,32 +152,32 @@ namespace YAPT
 			resolutionChangedData.resolutionChanged = resolutionChanged;
 
 			m_renderResolutionDependantResources->beginGeneration();
-			for (size_t i = 0; i < m_stages.size(); ++i)
+			for (size_t i = 0; i < m_impl->stages.size(); ++i)
 			{
-				m_stages[i]->onRenderResolutionChanged(resolutionChangedData);
+				m_impl->stages[i]->onRenderResolutionChanged(resolutionChangedData);
 			}
 			m_renderResolutionDependantResources->endGeneration();
 
 			m_resolutionDependantResourcesNeedRebind = false;
 		}
-		m_jobsToWait.clear();
-		m_jobsToWait.reserve(m_stages.size());
+		m_impl->jobsToWait.clear();
+		m_impl->jobsToWait.reserve(m_impl->stages.size());
 		RenderStage::PrepareData stagePrepareContext;
 		stagePrepareContext.swapChain = cntx.swapChain;
 		stagePrepareContext.prepareTasksPool = cntx.prepareTasksPool;
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			JobHandle h = m_stages[i]->prepare(stagePrepareContext);
+			JobHandle h = m_impl->stages[i]->prepare(stagePrepareContext);
 			if (h.isValid())
 			{
-				m_jobsToWait.push_back(h);
+				m_impl->jobsToWait.push_back(h);
 			}
 		}
 
 		m_firstPrepareAfterInit = false;
-		if (m_jobsToWait.size() > 0)
+		if (m_impl->jobsToWait.size() > 0)
 		{
-			return cntx.prepareTasksPool->combineDependencies(m_jobsToWait.data(), m_jobsToWait.size());
+			return cntx.prepareTasksPool->combineDependencies(m_impl->jobsToWait.data(), m_impl->jobsToWait.size());
 		}
 		else
 		{
@@ -166,23 +190,23 @@ namespace YAPT
 		RenderStage::UpdateData stageUpdateContext;
 		stageUpdateContext.updateTasksPool = cntx.updateTasksPool;
 
-		m_jobsToWait.clear();
-		m_jobsToWait.reserve(m_stages.size());
+		m_impl->jobsToWait.clear();
+		m_impl->jobsToWait.reserve(m_impl->stages.size());
 
 		//execute nodes (TODO: multithreaded)
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			JobHandle h = m_stages[i]->update(stageUpdateContext);
+			JobHandle h = m_impl->stages[i]->update(stageUpdateContext);
 			if (h.isValid())
 			{
-				m_jobsToWait.push_back(h);
+				m_impl->jobsToWait.push_back(h);
 			}
 		}
 
 		m_firstPrepareAfterInit = false;
-		if (m_jobsToWait.size() > 0)
+		if (m_impl->jobsToWait.size() > 0)
 		{
-			return cntx.updateTasksPool->combineDependencies(m_jobsToWait.data(), m_jobsToWait.size());
+			return cntx.updateTasksPool->combineDependencies(m_impl->jobsToWait.data(), m_impl->jobsToWait.size());
 		}
 		else
 		{
@@ -198,15 +222,15 @@ namespace YAPT
 	{
 		RenderStage::ExecuteData stageExecuteData;
 		stageExecuteData.commandBuffersOut = &output.commandBuffers;
-		for (size_t i = 0; i < m_stages.size(); ++i)
+		for (size_t i = 0; i < m_impl->stages.size(); ++i)
 		{
-			m_stages[i]->beforeExecute(stageExecuteData);
+			m_impl->stages[i]->beforeExecute(stageExecuteData);
 		}
 
 		const CommandBufferHandle* buffers = nullptr;
 		size_t bufferCount = 0;
 		m_graph->recordCommandBuffers(buffers, bufferCount);
-		output.commandBuffers.insert(output.commandBuffers.end(), buffers, buffers + bufferCount);
+		output.commandBuffers.append(buffers, bufferCount);
 	}
 
 	void RenderPipelineBase::afterSubmit()
@@ -221,23 +245,23 @@ namespace YAPT
 
 		stage->setup(m_renderer, m_graph);
 		stage->initialize(data);
-		m_stages.push_back(stage);
+		m_impl->stages.push_back(stage);
 	}
 
 	void RenderPipelineBase::setNamedResourceMapping(NamedRenderPipelineTexture tex, size_t nodeIndex, size_t slotIndex)
 	{
-		m_namedTextureMappings.push_back({ tex, nodeIndex, slotIndex });
+		m_impl->namedTextureMappings.push_back({ tex, nodeIndex, slotIndex });
 	}
 	void RenderPipelineBase::setNamedResourceMapping(NamedRenderPipelineBuffer buff, size_t nodeIndex, size_t slotIndex)
 	{
-		m_namedBufferMappings.push_back({ buff, nodeIndex, slotIndex });
+		m_impl->namedBufferMappings.push_back({ buff, nodeIndex, slotIndex });
 	}
 
 	TextureHandle RenderPipelineBase::getNamedResource(NamedRenderPipelineTexture tex)
 	{
-		for (size_t i = 0; i < m_namedTextureMappings.size(); ++i)
+		for (size_t i = 0; i < m_impl->namedTextureMappings.size(); ++i)
 		{
-			const NamedRenderPipelineTextureMapping& mapping = m_namedTextureMappings[i];
+			const Impl::NamedTextureMapping& mapping = m_impl->namedTextureMappings[i];
 			if (mapping.namedTexture == tex)
 			{
 				RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(mapping.nodeIndex, mapping.slotIndex);
@@ -249,9 +273,9 @@ namespace YAPT
 	}
 	BufferHandle RenderPipelineBase::getNamedResource(NamedRenderPipelineBuffer buff)
 	{
-		for (size_t i = 0; i < m_namedBufferMappings.size(); ++i)
+		for (size_t i = 0; i < m_impl->namedBufferMappings.size(); ++i)
 		{
-			const NamedRenderPipelineBufferMapping& mapping = m_namedBufferMappings[i];
+			const Impl::NamedBufferMapping& mapping = m_impl->namedBufferMappings[i];
 			if (mapping.namedBuffer == buff)
 			{
 				RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(mapping.nodeIndex, mapping.slotIndex);

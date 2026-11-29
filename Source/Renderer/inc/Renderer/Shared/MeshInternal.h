@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/BufferImpl.h>
+#include <Renderer/CommonDefines.h>
 #include <Common/RCObjectPtr.h>
 #include <vector>
 #include <Gfx/GfxApi.h>
@@ -56,17 +57,13 @@ namespace YAPT
 		void setVertexBuffer(size_t bufferIndex, BufferImpl* buffer, size_t offsetInBytes);
 		void setIndexBuffer(BufferImpl* buffer, size_t offsetInBytes);
 
-		const MeshBufferBinding& getVertexBuffer(size_t index) const;
-		const MeshBufferBinding& getIndexBuffer() const;
+		RENDERER_MODULE_INTERFACE const MeshBufferBinding& getVertexBuffer(size_t index) const;
+		RENDERER_MODULE_INTERFACE const MeshBufferBinding& getIndexBuffer() const;
 
-		const MeshLayoutInfo& getLayoutInfo() const;
+		RENDERER_MODULE_INTERFACE const MeshLayoutInfo& getLayoutInfo() const;
 
-		size_t getSubmeshCount() const { return m_SubmeshRanges.size(); }
-		const SubmeshDefinition& getSubmesh(size_t subMeshIndex) const
-		{ 
-			assert(subMeshIndex < getSubmeshCount());
-			return m_SubmeshRanges[subMeshIndex];
-		}
+		RENDERER_MODULE_INTERFACE size_t getSubmeshCount() const;
+		RENDERER_MODULE_INTERFACE const SubmeshDefinition& getSubmesh(size_t subMeshIndex) const;
 		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets);
 
 		// Always at least one meshlet per submesh.
@@ -77,12 +74,12 @@ namespace YAPT
 		}
 
 		void updateBounds();
-		const AABB& getBounds() const { return m_bounds; }
+		RENDERER_MODULE_INTERFACE const AABB& getBounds() const;
 
-		MeshLayoutID getMeshLayoutID() const { return m_meshLayoutId; }
+		RENDERER_MODULE_INTERFACE MeshLayoutID getMeshLayoutID() const;
 
-		ResourceFormat getIndexBufferFormat() const { return m_indexFormat; }
-		MeshIndex getID() const { return m_id; }
+		RENDERER_MODULE_INTERFACE ResourceFormat getIndexBufferFormat() const;
+		RENDERER_MODULE_INTERFACE MeshIndex getID() const;
 
 	private:
 		

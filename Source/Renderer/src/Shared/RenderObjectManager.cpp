@@ -11,6 +11,91 @@
 
 namespace YAPT
 {
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray()
+		:m_data(nullptr),
+		m_count(0)
+	{
+	}
+
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount)
+		:MaterialPerSubmeshArray()
+	{
+		resize(materialCount);
+		for (size_t i = 0; i < materialCount; ++i)
+		{
+			m_data[i] = matPtr[i]->getID();
+		}
+	}
+
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal* material)
+		:MaterialPerSubmeshArray()
+	{
+		resize(1);
+		m_data[0] = material->getID();
+	}
+
+	MaterialPerSubmeshArray::~MaterialPerSubmeshArray()
+	{
+		delete[] m_data;
+	}
+
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(const MaterialPerSubmeshArray& other)
+		:MaterialPerSubmeshArray()
+	{
+		*this = other;
+	}
+
+	MaterialPerSubmeshArray& MaterialPerSubmeshArray::operator=(const MaterialPerSubmeshArray& other)
+	{
+		if (this != &other)
+		{
+			resize(other.m_count);
+			for (size_t i = 0; i < m_count; ++i)
+			{
+				m_data[i] = other.m_data[i];
+			}
+		}
+		return *this;
+	}
+
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialPerSubmeshArray&& other) noexcept
+		:m_data(other.m_data),
+		m_count(other.m_count)
+	{
+		other.m_data = nullptr;
+		other.m_count = 0;
+	}
+
+	MaterialPerSubmeshArray& MaterialPerSubmeshArray::operator=(MaterialPerSubmeshArray&& other) noexcept
+	{
+		if (this != &other)
+		{
+			delete[] m_data;
+			m_data = other.m_data;
+			m_count = other.m_count;
+			other.m_data = nullptr;
+			other.m_count = 0;
+		}
+		return *this;
+	}
+
+	void MaterialPerSubmeshArray::resize(size_t count)
+	{
+		if (count == m_count)
+		{
+			return;
+		}
+
+		MaterialIndex* data = count > 0 ? new MaterialIndex[count] : nullptr;
+		for (size_t i = 0; i < count; ++i)
+		{
+			data[i] = i < m_count ? m_data[i] : InvalidMaterialId;
+		}
+		delete[] m_data;
+		m_data = data;
+		m_count = count;
+	}
+
 	const size_t RenderObjectManager::PEROBJECTDATA_GROW_COUNT = 256;
 
 	RenderObjectManager::RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr)
@@ -122,11 +207,11 @@ namespace YAPT
 
 	void RenderObjectManager::fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst)
 	{
-		dst.materials.resize(src.size());
+		dst.resize(src.size());
 
 		for (size_t i = 0; i < src.size(); ++i)
 		{
-			dst.materials[i] = static_cast<MaterialProxy*>(src[i].get())->getMaterialInternal()->getID();
+			dst[i] = static_cast<MaterialProxy*>(src[i].get())->getMaterialInternal()->getID();
 		}
 	}
 
@@ -377,6 +462,36 @@ namespace YAPT
 		return pool.combineDependencies(deps.data(), numberOfJobs);
 	}
 
+	void RenderObjectManager::getCreatedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
 
-	
+	void RenderObjectManager::getDestroyedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void RenderObjectManager::getModifiedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t RenderObjectManager::getDataIndexForRenderObjectId(RenderObjectId id) const
+	{
+		return m_renderObjects.getDataIndex(id);
+	}
+
+	RenderObjectId RenderObjectManager::getHighestId()
+	{
+		return m_renderObjects.getHighestAllocatedId();
+	}
+
+	bool RenderObjectManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
 }

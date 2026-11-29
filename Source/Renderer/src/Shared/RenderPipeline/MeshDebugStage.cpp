@@ -113,7 +113,7 @@ namespace YAPT
 
 	void MeshDebugStage::clearPSOs()
 	{
-		for (auto pso : m_pipelineStateObjects)
+		for (const auto& pso : m_pipelineStateObjects)
 		{
 			Gfx::destroyGraphicsPipelineState(getRenderer()->getGfxHandle(), pso.pso);
 		}

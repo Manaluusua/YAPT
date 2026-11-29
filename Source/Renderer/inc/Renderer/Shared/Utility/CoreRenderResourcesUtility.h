@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Gfx/GfxTypes.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/Utility/MultipleScatterLUT.h>
 #include <Renderer/Shared/Utility/SpectralUtility.h>
@@ -33,14 +34,14 @@ namespace YAPT
 	class CoreRenderResourcesUtility
 	{
     public:
-        CoreRenderResourcesUtility(CRenderer* renderer);
-        ~CoreRenderResourcesUtility();
+        RENDERER_MODULE_INTERFACE CoreRenderResourcesUtility(CRenderer* renderer);
+        RENDERER_MODULE_INTERFACE ~CoreRenderResourcesUtility();
 
-        SamplerHandle getDefaultSampler(DefaultSamplerType type) const;
-        BufferViewHandle getDefaultBufferView(DefaultBufferType type) const;
-        TextureViewHandle getDefaultTextureView(DefaultTextureType type) const;
+        RENDERER_MODULE_INTERFACE SamplerHandle getDefaultSampler(DefaultSamplerType type) const;
+        RENDERER_MODULE_INTERFACE BufferViewHandle getDefaultBufferView(DefaultBufferType type) const;
+        RENDERER_MODULE_INTERFACE TextureViewHandle getDefaultTextureView(DefaultTextureType type) const;
 
-        const VertexBufferDefinition* getDefaultVertexBufferDefinition(DefaultBufferType type) const;
+        RENDERER_MODULE_INTERFACE const VertexBufferDefinition* getDefaultVertexBufferDefinition(DefaultBufferType type) const;
 
         MultiScatteringLUTs& getMultiScatteringLUTs() { return m_multiScatteringLUTs; }
         SpectralUtility& getSpectralUtility() { return m_specUtility; }
@@ -59,20 +60,20 @@ namespace YAPT
         };
 
 
-        void initialize();
-        void deinitialize();
+        RENDERER_MODULE_INTERFACE void initialize();
+        RENDERER_MODULE_INTERFACE void deinitialize();
 
-        void createBuffers();
-        void createTextures();
-        void createSamplers();
+        RENDERER_MODULE_INTERFACE void createBuffers();
+        RENDERER_MODULE_INTERFACE void createTextures();
+        RENDERER_MODULE_INTERFACE void createSamplers();
 
-        void createBufferViews();
-        void createTextureViews();
+        RENDERER_MODULE_INTERFACE void createBufferViews();
+        RENDERER_MODULE_INTERFACE void createTextureViews();
 
-        void uploadBuffers();
-        void uploadTextures();
+        RENDERER_MODULE_INTERFACE void uploadBuffers();
+        RENDERER_MODULE_INTERFACE void uploadTextures();
 
-        void unloadSamplers();
+        RENDERER_MODULE_INTERFACE void unloadSamplers();
         MultiScatteringLUTs m_multiScatteringLUTs;
         SpectralUtility m_specUtility;
 

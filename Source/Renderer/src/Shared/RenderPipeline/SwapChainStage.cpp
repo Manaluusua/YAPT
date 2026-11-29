@@ -62,4 +62,9 @@ namespace YAPT
 			assert(false && "Stage connection id not recognized");
 		}
 	}
+
+	RenderStage* createSwapChainStage()
+	{
+		return new SwapChainStage();
+	}
 }

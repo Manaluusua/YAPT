@@ -1,53 +1,37 @@
 #pragma once
-#include <vector>
 #include <Gfx/GfxApi.h>
-#include <atomic>
+#include <Renderer/CommonDefines.h>
+#include <Common/ImplPtr.h>
 namespace YAPT
 {
 	class BindlessResourceUtility
 	{
 	public:
-		BindlessResourceUtility();
-		~BindlessResourceUtility();
+		RENDERER_MODULE_INTERFACE BindlessResourceUtility();
+		RENDERER_MODULE_INTERFACE ~BindlessResourceUtility();
+		RENDERER_MODULE_INTERFACE BindlessResourceUtility(BindlessResourceUtility&&) noexcept;
+		RENDERER_MODULE_INTERFACE BindlessResourceUtility& operator=(BindlessResourceUtility&&) noexcept;
 
-		void init(GfxApiHandle handle, uint32_t numberOfEntries, const DescriptorSetLayoutBinding& bindingDefinition);
-		void deinit();
+		RENDERER_MODULE_INTERFACE void init(GfxApiHandle handle, uint32_t numberOfEntries, const DescriptorSetLayoutBinding& bindingDefinition);
+		RENDERER_MODULE_INTERFACE void deinit();
 
-		template<typename ViewHandle>
-		void updateDescriptor(uint32_t index, ViewHandle handle);
-		
+		RENDERER_MODULE_INTERFACE void updateDescriptor(uint32_t index, TextureViewHandle handle);
+		RENDERER_MODULE_INTERFACE void updateDescriptor(uint32_t index, BufferViewHandle handle);
 
-		void flush();
+		RENDERER_MODULE_INTERFACE void flush();
 
 		DescriptorSetLayoutHandle getLayout() const { return m_layout; }
 		const DescriptorSetLayoutBinding& getBindingDefinition() const { return m_bindingDef; }
 		DescriptorSetHandle getResourceArrayDescSet() const { return m_descriptorSet; }
 	private:
 
-		
+		struct Impl;
+		ImplPtr<Impl> m_impl;
 
 		GfxApiHandle m_gfxHandle;
 		DescriptorSetLayoutHandle m_layout;
 		DescriptorSetPoolHandle m_pool;
 		DescriptorSetHandle m_descriptorSet;
 		DescriptorSetLayoutBinding m_bindingDef;
-		std::vector<DescriptorSetUpdate> m_pendingUpdates;
-		std::vector<void*> m_handles;
-		std::atomic<uint32_t> m_numberOfPendingUpdates;
 	};
-
-
-	template<typename ViewHandle>
-	void BindlessResourceUtility::updateDescriptor(uint32_t index, ViewHandle handle)
-	{
-		uint32_t currentIndex = m_numberOfPendingUpdates.fetch_add(1);
-		assert(currentIndex < m_pendingUpdates.size());
-		m_handles[currentIndex] = handle;
-
-		DescriptorSetUpdate& update = m_pendingUpdates[currentIndex];
-		update.descriptor = DescriptorPtr((ViewHandle*)& m_handles[currentIndex]);
-		update.descriptorCount = 1;
-		update.dstArrayElement = index;
-		update.dstBinding = m_bindingDef.bindingIndex;
-	}
-} 
+}

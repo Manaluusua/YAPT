@@ -2,8 +2,8 @@
 #define YAPT_SHARED_RENDERPIPELINE_H
 
 #include <Gfx/GfxApi.h>
-#include <Common/JobSystem.h>
-#include <vector>
+#include <Common/JobScheduler.h>
+#include <Renderer/Shared/RenderPipeline/CommandBufferList.h>
 
 namespace YAPT
 {
@@ -30,7 +30,7 @@ namespace YAPT
 
 		struct PrepareContext
 		{
-			JobSystem* prepareTasksPool;
+			JobScheduler* prepareTasksPool;
 			SwapChainHandle swapChain;
 			size_t renderWidth;
 			size_t renderHeight;
@@ -38,17 +38,17 @@ namespace YAPT
 
 		struct UpdateContext
 		{
-			JobSystem* updateTasksPool;
+			JobScheduler* updateTasksPool;
 		};
 
 		struct ExecuteContext
 		{
-			JobSystem* executeTasksPool;
+			JobScheduler* executeTasksPool;
 		};
 
 		struct ExecuteOutput
 		{
-			std::vector<CommandBufferHandle> commandBuffers;
+			CommandBufferList commandBuffers;
 		};
 
 		virtual ~RenderPipeline() {}

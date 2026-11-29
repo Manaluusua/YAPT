@@ -112,5 +112,42 @@ namespace YAPT
 
 		return matIndex;
 	}
-	
+
+	void MaterialManager::getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
+
+	void MaterialManager::getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void MaterialManager::getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t MaterialManager::getHighestAllocatedIndex() const
+	{
+		return m_materials.getHighestIndexAllocated();
+	}
+
+	size_t MaterialManager::getActiveEntriesCount() const
+	{
+		return m_materials.getNumberOfActiveEntries();
+	}
+
+	bool MaterialManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	bool MaterialManager::hasAlphaMaskChanges() const
+	{
+		return m_alphaMaskChanged;
+	}
 }

@@ -469,4 +469,8 @@ namespace YAPT
 		}
 	}
 
+	RenderStage* createTonemapStage(bool outputDirectlyToSwapchain)
+	{
+		return new TonemapStage(outputDirectlyToSwapchain);
+	}
 }

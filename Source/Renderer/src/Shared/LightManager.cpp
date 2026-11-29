@@ -135,7 +135,7 @@ namespace YAPT
 				const MaterialPerSubmeshArray& materialsPerSubmesh = item->materials[index];
 
 
-				for (size_t sm = 0; sm < materialsPerSubmesh.materials.size(); ++sm)
+				for (size_t sm = 0; sm < materialsPerSubmesh.size(); ++sm)
 				{
 					MaterialIndex matID = materialsPerSubmesh.getMaterialIDForSubmeshIndex(sm);
 					const MaterialParameters& matParams = item->matMngr->getMaterialInternal(matID)->getMaterialParams();
@@ -203,5 +203,32 @@ namespace YAPT
 		}
 
 		m_lightReferencesCacheValid = true;
+	}
+
+	const LightManager::LightReference* LightManager::getAllLightReferences() const
+	{
+		checkLightCacheValid();
+		return m_lightReferencesCache.data();
+	}
+
+	size_t LightManager::getLightReferenceCount() const
+	{
+		checkLightCacheValid();
+		return m_lightReferencesCache.size();
+	}
+
+	const PunctualLightParameters* LightManager::getAllPunctualLights() const
+	{
+		return m_punctualLightsPacked.data();
+	}
+
+	size_t LightManager::getPunctualLightCount() const
+	{
+		return m_punctualLightsPacked.size();
+	}
+
+	bool LightManager::hasPunctualLightChanges() const
+	{
+		return m_punctualLightsChanged;
 	}
 }

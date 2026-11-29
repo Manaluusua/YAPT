@@ -20,7 +20,7 @@ namespace YAPT
 	void DebugDrawPipeline::createStages()
 	{
 		m_meshDebugStage = new MeshDebugStage(true);
-		m_swapChainStage = new SwapChainStage;
+		m_swapChainStage = createSwapChainStage();
 
 		addRenderStage(m_meshDebugStage);
 		addRenderStage(m_swapChainStage);

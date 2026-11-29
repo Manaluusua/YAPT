@@ -5,7 +5,9 @@ namespace YAPT
 
     inline Transform::Transform(TransformDirtyCallback dirtyCallback, void* usrData)
         :m_parent(nullptr),
-        m_childIndex(CHILD_INDEX_INVALID),
+        m_firstChild(nullptr),
+        m_prevSibling(nullptr),
+        m_nextSibling(nullptr),
         m_translation(0, 0, 0),
         m_scale(1, 1, 1),
         m_orientation(1.f, 0.f, 0.f, 0.f),
@@ -32,9 +34,9 @@ namespace YAPT
             {
                 m_dirtyCallback(m_usrData);
             }
-            for (size_t i = 0; i < m_children.size(); ++i)
+            for (Transform* child = m_firstChild; child != nullptr; child = child->m_nextSibling)
             {
-                m_children[i]->setDirty();
+                child->setDirty();
             }
         }
         m_dirty = true;
@@ -156,45 +158,57 @@ namespace YAPT
 
         if (m_parent != nullptr)
         {
-            m_parent->removeChild(m_childIndex);
+            m_parent->removeChild(this);
         }
 
         m_parent = parent;
-        m_childIndex = m_parent ? m_parent->addChild(this) : CHILD_INDEX_INVALID;
+        if (m_parent != nullptr)
+        {
+            m_parent->addChild(this);
+        }
 
         setDirty();
     }
 
-    inline void Transform::setChildIndex(size_t index)
+    inline void Transform::addChild(Transform* c)
     {
-        m_childIndex = index;
+        c->m_prevSibling = nullptr;
+        c->m_nextSibling = m_firstChild;
+        if (m_firstChild != nullptr)
+        {
+            m_firstChild->m_prevSibling = c;
+        }
+        m_firstChild = c;
     }
-    inline size_t Transform::addChild(Transform* c)
+    inline void Transform::removeChild(Transform* c)
     {
-        size_t ind = m_children.size();
-        m_children.push_back(c);
-        return ind;
-    }
-    inline void Transform::removeChild(size_t index)
-    {
-        Transform* last = m_children.back();
-        m_children[index] = last;
-        last->setChildIndex(index);
-        m_children.pop_back();
+        if (c->m_prevSibling != nullptr)
+        {
+            c->m_prevSibling->m_nextSibling = c->m_nextSibling;
+        }
+        else
+        {
+            m_firstChild = c->m_nextSibling;
+        }
+        if (c->m_nextSibling != nullptr)
+        {
+            c->m_nextSibling->m_prevSibling = c->m_prevSibling;
+        }
+        c->m_prevSibling = nullptr;
+        c->m_nextSibling = nullptr;
     }
 
     inline void Transform::removeFromParentChain()
     {
         if (m_parent != nullptr)
         {
-            m_parent->removeChild(m_childIndex);
+            m_parent->removeChild(this);
         }
 
-        while (m_children.size() > 0)
+        while (m_firstChild != nullptr)
         {
-            m_children[0]->setParent(m_parent);
+            m_firstChild->setParent(m_parent);
         }
         m_parent = nullptr;
-        m_childIndex = CHILD_INDEX_INVALID;
     }
 }

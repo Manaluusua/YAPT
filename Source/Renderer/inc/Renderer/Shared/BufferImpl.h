@@ -1,6 +1,7 @@
 #ifndef YAPT_SHARED_BUFFERIMPL_H
 #define YAPT_SHARED_BUFFERIMPL_H
 #include <string>
+#include <Renderer/CommonDefines.h>
 
 #include <Renderer/Buffer.h>
 #include <Gfx/GfxTypes.h>
@@ -22,10 +23,10 @@ namespace YAPT
 		virtual const char* getName() const { return m_name.c_str(); }
 
 		void setResourceHandle(BufferHandle bufferHandle);
-		BufferHandle getResourceHandle() const;
+		RENDERER_MODULE_INTERFACE BufferHandle getResourceHandle() const;
 
 		void setBindlessResourceArrayIndex(uint32_t index) { m_bindlessArrayIndex = index; }
-		uint32_t getBindlessResourceArrayIndex() const { return m_bindlessArrayIndex; }
+		RENDERER_MODULE_INTERFACE uint32_t getBindlessResourceArrayIndex() const;
 
 	protected:
 		CRenderer* m_renderer;

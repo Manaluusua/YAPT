@@ -1,8 +1,32 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
+#include <string>
+#include <vector>
 #include <string.h>
 
 namespace YAPT
 {
+	struct RenderResourcesPool::Impl
+	{
+		struct TextureEntry
+		{
+			TextureHandle handle;
+			TextureDesc desc;
+			std::string name;
+			bool claimed;
+		};
+
+		struct BufferEntry
+		{
+			BufferHandle handle;
+			BufferDesc desc;
+			std::string name;
+			bool claimed;
+		};
+
+		std::vector<TextureEntry> m_textures;
+		std::vector<BufferEntry> m_buffers;
+	};
+
 	static bool isSameTextureDesc(const TextureDesc& a, const TextureDesc& b)
 	{
 		bool same = a.dimension == b.dimension
@@ -30,7 +54,8 @@ namespace YAPT
 	}
 
 	RenderResourcesPool::RenderResourcesPool(GfxApiHandle apiHandle)
-		:m_apiHandle(apiHandle),
+		:m_impl(new Impl),
+		m_apiHandle(apiHandle),
 		m_inGeneration(false)
 	{
 
@@ -55,7 +80,7 @@ namespace YAPT
 
 		if (m_inGeneration)
 		{
-			for (TextureEntry& entry : m_textures)
+			for (Impl::TextureEntry& entry : m_impl->m_textures)
 			{
 				if (!entry.claimed && entry.name == name && isSameTextureDesc(entry.desc, desc))
 				{
@@ -66,7 +91,7 @@ namespace YAPT
 		}
 
 		TextureHandle texHandle =  Gfx::createTexture(m_apiHandle, desc, initialState, name);
-		m_textures.push_back({ texHandle, desc, name, true });
+		m_impl->m_textures.push_back({ texHandle, desc, name, true });
 		return texHandle;
 	}
 	BufferHandle RenderResourcesPool::requestBuffer(const YAPT::BufferDesc& desc, const ResourceStateDescription& initialState, const char* name)
@@ -75,7 +100,7 @@ namespace YAPT
 
 		if (m_inGeneration)
 		{
-			for (BufferEntry& entry : m_buffers)
+			for (Impl::BufferEntry& entry : m_impl->m_buffers)
 			{
 				if (!entry.claimed && entry.name == name && isSameBufferDesc(entry.desc, desc))
 				{
@@ -86,7 +111,7 @@ namespace YAPT
 		}
 
 		BufferHandle buffHandle = Gfx::createBuffer(m_apiHandle, desc, initialState, name);
-		m_buffers.push_back({ buffHandle, desc, name, true });
+		m_impl->m_buffers.push_back({ buffHandle, desc, name, true });
 		return buffHandle;
 	}
 
@@ -95,11 +120,11 @@ namespace YAPT
 		assert(!m_inGeneration);
 		m_inGeneration = true;
 
-		for (TextureEntry& entry : m_textures)
+		for (Impl::TextureEntry& entry : m_impl->m_textures)
 		{
 			entry.claimed = false;
 		}
-		for (BufferEntry& entry : m_buffers)
+		for (Impl::BufferEntry& entry : m_impl->m_buffers)
 		{
 			entry.claimed = false;
 		}
@@ -111,48 +136,48 @@ namespace YAPT
 		m_inGeneration = false;
 
 		size_t texturesKept = 0;
-		for (size_t i = 0; i < m_textures.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_textures.size(); ++i)
 		{
-			if (m_textures[i].claimed)
+			if (m_impl->m_textures[i].claimed)
 			{
-				m_textures[texturesKept++] = std::move(m_textures[i]);
+				m_impl->m_textures[texturesKept++] = std::move(m_impl->m_textures[i]);
 			}
 			else
 			{
-				Gfx::destroyTexture(m_apiHandle, m_textures[i].handle);
+				Gfx::destroyTexture(m_apiHandle, m_impl->m_textures[i].handle);
 			}
 		}
-		m_textures.resize(texturesKept);
+		m_impl->m_textures.resize(texturesKept);
 
 		size_t buffersKept = 0;
-		for (size_t i = 0; i < m_buffers.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_buffers.size(); ++i)
 		{
-			if (m_buffers[i].claimed)
+			if (m_impl->m_buffers[i].claimed)
 			{
-				m_buffers[buffersKept++] = std::move(m_buffers[i]);
+				m_impl->m_buffers[buffersKept++] = std::move(m_impl->m_buffers[i]);
 			}
 			else
 			{
-				Gfx::destroyBuffer(m_apiHandle, m_buffers[i].handle);
+				Gfx::destroyBuffer(m_apiHandle, m_impl->m_buffers[i].handle);
 			}
 		}
-		m_buffers.resize(buffersKept);
+		m_impl->m_buffers.resize(buffersKept);
 	}
 
 	void RenderResourcesPool::deallocate()
 	{
-		for (size_t i = 0; i < m_textures.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_textures.size(); ++i)
 		{
-			Gfx::destroyTexture(m_apiHandle, m_textures[i].handle);
+			Gfx::destroyTexture(m_apiHandle, m_impl->m_textures[i].handle);
 		}
 
-		for (size_t i = 0; i < m_buffers.size(); ++i)
+		for (size_t i = 0; i < m_impl->m_buffers.size(); ++i)
 		{
-			Gfx::destroyBuffer(m_apiHandle, m_buffers[i].handle);
+			Gfx::destroyBuffer(m_apiHandle, m_impl->m_buffers[i].handle);
 		}
 
-		m_textures.clear();
-		m_buffers.clear();
+		m_impl->m_textures.clear();
+		m_impl->m_buffers.clear();
 		m_inGeneration = false;
 	}
 }

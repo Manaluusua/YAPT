@@ -172,4 +172,42 @@ namespace YAPT
 		//release resources
 		
 	}
+
+	void MeshManager::getCreatedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
+
+	void MeshManager::getDestroyedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void MeshManager::getModifiedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t MeshManager::getHighestAllocatedIndex() const
+	{
+		return m_meshes.getHighestIndexAllocated();
+	}
+
+	size_t MeshManager::getActiveEntriesCount() const
+	{
+		return m_meshes.getNumberOfActiveEntries();
+	}
+
+	bool MeshManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	size_t MeshManager::getTotalSubmeshCount() const
+	{
+		return m_totalSubmeshCount;
+	}
 }

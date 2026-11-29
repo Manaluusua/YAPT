@@ -83,4 +83,35 @@ namespace YAPT
 	{
 		return m_info;
 	}
+
+	size_t MeshInternal::getSubmeshCount() const
+	{
+		return m_SubmeshRanges.size();
+	}
+
+	const SubmeshDefinition& MeshInternal::getSubmesh(size_t subMeshIndex) const
+	{ 
+		assert(subMeshIndex < getSubmeshCount());
+		return m_SubmeshRanges[subMeshIndex];
+	}
+
+	const AABB& MeshInternal::getBounds() const
+	{
+		return m_bounds;
+	}
+
+	MeshLayoutID MeshInternal::getMeshLayoutID() const
+	{
+		return m_meshLayoutId;
+	}
+
+	ResourceFormat MeshInternal::getIndexBufferFormat() const
+	{
+		return m_indexFormat;
+	}
+
+	MeshIndex MeshInternal::getID() const
+	{
+		return m_id;
+	}
 }

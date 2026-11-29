@@ -32,9 +32,9 @@ namespace YAPT
 		PathTraceStage::PathIntegratorType m_pathTraceType;
 
 		PathTraceStage* m_pathTraceStage;
-		TonemapStage* m_tonemapStage;
-		CopyTextureStage* m_copyStage;
-		SwapChainStage* m_swapChainStage;
+		RenderStage* m_tonemapStage;
+		RenderStage* m_copyStage;
+		RenderStage* m_swapChainStage;
 	};
 }
 #endif

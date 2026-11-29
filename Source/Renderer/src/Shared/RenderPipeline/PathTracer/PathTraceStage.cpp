@@ -171,7 +171,7 @@ namespace YAPT
 			updateInstanceOffsets();
 
 			{
-				PathIntegratorSubStage::SceneData sceneData = SceneInstanceData::gatherSceneData(getRenderer(), m_instanceOffsetPerRenderObject, m_totalInstanceCount);
+				PathIntegratorSubStage::SceneData sceneData = SceneInstanceData::gatherSceneData(getRenderer(), m_instanceOffsetPerRenderObject.data(), m_totalInstanceCount);
 				m_rtStage->sceneChanged(sceneData);
 			}
 			
@@ -224,7 +224,7 @@ namespace YAPT
 
 					//alpha tested materials need their candidate hits reported
 					forceNonOpaqueOut = false;
-					if (!materials[arrayIndex].materials.empty())
+					if (!materials[arrayIndex].empty())
 					{
 						MaterialIndex matId = materials[arrayIndex].getMaterialIDForSubmeshIndex(submeshIndex);
 						forceNonOpaqueOut = matId != InvalidMaterialId && matMngr.getMaterialInternal(matId)->getMaterialParams().alphaCutoff > 0.f;
@@ -234,7 +234,7 @@ namespace YAPT
 			m_accStructureHelper.updateTopLevelStructures(buff, assignPerInstanceParams);
 
 			Gfx::stopRecording(getRenderer()->getGfxHandle(), buff);
-			data.commandBuffersOut->push_back(buff);
+			data.commandBuffersOut->push(buff);
 
 			m_firstTimeUpdate = false;
 			m_accelerationStructureNeedsRebuild = false;
@@ -243,7 +243,8 @@ namespace YAPT
 	
 	void PathTraceStage::updateInstanceOffsets()
 	{
-		m_totalInstanceCount = SceneInstanceData::computeInstanceOffsets(getRenderer(), m_instanceOffsetPerRenderObject);
+		m_instanceOffsetPerRenderObject.resize(getRenderer()->getRenderObjectManager().getNumberOfObjects());
+		m_totalInstanceCount = SceneInstanceData::computeInstanceOffsets(getRenderer(), m_instanceOffsetPerRenderObject.data());
 	}
 
 	void PathTraceStage::prepareAccelerationStructure()

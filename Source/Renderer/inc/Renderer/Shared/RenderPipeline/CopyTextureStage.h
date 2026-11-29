@@ -2,6 +2,7 @@
 #define YAPT_SHARED_COPYTEXTURESTAGE_H
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 
@@ -49,5 +50,7 @@ namespace YAPT
 		uint32_t m_renderHeight;
 		bool m_supportReadback;
 	};
+
+	RENDERER_MODULE_INTERFACE RenderStage* createCopyTextureStage(ResourceFormat forceDestinationFormat = ResourceFormat::UNKNOWN, ResourceFormat forceSourceformat = ResourceFormat::UNKNOWN);
 }
 #endif

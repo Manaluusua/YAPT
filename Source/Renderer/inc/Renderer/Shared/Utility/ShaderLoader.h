@@ -3,6 +3,7 @@
 #include <string>
 
 #include <Gfx/GfxTypes.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/ShaderPipelineReflection.h>
 #include <unordered_map>
 namespace YAPT
@@ -21,7 +22,8 @@ namespace YAPT
 
 		struct ShaderPipelineInfo
 		{
-			std::vector<ShaderModuleInfo> shaderModules;
+			const ShaderModuleInfo* shaderModules;
+			size_t shaderModuleCount;
 			ShaderPipelineReflection* reflection;
 		};
 
@@ -29,7 +31,7 @@ namespace YAPT
 		ShaderLoader(GfxApiHandle gfx);
 		~ShaderLoader();
 
-		const ShaderPipelineInfo* getShaderPipeline(const std::string& name);
+		RENDERER_MODULE_INTERFACE const ShaderPipelineInfo* getShaderPipeline(const char* name);
 
 	private:
 
@@ -50,6 +52,7 @@ namespace YAPT
 		struct ShaderPipelineInternal
 		{
 			std::vector<ShaderStageDefinition> stages;
+			std::vector<ShaderModuleInfo> moduleStorage;
 			ShaderPipelineInfo info;
 		};
 

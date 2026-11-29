@@ -84,13 +84,13 @@ namespace YAPT
 
 		struct PrepareParams
 		{
-			JobSystem* prepareTasksPool;
+			JobScheduler* prepareTasksPool;
 
 		};
 
 		struct  UpdateParams
 		{
-			JobSystem* updateTasksPool;
+			JobScheduler* updateTasksPool;
 			size_t sampleOffset;
 			size_t spectralSampleOffset;
 			uvec4p targetOffsetScaleBias;
@@ -124,11 +124,11 @@ namespace YAPT
 		};
 
 		void updateSamples(size_t sampleOffset);
-		JobHandle setupLightDataJob(JobSystem* threadPool);
+		JobHandle setupLightDataJob(JobScheduler* threadPool);
 		void uploadLightData();
 		float estimateMeshLightPower(size_t meshLightIndex) const;
 		float estimatePunctualLightPower(const PunctualLightParameters& light) const;
-		JobHandle setupWorldBoundsJob(JobSystem* threadPool);
+		JobHandle setupWorldBoundsJob(JobScheduler* threadPool);
 
 
 		CRenderer* m_renderer;

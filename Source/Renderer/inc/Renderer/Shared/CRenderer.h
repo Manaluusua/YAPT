@@ -1,5 +1,6 @@
 #pragma once
 #include <Common/RCObjectPtr.h>
+#include <Renderer/CommonDefines.h>
 #include <Common/JobSystem.h>
 #include <Common/ArenaAllocator.h>
 #include <Renderer/Renderer.h>
@@ -94,16 +95,16 @@ namespace YAPT
 
 		virtual RendererConfiguration* getRendererConfiguration() final;
 
-		GfxApiHandle getGfxHandle() { return m_gfxHandle; };
-		CoreRenderResourcesUtility* getCoreResources() { return m_coreResourcesUtility; };
-		ShaderLoader* getShaderLoader() { return m_shaderLoader; };
+		RENDERER_MODULE_INTERFACE GfxApiHandle getGfxHandle();
+		RENDERER_MODULE_INTERFACE CoreRenderResourcesUtility* getCoreResources();
+		RENDERER_MODULE_INTERFACE ShaderLoader* getShaderLoader();
 
-		size_t getPipelineLength() const { return m_pipelineLength; };
+		RENDERER_MODULE_INTERFACE size_t getPipelineLength() const;
 
-		const RenderView& getCurrentRenderView() const { return *m_currentRenderView; }
-		MeshManager& getMeshManager() { return *m_meshMngr; }
-		MaterialManager& getMaterialManager() { return *m_materialMngr; };
-		RenderObjectManager& getRenderObjectManager() { return *m_renderObjectManager; }
+		RENDERER_MODULE_INTERFACE const RenderView& getCurrentRenderView() const;
+		RENDERER_MODULE_INTERFACE MeshManager& getMeshManager();
+		RENDERER_MODULE_INTERFACE MaterialManager& getMaterialManager();
+		RENDERER_MODULE_INTERFACE RenderObjectManager& getRenderObjectManager();
 
 		void textureToBeCreated(TextureDesc& desc);
 		void textureCreated(TextureImpl* t);
@@ -113,21 +114,21 @@ namespace YAPT
 		void bufferCreated(BufferImpl* t);
 		void bufferReleased(BufferImpl* t);
 
-		BindlessTextureManager* getTextureManager() { return m_textureManager; }
-		BindlessBufferManager* getBufferManager() { return m_bufferManager; }
-		LightManager* getLightManager() { return m_lightManager; }
-		CRendererConfiguration& getConcreteRendererConfiguration() { return m_rendererConfig; }
+		RENDERER_MODULE_INTERFACE BindlessTextureManager* getTextureManager();
+		RENDERER_MODULE_INTERFACE BindlessBufferManager* getBufferManager();
+		RENDERER_MODULE_INTERFACE LightManager* getLightManager();
+		RENDERER_MODULE_INTERFACE CRendererConfiguration& getConcreteRendererConfiguration();
 
-		uint64_t getFrameIndex() const { return m_frameIndex; }
+		RENDERER_MODULE_INTERFACE uint64_t getFrameIndex() const;
 
-		bool hasViewMoved() const { return m_hasViewMoved; }
+		RENDERER_MODULE_INTERFACE bool hasViewMoved() const;
 
 		JobSystem& getJobSystem() { return m_jobSystem; }
 		RendererFrameAllocator& getRenderFrameAllocator() { return m_perFrameAllocator; }
 
-		RendererCache& getRendererCache() { return *m_rendererCache; }
+		RENDERER_MODULE_INTERFACE RendererCache& getRendererCache();
 
-		float getFrameDeltaInSeconds() const { return m_frameDeltaInSeconds; }
+		RENDERER_MODULE_INTERFACE float getFrameDeltaInSeconds() const;
 
 	private:
 

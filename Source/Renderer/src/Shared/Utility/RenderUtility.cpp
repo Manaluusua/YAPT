@@ -1,7 +1,41 @@
 #include <Renderer/Shared/Utility/RenderUtility.h>
+#include <assert.h>
+#include <vector>
 #include <algorithm>
 namespace YAPT
 {
+	struct MeshToVertexInputLayoutMappingUtility::Impl
+	{
+		std::vector<size_t> m_vertexBufferDefinitionToBufferIndexMapping;
+		std::vector<VertexBufferDefinition> m_vertexBufferDefs;
+		std::vector<VertexInputAttribute> m_attributes;
+	};
+
+	MeshToVertexInputLayoutMappingUtility::MeshToVertexInputLayoutMappingUtility()
+		:m_impl(new Impl)
+	{
+	}
+	MeshToVertexInputLayoutMappingUtility::~MeshToVertexInputLayoutMappingUtility()
+	{
+	}
+
+	MeshToVertexInputLayoutMappingUtility::MeshToVertexInputLayoutMappingUtility(MeshToVertexInputLayoutMappingUtility&&) noexcept = default;
+	MeshToVertexInputLayoutMappingUtility& MeshToVertexInputLayoutMappingUtility::operator=(MeshToVertexInputLayoutMappingUtility&&) noexcept = default;
+
+	const VertexBufferDefinition* MeshToVertexInputLayoutMappingUtility::getVertexBufferDefinitions() const
+	{
+		return m_impl->m_vertexBufferDefs.data();
+	}
+	size_t MeshToVertexInputLayoutMappingUtility::getNumberOfVertexBufferDefinitions() const
+	{
+		return m_impl->m_vertexBufferDefs.size();
+	}
+	size_t MeshToVertexInputLayoutMappingUtility::getBufferIndexForDefinitionAtIndex(size_t index) const
+	{
+		assert(index < m_impl->m_vertexBufferDefinitionToBufferIndexMapping.size());
+		return m_impl->m_vertexBufferDefinitionToBufferIndexMapping[index];
+	}
+
 	//MeshToVertexInputLayoutMappingUtility Impl
 	bool MeshToVertexInputLayoutMappingUtility::generateMapping(const MeshLayoutInfo& info, AttributeSemantic* attributesToMap, size_t numberOfAttributes)
 	{
@@ -46,11 +80,11 @@ namespace YAPT
 		});
 		
 
-		m_attributes.resize(numberOfAttributes);
-		m_vertexBufferDefs.reserve(info.vertexBufferConfigurations.size());
+		m_impl->m_attributes.resize(numberOfAttributes);
+		m_impl->m_vertexBufferDefs.reserve(info.vertexBufferConfigurations.size());
 
 		size_t currentBufferIndex = size_t(-1);
-		//m_vertexBufferDefs[0].attributes = m_attributes.data();
+		//m_impl->m_vertexBufferDefs[0].attributes = m_impl->m_attributes.data();
 		for (size_t i = 0; i < mappings.size(); ++i)
 		{
 			const FoundMapping& mapping = mappings[i];
@@ -60,15 +94,15 @@ namespace YAPT
 				def.numberOfVertexAttributes = 0;
 				def.vertexInputRate = 0;
 				def.stride = info.vertexBufferConfigurations[mapping.bufferIndex].stride;
-				def.attributes = &m_attributes[i];
-				m_vertexBufferDefs.push_back(def);
-				m_vertexBufferDefinitionToBufferIndexMapping.push_back(mapping.bufferIndex);
+				def.attributes = &m_impl->m_attributes[i];
+				m_impl->m_vertexBufferDefs.push_back(def);
+				m_impl->m_vertexBufferDefinitionToBufferIndexMapping.push_back(mapping.bufferIndex);
 
 				currentBufferIndex = mapping.bufferIndex;
 			}
 			
-			m_vertexBufferDefs.back().numberOfVertexAttributes += 1;
-			VertexInputAttribute& attrib = m_attributes[i];
+			m_impl->m_vertexBufferDefs.back().numberOfVertexAttributes += 1;
+			VertexInputAttribute& attrib = m_impl->m_attributes[i];
 			attrib.format = info.vertexBufferConfigurations[mapping.bufferIndex].attributes[mapping.attributeIndex].format;
 			attrib.perVertexOffset = info.vertexBufferConfigurations[mapping.bufferIndex].offsetFromVertexStart[mapping.attributeIndex];
 			attrib.shaderInputSlot = info.vertexBufferConfigurations[mapping.bufferIndex].attributes[mapping.attributeIndex].semantic;

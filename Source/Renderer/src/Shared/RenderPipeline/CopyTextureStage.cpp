@@ -152,4 +152,9 @@ namespace YAPT
 			assert(false && "Stage connection id not recognized");
 		}
 	}
+
+	RenderStage* createCopyTextureStage(ResourceFormat forceDestinationFormat, ResourceFormat forceSourceformat)
+	{
+		return new CopyTextureStage(forceDestinationFormat, forceSourceformat);
+	}
 }

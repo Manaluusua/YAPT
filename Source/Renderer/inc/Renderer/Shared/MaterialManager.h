@@ -1,6 +1,7 @@
 #ifndef YAPT_SHARED_MATERIALMANAGER_H
 #define YAPT_SHARED_MATERIALMANAGER_H
 #include <vector>
+#include <Renderer/CommonDefines.h>
 
 #include <Renderer/Material.h>
 #include <Common/BubbleArray.h>
@@ -26,32 +27,20 @@ namespace YAPT
 
 		void commitChanges();
 
-		MaterialInternal* getMaterialInternal(MaterialIndex id);
+		RENDERER_MODULE_INTERFACE MaterialInternal* getMaterialInternal(MaterialIndex id);
 
-		void getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_createdEntries.data();
-			numberOfEntries = m_createdEntries.size();
-		}
-		void getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_destroyedEntries.data();
-			numberOfEntries = m_destroyedEntries.size();
-		}
-		void getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_modifiedEntries.data();
-			numberOfEntries = m_modifiedEntries.size();
-		}
+		RENDERER_MODULE_INTERFACE void getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
 
 		MaterialIterator getMaterialIterator() { return m_materials.getIterator(); }
 		ConstMaterialIterator getMaterialIterator() const { return m_materials.getConstIterator(); }
-		size_t getHighestAllocatedIndex() const { return m_materials.getHighestIndexAllocated(); }
-		size_t getActiveEntriesCount() const { return m_materials.getNumberOfActiveEntries(); }
+		RENDERER_MODULE_INTERFACE size_t getHighestAllocatedIndex() const;
+		RENDERER_MODULE_INTERFACE size_t getActiveEntriesCount() const;
 
-		bool hasChanges() const { return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0; }
+		RENDERER_MODULE_INTERFACE bool hasChanges() const;
 		//a modified material turned alpha testing on or off during the last commit
-		bool hasAlphaMaskChanges() const { return m_alphaMaskChanged; }
+		RENDERER_MODULE_INTERFACE bool hasAlphaMaskChanges() const;
 
 	private:
 		void materialChanged(MaterialProxy* obj);

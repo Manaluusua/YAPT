@@ -1,6 +1,7 @@
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <limits>
+#include <assert.h>
 namespace YAPT
 {
 	
@@ -153,14 +154,16 @@ namespace YAPT
 
 	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLoader::ShaderPipelineInfo* info)
 	{
-		shaderStages.resize(info->shaderModules.size());
-		for (size_t i = 0; i < info->shaderModules.size(); ++i)
+		size_t stageCount = info->shaderModuleCount;
+		assert(stageCount <= MAX_SHADER_STAGES);
+		stageCount = stageCount < MAX_SHADER_STAGES ? stageCount : MAX_SHADER_STAGES;
+		for (size_t i = 0; i < stageCount; ++i)
 		{
 			fillShaderModuleCreateInfo(info->shaderModules[i], shaderStages[i]);
 		}
 
-		pipelineDesc.shaderStages = shaderStages.data();
-		pipelineDesc.numberOfShaderStages = (uint32_t)shaderStages.size();
+		pipelineDesc.shaderStages = shaderStages;
+		pipelineDesc.numberOfShaderStages = (uint32_t)stageCount;
 
 		return *this;
 	}
@@ -174,28 +177,28 @@ namespace YAPT
 
 	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(float width, float height, uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
 	{
-		blendTargetDescriptions.resize(blendTargetsCount);
-		viewports.resize(viewPortCount);
-		scissors.resize(viewPortCount);
+		assert(blendTargetsCount <= MAX_BLEND_TARGETS && viewPortCount <= MAX_VIEWPORTS);
+		blendTargetsCount = blendTargetsCount < MAX_BLEND_TARGETS ? blendTargetsCount : MAX_BLEND_TARGETS;
+		viewPortCount = viewPortCount < MAX_VIEWPORTS ? viewPortCount : MAX_VIEWPORTS;
 
-		fillDefaults(viewports.data(), scissors.data(), viewPortCount, width, height);
-		fillDefaults(blendTargetDescriptions.data(), blendTargetsCount, blendEnable);
+		fillDefaults(viewports, scissors, viewPortCount, width, height);
+		fillDefaults(blendTargetDescriptions, blendTargetsCount, blendEnable);
 
 		fillDefaults(blendStateDescription);
 		fillDefaults(depthStencilState);
 		fillDefaults(rasterizerStateDescription);
 		fillDefaults(multisampleState);
 
-		blendStateDescription.blendTargetDescriptions = blendTargetDescriptions.data();
-		blendStateDescription.numberOfBlendTargets = (uint32_t)blendTargetDescriptions.size();
+		blendStateDescription.blendTargetDescriptions = blendTargetDescriptions;
+		blendStateDescription.numberOfBlendTargets = blendTargetsCount;
 
 		pipelineDesc.blendStateDescription = &blendStateDescription;
 		pipelineDesc.depthStencilState = &depthStencilState;
 		pipelineDesc.rasterizerStateDescription = &rasterizerStateDescription;
 		pipelineDesc.multisampleState = &multisampleState;
 
-		pipelineDesc.viewports = viewports.data();
-		pipelineDesc.scissors = scissors.data();
+		pipelineDesc.viewports = viewports;
+		pipelineDesc.scissors = scissors;
 		pipelineDesc.numberOfViewportsAndScissors = viewPortCount;
 
 		pipelineDesc.primitivetopology = PrimitiveTopology::TRIANGLELIST;

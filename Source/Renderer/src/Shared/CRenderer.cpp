@@ -493,5 +493,83 @@ namespace YAPT
 		initRVars(&m_rendererConfig);
 	}
 
+	GfxApiHandle CRenderer::getGfxHandle()
+	{
+		return m_gfxHandle;
+	}
 
+	CoreRenderResourcesUtility* CRenderer::getCoreResources()
+	{
+		return m_coreResourcesUtility;
+	}
+
+	ShaderLoader* CRenderer::getShaderLoader()
+	{
+		return m_shaderLoader;
+	}
+
+	size_t CRenderer::getPipelineLength() const
+	{
+		return m_pipelineLength;
+	}
+
+	const RenderView& CRenderer::getCurrentRenderView() const
+	{
+		return *m_currentRenderView;
+	}
+
+	MeshManager& CRenderer::getMeshManager()
+	{
+		return *m_meshMngr;
+	}
+
+	MaterialManager& CRenderer::getMaterialManager()
+	{
+		return *m_materialMngr;
+	}
+
+	RenderObjectManager& CRenderer::getRenderObjectManager()
+	{
+		return *m_renderObjectManager;
+	}
+
+	BindlessTextureManager* CRenderer::getTextureManager()
+	{
+		return m_textureManager;
+	}
+
+	BindlessBufferManager* CRenderer::getBufferManager()
+	{
+		return m_bufferManager;
+	}
+
+	LightManager* CRenderer::getLightManager()
+	{
+		return m_lightManager;
+	}
+
+	CRendererConfiguration& CRenderer::getConcreteRendererConfiguration()
+	{
+		return m_rendererConfig;
+	}
+
+	uint64_t CRenderer::getFrameIndex() const
+	{
+		return m_frameIndex;
+	}
+
+	bool CRenderer::hasViewMoved() const
+	{
+		return m_hasViewMoved;
+	}
+
+	RendererCache& CRenderer::getRendererCache()
+	{
+		return *m_rendererCache;
+	}
+
+	float CRenderer::getFrameDeltaInSeconds() const
+	{
+		return m_frameDeltaInSeconds;
+	}
 }

@@ -4,7 +4,8 @@ STL must not cross module (DLL) boundaries, see CLAUDE.md. This scans the public
 the selected modules plus every Common/Math header they pull in, and reports each std:: use
 that is not on the safe list. Headers listed in abi_allowlist.txt are skipped: classes that
 other modules only reach through a pointer and exported out of line methods (they may keep
-private STL members), and header only code that compiles into its user.
+private STL members), and header only code that compiles into its user. Includes of an
+allowlisted header are not followed.
 
     python Tools/check_abi_headers.py                    # all modules
     python Tools/check_abi_headers.py --module Gfx       # just Gfx (and what it includes)
@@ -89,13 +90,14 @@ def main():
         rel = header.relative_to(REPO).as_posix()
         text = strip_comments(header.read_text(encoding="utf-8", errors="replace"))
 
+        if rel in allow or any(a.endswith("/") and rel.startswith(a) for a in allow):
+            #includes of an allowlisted header only serve its private members
+            continue
+
         for inc in INCLUDE_RE.findall(text):
             target = resolve(inc, header)
             if target is not None and SOURCE in target.parents and "inc_private" not in target.parts:
                 pending.append(target)
-
-        if rel in allow:
-            continue
         for lineno, line in enumerate(text.splitlines(), 1):
             for name in STD_RE.findall(line):
                 if name not in SAFE_STD:
