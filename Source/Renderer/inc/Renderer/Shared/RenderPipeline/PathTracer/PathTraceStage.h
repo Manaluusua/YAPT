@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <Renderer/Shared/RendererVariableHandles.h>
 
 #include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
 
@@ -104,5 +105,16 @@ namespace YAPT
 
 		bool m_accelerationStructureNeedsRebuild;
 		bool m_firstTimeUpdate;
+
+		struct RendererVars
+		{
+			TextureVarHandle skybox;
+			FloatVarHandle envIntensityScale;
+			FloatVarHandle apertureRadius;
+			FloatVarHandle focusDistance;
+			OptionsVarHandle accumulationDisable;
+			IntVarHandle accumulationMaxFrames;
+		};
+		RendererVars m_rendererVars;
 	};
 }

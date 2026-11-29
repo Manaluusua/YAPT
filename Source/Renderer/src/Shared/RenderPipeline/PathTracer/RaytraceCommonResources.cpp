@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
+#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
@@ -34,6 +35,13 @@ namespace YAPT
 		m_renderer = rend;
 		m_materialMngr = matMngr;
 		m_meshMngr = meshMngr;
+
+		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
+		m_rendererVars.regularizeAfterVertices = config.getIntVariable(RVARNAME_REGULARIZE_AFTER_VERTICES);
+		m_rendererVars.apertureRadius = config.getFloatVariable(RVARNAME_CAMERA_APERTURE_RADIUS);
+		m_rendererVars.focusDistance = config.getFloatVariable(RVARNAME_CAMERA_FOCUS_DISTANCE);
+		m_rendererVars.envIntensityScale = config.getFloatVariable(RVARNAME_ENV_INTENSITY_SCALE);
+		m_rendererVars.skybox = config.getTextureVariable(RVARNAME_SKYBOX);
 
 		m_rayTraceConstants.init(resourcesPool);
 		m_randomSamples.init(resourcesPool);
@@ -76,8 +84,7 @@ namespace YAPT
 		rtConstants->maxRayDepth = 32;
 
 		{
-			CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-			int32_t regularizeAfter = config.getRendererVarValueInternal<int32_t>(RVARNAME_REGULARIZE_AFTER_VERTICES);
+			int32_t regularizeAfter = m_rendererVars.regularizeAfterVertices.get();
 			rtConstants->regularizeAfterVertices = regularizeAfter < 0 ? 0u : (uint32_t)regularizeAfter;
 		}
 
@@ -96,9 +103,8 @@ namespace YAPT
 		rtConstants->viewToUV = viewToUVTransform;
 		rtConstants->worldToView = worldToView;
 		{
-			CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-			float apertureRadius = max(0.f, config.getRendererVarValueInternal<float>(RVARNAME_CAMERA_APERTURE_RADIUS));
-			float focusDistance = max(1e-4f, config.getRendererVarValueInternal<float>(RVARNAME_CAMERA_FOCUS_DISTANCE));
+			float apertureRadius = max(0.f, m_rendererVars.apertureRadius.get());
+			float focusDistance = max(1e-4f, m_rendererVars.focusDistance.get());
 
 			//view space forward is along +z or -z depending on the projection convention, center of the near plane tells which
 			vec4 nearPlaneCenter = uvToViewTransform * vec4(0.5f, 0.5f, 0.f, 1.f);
@@ -113,7 +119,7 @@ namespace YAPT
 			rtConstants->lightCount = (uint32_t)lightManager->getLightReferenceCount() + rtConstants->punctualLightCount;
 		}
 
-		rtConstants->envIntensityScale = m_renderer->getConcreteRendererConfiguration().getRendererVarValueInternal<float>(RVARNAME_ENV_INTENSITY_SCALE);
+		rtConstants->envIntensityScale = m_rendererVars.envIntensityScale.get();
 
 		//update samples
 		if ((params.sampleOffset % NUMBER_OF_RANDOM_SAMPLES) == 0)
@@ -216,7 +222,7 @@ namespace YAPT
 
 		//update miss
 		{
-			RCPtr<Texture> skymap = m_renderer->getConcreteRendererConfiguration().getRendererVarValueInternal<Texture*>(RVARNAME_SKYBOX);
+			RCPtr<Texture> skymap = m_rendererVars.skybox.get();
 			RaytraceConstantData* rtConstants = m_rayTraceConstants.getData();
 
 			bool hasValidEnvtex = false;

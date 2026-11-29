@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Math/Math.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 #include <Gfx/GfxTypes.h>
 #include <spectralConstants.h>
 #include <lightTypes.h>
@@ -150,6 +151,16 @@ namespace YAPT
 
 		std::array<CombineBoundsJobItem, COMBINE_BOUNDS_MAX_JOBS> m_combineBoundsJobs;
 		AABB m_worldBounds;
+
+		struct RendererVars
+		{
+			IntVarHandle regularizeAfterVertices;
+			FloatVarHandle apertureRadius;
+			FloatVarHandle focusDistance;
+			FloatVarHandle envIntensityScale;
+			TextureVarHandle skybox;
+		};
+		RendererVars m_rendererVars;
 	};
 
 }

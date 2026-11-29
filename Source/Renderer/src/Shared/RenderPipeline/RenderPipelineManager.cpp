@@ -23,6 +23,7 @@ namespace YAPT
 
 	void RenderPipelineManager::initialize(const RenderPipeline::InitializeContext& cntx)
 	{
+		m_activePipelineVar = cntx.renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_ACTIVE_RENDERPIPELINE);
 		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BACKWARDS));
 		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BACKWARDS_WITH_NEE));
 		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BIDIRECTIONAL));
@@ -54,13 +55,11 @@ namespace YAPT
 	void RenderPipelineManager::checkPipelineChange()
 	{
 		//TODO: do this properly
-		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-		int32_t currentPipeline = config.getRendererVarValueInternal<int32_t>(RVARNAME_ACTIVE_RENDERPIPELINE);
+		int32_t currentPipeline = (int32_t)m_activePipelineVar.get();
 
 		if (currentPipeline == m_lastSelectedRenderPipelineIndex) return;
 
-		auto options = config.getRendererVariable(RVARNAME_ACTIVE_RENDERPIPELINE)->as<RenderVariableOptions>()->getOptions();
-		const char* pipelineToActivate = options[currentPipeline];
+		const char* pipelineToActivate = m_activePipelineVar.options[currentPipeline];
 
 		size_t pipelineIndex = -1;
 

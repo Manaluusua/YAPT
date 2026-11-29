@@ -1,5 +1,6 @@
 #include <Renderer/Shared/Utility/SpectralUtility.h>
 #include <Common/Common.h>
+#include <Common/Logger.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Gfx/GfxBasicTypesUtility.h>

@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
+#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
@@ -65,6 +66,14 @@ namespace YAPT
 
 	void PathTraceStage::initialize(const InitializeData& data)
 	{
+		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
+		m_rendererVars.skybox = config.getTextureVariable(RVARNAME_SKYBOX);
+		m_rendererVars.envIntensityScale = config.getFloatVariable(RVARNAME_ENV_INTENSITY_SCALE);
+		m_rendererVars.apertureRadius = config.getFloatVariable(RVARNAME_CAMERA_APERTURE_RADIUS);
+		m_rendererVars.focusDistance = config.getFloatVariable(RVARNAME_CAMERA_FOCUS_DISTANCE);
+		m_rendererVars.accumulationDisable = config.getOptionsVariable(RVARNAME_ACCUMULATION_DISABLE);
+		m_rendererVars.accumulationMaxFrames = config.getIntVariable(RVARNAME_ACCUMULATION_MAX_FRAMES);
+
 		m_cmdBufferPool = Gfx::createCommandBufferPool(getRenderer()->getGfxHandle(), 1, Gfx::getQueueId(getRenderer()->getGfxHandle(), QueueType::QUEUE_TYPE_GRAPHICS), nullptr);
 
 		m_rtStage->initialize(this, getRenderer(), getGraph(), m_matMngr, m_meshMngr, data);
@@ -137,7 +146,7 @@ namespace YAPT
 		m_lastMeshVersion = meshVersion;
 		m_lastMaterialVersion = materialVersion;
 		m_lastRenderObjectVersion = renderObjectVersion;
-		bool skymapChanged = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<Texture*>(RVARNAME_SKYBOX) != m_lastEnvMap;
+		bool skymapChanged = m_rendererVars.skybox.get() != m_lastEnvMap;
 		
 		return objectsChanged || skymapChanged;
 	}
@@ -157,12 +166,12 @@ namespace YAPT
 	JobHandle PathTraceStage::update(const UpdateData& cntx)
 	{
 
-		float envIntensityScale = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<float>(RVARNAME_ENV_INTENSITY_SCALE);
+		float envIntensityScale = m_rendererVars.envIntensityScale.get();
 		bool envIntensityChanged = envIntensityScale != m_lastEnvIntensityScale;
 		m_lastEnvIntensityScale = envIntensityScale;
 
-		float apertureRadius = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<float>(RVARNAME_CAMERA_APERTURE_RADIUS);
-		float focusDistance = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<float>(RVARNAME_CAMERA_FOCUS_DISTANCE);
+		float apertureRadius = m_rendererVars.apertureRadius.get();
+		float focusDistance = m_rendererVars.focusDistance.get();
 		bool lensChanged = apertureRadius != m_lastApertureRadius || focusDistance != m_lastFocusDistance;
 		m_lastApertureRadius = apertureRadius;
 		m_lastFocusDistance = focusDistance;
@@ -171,8 +180,8 @@ namespace YAPT
 		bool punctualLightsChanged = punctualLightVersion != m_lastPunctualLightVersion;
 		m_lastPunctualLightVersion = punctualLightVersion;
 
-		bool accumulationDisabled = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_DISABLE) != 0;
-		int32_t maxAccumulatedFrames = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_MAX_FRAMES);
+		bool accumulationDisabled = m_rendererVars.accumulationDisable.get() != 0;
+		int32_t maxAccumulatedFrames = m_rendererVars.accumulationMaxFrames.get();
 
 		bool cameraMoved = hasCameraMoved();
 		if (m_accelerationStructureNeedsRebuild || cameraMoved || envIntensityChanged || lensChanged || punctualLightsChanged || accumulationDisabled)
@@ -193,7 +202,7 @@ namespace YAPT
 			}
 			
 
-			m_lastEnvMap = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<Texture*>(RVARNAME_SKYBOX);
+			m_lastEnvMap = m_rendererVars.skybox.get();
 		}
 
 		CombineSamplesSubStage::UpdateParams combineUpdate;

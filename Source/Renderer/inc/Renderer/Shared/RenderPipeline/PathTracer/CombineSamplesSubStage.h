@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <Renderer/Shared/RendererVariableHandles.h>
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderNode.h>
@@ -127,5 +128,20 @@ namespace YAPT
 		FixedSizeGpuBufferHelper<PrefilterFeaturesParams> m_prefilterFeaturesConstants;
 		UpdateParams m_lastUpdateParams;
 		uvec2 m_renderResolution;
+
+		struct RendererVars
+		{
+			OptionsVarHandle denoiseMode;
+			FloatVarHandle depthSigmaScale;
+			FloatVarHandle normalSigma;
+			FloatVarHandle materialDifferenceSigma;
+			FloatVarHandle colorDifferenceSigma;
+			FloatVarHandle featureVarianceScale;
+			OptionsVarHandle featurePrefilter;
+			FloatVarHandle fireflyClampScale;
+			FloatVarHandle fireflyClampRelaxPower;
+			OptionsVarHandle killNaNSamples;
+		};
+		RendererVars m_rendererVars;
 	};
 }

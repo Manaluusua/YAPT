@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathIntegratorSubStage.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/Utility/ShaderTableHelper.h>
@@ -111,5 +112,8 @@ namespace YAPT
 
 		uint32_t m_maxVerticesPerLightPath;
 		uvec2 m_pixelsPerLightPath;
+
+		IntVarHandle m_lightPathNodesVar;
+		IntVarHandle m_cameraPathNodesVar;
 	};
 }

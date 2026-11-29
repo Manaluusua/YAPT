@@ -29,16 +29,15 @@ namespace YAPT
 
 	void TonemapStage::replicateRenderVars()
 	{
-		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
-		float toe = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_TOE);
-		float mid = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_MID);
-		float shoulder = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_SHOULDER);
+		float toe = m_rendererVars.toe.get();
+		float mid = m_rendererVars.mid.get();
+		float shoulder = m_rendererVars.shoulder.get();
 
-		int32_t enableAutoExposure = config.getRendererVarValueInternal<int32_t>(RVARNAME_TONEMAP_USE_AUTOEXPOSURE);
-		float manualExposure = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_MANUALEXPOSURE);
-		float eyeAdaptSpeed = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_EYE_ADAPT_SPEED);
-		float exposureCompensation = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION);
-		int32_t enableOperator = config.getRendererVarValueInternal<int32_t>(RVARNAME_TONEMAP_ENABLE);
+		uint32_t enableAutoExposure = m_rendererVars.useAutoExposure.get();
+		float manualExposure = m_rendererVars.manualExposure.get();
+		float eyeAdaptSpeed = m_rendererVars.eyeAdaptSpeed.get();
+		float exposureCompensation = m_rendererVars.exposureCompensation.get();
+		uint32_t enableOperator = m_rendererVars.enable.get();
 		
 		
 		float deltaTime = getRenderer()->getFrameDeltaInSeconds();
@@ -51,7 +50,17 @@ namespace YAPT
 	}
 
 	void TonemapStage::initialize(const InitializeData& data)
-	{		
+	{
+		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
+		m_rendererVars.toe = config.getFloatVariable(RVARNAME_TONEMAP_TOE);
+		m_rendererVars.mid = config.getFloatVariable(RVARNAME_TONEMAP_MID);
+		m_rendererVars.shoulder = config.getFloatVariable(RVARNAME_TONEMAP_SHOULDER);
+		m_rendererVars.useAutoExposure = config.getOptionsVariable(RVARNAME_TONEMAP_USE_AUTOEXPOSURE);
+		m_rendererVars.manualExposure = config.getFloatVariable(RVARNAME_TONEMAP_MANUALEXPOSURE);
+		m_rendererVars.eyeAdaptSpeed = config.getFloatVariable(RVARNAME_TONEMAP_EYE_ADAPT_SPEED);
+		m_rendererVars.exposureCompensation = config.getFloatVariable(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION);
+		m_rendererVars.enable = config.getOptionsVariable(RVARNAME_TONEMAP_ENABLE);
+
 		ShaderLoader* loader = getRenderer()->getShaderLoader();
 		//<pipeline layouts>
 		//clear histogram

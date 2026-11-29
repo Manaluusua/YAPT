@@ -12,7 +12,8 @@
 #include <Renderer/Shared/BindlessBufferManager.h>
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/LightProxy.h>
-#include <Renderer/Shared/RendererVarsList.h>
+#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
+#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
 #include <Renderer/Shared/ReadBackManager.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
@@ -439,7 +440,7 @@ namespace YAPT
 
 		if (m_renderPipelineMngr)
 		{
-			glm::ivec2 res = m_rendererConfig.getRendererVarValueInternal<ivec2p>(RVARNAME_RENDER_RESOLUTION);
+			glm::ivec2 res = m_renderResolutionVar.getVec<ivec2p>();
 
 			//calculate mvp for main view
 			JobHandle viewDependantJobs = m_currentRenderView->issueViewDependantRenderObjectJobs(getJobSystem(), transformsAndBoundsJobs, *m_renderObjectManager);
@@ -493,7 +494,33 @@ namespace YAPT
 
 	void CRenderer::initVariables()
 	{
-		initRVars(&m_rendererConfig);
+		CRendererConfiguration& config = m_rendererConfig;
+		const char* const offOn[] = { "OFF", "ON" };
+
+		config.registerTexture(RVARNAME_SKYBOX);
+		config.registerFloat(RVARNAME_ENV_INTENSITY_SCALE, 1.f, 0.f, 100000.f);
+		m_renderResolutionVar = config.registerInt(RVARNAME_RENDER_RESOLUTION, ivec2p(1920, 1080), ivec2p(2, 2), ivec2p(99999999, 99999999));
+		const char* const pipelines[] = { "BPT", "BPT_WITH_NEE", "BDPT", "DBG_Normals", "DBG_Tangents", "DBG_UV", "Realtime (WIP)" };
+		config.registerOptions(RVARNAME_ACTIVE_RENDERPIPELINE, 1, pipelines);
+
+		config.registerOptions(RVARNAME_ACCUMULATION_DISABLE, 0, offOn);
+		//0 = unlimited
+		config.registerInt(RVARNAME_ACCUMULATION_MAX_FRAMES, 0, 0, 99999999);
+
+		config.registerOptions(RVARNAME_TONEMAP_ENABLE, 1, offOn);
+		config.registerFloat(RVARNAME_TONEMAP_TOE, 1.f, 0.f, 100.f);
+		config.registerFloat(RVARNAME_TONEMAP_MID, 1.f, 0.f, 100.f);
+		config.registerFloat(RVARNAME_TONEMAP_SHOULDER, 1.f, 0.f, 100.f);
+		config.registerOptions(RVARNAME_TONEMAP_USE_AUTOEXPOSURE, 1, offOn);
+		config.registerFloat(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION, 0.f, -10000.f, 10000.f);
+		config.registerFloat(RVARNAME_TONEMAP_EYE_ADAPT_SPEED, 1.f, 0.f, 1000.f);
+		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
+
+		//until the pipelines live in their own modules and register on load
+		registerPathTracerVariables(config);
+		registerRealtimeVariables(config);
+
+		config.commitChanges();
 	}
 
 	GfxApiHandle CRenderer::getGfxHandle()

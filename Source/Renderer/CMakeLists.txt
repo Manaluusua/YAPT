@@ -50,7 +50,7 @@ set(HEADERS
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
-	inc/Renderer/Shared/RendererVarsList.h
+	inc/Renderer/Shared/RendererVariableHandles.h
 	inc/Renderer/Shared/RenderView.h
 	inc/Renderer/Shared/RendererCache.h
 
@@ -94,6 +94,7 @@ set(HEADERS
 	inc/Renderer/Shared/RenderPipeline/PathTracer/PathIntegratorSubStage.h
 	inc/Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h	
 	inc/Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h
+	inc/Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h
 	inc/Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h	
 	inc/Renderer/Shared/RenderPipeline/PathTracer/CombineSamplesSubStage.h
 	inc/Renderer/Shared/RenderPipeline/PathTracer/BackwardsPathIntegratorSubStage.h	
@@ -101,6 +102,7 @@ set(HEADERS
 	
 	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h
 	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h
+	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h
 	inc/Renderer/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.h
 	inc/Renderer/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.h
 )
@@ -169,6 +171,7 @@ set(SOURCE
 	
 	src/Shared/RenderPipeline/PathTracer/PathTracerPipeline.cpp
 	src/Shared/RenderPipeline/PathTracer/PathTraceStage.cpp
+	src/Shared/RenderPipeline/PathTracer/PathTracerVariables.cpp
 	src/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.cpp
 	src/Shared/RenderPipeline/PathTracer/CombineSamplesSubStage.cpp
 	src/Shared/RenderPipeline/PathTracer/BackwardsPathIntegratorSubStage.cpp
@@ -176,6 +179,7 @@ set(SOURCE
 	
 	src/Shared/RenderPipeline/Realtime/RealtimePipeline.cpp
 	src/Shared/RenderPipeline/Realtime/RealtimeSceneResources.cpp
+	src/Shared/RenderPipeline/Realtime/RealtimeVariables.cpp
 	src/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.cpp
 	src/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.cpp
 

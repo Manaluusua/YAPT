@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/CombineSamplesSubStage.h>
+#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
@@ -30,6 +31,18 @@ namespace YAPT
 	{
 		m_graph = graph;
 		m_renderer = rend;
+
+		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
+		m_rendererVars.denoiseMode = config.getOptionsVariable(RVARNAME_DENOISE_MODE);
+		m_rendererVars.depthSigmaScale = config.getFloatVariable(RVARNAME_DENOISE_DEPTH_SIGMA_SCALE);
+		m_rendererVars.normalSigma = config.getFloatVariable(RVARNAME_DENOISE_NORMAL_SIGMA);
+		m_rendererVars.materialDifferenceSigma = config.getFloatVariable(RVARNAME_DENOISE_MATERIAL_DIFFERENCE_SIGMA);
+		m_rendererVars.colorDifferenceSigma = config.getFloatVariable(RVARNAME_DENOISE_COLOR_DIFFERENCE_SIGMA);
+		m_rendererVars.featureVarianceScale = config.getFloatVariable(RVARNAME_DENOISE_FEATURE_VARIANCE_SCALE);
+		m_rendererVars.featurePrefilter = config.getOptionsVariable(RVARNAME_DENOISE_FEATURE_PREFILTER);
+		m_rendererVars.fireflyClampScale = config.getFloatVariable(RVARNAME_FIREFLY_CLAMP_SCALE);
+		m_rendererVars.fireflyClampRelaxPower = config.getFloatVariable(RVARNAME_FIREFLY_CLAMP_RELAX_POWER);
+		m_rendererVars.killNaNSamples = config.getOptionsVariable(RVARNAME_KILL_NAN_SAMPLES);
 
 		m_denoisePasses.resize(DENOISE_PASSES_COUNT);
 		for (uint32_t i = 0; i < DENOISE_PASSES_COUNT; ++i)
@@ -482,18 +495,17 @@ namespace YAPT
 		haveTexturesChanged = haveTexturesChanged || m_graph->isResourceBoundThisFrame(m_denoisePasses[0].m_denoiseNode->getRenderGraphResourceIdForSlot(5));
 		haveTexturesChanged = haveTexturesChanged || m_graph->isResourceBoundThisFrame(m_denoisePasses[0].m_denoiseNode->getRenderGraphResourceIdForSlot(6));
 
-		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-		int32_t denoiseMode = config.getRendererVarValueInternal<int32_t>(RVARNAME_DENOISE_MODE);
-		float depthSigmaScale = config.getRendererVarValueInternal<float>(RVARNAME_DENOISE_DEPTH_SIGMA_SCALE);
-		float normalSigma = config.getRendererVarValueInternal<float>(RVARNAME_DENOISE_NORMAL_SIGMA);
-		float matDiffSigma = config.getRendererVarValueInternal<float>(RVARNAME_DENOISE_MATERIAL_DIFFERENCE_SIGMA);
-		float colorDiffSigma = config.getRendererVarValueInternal<float>(RVARNAME_DENOISE_COLOR_DIFFERENCE_SIGMA);
-		float featureVarianceScale = config.getRendererVarValueInternal<float>(RVARNAME_DENOISE_FEATURE_VARIANCE_SCALE);
-		bool prefilterFeatures = config.getRendererVarValueInternal<int32_t>(RVARNAME_DENOISE_FEATURE_PREFILTER) != 0;
-		
-		float fireflyClampScale = config.getRendererVarValueInternal<float>(RVARNAME_FIREFLY_CLAMP_SCALE);
-		float fireflyClampRelaxPower = config.getRendererVarValueInternal<float>(RVARNAME_FIREFLY_CLAMP_RELAX_POWER);
-		bool killNaNSamples = config.getRendererVarValueInternal<int32_t>(RVARNAME_KILL_NAN_SAMPLES) != 0;
+		int32_t denoiseMode = (int32_t)m_rendererVars.denoiseMode.get();
+		float depthSigmaScale = m_rendererVars.depthSigmaScale.get();
+		float normalSigma = m_rendererVars.normalSigma.get();
+		float matDiffSigma = m_rendererVars.materialDifferenceSigma.get();
+		float colorDiffSigma = m_rendererVars.colorDifferenceSigma.get();
+		float featureVarianceScale = m_rendererVars.featureVarianceScale.get();
+		bool prefilterFeatures = m_rendererVars.featurePrefilter.get() != 0;
+
+		float fireflyClampScale = m_rendererVars.fireflyClampScale.get();
+		float fireflyClampRelaxPower = m_rendererVars.fireflyClampRelaxPower.get();
+		bool killNaNSamples = m_rendererVars.killNaNSamples.get() != 0;
 
 		if (haveTexturesChanged)
 		{

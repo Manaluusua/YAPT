@@ -2,6 +2,7 @@
 #define YAPT_SHARED_TONEMAPSTAGE_H
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
@@ -103,6 +104,19 @@ namespace YAPT
 
 		bool m_outputToSwapchain;
 		bool m_isFirstRun;
+
+		struct RendererVars
+		{
+			FloatVarHandle toe;
+			FloatVarHandle mid;
+			FloatVarHandle shoulder;
+			OptionsVarHandle useAutoExposure;
+			FloatVarHandle manualExposure;
+			FloatVarHandle eyeAdaptSpeed;
+			FloatVarHandle exposureCompensation;
+			OptionsVarHandle enable;
+		};
+		RendererVars m_rendererVars;
 	};
 
 	//stages are created and destroyed inside the Renderer module

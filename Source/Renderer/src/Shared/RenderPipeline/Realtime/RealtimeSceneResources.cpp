@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
+#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
@@ -30,6 +31,7 @@ namespace YAPT
 		m_renderer = rend;
 		m_matMngr = matMngr;
 		m_meshMngr = meshMngr;
+		m_debugViewVar = m_renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
 
 		m_instanceData.init(rend, matMngr, meshMngr);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
@@ -64,7 +66,7 @@ namespace YAPT
 
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
-		m_debugView = m_renderer->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_REALTIME_DEBUG_VIEW);
+		m_debugView = (int32_t)m_debugViewVar.get();
 		if (hasSceneChanged() || m_firstUpdate)
 		{
 			rebuildDraws();

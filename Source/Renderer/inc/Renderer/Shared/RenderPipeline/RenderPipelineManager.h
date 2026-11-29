@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderPipeline/RenderPipeline.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/ReadbackHandle.h>
 #include <vector>
 
@@ -54,6 +55,7 @@ namespace YAPT
 		RenderPipeline* m_mainPipeline;
 		CRenderer* m_renderer;
 		int32_t m_lastSelectedRenderPipelineIndex;
+		OptionsVarHandle m_activePipelineVar;
 	};
 
 }

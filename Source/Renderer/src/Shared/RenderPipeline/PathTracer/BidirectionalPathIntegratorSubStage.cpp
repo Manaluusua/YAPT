@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/BidirectionalPathIntegratorSubStage.h>
+#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 
 #include <Renderer/Shared/BindlessTextureManager.h>
@@ -49,6 +50,8 @@ namespace YAPT
 		m_graph = graph;
 		m_renderer = rend;
 		m_accStructProvider = accStructProvider;
+		m_lightPathNodesVar = m_renderer->getConcreteRendererConfiguration().getIntVariable(RVARNAME_DEBUG_BDPT_LIGHTPATHNODES);
+		m_cameraPathNodesVar = m_renderer->getConcreteRendererConfiguration().getIntVariable(RVARNAME_DEBUG_BDPT_CAMERAPATHNODES);
 		m_materialMngr = matMngr;
 		m_meshMngr = meshMngr;
 
@@ -535,9 +538,8 @@ namespace YAPT
 
 		m_lastUpdateParams = params;
 
-		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-		ivec2p lightPathNodesRange = config.getRendererVarValueInternal<ivec2p>(RVARNAME_DEBUG_BDPT_LIGHTPATHNODES);
-		ivec2p cameraPathNodesRange = config.getRendererVarValueInternal<ivec2p>(RVARNAME_DEBUG_BDPT_CAMERAPATHNODES);
+		ivec2p lightPathNodesRange = m_lightPathNodesVar.getVec<ivec2p>();
+		ivec2p cameraPathNodesRange = m_cameraPathNodesVar.getVec<ivec2p>();
 		m_constantsGPU.getData()->lightAndCameraPathConstraints = uvec4(lightPathNodesRange.x, lightPathNodesRange.y, cameraPathNodesRange.x, cameraPathNodesRange.y);
 		m_constantsGPU.getData()->cameraRayWorkGroupCount = DivRoundUp(glm::uvec2(m_lastUpdateParams.raysPerFrame.x, m_lastUpdateParams.raysPerFrame.y), glm::uvec2(WG_SIZE_CAM_STAGE.x, WG_SIZE_CAM_STAGE.y));
 		m_constantsGPU.getData()->cameraWorkGroupSwizzleOffset = (uint32_t)params.sampleOffset;

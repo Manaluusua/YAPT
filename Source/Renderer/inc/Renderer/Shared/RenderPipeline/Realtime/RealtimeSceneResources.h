@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Math/Math.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
@@ -70,6 +71,7 @@ namespace YAPT
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
 		uint32_t m_drawCount;
 		int32_t m_debugView;
+		OptionsVarHandle m_debugViewVar;
 		bool m_firstUpdate;
 		uint64_t m_lastMeshVersion = 0;
 		uint64_t m_lastMaterialVersion = 0;
