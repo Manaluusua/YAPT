@@ -77,6 +77,11 @@ namespace YAPT
 		}
 
 		m_changedMaterials.clear();
+		m_version.commit(hasChanges());
+		if (m_alphaMaskChanged)
+		{
+			++m_alphaMaskVersion;
+		}
 	}
 
 
@@ -146,8 +151,18 @@ namespace YAPT
 		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
 	}
 
-	bool MaterialManager::hasAlphaMaskChanges() const
+	uint64_t MaterialManager::getVersion() const
 	{
-		return m_alphaMaskChanged;
+		return m_version.current;
+	}
+
+	uint64_t MaterialManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
+	}
+
+	uint64_t MaterialManager::getAlphaMaskVersion() const
+	{
+		return m_alphaMaskVersion;
 	}
 }

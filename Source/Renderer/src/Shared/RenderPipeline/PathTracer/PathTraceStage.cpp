@@ -31,6 +31,11 @@ namespace YAPT
 		m_resolveTargetWidth(0),
 		m_resolveTargetHeight(0),
 		m_raysPerFrameDivisor(1),
+		m_lastViewVersion(0),
+		m_lastPunctualLightVersion(0),
+		m_lastMeshVersion(0),
+		m_lastMaterialVersion(0),
+		m_lastRenderObjectVersion(0),
 		m_accelerationStructureNeedsRebuild(true),
 		m_lastEnvMap(nullptr),
 		m_lastEnvIntensityScale(1.f),
@@ -118,11 +123,20 @@ namespace YAPT
 
 	bool PathTraceStage::hasCameraMoved()
 	{
-		return getRenderer()->hasViewMoved();
+		uint64_t viewVersion = getRenderer()->getViewVersion();
+		bool moved = viewVersion != m_lastViewVersion;
+		m_lastViewVersion = viewVersion;
+		return moved;
 	}
 	bool PathTraceStage::hasSceneChanged()
 	{
-		bool objectsChanged =  getRenderer()->getMaterialManager().hasChanges() || getRenderer()->getMeshManager().hasChanges() || getRenderer()->getRenderObjectManager().hasChanges();
+		uint64_t meshVersion = getRenderer()->getMeshManager().getVersion();
+		uint64_t materialVersion = getRenderer()->getMaterialManager().getVersion();
+		uint64_t renderObjectVersion = getRenderer()->getRenderObjectManager().getVersion();
+		bool objectsChanged = meshVersion != m_lastMeshVersion || materialVersion != m_lastMaterialVersion || renderObjectVersion != m_lastRenderObjectVersion;
+		m_lastMeshVersion = meshVersion;
+		m_lastMaterialVersion = materialVersion;
+		m_lastRenderObjectVersion = renderObjectVersion;
 		bool skymapChanged = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<Texture*>(RVARNAME_SKYBOX) != m_lastEnvMap;
 		
 		return objectsChanged || skymapChanged;
@@ -153,12 +167,15 @@ namespace YAPT
 		m_lastApertureRadius = apertureRadius;
 		m_lastFocusDistance = focusDistance;
 
-		bool punctualLightsChanged = getRenderer()->getLightManager()->hasPunctualLightChanges();
+		uint64_t punctualLightVersion = getRenderer()->getLightManager()->getPunctualLightVersion();
+		bool punctualLightsChanged = punctualLightVersion != m_lastPunctualLightVersion;
+		m_lastPunctualLightVersion = punctualLightVersion;
 
 		bool accumulationDisabled = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_DISABLE) != 0;
 		int32_t maxAccumulatedFrames = getRenderer()->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_ACCUMULATION_MAX_FRAMES);
 
-		if (m_accelerationStructureNeedsRebuild || hasCameraMoved() || envIntensityChanged || lensChanged || punctualLightsChanged || accumulationDisabled)
+		bool cameraMoved = hasCameraMoved();
+		if (m_accelerationStructureNeedsRebuild || cameraMoved || envIntensityChanged || lensChanged || punctualLightsChanged || accumulationDisabled)
 		{
 			clearAccumulatedFrames();
 		}

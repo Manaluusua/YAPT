@@ -96,6 +96,12 @@ namespace YAPT
 		float m_lastApertureRadius;
 		float m_lastFocusDistance;
 
+		uint64_t m_lastViewVersion;
+		uint64_t m_lastPunctualLightVersion;
+		uint64_t m_lastMeshVersion;
+		uint64_t m_lastMaterialVersion;
+		uint64_t m_lastRenderObjectVersion;
+
 		bool m_accelerationStructureNeedsRebuild;
 		bool m_firstTimeUpdate;
 	};

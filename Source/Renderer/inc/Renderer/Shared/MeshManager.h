@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/ChangeVersion.h>
 
 #include <Renderer/Mesh.h>
 #include <Common/BubbleArray.h>
@@ -43,7 +44,11 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE size_t getHighestAllocatedIndex() const;
 		RENDERER_MODULE_INTERFACE size_t getActiveEntriesCount() const;
 
-		RENDERER_MODULE_INTERFACE bool hasChanges() const;
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
 
 		RENDERER_MODULE_INTERFACE size_t getTotalSubmeshCount() const;
 
@@ -69,5 +74,6 @@ namespace YAPT
 
 		XXH64_state_t* m_hashState;
 		size_t m_totalSubmeshCount;
+		ChangeVersion m_version;
 	};
 }

@@ -112,6 +112,9 @@ namespace YAPT
 	AccelerationStructureHelper::AccelerationStructureHelper()
 		:m_impl(new Impl),
 		m_renderer(nullptr),
+		m_lastMeshVersion(0),
+		m_lastRenderObjectVersion(0),
+		m_lastAlphaMaskVersion(0),
 		m_isFirstUpdate(true),
 		m_tlasHandle(YAPT_NULL_HANDLE)
 	{
@@ -178,9 +181,19 @@ namespace YAPT
 
 
 
-		if (m_isFirstUpdate)
+		//the delta lists only cover the last commit, rebuild everything if commits were missed since the last update
+		uint64_t meshVersion = mngr.getVersion();
+		bool upToDate = !m_isFirstUpdate && meshVersion == m_lastMeshVersion;
+		bool fullRebuild = m_isFirstUpdate || (!upToDate && mngr.getDeltaBaseVersion() != m_lastMeshVersion);
+		m_lastMeshVersion = meshVersion;
+
+		if (fullRebuild)
 		{
-			m_impl->m_blasArrayPerMesh.resize(m_renderer->getMeshManager().getHighestAllocatedIndex() + 1);
+			for (Impl::MeshBLASArray& arr : m_impl->m_blasArrayPerMesh)
+			{
+				arr.pushToArrayAndClear(blasHandlesToRelease);
+			}
+
 			MeshManager::MeshIterator iter = mngr.getMeshIterator();
 			const MeshInternal* mesh = iter.getCurrent();
 			
@@ -197,7 +210,7 @@ namespace YAPT
 				mesh = iter.getNextValidEntry();
 			}
 		}
-		else
+		else if (!upToDate)
 		{
 			//create new entries
 			const MeshIndex* meshIndices;
@@ -293,31 +306,9 @@ namespace YAPT
 	bool AccelerationStructureHelper::doesTopLevelAccelerationStructureNeedRebuild()
 	{
 		if (m_tlasHandle == YAPT_NULL_HANDLE) return true;
-		RenderObjectManager& mngr = m_renderer->getRenderObjectManager();
-		bool renderObjectsHaveChanges = false;
-
-		const RenderObjectId* id;
-		size_t numEntries;
-		mngr.getCreatedEntries(id, numEntries);
-		if (numEntries > 0)
-		{
-			renderObjectsHaveChanges = true;
-		}
-
-		mngr.getDestroyedEntries(id, numEntries);
-		if (numEntries > 0)
-		{
-			renderObjectsHaveChanges = true;
-		}
-
-		mngr.getModifiedEntries(id, numEntries);
-		if (numEntries > 0)
-		{
-			renderObjectsHaveChanges = true;
-		}
-
+		bool renderObjectsHaveChanges = m_renderer->getRenderObjectManager().getVersion() != m_lastRenderObjectVersion;
 		//alpha tested materials make their instances non opaque
-		bool alphaMaskChanges = m_renderer->getMaterialManager().hasAlphaMaskChanges();
+		bool alphaMaskChanges = m_renderer->getMaterialManager().getAlphaMaskVersion() != m_lastAlphaMaskVersion;
 
 		return m_blasHadChanges || renderObjectsHaveChanges || alphaMaskChanges;
 	}
@@ -327,6 +318,8 @@ namespace YAPT
 		if (doesTopLevelAccelerationStructureNeedRebuild())
 		{
 			RenderObjectManager& mngr = m_renderer->getRenderObjectManager();
+			m_lastRenderObjectVersion = mngr.getVersion();
+			m_lastAlphaMaskVersion = m_renderer->getMaterialManager().getAlphaMaskVersion();
 
 			std::vector<AccelerationStructureInstanceDefinition>& instanceDefs = m_impl->m_temporaryContainers.instanceDefs;
 			size_t numberOfRenderObjects = mngr.getNumberOfObjects();

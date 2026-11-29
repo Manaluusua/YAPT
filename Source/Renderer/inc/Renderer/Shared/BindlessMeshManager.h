@@ -50,5 +50,6 @@ namespace YAPT
 		DynamicSizeGpuBufferHelper<MeshEntryGPU> m_gpuBuffer;
 		DynamicSizeGpuBufferHelper<MeshletDefinition> m_meshletBuffer;
 		std::vector<size_t> m_meshIDToBufferIndex;
+		uint64_t m_syncedVersion = 0;
 	};
 }

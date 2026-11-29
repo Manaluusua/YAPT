@@ -81,6 +81,7 @@ namespace YAPT
 		}
 
 		m_changedMeshes.clear();
+		m_version.commit(hasChanges());
 	}
 
 	void MeshManager::meshChanged(MeshProxy* obj)
@@ -204,6 +205,16 @@ namespace YAPT
 	bool MeshManager::hasChanges() const
 	{
 		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	uint64_t MeshManager::getVersion() const
+	{
+		return m_version.current;
+	}
+
+	uint64_t MeshManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
 	}
 
 	size_t MeshManager::getTotalSubmeshCount() const

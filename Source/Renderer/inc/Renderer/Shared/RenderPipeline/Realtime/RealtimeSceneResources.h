@@ -53,7 +53,7 @@ namespace YAPT
 
 	private:
 
-		bool hasSceneChanged() const;
+		bool hasSceneChanged();
 		void rebuildDraws();
 
 		CRenderer* m_renderer;
@@ -71,5 +71,8 @@ namespace YAPT
 		uint32_t m_drawCount;
 		int32_t m_debugView;
 		bool m_firstUpdate;
+		uint64_t m_lastMeshVersion = 0;
+		uint64_t m_lastMaterialVersion = 0;
+		uint64_t m_lastRenderObjectVersion = 0;
 	};
 }

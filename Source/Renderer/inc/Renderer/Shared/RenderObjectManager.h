@@ -1,5 +1,6 @@
 #pragma once
 #include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/ChangeVersion.h>
 #include <Common/TightlyPackedArray.h>
 #include <Math/Math.h>
 #include <Math/AABB.h>
@@ -100,7 +101,11 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE RenderData* getAllRenderData(size_t renderDataIndex);
 		RENDERER_MODULE_INTERFACE RenderObjectId getHighestId();
 
-		RENDERER_MODULE_INTERFACE bool hasChanges() const;
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
 
 		RENDERER_MODULE_INTERFACE size_t acquireRenderDataIndex();
 		RENDERER_MODULE_INTERFACE void freeRenderDataIndex(size_t index);
@@ -156,6 +161,7 @@ namespace YAPT
 		std::vector<RenderObjectId> m_createdEntries;
 		std::vector<RenderObjectId> m_modifiedEntries;
 		std::vector<RenderObjectId> m_destroyedEntries;
+		ChangeVersion m_version;
 
 		RenderObjectContainer m_renderObjects;
 		

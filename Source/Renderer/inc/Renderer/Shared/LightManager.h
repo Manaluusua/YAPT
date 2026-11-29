@@ -61,7 +61,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE const PunctualLightParameters* getAllPunctualLights() const;
 		RENDERER_MODULE_INTERFACE size_t getPunctualLightCount() const;
 
-		RENDERER_MODULE_INTERFACE bool hasPunctualLightChanges() const;
+		//bumped on every commit that created, changed or destroyed punctual lights
+		RENDERER_MODULE_INTERFACE uint64_t getPunctualLightVersion() const;
 
 	private:
 
@@ -94,6 +95,7 @@ namespace YAPT
 		std::vector<PunctualLightParameters> m_punctualLightsPacked;
 		GrowingMultiProducerPendingList<LightProxy*> m_changedLights;
 		bool m_punctualLightsChanged;
+		uint64_t m_punctualLightVersion = 0;
 	};
 }
 

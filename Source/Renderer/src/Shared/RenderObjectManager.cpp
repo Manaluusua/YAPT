@@ -190,6 +190,7 @@ namespace YAPT
 		}
 
 		m_changedRenderObjects.swap(waitingForMesh);
+		m_version.commit(hasChanges());
 	}
 
 	void RenderObjectManager::renderObjectChanged(RenderObjectProxy* obj)
@@ -493,5 +494,15 @@ namespace YAPT
 	bool RenderObjectManager::hasChanges() const
 	{
 		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	uint64_t RenderObjectManager::getVersion() const
+	{
+		return m_version.current;
+	}
+
+	uint64_t RenderObjectManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
 	}
 }

@@ -84,6 +84,7 @@ namespace YAPT
 
 		if (m_punctualLightsChanged)
 		{
+			++m_punctualLightVersion;
 			m_punctualLightsPacked.resize(m_punctualLights.size());
 			for (size_t i = 0; i < m_punctualLights.size(); ++i)
 			{
@@ -227,8 +228,8 @@ namespace YAPT
 		return m_punctualLightsPacked.size();
 	}
 
-	bool LightManager::hasPunctualLightChanges() const
+	uint64_t LightManager::getPunctualLightVersion() const
 	{
-		return m_punctualLightsChanged;
+		return m_punctualLightVersion;
 	}
 }

@@ -2,6 +2,7 @@
 #define YAPT_SHARED_MATERIALMANAGER_H
 #include <vector>
 #include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/ChangeVersion.h>
 
 #include <Renderer/Material.h>
 #include <Common/BubbleArray.h>
@@ -38,9 +39,13 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE size_t getHighestAllocatedIndex() const;
 		RENDERER_MODULE_INTERFACE size_t getActiveEntriesCount() const;
 
-		RENDERER_MODULE_INTERFACE bool hasChanges() const;
-		//a modified material turned alpha testing on or off during the last commit
-		RENDERER_MODULE_INTERFACE bool hasAlphaMaskChanges() const;
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
+		//bumped when a modified material turns alpha testing on or off
+		RENDERER_MODULE_INTERFACE uint64_t getAlphaMaskVersion() const;
 
 	private:
 		void materialChanged(MaterialProxy* obj);
@@ -53,6 +58,8 @@ namespace YAPT
 		std::vector<MaterialIndex> m_modifiedEntries;
 		std::vector<MaterialIndex> m_destroyedEntries;
 		bool m_alphaMaskChanged = false;
+		ChangeVersion m_version;
+		uint64_t m_alphaMaskVersion = 0;
 
 		BubbleArray<MaterialInternal> m_materials;
 

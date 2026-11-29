@@ -51,6 +51,10 @@ namespace YAPT
 		CRenderer* m_renderer;
 		TopLevelAccelerationStructureHandle m_tlasHandle;
 
+		uint64_t m_lastMeshVersion;
+		uint64_t m_lastRenderObjectVersion;
+		uint64_t m_lastAlphaMaskVersion;
+
 		bool m_blasHadChanges;
 		bool m_isFirstUpdate;
 

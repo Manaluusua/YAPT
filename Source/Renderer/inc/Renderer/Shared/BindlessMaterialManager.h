@@ -57,5 +57,6 @@ namespace YAPT
 		CRenderer* m_renderer;
 		DynamicSizeGpuBufferHelper<MaterialEntryGPU> m_gpuBuffer;
 		std::vector<size_t> m_materialIDToBufferIndex;
+		uint64_t m_syncedVersion = 0;
 	};
 }

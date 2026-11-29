@@ -50,15 +50,22 @@ namespace YAPT
 		m_drawCount = 0;
 	}
 
-	bool RealtimeSceneResources::hasSceneChanged() const
+	bool RealtimeSceneResources::hasSceneChanged()
 	{
-		return m_renderer->getMaterialManager().hasChanges() || m_renderer->getMeshManager().hasChanges() || m_renderer->getRenderObjectManager().hasChanges();
+		uint64_t meshVersion = m_renderer->getMeshManager().getVersion();
+		uint64_t materialVersion = m_renderer->getMaterialManager().getVersion();
+		uint64_t renderObjectVersion = m_renderer->getRenderObjectManager().getVersion();
+		bool changed = meshVersion != m_lastMeshVersion || materialVersion != m_lastMaterialVersion || renderObjectVersion != m_lastRenderObjectVersion;
+		m_lastMeshVersion = meshVersion;
+		m_lastMaterialVersion = materialVersion;
+		m_lastRenderObjectVersion = renderObjectVersion;
+		return changed;
 	}
 
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
 		m_debugView = m_renderer->getConcreteRendererConfiguration().getRendererVarValueInternal<int32_t>(RVARNAME_REALTIME_DEBUG_VIEW);
-		if (m_firstUpdate || hasSceneChanged())
+		if (hasSceneChanged() || m_firstUpdate)
 		{
 			rebuildDraws();
 			m_firstUpdate = false;

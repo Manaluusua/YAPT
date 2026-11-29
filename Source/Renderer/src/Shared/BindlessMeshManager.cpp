@@ -40,7 +40,7 @@ namespace YAPT
 	void BindlessMeshManager::update()
 	{
 		MeshManager& meshManager = m_renderer->getMeshManager();
-		if (meshManager.hasChanges())
+		if (meshManager.getVersion() != m_syncedVersion)
 		{
 			
 			syncMeshStateToGPU();
@@ -50,6 +50,7 @@ namespace YAPT
 	void BindlessMeshManager::syncMeshStateToGPU()
 	{
 		MeshManager& meshManager = m_renderer->getMeshManager();
+		m_syncedVersion = meshManager.getVersion();
 		//for now just rewrite everything on any change. TODO: do subupdates if this grows too big
 		size_t sizeNeeded = meshManager.getTotalSubmeshCount();
 		if (m_gpuBuffer.getAllocatedEntryCount() < sizeNeeded)

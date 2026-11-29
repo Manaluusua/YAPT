@@ -121,7 +121,8 @@ namespace YAPT
 
 		RENDERER_MODULE_INTERFACE uint64_t getFrameIndex() const;
 
-		RENDERER_MODULE_INTERFACE bool hasViewMoved() const;
+		//bumped on every frame whose view or projection differs from the previous frame's
+		RENDERER_MODULE_INTERFACE uint64_t getViewVersion() const;
 
 		JobSystem& getJobSystem() { return m_jobSystem; }
 		RendererFrameAllocator& getRenderFrameAllocator() { return m_perFrameAllocator; }
@@ -177,6 +178,6 @@ namespace YAPT
 
 		bool m_renderWorkPending;
 		bool m_shutDownRequested;
-		bool m_hasViewMoved;
+		uint64_t m_viewVersion = 0;
 	};
 }

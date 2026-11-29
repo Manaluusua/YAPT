@@ -34,7 +34,7 @@ namespace YAPT
 	void BindlessMaterialManager::update()
 	{
 		MaterialManager& matMngr = m_renderer->getMaterialManager();
-		if (matMngr.hasChanges())
+		if (matMngr.getVersion() != m_syncedVersion)
 		{
 			syncMaterialStateToGPU();
 		}
@@ -43,6 +43,7 @@ namespace YAPT
 	void BindlessMaterialManager::syncMaterialStateToGPU()
 	{
 		MaterialManager& matMngr = m_renderer->getMaterialManager();
+		m_syncedVersion = matMngr.getVersion();
 
 		//for now just rewrite everything on any change. TODO: do subupdates if this grows too big
 		size_t sizeNeeded = matMngr.getActiveEntriesCount();

@@ -82,7 +82,10 @@ namespace YAPT
 		waitForRenderThreadIdle();
 
 		{
-			m_hasViewMoved = m_currentRenderView->getView() != renderParams.view || m_currentRenderView->getProjection() != renderParams.projection;
+			if (m_currentRenderView->getView() != renderParams.view || m_currentRenderView->getProjection() != renderParams.projection)
+			{
+				++m_viewVersion;
+			}
 
 
 			m_currentRenderView->setView(renderParams.view);
@@ -558,9 +561,9 @@ namespace YAPT
 		return m_frameIndex;
 	}
 
-	bool CRenderer::hasViewMoved() const
+	uint64_t CRenderer::getViewVersion() const
 	{
-		return m_hasViewMoved;
+		return m_viewVersion;
 	}
 
 	RendererCache& CRenderer::getRendererCache()

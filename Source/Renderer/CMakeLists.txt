@@ -29,6 +29,7 @@ set(HEADERS
 	inc/Renderer/Shared/RenderObjectProxy.h
 	
 	inc/Renderer/Shared/MeshManager.h
+	inc/Renderer/Shared/ChangeVersion.h
 	inc/Renderer/Shared/MeshProxy.h
 	inc/Renderer/Shared/MeshInternal.h
 	
