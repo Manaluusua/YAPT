@@ -36,7 +36,7 @@ namespace YAPT
 
 		RendererInitializeConfig config;
 		config.cache = cache->getRendererCache();
-		config.renderSurfaceHandle = (HWND)windowHandle;
+		config.renderSurfaceHandle = (YaptRenderSurfaceHandle)windowHandle;
 		config.enableGPUDebugCapture = enableGPUTrace;
 
 		m_renderer->initialize(config);
@@ -73,7 +73,7 @@ namespace YAPT
 		WindowSurfaceDefinition def;
 		def.width = width;
 		def.height = height;
-		def.windowHandle = (HWND)windowHandle;
+		def.windowHandle = (YaptRenderSurfaceHandle)windowHandle;
 		m_renderer->setRenderOutputToSurface(def);
 	}
 	void PyRenderer::resetRenderOutput()

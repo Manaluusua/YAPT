@@ -87,7 +87,7 @@ namespace YAPT
 		rtConstants->targetOffsetScaleBias = params.targetOffsetScaleBias;
 		rtConstants->flags = flags;
 
-		mat4 viewToUVTransform = fromPlatformNDCToTextureSpace() * m_renderer->getCurrentRenderView().getProjectionPlatform();
+		mat4 viewToUVTransform = fromPlatformNDCToTextureSpace(m_renderer->getGfxHandle()) * m_renderer->getCurrentRenderView().getProjectionPlatform();
 		mat4 uvToViewTransform = glm::inverse(viewToUVTransform);
 		
 

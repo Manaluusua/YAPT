@@ -62,8 +62,8 @@ namespace YAPT
 	{
 		m_viewProjEngine = m_projectionEngine * m_viewEngine;
 
-		m_projectionPlatform = fromCommonNDCtoPlatformSpecificNDC() * m_projectionEngine;
-		m_viewProjPlatform = fromCommonNDCtoPlatformSpecificNDC() * m_viewProjEngine;
+		m_projectionPlatform = fromCommonNDCtoPlatformSpecificNDC(m_gfx) * m_projectionEngine;
+		m_viewProjPlatform = fromCommonNDCtoPlatformSpecificNDC(m_gfx) * m_viewProjEngine;
 
 	}
 

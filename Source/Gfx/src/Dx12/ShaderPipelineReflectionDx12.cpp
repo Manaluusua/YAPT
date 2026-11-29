@@ -22,7 +22,7 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleDx12* mod = shaderModules[moduleIndex];
+			ShaderModuleDx12* mod = native(shaderModules[moduleIndex]);
 			if (mod->reflection.sortedBindings.size() > 0)
 			{
 				highestDescSetIndex = max(mod->reflection.sortedBindings.back().spaceIndex, (uint32_t)highestDescSetIndex);
@@ -37,7 +37,7 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleDx12* mod = shaderModules[moduleIndex];
+			ShaderModuleDx12* mod = native(shaderModules[moduleIndex]);
 			for(size_t bindingInd = 0; bindingInd < mod->reflection.sortedBindings.size(); ++bindingInd)
 			{
 				const ShaderReflectionDataBindingDx12& bindingDx12 = mod->reflection.sortedBindings[bindingInd];

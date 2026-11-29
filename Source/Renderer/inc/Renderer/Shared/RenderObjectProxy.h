@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Renderer/RenderObject.h>
 #include <Renderer/Shared/RenderObjectManager.h>

@@ -1,5 +1,6 @@
 #ifndef YAPT_SHARED_MATERIALMANAGER_H
 #define YAPT_SHARED_MATERIALMANAGER_H
+#include <vector>
 
 #include <Renderer/Material.h>
 #include <Common/BubbleArray.h>

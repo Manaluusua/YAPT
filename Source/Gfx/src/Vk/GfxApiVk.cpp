@@ -1,4 +1,5 @@
 #include <Gfx/GfxApi.h>
+#include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/RendererVk.h>
 #include <Gfx/VK/ResourceManagerVk.h>
 #include <Gfx/Vk/YaptToVkConversions.h>
@@ -30,159 +31,164 @@ namespace YAPT
 				delete renderer;
 				renderer = YAPT_NULL_HANDLE;
 			}
-			return renderer;
+			return toHandle<GfxApiHandle>(renderer);
 		}
 		void destroyGfxApiHandle(GfxApiHandle h)
 		{
-			delete h;
+			delete native(h);
 		}
 
 		SwapChainHandle createSwapChain(GfxApiHandle h, const WindowSurfaceDefinition& windowSurface)
 		{
-			return h->createSwapChain(windowSurface);
+			return toHandle<SwapChainHandle>(native(h)->createSwapChain(windowSurface));
 		}
 
 		ResourceFormat getSwapChainImageFormat(SwapChainHandle swapChain)
 		{
-			return swapChain->getSelectedFormat();
+			return native(swapChain)->getSelectedFormat();
 		}
 
 		void destroySwapChain(GfxApiHandle h, SwapChainHandle sw)
 		{
-			h->destroySwapChain(sw);
+			native(h)->destroySwapChain(native(sw));
 		}
 
 		void present(GfxApiHandle h, SwapChainHandle swapChain)
 		{
-			h->present(swapChain);
+			native(h)->present(native(swapChain));
 		}
 
 		TextureHandle getTextureHandleToNextBackbuffer(SwapChainHandle swapChain)
 		{
-			swapChain->acquireNextFrame();
-			return swapChain->getTextureHandleCurrentFrame();
+			native(swapChain)->acquireNextFrame();
+			return toHandle<TextureHandle>(native(swapChain)->getTextureHandleCurrentFrame());
 		}
 
 		void prepare(GfxApiHandle h)
 		{
-			h->prepare();
+			native(h)->prepare();
 		}
 
 		void renderBegin(GfxApiHandle h)
 		{
-			h->renderBegin();
+			native(h)->renderBegin();
 		}
 
 
 		void executeBegin(GfxApiHandle h)
 		{
-			h->executeBegin();
+			native(h)->executeBegin();
 		}
 
 		void executeEnd(GfxApiHandle h)
 		{
-			h->executeEnd();
+			native(h)->executeEnd();
 		}
 
 		void waitForDeviceIdle(GfxApiHandle h)
 		{
-			h->waitForAllFramesDone();
+			native(h)->waitForAllFramesDone();
+		}
+
+		GfxApiConventions getApiConventions(GfxApiHandle h)
+		{
+			return GfxApiConventions{ true };
 		}
 
 		//Resources
 
 		TextureHandle createTexture(GfxApiHandle h, const TextureDesc& desc, const ResourceStateDescription& initialState, const char* name)
 		{
-			return h->getResourceManager()->createTexture(desc, initialState, h->getGraphicsQueue().queueFamilyIndex, name);
+			return toHandle<TextureHandle>(native(h)->getResourceManager()->createTexture(desc, initialState, native(h)->getGraphicsQueue().queueFamilyIndex, name));
 		}
 		BufferHandle createBuffer(GfxApiHandle h, const BufferDesc& desc, const ResourceStateDescription& initialState, const char* name)
 		{
-			return h->getResourceManager()->createBuffer(desc, initialState, h->getGraphicsQueue().queueFamilyIndex, name);
+			return toHandle<BufferHandle>(native(h)->getResourceManager()->createBuffer(desc, initialState, native(h)->getGraphicsQueue().queueFamilyIndex, name));
 		}
 
 		const TextureDesc& getDesc(GfxApiHandle h, TextureHandle handle)
 		{
-			return handle->texDesc;
+			return native(handle)->texDesc;
 		}
 		const BufferDesc& getDesc(GfxApiHandle h, BufferHandle handle)
 		{
-			return handle->buffDesc;
+			return native(handle)->buffDesc;
 		}
 
 		void destroyTexture(GfxApiHandle h, TextureHandle handle)
 		{
-			h->getResourceManager()->destroyTexture(handle);
+			native(h)->getResourceManager()->destroyTexture(native(handle));
 		}
 		void destroyBuffer(GfxApiHandle h, BufferHandle handle)
 		{
-			h->getResourceManager()->destroyBuffer(handle);
+			native(h)->getResourceManager()->destroyBuffer(native(handle));
 		}
 
 		void uploadBuffer(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes, const void* data, GpuUploadStage heapType)
 		{
-			h->getResourceManager()->upload(handle, offsetInBytes, sizeInBytes, data, heapType);
+			native(h)->getResourceManager()->upload(native(handle), offsetInBytes, sizeInBytes, data, heapType);
 			
 		}
 
 		void* map(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes)
 		{
-			return h->getResourceManager()->map(handle, offsetInBytes, sizeInBytes);
+			return native(h)->getResourceManager()->map(native(handle), offsetInBytes, sizeInBytes);
 		}
 		void unmap(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes)
 		{
-			h->getResourceManager()->unmap(handle, offsetInBytes, sizeInBytes);
+			native(h)->getResourceManager()->unmap(native(handle), offsetInBytes, sizeInBytes);
 		}
 		void* map(GfxApiHandle h, TextureHandle handle, uint32_t arraySliceOffset, uint32_t mipOffset)
 		{
-			return h->getResourceManager()->map(handle, arraySliceOffset, mipOffset);
+			return native(h)->getResourceManager()->map(native(handle), arraySliceOffset, mipOffset);
 		}
 		void unmap(GfxApiHandle h, TextureHandle handle, uint32_t arraySliceOffset, uint32_t mipOffset)
 		{
-			h->getResourceManager()->unmap(handle, arraySliceOffset, mipOffset);
+			native(h)->getResourceManager()->unmap(native(handle), arraySliceOffset, mipOffset);
 		}
 		TextureSubresourceLayout getMappedSubresourceLayout(GfxApiHandle h, TextureHandle handle, uint32_t arraySliceOffset, uint32_t mipOffset)
 		{
-			return h->getResourceManager()->getMappedSubresourceLayout(handle, arraySliceOffset, mipOffset);
+			return native(h)->getResourceManager()->getMappedSubresourceLayout(native(handle), arraySliceOffset, mipOffset);
 		}
 
 		void* mapFromUploadStage(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes, GpuUploadStage heapType)
 		{
-			return h->getResourceManager()->mapUpload(handle, offsetInBytes, sizeInBytes, heapType);
+			return native(h)->getResourceManager()->mapUpload(native(handle), offsetInBytes, sizeInBytes, heapType);
 		}
 
 		void unmapFromUploadStage(GfxApiHandle h, BufferHandle handle)
 		{
-			h->getResourceManager()->unmapUpload(handle);
+			native(h)->getResourceManager()->unmapUpload(native(handle));
 		}
 
 		void uploadTexture(GfxApiHandle h, TextureHandle image, uint32_t arraySliceOffset, uint32_t arraySliceCount, uint32_t mipOffset, uint32_t mipCount, const TextureDataDefinition* textureDataDefinitions, GpuUploadStage heapType, const ResourceStateDescription& afterUploadUsage)
 		{
-			h->getResourceManager()->upload(image, arraySliceOffset, arraySliceCount, mipOffset, mipCount, textureDataDefinitions, heapType, afterUploadUsage);
+			native(h)->getResourceManager()->upload(native(image), arraySliceOffset, arraySliceCount, mipOffset, mipCount, textureDataDefinitions, heapType, afterUploadUsage);
 		}
 
 		FenceHandle acquireFence(GfxApiHandle h, FenceType type)
 		{
-			return h->getResourceManager()->acquireFence(type);
+			return native(h)->getResourceManager()->acquireFence(type);
 		}
 
 		FenceState getFenceState(GfxApiHandle h, FenceHandle handle)
 		{
-			return h->getResourceManager()->getFenceState(handle);
+			return native(h)->getResourceManager()->getFenceState(handle);
 		}
 		void freeFence(GfxApiHandle h, FenceHandle handle)
 		{
-			h->getResourceManager()->freeFence(handle);
+			native(h)->getResourceManager()->freeFence(handle);
 		}
 
 		void readback(GfxApiHandle h, ReadbackDefinitions& def, GpuDownloadStage stage, FenceHandle fenceToSignal)
 		{
-			h->getResourceManager()->readback(def, stage, fenceToSignal);
+			native(h)->getResourceManager()->readback(def, stage, fenceToSignal);
 		}
 
 		size_t getBufferMinimumAlignment(GfxApiHandle h, ResourceUsage resourceUsage)
 		{
 			
-			const VkPhysicalDeviceProperties2& props = h->getPhysicalDeviceInfo().deviceProperties2;
+			const VkPhysicalDeviceProperties2& props = native(h)->getPhysicalDeviceInfo().deviceProperties2;
 			const VkDeviceSize minStorageAlignment = props.properties.limits.minStorageBufferOffsetAlignment;
 			const VkDeviceSize minUniformAlignment = props.properties.limits.minUniformBufferOffsetAlignment;
 
@@ -210,22 +216,22 @@ namespace YAPT
 
 			if (d.dimensions == ResourceDimension::UNDEFINED)
 			{
-				d.dimensions = texHandle->texDesc.dimension;
+				d.dimensions = native(texHandle)->texDesc.dimension;
 			}
 
 			if (d.arraySliceCount == YAPT_TEXTURE_VIEW_DESC_ALL_SLICES)
 			{
-				d.arraySliceCount = texHandle->createInfo.arrayLayers;
+				d.arraySliceCount = native(texHandle)->createInfo.arrayLayers;
 			}
 			if (d.mipCount == YAPT_TEXTURE_VIEW_DESC_ALL_MIPS)
 			{
-				d.mipCount = texHandle->createInfo.mipLevels;
+				d.mipCount = native(texHandle)->createInfo.mipLevels;
 			}
 
 			assert(desc.format != ResourceFormat::UNKNOWN);
 
 
-			return texHandle->views.get(d);
+			return toHandle<TextureViewHandle>(native(texHandle)->views.get(d));
 		}
 
 		BufferViewHandle getBufferView(GfxApiHandle h, BufferHandle bufHandle, const BufferViewDesc& desc)
@@ -233,52 +239,52 @@ namespace YAPT
 			BufferViewDesc d = desc;
 			if (d.sizeInBytes == YAPT_BUFFER_WHOLE_RESOURCE)
 			{
-				d.sizeInBytes = bufHandle->createInfo.size;
+				d.sizeInBytes = native(bufHandle)->createInfo.size;
 			}
 
 			if (d.structureStrideInBytes == YAPT_BUFFER_WHOLE_RESOURCE)
 			{
-				d.structureStrideInBytes = bufHandle->createInfo.size;
+				d.structureStrideInBytes = native(bufHandle)->createInfo.size;
 			}
 
-			return bufHandle->views.get(d);
+			return toHandle<BufferViewHandle>(native(bufHandle)->views.get(d));
 		}
 
 		 
 		void allocateBottomLevelAccelerationStructures(GfxApiHandle h, const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureHandle* blasArrayOut)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->allocateBottomLevelAccelerationStructures(definitions, blasArrayOut, numberOfDefinitions);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->allocateBottomLevelAccelerationStructures(definitions, nativeArray(blasArrayOut), numberOfDefinitions);
 		}
 		void buildBottomLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff,  BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfStructures)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->buildBottomLevelAccelerationStructures(buff, blasArray, numberOfStructures);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildBottomLevelAccelerationStructures(native(buff), nativeArray(blasArray), numberOfStructures);
 		}
 		void destroyBottomLevelAccelerationStructures(GfxApiHandle h, BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->destroyBottomLevelAccelerationStructures(structures, numberOfStructures);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->destroyBottomLevelAccelerationStructures(nativeArray(structures), numberOfStructures);
 		}
 
 		void allocateTopLevelAccelerationStructures(GfxApiHandle h, const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureHandle* tlasArray)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->allocateTopLevelAccelerationStructures(definitions, tlasArray, numberOfDefinitions);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->allocateTopLevelAccelerationStructures(definitions, nativeArray(tlasArray), numberOfDefinitions);
 		}
 		void buildTopLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle* tlasArray, size_t numberOfStructures)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->buildTopLevelAccelerationStructures(buff, tlasArray, numberOfStructures);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildTopLevelAccelerationStructures(native(buff), nativeArray(tlasArray), numberOfStructures);
 		}
 		void destroyTopLevelAccelerationStructures(GfxApiHandle h, TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{
-			h->getResourceManager()->getAccelerationStructureBuilder()->destroyTopLevelAccelerationStructures(structures, numberOfStructures);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->destroyTopLevelAccelerationStructures(nativeArray(structures), numberOfStructures);
 		}
 
 
 		DescriptorSetLayoutHandle createDescriptorSetLayout(GfxApiHandle h, const DescriptorSetLayoutBinding* bindings, size_t numberOfBindings, DescriptorSetLayoutFlags flags)
 		{
-			return  DescriptorSetLayoutVk::create(h, bindings, numberOfBindings, flags);
+			return toHandle<DescriptorSetLayoutHandle>(DescriptorSetLayoutVk::create(native(h), bindings, numberOfBindings, flags));
 		}
 		void destroyDescriptorSetLayout(GfxApiHandle h, DescriptorSetLayoutHandle layout)
 		{
-			delete layout;
+			delete native(layout);
 		}
 
 		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayouts, size_t numberOfDescriptorSetLayouts)
@@ -294,19 +300,19 @@ namespace YAPT
 			std::vector<VkDescriptorSetLayout> layouts(numberOfDescriptorSetLayouts);
 			for (size_t i = 0; i < numberOfDescriptorSetLayouts; ++i)
 			{
-				layouts[i] = descSetLayouts[i]->getLayout();
+				layouts[i] = native(descSetLayouts[i])->getLayout();
 			}
 
 			info.setLayoutCount = (uint32_t)numberOfDescriptorSetLayouts;
 			info.pSetLayouts = layouts.data();
 
 			VkPipelineLayout layout;
-			checkVkResult(vkCreatePipelineLayout(h->getDevice(), &info, VK_ALLOC_CB, &layout));
-			return layout;
+			checkVkResult(vkCreatePipelineLayout(native(h)->getDevice(), &info, VK_ALLOC_CB, &layout));
+			return toHandle<PipelineLayoutHandle>(layout);
 		}
 		void destroyPipelineLayout(GfxApiHandle h, PipelineLayoutHandle layout)
 		{
-			vkDestroyPipelineLayout(h->getDevice(), layout, VK_ALLOC_CB);
+			vkDestroyPipelineLayout(native(h)->getDevice(), native(layout), VK_ALLOC_CB);
 		}
 
 		SamplerHandle createSampler(GfxApiHandle h, const SamplerDescription& desc)
@@ -314,23 +320,23 @@ namespace YAPT
 			VkSampler handle = VK_NULL_HANDLE;
 			VkSamplerCreateInfo info;
 			yaptSamplerDescToVk(desc, info);
-			VkResult res = vkCreateSampler(h->getDevice(), &info, VK_ALLOC_CB, &handle);
+			VkResult res = vkCreateSampler(native(h)->getDevice(), &info, VK_ALLOC_CB, &handle);
 			checkVkResult(res);
 
-			return handle;
+			return toHandle<SamplerHandle>(handle);
 		}
 		void destroySampler(GfxApiHandle h, SamplerHandle sampler)
 		{
-			h->getResourceManager()->deferredDestroyVkResource(sampler);
+			native(h)->getResourceManager()->deferredDestroyVkResource(native(sampler));
 		}
 
 		ShaderModuleHandle createShaderModuleFromFile(GfxApiHandle h, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
 		{
-			return h->getResourceManager()->createShaderModule(filepath, moduleType, entryPoint, defines, defineCount);
+			return toHandle<ShaderModuleHandle>(native(h)->getResourceManager()->createShaderModule(filepath, moduleType, entryPoint, defines, defineCount));
 		}
 		void destroyShaderModule(GfxApiHandle h, ShaderModuleHandle m)
 		{
-			h->getResourceManager()->destroyShaderModule(m);
+			native(h)->getResourceManager()->destroyShaderModule(native(m));
 		}
 
 		size_t getQueueId(GfxApiHandle h, QueueType type)
@@ -338,105 +344,105 @@ namespace YAPT
 			switch (type)
 			{
 			case YAPT::QueueType::QUEUE_TYPE_GRAPHICS:
-				return h->getGraphicsQueue().queueFamilyIndex;
+				return native(h)->getGraphicsQueue().queueFamilyIndex;
 			case YAPT::QueueType::QUEUE_TYPE_COMPUTE:
-				return h->getComputeQueue().queueFamilyIndex;
+				return native(h)->getComputeQueue().queueFamilyIndex;
 			default:
-				return h->getGraphicsQueue().queueFamilyIndex;
+				return native(h)->getGraphicsQueue().queueFamilyIndex;
 			}
 			 
 		}
 
 		CommandBufferPoolHandle createCommandBufferPool(GfxApiHandle h, size_t numberOfBuffersPerFrame, size_t queueId, const char* name)
 		{
-			return h->getResourceManager()->createCommandBufferPool(numberOfBuffersPerFrame, queueId);
+			return toHandle<CommandBufferPoolHandle>(native(h)->getResourceManager()->createCommandBufferPool(numberOfBuffersPerFrame, queueId));
 		}
 		void destroyCommandBufferPool(GfxApiHandle h, CommandBufferPoolHandle pool)
 		{
-			h->getResourceManager()->destroyCommandBufferPool(pool);
+			native(h)->getResourceManager()->destroyCommandBufferPool(native(pool));
 		}
 
 		void resetCommandPool(GfxApiHandle h, CommandBufferPoolHandle pool)
 		{
-			pool->resetPool(h->getFramePipelineIndex());
+			native(pool)->resetPool(native(h)->getFramePipelineIndex());
 		}
 
 		CommandBufferHandle startRecording(GfxApiHandle h, CommandBufferPoolHandle grp, size_t bufferIndex)
 		{
-			return grp->beginCommandBufferRecording(h->getFramePipelineIndex(), bufferIndex);
+			return toHandle<CommandBufferHandle>(native(grp)->beginCommandBufferRecording(native(h)->getFramePipelineIndex(), bufferIndex));
 		}
 		void stopRecording(GfxApiHandle h, CommandBufferHandle buff)
 		{
-			CommandBufferPoolVk::endCommandBufferRecording(buff);
+			CommandBufferPoolVk::endCommandBufferRecording(native(buff));
 		}
 
 		void submitCommandBuffers(GfxApiHandle h, CommandBufferHandle* buffers, size_t numberOfBuffers)
 		{
-			h->submitCommandLists(buffers, numberOfBuffers);
+			native(h)->submitCommandLists(nativeArray(buffers), numberOfBuffers);
 		}
 
 		ComputePipelineStateHandle createComputePipelineState(GfxApiHandle h, const ComputePipelineStateDesc& desc)
 		{
-			return ComputePipelineStateVk::create(h, desc);
+			return toHandle<ComputePipelineStateHandle>(ComputePipelineStateVk::create(native(h), desc));
 		}
 		void destroyComputePipelineState(GfxApiHandle h, ComputePipelineStateHandle state)
 		{
-			ComputePipelineStateVk::destroy(h, state);
+			ComputePipelineStateVk::destroy(native(h), native(state));
 		}
 
 		GraphicsPipelineStateHandle createGraphicsPipelineState(GfxApiHandle h, const GraphicsPipelineStateDesc& desc)
 		{
-			return GraphicsPipelineStateVk::create(h, desc);
+			return toHandle<GraphicsPipelineStateHandle>(GraphicsPipelineStateVk::create(native(h), desc));
 			
 		}
 		void destroyGraphicsPipelineState(GfxApiHandle h, GraphicsPipelineStateHandle state)
 		{
-			GraphicsPipelineStateVk::destroy(h, state);
+			GraphicsPipelineStateVk::destroy(native(h), native(state));
 		}
 
 		RaytracePipelineStateHandle createRaytracePipelineState(GfxApiHandle h, const RaytracePipelineStateDesc& desc)
 		{
-			return RaytracePipelineStateVk::create(h, desc);
+			return toHandle<RaytracePipelineStateHandle>(RaytracePipelineStateVk::create(native(h), desc));
 		}
 		void destroyRaytracePipelineState(GfxApiHandle h, RaytracePipelineStateHandle state)
 		{
-			RaytracePipelineStateVk::destroy(h, state);
+			RaytracePipelineStateVk::destroy(native(h), native(state));
 		}
 
 		DescriptorSetPoolHandle createDescriptorSetPool(GfxApiHandle h, DescriptorSetLayoutHandle layout, size_t numberOfDescriptorSets)
 		{
-			return DescriptorSetPoolVk::create(h, layout, numberOfDescriptorSets);
+			return toHandle<DescriptorSetPoolHandle>(DescriptorSetPoolVk::create(native(h), native(layout), numberOfDescriptorSets));
 			
 		}
 		void destroyDescriptorSetPool(GfxApiHandle h, DescriptorSetPoolHandle pool)
 		{
-			delete pool;
+			delete native(pool);
 		}
 
 
 		DescriptorSetHandle getDescriptorSet(DescriptorSetPoolHandle pool, size_t descSetIndex)
 		{
-			return pool->getDescriptorSet(descSetIndex);
+			return toHandle<DescriptorSetHandle>(native(pool)->getDescriptorSet(descSetIndex));
 		}
 
 		void useDescriptorSet(DescriptorSetHandle handle)
 		{
-			handle->setInUse(true);
+			native(handle)->setInUse(true);
 		}
 
 		void freeDescriptorSet(DescriptorSetHandle handle)
 		{
-			handle->setInUse(false);
+			native(handle)->setInUse(false);
 		}
 		bool isDescriptorSetUnused(DescriptorSetHandle handle)
 		{
-			return handle->isInUse();
+			return native(handle)->isInUse();
 		}
 		 
 		 
 		void updateDescriptorSet(GfxApiHandle h, DescriptorSetHandle handle, const DescriptorSetUpdate* updates, size_t updateCount)
 		{
-			handle->updateContents(updates, updateCount);
+			native(handle)->updateContents(updates, updateCount);
 		}
 
 		void setVertexBuffers(GfxApiHandle h, CommandBufferHandle buff, BufferViewHandle* vertexBuffers, size_t numberOfBuffers, size_t bindingPointOffset)
@@ -449,26 +455,26 @@ namespace YAPT
 
 			for (size_t i = 0; i < min(numberOfBuffers, MAX_VERTEX_BUFFERS_TO_BIND); ++i)
 			{
-				buffers[i] = vertexBuffers[i]->buffer;
-				offsets[i] = vertexBuffers[i]->bufferDesc.offsetInBytes;
+				buffers[i] = native(vertexBuffers[i])->buffer;
+				offsets[i] = native(vertexBuffers[i])->bufferDesc.offsetInBytes;
 			}
 
 
-			vkCmdBindVertexBuffers(buff, (uint32_t)bindingPointOffset, (uint32_t)numberOfBuffers, buffers, offsets);
+			vkCmdBindVertexBuffers(native(buff), (uint32_t)bindingPointOffset, (uint32_t)numberOfBuffers, buffers, offsets);
 
 		}
 		void setIndexBuffer(GfxApiHandle h, CommandBufferHandle buff, BufferViewHandle indexBuffer)
 		{
-			vkCmdBindIndexBuffer(buff, indexBuffer->buffer, indexBuffer->bufferDesc.offsetInBytes, indexBuffer->bufferDesc.nonStructuredFormat == ResourceFormat::R32_UINT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+			vkCmdBindIndexBuffer(native(buff), native(indexBuffer)->buffer, native(indexBuffer)->bufferDesc.offsetInBytes, native(indexBuffer)->bufferDesc.nonStructuredFormat == ResourceFormat::R32_UINT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
 		}
 
 		ShaderTableHandle createShaderTable(GfxApiHandle h, RaytracePipelineStateHandle pso, size_t numberOfRayGenShaders, size_t numberOfMissShaders, size_t numberOfHitGroups)
 		{
-			return ShaderTableVk::createShaderTable(h, pso, numberOfRayGenShaders, numberOfMissShaders, numberOfHitGroups);
+			return toHandle<ShaderTableHandle>(ShaderTableVk::createShaderTable(native(h), native(pso), numberOfRayGenShaders, numberOfMissShaders, numberOfHitGroups));
 		}
 		void destroyShaderTable(GfxApiHandle h, ShaderTableHandle shaderTable)
 		{
-			delete shaderTable;
+			delete native(shaderTable);
 		}
 
 
@@ -477,7 +483,7 @@ namespace YAPT
 			const ShaderTableEntry* missBindings, size_t numberOfMissBindings,
 			const ShaderTableEntry* hitGroupBindings, size_t numberOfHitGroupBindings)
 		{
-			shaderTable->writeShaderTableEntries(rayGenBindings, numberOfRayGenBindings, missBindings, numberOfMissBindings,
+			native(shaderTable)->writeShaderTableEntries(rayGenBindings, numberOfRayGenBindings, missBindings, numberOfMissBindings,
 				hitGroupBindings, numberOfHitGroupBindings);
 		}
 		RenderGraph* createRenderGraph(GfxApiHandle h)
@@ -502,15 +508,15 @@ namespace YAPT
 
 		void setGraphicsPipelineState(GfxApiHandle h, CommandBufferHandle buff, GraphicsPipelineStateHandle pso)
 		{
-			vkCmdBindPipeline(buff, VK_PIPELINE_BIND_POINT_GRAPHICS, pso);
+			vkCmdBindPipeline(native(buff), VK_PIPELINE_BIND_POINT_GRAPHICS, native(pso));
 		}
 		void setComputePipelineState(GfxApiHandle h, CommandBufferHandle buff, ComputePipelineStateHandle pso)
 		{
-			vkCmdBindPipeline(buff, VK_PIPELINE_BIND_POINT_COMPUTE, pso);
+			vkCmdBindPipeline(native(buff), VK_PIPELINE_BIND_POINT_COMPUTE, native(pso));
 		}
 		void setRaytracePipelineState(GfxApiHandle h, CommandBufferHandle buff, RaytracePipelineStateHandle pso)
 		{
-			vkCmdBindPipeline(buff, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pso->getPipeline());
+			vkCmdBindPipeline(native(buff), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, native(pso)->getPipeline());
 		}
 
 		void bindDescriptorSets(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, const DescriptorSetHandle* bindings, size_t firstBindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t numberOfDynamicOffsets)
@@ -521,7 +527,7 @@ namespace YAPT
 
 			for (size_t i = 0; i < numberOfBindings; ++i)
 			{
-				descSets[i] = bindings[i]->nativeDescriptorSet();
+				descSets[i] = native(bindings[i])->nativeDescriptorSet();
 			}
 
 			for (size_t i = 0; i < numberOfDynamicOffsets; ++i)
@@ -529,30 +535,30 @@ namespace YAPT
 				offsets[i] = (uint32_t)dynamicOffsets[i];
 			}
 
-			vkCmdBindDescriptorSets(buff, yaptBindingPointToVk(bindingPoint), layout, (uint32_t)firstBindingOffset, (uint32_t)numberOfBindings, descSets, (uint32_t)numberOfDynamicOffsets, offsets);
+			vkCmdBindDescriptorSets(native(buff), yaptBindingPointToVk(bindingPoint), native(layout), (uint32_t)firstBindingOffset, (uint32_t)numberOfBindings, descSets, (uint32_t)numberOfDynamicOffsets, offsets);
 		}
 
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)
 		{
-			vkCmdDispatch(buff, x, y, z);
+			vkCmdDispatch(native(buff), x, y, z);
 		}
 		void dispatchRays(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z, ShaderTableHandle shaderTable)
 		{
-			VkStridedDeviceAddressRegionKHR raygen = shaderTable->getRayGenShaderTableRange();
-			VkStridedDeviceAddressRegionKHR miss = shaderTable->getRayMissShaderTableRange();
-			VkStridedDeviceAddressRegionKHR hit = shaderTable->getRayHitShaderTableRange();
+			VkStridedDeviceAddressRegionKHR raygen = native(shaderTable)->getRayGenShaderTableRange();
+			VkStridedDeviceAddressRegionKHR miss = native(shaderTable)->getRayMissShaderTableRange();
+			VkStridedDeviceAddressRegionKHR hit = native(shaderTable)->getRayHitShaderTableRange();
 			VkStridedDeviceAddressRegionKHR callable = { 0, 0, 0 };
 
-			h->getResourceManager()->getVkExtFuncs().vkCmdTraceRaysKHR(buff, &raygen, &miss, &hit, &callable, x, y, z);
+			native(h)->getResourceManager()->getVkExtFuncs().vkCmdTraceRaysKHR(native(buff), &raygen, &miss, &hit, &callable, x, y, z);
 		
 		}
 		void draw(GfxApiHandle h, CommandBufferHandle buff, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance)
 		{
-			vkCmdDraw(buff, vertexCount, instanceCount, firstVertex, firstInstance);
+			vkCmdDraw(native(buff), vertexCount, instanceCount, firstVertex, firstInstance);
 		}
 		void drawIndexed(GfxApiHandle h, CommandBufferHandle buff, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance)
 		{
-			vkCmdDrawIndexed(buff, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+			vkCmdDrawIndexed(native(buff), indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
 		}
 
 		static_assert(sizeof(DrawIndirectArguments) == sizeof(VkDrawIndirectCommand), "DrawIndirectArguments must match VkDrawIndirectCommand");
@@ -567,11 +573,11 @@ namespace YAPT
 
 			if (countBuffer != YAPT_NULL_HANDLE)
 			{
-				vkCmdDrawIndirectCount(buff, argumentBuffer->buffer, (VkDeviceSize)argumentOffsetInBytes, countBuffer->buffer, (VkDeviceSize)countOffsetInBytes, maxDrawCount, strideInBytes);
+				vkCmdDrawIndirectCount(native(buff), native(argumentBuffer)->buffer, (VkDeviceSize)argumentOffsetInBytes, native(countBuffer)->buffer, (VkDeviceSize)countOffsetInBytes, maxDrawCount, strideInBytes);
 			}
 			else
 			{
-				vkCmdDrawIndirect(buff, argumentBuffer->buffer, (VkDeviceSize)argumentOffsetInBytes, maxDrawCount, strideInBytes);
+				vkCmdDrawIndirect(native(buff), native(argumentBuffer)->buffer, (VkDeviceSize)argumentOffsetInBytes, maxDrawCount, strideInBytes);
 			}
 		}
 		void drawIndexedIndirect(GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes, uint32_t maxDrawCount,
@@ -583,11 +589,11 @@ namespace YAPT
 
 			if (countBuffer != YAPT_NULL_HANDLE)
 			{
-				vkCmdDrawIndexedIndirectCount(buff, argumentBuffer->buffer, (VkDeviceSize)argumentOffsetInBytes, countBuffer->buffer, (VkDeviceSize)countOffsetInBytes, maxDrawCount, strideInBytes);
+				vkCmdDrawIndexedIndirectCount(native(buff), native(argumentBuffer)->buffer, (VkDeviceSize)argumentOffsetInBytes, native(countBuffer)->buffer, (VkDeviceSize)countOffsetInBytes, maxDrawCount, strideInBytes);
 			}
 			else
 			{
-				vkCmdDrawIndexedIndirect(buff, argumentBuffer->buffer, (VkDeviceSize)argumentOffsetInBytes, maxDrawCount, strideInBytes);
+				vkCmdDrawIndexedIndirect(native(buff), native(argumentBuffer)->buffer, (VkDeviceSize)argumentOffsetInBytes, maxDrawCount, strideInBytes);
 			}
 		}
 

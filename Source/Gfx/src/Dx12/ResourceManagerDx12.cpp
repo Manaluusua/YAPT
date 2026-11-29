@@ -349,7 +349,7 @@ namespace YAPT
 		m_primitiveMngr.freeFence(handle);
 	}
 
-	void ResourceManagerDx12::upload(TextureHandle image, size_t arraySliceOffset, size_t arraySliceCount, size_t mipOffset, size_t mipCount, const TextureDataDefinition* textureDataDefinitions, GpuUploadStage heapType, const ResourceStateDescription& afterUploadUsage)
+	void ResourceManagerDx12::upload(TextureHandleDx12* image, size_t arraySliceOffset, size_t arraySliceCount, size_t mipOffset, size_t mipCount, const TextureDataDefinition* textureDataDefinitions, GpuUploadStage heapType, const ResourceStateDescription& afterUploadUsage)
 	{
 		if (image->heapType == D3D12_HEAP_TYPE_DEFAULT)
 		{
@@ -522,7 +522,7 @@ namespace YAPT
 		
 	}
 
-	ShaderModuleHandle ResourceManagerDx12::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+	ShaderModuleDx12* ResourceManagerDx12::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
 	{
 
 		const static LPCWSTR extraCompilerParams[] =
@@ -530,7 +530,7 @@ namespace YAPT
 			{L"-HV 2021"}
 		};
 
-		ShaderModuleHandle mod = new ShaderModuleDx12;
+		ShaderModuleDx12* mod = new ShaderModuleDx12;
 
 		std::wstring profileWStr;
 
@@ -573,7 +573,7 @@ namespace YAPT
 
 		return mod;
 	}
-	void ResourceManagerDx12::destroyShaderModule(ShaderModuleHandle m)
+	void ResourceManagerDx12::destroyShaderModule(ShaderModuleDx12* m)
 	{
 		delete m;
 	}

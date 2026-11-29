@@ -2,7 +2,7 @@
 
 #include <Common/RCObject.h>
 #include <Common/RCObjectPtr.h>
-#include <Gfx/GfxTypes.h>
+#include <Gfx/GfxBasicTypes.h>
 namespace YAPT
 {
 	enum class ReadbackTarget

@@ -24,7 +24,7 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleVk* mod = shaderModules[moduleIndex];
+			ShaderModuleVk* mod = native(shaderModules[moduleIndex]);
 			if (mod->m_sortedBindings.size() > 0)
 			{
 				highestDescSetIndex = max(mod->m_sortedBindings.size() - 1, highestDescSetIndex);
@@ -38,7 +38,7 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleVk* mod = shaderModules[moduleIndex];
+			ShaderModuleVk* mod = native(shaderModules[moduleIndex]);
 
 			for (size_t descSetIndex = 0; descSetIndex < mod->m_sortedBindings.size(); ++descSetIndex)
 			{

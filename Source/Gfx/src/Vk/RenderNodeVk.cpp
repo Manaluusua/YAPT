@@ -58,7 +58,7 @@ namespace YAPT
 
 	RenderPassHandle RenderNodeVk::getRenderPassHandle()
 	{
-		return &m_renderPassHandle;
+		return toHandle<RenderPassHandle>(&m_renderPassHandle);
 	}
 
 }

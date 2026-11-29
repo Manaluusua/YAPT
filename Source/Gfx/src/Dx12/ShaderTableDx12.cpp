@@ -2,6 +2,7 @@
 #include <Gfx/Dx12/PipelineLayoutDx12.h>
 #include <Gfx/Dx12/ResourceManagerDx12.h>
 #include <Gfx/GfxApi.h>
+#include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <Gfx/Dx12/YaptToDx12Conversions.h>
 #include <Gfx/Dx12/DescriptorSetPoolDx12.h>
 

@@ -103,7 +103,7 @@ namespace YAPT
 		return new (allocateNodeMemory<SwapChainNodeDx12>()) SwapChainNodeDx12(name, this, &slotDef, 1);
 	}
 
-	void RenderGraphDx12::issuePreBarriers(size_t nodeIndex, CommandBufferHandle cmdList)
+	void RenderGraphDx12::issuePreBarriers(size_t nodeIndex, CommandBufferHandleDx12* cmdList)
 	{
 		std::array<D3D12_RESOURCE_BARRIER, 256> barriers; //TODO: better solution
 		size_t numBarriers = 0;
@@ -137,7 +137,7 @@ namespace YAPT
 		
 
 	}
-	void RenderGraphDx12::issuePostBarriers(size_t nodeIndex, CommandBufferHandle buffer)
+	void RenderGraphDx12::issuePostBarriers(size_t nodeIndex, CommandBufferHandleDx12* buffer)
 	{
 		//nothing to do before split barriers are done
 	}
@@ -149,7 +149,7 @@ namespace YAPT
 		bool hasDepthStencil = node->hasDepthStencil();
 		size_t numberOfColorTargets = node->getNumberOfColorTargets();
 
-		size_t pipelineLength = m_gfxHandle->getResourceManager().getPipelineLength();
+		size_t pipelineLength = native(m_gfxHandle)->getResourceManager().getPipelineLength();
 
 		if (hasDepthStencil)
 		{
@@ -164,14 +164,14 @@ namespace YAPT
 				size_t depthStencilHeapOffset = node->getDsvHeapDescriptorBaseOffset() + dsvSlot;
 				const RenderGraphResourceUsage& resourceDesc = m_resourceRequirements.getRenderGraphResourceUsage(node->getSortedIndex(), depthStencilSlot);
 
-				ID3D12Resource* dsvRes =  m_boundRenderGraphResources[resId].textureHandles[0]->resource.get();
+				ID3D12Resource* dsvRes =  native(m_boundRenderGraphResources[resId].textureHandles[0])->resource.get();
 
 				D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc;
 				fillDepthStencilViewDesc(resourceDesc.resourceDescription.resourceDimensions, resourceDesc.resourceDescription.resourceFormat, 
 					resourceDesc.resourceDescription.accessFlags, (UINT)resourceDesc.mipOffset, (UINT)resourceDesc.arraySliceOffset,
 					(UINT)resourceDesc.resourceDescription.arraySliceCount, false,  dsvDesc);
 
-				m_gfxHandle->getResourceManager().getDevice().CreateDepthStencilView(dsvRes, &dsvDesc, m_dsvHeap->getCPUDescriptorHandle(depthStencilHeapOffset));
+				native(m_gfxHandle)->getResourceManager().getDevice().CreateDepthStencilView(dsvRes, &dsvDesc, m_dsvHeap->getCPUDescriptorHandle(depthStencilHeapOffset));
 
 			}
 		}
@@ -203,14 +203,14 @@ namespace YAPT
 				size_t rtvHeapOffset = node->getRtvHeapDescriptorBaseOffset() + rtvSlot * numberOfColorTargets;
 				const RenderGraphResourceUsage& resourceDesc = m_resourceRequirements.getRenderGraphResourceUsage(node->getSortedIndex(), colorTargetSlot);
 
-				ID3D12Resource* rtvRes = m_boundRenderGraphResources[resId].textureHandles[0]->resource.get();
+				ID3D12Resource* rtvRes = native(m_boundRenderGraphResources[resId].textureHandles[0])->resource.get();
 
 				D3D12_RENDER_TARGET_VIEW_DESC rtvDesc;
 				fillRenderTargetViewDesc(resourceDesc.resourceDescription.resourceDimensions, resourceDesc.resourceDescription.resourceFormat,
 					resourceDesc.resourceDescription.accessFlags, (UINT)resourceDesc.mipOffset, (UINT)resourceDesc.arraySliceOffset,
 					(UINT)resourceDesc.resourceDescription.arraySliceCount, false, rtvDesc);
 
-				m_gfxHandle->getResourceManager().getDevice().CreateRenderTargetView(rtvRes, &rtvDesc, m_rtvHeap->getCPUDescriptorHandle(rtvHeapOffset + colorTargetIndex));
+				native(m_gfxHandle)->getResourceManager().getDevice().CreateRenderTargetView(rtvRes, &rtvDesc, m_rtvHeap->getCPUDescriptorHandle(rtvHeapOffset + colorTargetIndex));
 
 
 			}
@@ -233,15 +233,15 @@ namespace YAPT
 
 		if (numberOfColorTargets > 0 || hasDepthStencil)
 		{
-			context.cmdBuffer->cmdList->OMSetRenderTargets((UINT)numberOfColorTargets, numberOfColorTargets > 0 ? &rtvHeapHandle : nullptr, TRUE, hasDepthStencil ? &dsvHeapHandle : nullptr);
+			native(context.cmdBuffer)->cmdList->OMSetRenderTargets((UINT)numberOfColorTargets, numberOfColorTargets > 0 ? &rtvHeapHandle : nullptr, TRUE, hasDepthStencil ? &dsvHeapHandle : nullptr);
 		}
 		for (size_t colorTargetIndex = 0; colorTargetIndex < numberOfColorTargets; ++colorTargetIndex)
 		{
-			discardTargetIfContentsNotNeeded(node, node->getNodeSlotIndexForRenderTargetIndex(colorTargetIndex), context.cmdBuffer->cmdList);
+			discardTargetIfContentsNotNeeded(node, node->getNodeSlotIndexForRenderTargetIndex(colorTargetIndex), native(context.cmdBuffer)->cmdList);
 		}
 		if (hasDepthStencil)
 		{
-			discardTargetIfContentsNotNeeded(node, node->getNodeSlotIndexForDepthStencil(), context.cmdBuffer->cmdList);
+			discardTargetIfContentsNotNeeded(node, node->getNodeSlotIndexForDepthStencil(), native(context.cmdBuffer)->cmdList);
 		}
 
 
@@ -261,7 +261,7 @@ namespace YAPT
 		}
 
 		RenderGraphResourceId resId = node->getRenderGraphResourceIdForSlot(slot);
-		TextureHandle texture = m_boundRenderGraphResources[resId].textureHandles[0];
+		TextureHandleDx12* texture = native(m_boundRenderGraphResources[resId].textureHandles[0]);
 		const RenderGraphResourceUsage& usage = m_resourceRequirements.getRenderGraphResourceUsage(node->getSortedIndex(), slot);
 
 		for (uint32_t slice = 0; slice < (uint32_t)usage.resourceDescription.arraySliceCount; ++slice)
@@ -287,9 +287,9 @@ namespace YAPT
 	void RenderGraphDx12::handleClears(RenderGraphNode* node, const RenderGraphNodeExecutionContext& context)
 	{
 		const ClearsPerNode& clears = m_clearsPerNode[node->getSortedIndex()];
-		GraphicsCommandListDx12* cmdList = context.cmdBuffer->cmdList;
+		GraphicsCommandListDx12* cmdList = native(context.cmdBuffer)->cmdList;
 
-		ResourceManagerDx12& resMngr = getGfxApiHandle()->getResourceManager();
+		ResourceManagerDx12& resMngr = native(getGfxApiHandle())->getResourceManager();
 
 		for (size_t i = 0; i < clears.slotsToClear.size(); ++i)
 		{
@@ -343,9 +343,9 @@ namespace YAPT
 			size_t nodeIndex = nodes[i]->getSortedIndex();
 #ifdef USE_PIX
 			uint32_t col = PIX_COLOR_INDEX((BYTE)i);
-			PIXScopedEvent(context.cmdBuffer->cmdList, col, nodes[i]->getName());
+			PIXScopedEvent(native(context.cmdBuffer)->cmdList, col, nodes[i]->getName());
 #endif
-			issuePreBarriers(nodeIndex, context.cmdBuffer);
+			issuePreBarriers(nodeIndex, native(context.cmdBuffer));
 
 			switch (nodes[i]->getType())
 			{
@@ -362,7 +362,7 @@ namespace YAPT
 			}
 			
 			invokeNodeCallback(nodes[i],context);
-			issuePostBarriers(nodeIndex, context.cmdBuffer);
+			issuePostBarriers(nodeIndex, native(context.cmdBuffer));
 
 		}
 	}
@@ -371,7 +371,7 @@ namespace YAPT
 	{
 		size_t requiredRtvHeapEntries = 0;
 		size_t requiredDsvHeapEntries = 0;
-		size_t pipelineLength = m_gfxHandle->getResourceManager().getPipelineLength();
+		size_t pipelineLength = native(m_gfxHandle)->getResourceManager().getPipelineLength();
 		for (size_t nodeIndex = 0; nodeIndex < m_nodes.size(); ++nodeIndex)
 		{
 			if (m_nodes[nodeIndex]->getType() != RenderGraphNode::Type::RENDER)
@@ -396,7 +396,7 @@ namespace YAPT
 			{
 				m_rtvHeap->destroy();
 			}
-			m_rtvHeap = m_gfxHandle->getResourceManager().createDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, requiredRtvHeapEntries);
+			m_rtvHeap = native(m_gfxHandle)->getResourceManager().createDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, requiredRtvHeapEntries);
 			m_rtvHeapCapacity = requiredRtvHeapEntries;
 		}
 		if (requiredDsvHeapEntries > m_dsvHeapCapacity)
@@ -405,7 +405,7 @@ namespace YAPT
 			{
 				m_dsvHeap->destroy();
 			}
-			m_dsvHeap = m_gfxHandle->getResourceManager().createDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, requiredDsvHeapEntries);
+			m_dsvHeap = native(m_gfxHandle)->getResourceManager().createDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, requiredDsvHeapEntries);
 			m_dsvHeapCapacity = requiredDsvHeapEntries;
 		}
 	}
@@ -864,13 +864,13 @@ namespace YAPT
 				ResourceStateTrackerDx12 *stateTracker;
 				if (m_boundRenderGraphResources[id].type == BoundResourceType::TEXTURE)
 				{
-					TextureHandle handle = m_boundRenderGraphResources[id].textureHandles[resIndex];
+					TextureHandleDx12* handle = native(m_boundRenderGraphResources[id].textureHandles[resIndex]);
 					resource = handle->resource;
 					stateTracker = &handle->lastSeenState; //assumes that the state for the resource is not different between subresources!! this might not be the case in reality
 				}
 				else if (m_boundRenderGraphResources[id].type == BoundResourceType::BUFFER)
 				{
-					BufferHandle handle = m_boundRenderGraphResources[id].bufferHandles[resIndex];
+					BufferHandleDx12* handle = native(m_boundRenderGraphResources[id].bufferHandles[resIndex]);
 					resource = handle->resource;
 					stateTracker = &handle->lastSeenState;
 				}
@@ -924,12 +924,12 @@ namespace YAPT
 			bool stateDecaysToCommon = false;
 			if (m_boundRenderGraphResources[id].type == BoundResourceType::TEXTURE)
 			{
-				TextureHandle handle = m_boundRenderGraphResources[id].textureHandles[resIndex];
+				TextureHandleDx12* handle = native(m_boundRenderGraphResources[id].textureHandles[resIndex]);
 				stateTracker = &handle->lastSeenState; //assumes that the state for the resource is not different between subresources!! this might not be the case in reality
 			}
 			else if (m_boundRenderGraphResources[id].type == BoundResourceType::BUFFER)
 			{
-				BufferHandle handle = m_boundRenderGraphResources[id].bufferHandles[resIndex];
+				BufferHandleDx12* handle = native(m_boundRenderGraphResources[id].bufferHandles[resIndex]);
 				stateTracker = &handle->lastSeenState;
 				stateDecaysToCommon = true;
 			}

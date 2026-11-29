@@ -1,5 +1,7 @@
 #ifndef YAPT_SHARED_MESHDEBUGSTAGE_H
 #define YAPT_SHARED_MESHDEBUGSTAGE_H
+#include <vector>
+#include <unordered_map>
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderNode.h>

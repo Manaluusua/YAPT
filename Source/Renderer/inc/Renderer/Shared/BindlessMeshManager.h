@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Math/Math.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>

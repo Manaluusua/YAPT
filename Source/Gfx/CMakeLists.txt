@@ -23,17 +23,19 @@ project(Gfx)
 set(HEADERS
 
 	inc/Gfx/GfxTypes.h
+	inc/Gfx/GfxHandles.h
 	inc/Gfx/GfxApi.h
 	inc/Gfx/GfxBasicTypes.h
 	inc/Gfx/GfxBasicTypesUtility.h
 	inc/Gfx/WindowSurfaceDefinition.h
 	inc/Gfx/ShaderPipelineReflection.h
 	
-	inc/Gfx/Common/SyncPrimitiveManager.h
+	inc_private/Gfx/Common/SyncPrimitiveManager.h
+	inc_private/Gfx/Common/HandleCast.h
 	
-	inc/Gfx/Utility/ResourceViewPool.h
-	inc/Gfx/Utility/ResourceStateTracker.h
-	inc/Gfx/Utility/DXCUtility.h
+	inc_private/Gfx/Utility/ResourceViewPool.h
+	inc_private/Gfx/Utility/ResourceStateTracker.h
+	inc_private/Gfx/Utility/DXCUtility.h
 
 	inc/Gfx/RenderGraph/RenderGraph.h
 	inc/Gfx/RenderGraph/RenderGraphNode.h
@@ -70,38 +72,38 @@ set(SOURCE
 add_library(Gfx STATIC)
 if(${BUILD_DX12_BACKEND})
 	list(APPEND HEADERS 
-		inc/Gfx/Dx12/RendererDx12.h
-		inc/Gfx/Dx12/d3dx12.h
-		inc/Gfx/Dx12/RendererDx12.h
-		inc/Gfx/Dx12/Dx12CommonIncludes.h
-		inc/Gfx/Dx12/ResourceManagerDx12.h
-		inc/Gfx/Dx12/DescriptorHeapDx12.h
-		inc/Gfx/Dx12/DescriptorHeapAllocatorDx12.h
-		inc/Gfx/Dx12/DescriptorSetPoolDx12.h
-		inc/Gfx/Dx12/SwapChainDx12.h
-		inc/Gfx/Dx12/ShaderUtilityDx12.h
-		inc/Gfx/Dx12/YaptToDx12Conversions.h
-		inc/Gfx/Dx12/FenceHelperDx12.h
-		inc/Gfx/Dx12/PlatformTypesDx12.h
-		inc/Gfx/Dx12/AccelerationStructureBuilderDx12.h
-		inc/Gfx/Dx12/CommandListPoolerDx12.h
-		inc/Gfx/Dx12/RenderGraphDx12.h
-		inc/Gfx/Dx12/RenderNodeDx12.h
-		inc/Gfx/Dx12/ComputeNodeDx12.h
-		inc/Gfx/Dx12/RaytraceNodeDx12.h
-		inc/Gfx/Dx12/Dx12MiscUtils.h
-		inc/Gfx/Dx12/DescriptorSetLayoutDx12.h
-		inc/Gfx/Dx12/PipelineLayoutDx12.h
-		inc/Gfx/Dx12/SubmissionThreadDx12.h
-		inc/Gfx/Dx12/UploadHeapDx12.h
-		inc/Gfx/Dx12/UploadHelperDx12.h
-		inc/Gfx/Dx12/DownloadHelperDx12.h
-		inc/Gfx/Dx12/PipelineStateUtilityDx12.h
-		inc/Gfx/Dx12/ComputePipelineStateDx12.h
-		inc/Gfx/Dx12/GraphicsPipelineStateDx12.h
-		inc/Gfx/Dx12/RaytracePipelineStateDx12.h
-		inc/Gfx/Dx12/ShaderPipelineReflectionDx12.h
-		inc/Gfx/Dx12/ShaderTableDx12.h
+		inc_private/Gfx/Dx12/RendererDx12.h
+		inc_private/Gfx/Dx12/d3dx12.h
+		inc_private/Gfx/Dx12/RendererDx12.h
+		inc_private/Gfx/Dx12/Dx12CommonIncludes.h
+		inc_private/Gfx/Dx12/ResourceManagerDx12.h
+		inc_private/Gfx/Dx12/DescriptorHeapDx12.h
+		inc_private/Gfx/Dx12/DescriptorHeapAllocatorDx12.h
+		inc_private/Gfx/Dx12/DescriptorSetPoolDx12.h
+		inc_private/Gfx/Dx12/SwapChainDx12.h
+		inc_private/Gfx/Dx12/ShaderUtilityDx12.h
+		inc_private/Gfx/Dx12/YaptToDx12Conversions.h
+		inc_private/Gfx/Dx12/FenceHelperDx12.h
+		inc_private/Gfx/Dx12/PlatformTypesDx12.h
+		inc_private/Gfx/Dx12/AccelerationStructureBuilderDx12.h
+		inc_private/Gfx/Dx12/CommandListPoolerDx12.h
+		inc_private/Gfx/Dx12/RenderGraphDx12.h
+		inc_private/Gfx/Dx12/RenderNodeDx12.h
+		inc_private/Gfx/Dx12/ComputeNodeDx12.h
+		inc_private/Gfx/Dx12/RaytraceNodeDx12.h
+		inc_private/Gfx/Dx12/Dx12MiscUtils.h
+		inc_private/Gfx/Dx12/DescriptorSetLayoutDx12.h
+		inc_private/Gfx/Dx12/PipelineLayoutDx12.h
+		inc_private/Gfx/Dx12/SubmissionThreadDx12.h
+		inc_private/Gfx/Dx12/UploadHeapDx12.h
+		inc_private/Gfx/Dx12/UploadHelperDx12.h
+		inc_private/Gfx/Dx12/DownloadHelperDx12.h
+		inc_private/Gfx/Dx12/PipelineStateUtilityDx12.h
+		inc_private/Gfx/Dx12/ComputePipelineStateDx12.h
+		inc_private/Gfx/Dx12/GraphicsPipelineStateDx12.h
+		inc_private/Gfx/Dx12/RaytracePipelineStateDx12.h
+		inc_private/Gfx/Dx12/ShaderPipelineReflectionDx12.h
+		inc_private/Gfx/Dx12/ShaderTableDx12.h
 		)
 	
 	list(APPEND SOURCE
@@ -160,7 +162,7 @@ if(${BUILD_DX12_BACKEND})
 	add_library(Dx12MemoryAllocator STATIC)
 	target_sources(Dx12MemoryAllocator PUBLIC "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/src/D3D12MemAlloc.cpp" "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/include/D3D12MemAlloc.h")
 	target_include_directories(Dx12MemoryAllocator PUBLIC "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/include/")
-	target_link_libraries(Gfx PUBLIC Dx12MemoryAllocator)
+	target_link_libraries(Gfx PRIVATE Dx12MemoryAllocator)
 	
 	
 	#copy dxil and dxcompiler
@@ -171,7 +173,7 @@ if(${BUILD_DX12_BACKEND})
         $<TARGET_PROPERTY:d3d12::dxc,DXIL_RUNTIME> "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/dxil.dll")
 	
 	target_compile_definitions(Gfx 
-		PUBLIC
+		PRIVATE
 			RENDERER_DX12
 	)
 	
@@ -180,7 +182,7 @@ endif()
 if(${BUILD_VK_BACKEND})
 	
 	find_package(Vulkan REQUIRED COMPONENTS dxc)
-	target_link_libraries(Gfx PUBLIC Vulkan::Vulkan Vulkan::dxc_lib) #for now linked as public since we expose all the internal types where some need these includes. Change to private when the actual types are encapsulated
+	target_link_libraries(Gfx PRIVATE Vulkan::Vulkan Vulkan::dxc_lib)
 	
 	get_filename_component(DXC_BIN_DIR "${Vulkan_dxc_EXECUTABLE}" DIRECTORY)
 
@@ -197,39 +199,39 @@ if(${BUILD_VK_BACKEND})
 
 	
 	list(APPEND HEADERS 
-		inc/Gfx/Vk/RendererVk.h
-		inc/Gfx/Vk/PlatformTypesVk.h
-		inc/Gfx/Vk/CommonVk.h
-		inc/Gfx/Vk/SwapChainVk.h
-		inc/Gfx/Vk/ResourceManagerVk.h
-		inc/Gfx/Vk/ResourceUtilityVk.h
-		inc/Gfx/Vk/YaptToVkConversions.h
-		inc/Gfx/Vk/ResourceHandlesVk.h
-		inc/Gfx/Vk/UploadHeapVk.h
-		inc/Gfx/Vk/CopyHelperVk.h
-		inc/Gfx/Vk/UploadHelperVk.h
-		inc/Gfx/Vk/DownloadHelperVk.h
-		inc/Gfx/Vk/SubmissionThreadVk.h
-		inc/Gfx/Vk/SyncUtilities.h
-		inc/Gfx/Vk/CommandBufferPoolVk.h
-		inc/Gfx/Vk/ShaderModuleVk.h
-		inc/Gfx/Vk/ShaderPipelineReflectionVk.h
-		inc/Gfx/Vk/RenderGraphVk.h
-		inc/Gfx/Vk/RenderNodeVk.h
-		inc/Gfx/Vk/ComputeNodeVk.h
-		inc/Gfx/Vk/RaytraceNodeVk.h
-		inc/Gfx/Vk/ComputePipelineStateVk.h
-		inc/Gfx/Vk/GraphicsPipelineStateVk.h
-		inc/Gfx/Vk/RaytracePipelineStateVk.h
-		inc/Gfx/Vk/DescriptorSetLayoutVk.h
-		inc/Gfx/Vk/DescriptorSetPoolVk.h
-		inc/Gfx/Vk/DescriptorSetVk.h
-		inc/Gfx/Vk/QueueTransitionHelperVk.h
-		inc/Gfx/Vk/ShaderTableVk.h
-		inc/Gfx/Vk/AccelerationStructureBuilderVk.h
-		inc/Gfx/Vk/AccelerationStructuresVk.h
-		inc/Gfx/Vk/VkExtensions.h
-		inc/Gfx/Vk/SimpleBufferAllocationUtility.h
+		inc_private/Gfx/Vk/RendererVk.h
+		inc_private/Gfx/Vk/PlatformTypesVk.h
+		inc_private/Gfx/Vk/CommonVk.h
+		inc_private/Gfx/Vk/SwapChainVk.h
+		inc_private/Gfx/Vk/ResourceManagerVk.h
+		inc_private/Gfx/Vk/ResourceUtilityVk.h
+		inc_private/Gfx/Vk/YaptToVkConversions.h
+		inc_private/Gfx/Vk/ResourceHandlesVk.h
+		inc_private/Gfx/Vk/UploadHeapVk.h
+		inc_private/Gfx/Vk/CopyHelperVk.h
+		inc_private/Gfx/Vk/UploadHelperVk.h
+		inc_private/Gfx/Vk/DownloadHelperVk.h
+		inc_private/Gfx/Vk/SubmissionThreadVk.h
+		inc_private/Gfx/Vk/SyncUtilities.h
+		inc_private/Gfx/Vk/CommandBufferPoolVk.h
+		inc_private/Gfx/Vk/ShaderModuleVk.h
+		inc_private/Gfx/Vk/ShaderPipelineReflectionVk.h
+		inc_private/Gfx/Vk/RenderGraphVk.h
+		inc_private/Gfx/Vk/RenderNodeVk.h
+		inc_private/Gfx/Vk/ComputeNodeVk.h
+		inc_private/Gfx/Vk/RaytraceNodeVk.h
+		inc_private/Gfx/Vk/ComputePipelineStateVk.h
+		inc_private/Gfx/Vk/GraphicsPipelineStateVk.h
+		inc_private/Gfx/Vk/RaytracePipelineStateVk.h
+		inc_private/Gfx/Vk/DescriptorSetLayoutVk.h
+		inc_private/Gfx/Vk/DescriptorSetPoolVk.h
+		inc_private/Gfx/Vk/DescriptorSetVk.h
+		inc_private/Gfx/Vk/QueueTransitionHelperVk.h
+		inc_private/Gfx/Vk/ShaderTableVk.h
+		inc_private/Gfx/Vk/AccelerationStructureBuilderVk.h
+		inc_private/Gfx/Vk/AccelerationStructuresVk.h
+		inc_private/Gfx/Vk/VkExtensions.h
+		inc_private/Gfx/Vk/SimpleBufferAllocationUtility.h
 		)
 	list(APPEND SOURCE
 		src/Vk/RendererVk.cpp
@@ -264,11 +266,11 @@ if(${BUILD_VK_BACKEND})
 		)
 		
 	#VMA
-	target_include_directories(Gfx PUBLIC "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/")
+	target_include_directories(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/")
 	target_sources(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/vk_mem_alloc.h")
 		
 	target_compile_definitions(Gfx 
-		PUBLIC
+		PRIVATE
 			RENDERER_VK
 	)
 	
@@ -281,5 +283,5 @@ generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_sources(Gfx PRIVATE ${SOURCE} ${HEADERS})
 target_link_libraries(Gfx PUBLIC Common)
-target_include_directories(Gfx PUBLIC inc)
+target_include_directories(Gfx PUBLIC inc PRIVATE inc_private)
 

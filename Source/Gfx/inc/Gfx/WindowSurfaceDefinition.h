@@ -1,14 +1,13 @@
 #ifndef YAPT_WINDOWSURFACEDEFINITION_H
 #define YAPT_WINDOWSURFACEDEFINITION_H
 
-#ifdef YAPT_WINDOWS
-#include <Windows.h>
-#define YaptRenderSurfaceHandle HWND
-#else
-#error "Not supported";"
-#endif
+#include <cstddef>
+
 namespace YAPT
 {
+	//native window handle (HWND on Windows)
+	typedef void* YaptRenderSurfaceHandle;
+
 	struct WindowSurfaceDefinition
 	{
 		size_t width;
@@ -17,4 +16,3 @@ namespace YAPT
 	};
 }
 #endif
-

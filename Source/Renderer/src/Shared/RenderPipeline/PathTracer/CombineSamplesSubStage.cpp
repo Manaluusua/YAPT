@@ -623,7 +623,7 @@ namespace YAPT
 			mat4 viewToWorld = glm::inverse(worldToView);
 			camPos = viewToWorld * camPos;
 
-			mat4 viewToUVTransform = fromPlatformNDCToTextureSpace() * m_renderer->getCurrentRenderView().getProjectionPlatform();
+			mat4 viewToUVTransform = fromPlatformNDCToTextureSpace(m_renderer->getGfxHandle()) * m_renderer->getCurrentRenderView().getProjectionPlatform();
 			mat4 uvToViewTransform = glm::inverse(viewToUVTransform);
 
 			for (uint32_t i = 0; i < m_denoisePasses.size(); ++i)

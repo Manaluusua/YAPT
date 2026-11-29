@@ -1,5 +1,6 @@
 #ifndef YAPT_SHARED_BUFFERIMPL_H
 #define YAPT_SHARED_BUFFERIMPL_H
+#include <string>
 
 #include <Renderer/Buffer.h>
 #include <Gfx/GfxTypes.h>

@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include <PyBindingsCommon.h>
 #include <Common/RCObjectPtr.h>
 #include <PyRendererVar.h>

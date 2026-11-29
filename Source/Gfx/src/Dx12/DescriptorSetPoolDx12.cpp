@@ -135,7 +135,7 @@ namespace YAPT
 				for (size_t i = 0; i < update.descriptorCount; ++i)
 				{
 					
-					const BufferViewHandle& buffHandle = update.descriptor.asBufferViewPtr()[i];
+					BufferViewDx12* buffHandle = native(update.descriptor.asBufferViewPtr()[i]);
 					DescriptorSetDx12::RootDescriptor& rootDesc = set->rootDescriptors[descriptorOffsetFromDescSetStart + update.dstArrayElement + i];
 					rootDesc.resourceAddress = buffHandle->resource->GetGPUVirtualAddress() + buffHandle->desc.offsetInBytes;
 					rootDesc.consumesDynamicOffset = true;
@@ -173,7 +173,7 @@ namespace YAPT
 						{
 							if (def.type == DescriptorType::ACCELERATION_STRUCTURE)
 							{
-								TopLevelAccelerationStructureHandle accStruct = update.descriptor.asAccelerationStructurePtr()[i];
+								TopLevelAccelerationStructureDx12* accStruct = native(update.descriptor.asAccelerationStructurePtr()[i]);
 								BufferViewDx12* bufferView = &accStruct->accelerationStructure;
 								res = bufferView->resource;
 								fillShaderResourceView(bufferView->desc, def, res, srvDesc);
@@ -181,15 +181,15 @@ namespace YAPT
 							}
 							else
 							{
-								res = update.descriptor.asBufferViewPtr()[i]->resource.get();
-								fillShaderResourceView(update.descriptor.asBufferViewPtr()[i]->desc, def, res, srvDesc);
+								res = native(update.descriptor.asBufferViewPtr()[i])->resource.get();
+								fillShaderResourceView(native(update.descriptor.asBufferViewPtr()[i])->desc, def, res, srvDesc);
 							}
 							
 						}
 						else
 						{
-							res = update.descriptor.asTextureViewPtr()[i]->resource.get();
-							fillShaderResourceView(update.descriptor.asTextureViewPtr()[i]->desc, def, srvDesc);
+							res = native(update.descriptor.asTextureViewPtr()[i])->resource.get();
+							fillShaderResourceView(native(update.descriptor.asTextureViewPtr()[i])->desc, def, srvDesc);
 						}
 						
 						CD3DX12_CPU_DESCRIPTOR_HANDLE heapAddress(set->nonSamplerHeapDescSetBaseCPU);
@@ -210,13 +210,13 @@ namespace YAPT
 						ID3D12Resource* res;
 						if (useBufferView)
 						{
-							res = update.descriptor.asBufferViewPtr()[i]->resource.get();
-							fillUnorderedAccessView(update.descriptor.asBufferViewPtr()[i]->desc, def, uavDesc);
+							res = native(update.descriptor.asBufferViewPtr()[i])->resource.get();
+							fillUnorderedAccessView(native(update.descriptor.asBufferViewPtr()[i])->desc, def, uavDesc);
 						}
 						else
 						{
-							res = update.descriptor.asTextureViewPtr()[i]->resource.get();
-							fillUnorderedAccessView(update.descriptor.asTextureViewPtr()[i]->desc, def, uavDesc);
+							res = native(update.descriptor.asTextureViewPtr()[i])->resource.get();
+							fillUnorderedAccessView(native(update.descriptor.asTextureViewPtr()[i])->desc, def, uavDesc);
 						}
 
 						m_resMngr.getDevice().CreateUnorderedAccessView(res, nullptr, &uavDesc, heapAddress);
@@ -231,7 +231,7 @@ namespace YAPT
 						CD3DX12_CPU_DESCRIPTOR_HANDLE heapAddress(set->nonSamplerHeapDescSetBaseCPU);
 						heapAddress.Offset((INT)(descriptorOffsetFromDescSetStart + update.dstArrayElement + i), (UINT)set->nonSamplerHeapIncrementSize);
 						D3D12_CONSTANT_BUFFER_VIEW_DESC cbvDesc;
-						fillConstantBufferView(update.descriptor.asBufferViewPtr()[i]->desc, def, update.descriptor.asBufferViewPtr()[i]->resource.get(), cbvDesc);
+						fillConstantBufferView(native(update.descriptor.asBufferViewPtr()[i])->desc, def, native(update.descriptor.asBufferViewPtr()[i])->resource.get(), cbvDesc);
 						m_resMngr.getDevice().CreateConstantBufferView(&cbvDesc, heapAddress);
 					}
 					break;
@@ -240,7 +240,7 @@ namespace YAPT
 					{
 						for (size_t i = 0; i < update.descriptorCount; ++i)
 						{
-							const SamplerHandle& samplerHandle = update.descriptor.asSamplerPtr()[i];
+							SamplerDx12* samplerHandle = native(update.descriptor.asSamplerPtr()[i]);
 							CD3DX12_CPU_DESCRIPTOR_HANDLE heapAddress(set->samplerHeapDescSetBaseCPU);
 							heapAddress.Offset((INT)(descriptorOffsetFromDescSetStart + update.dstArrayElement + i), (UINT)set->samplerHeapIncrementSize);
 							m_resMngr.getDevice().CreateSampler(&samplerHandle->samplerDesc, heapAddress);

@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <PyBindingsCommon.h>
 #include <Common/RCObject.h>
 #include <Renderer/Material.h>

@@ -4,7 +4,7 @@ namespace YAPT
 {
 	ComputePipelineStateDx12::ComputePipelineStateDx12(ResourceManagerDx12& resMngr, const ComputePipelineStateDesc& desc)
 		:m_resMngr(resMngr),
-		m_layout(desc.pipelineLayout)
+		m_layout(native(desc.pipelineLayout))
 	{
 		//assign without incrementing the counter
 		*(&m_signature) = createRootSignature(resMngr.getDevice(), m_layout.get(), D3D12_ROOT_SIGNATURE_FLAG_DENY_VERTEX_SHADER_ROOT_ACCESS |
@@ -15,8 +15,8 @@ namespace YAPT
 
 		D3D12_COMPUTE_PIPELINE_STATE_DESC compPipelineStateDesc;
 		compPipelineStateDesc.pRootSignature = m_signature.get();
-		compPipelineStateDesc.CS.pShaderBytecode = desc.shaderStage.shaderModule->shaderBlob->GetBufferPointer();
-		compPipelineStateDesc.CS.BytecodeLength = desc.shaderStage.shaderModule->shaderBlob->GetBufferSize();
+		compPipelineStateDesc.CS.pShaderBytecode = native(desc.shaderStage.shaderModule)->shaderBlob->GetBufferPointer();
+		compPipelineStateDesc.CS.BytecodeLength = native(desc.shaderStage.shaderModule)->shaderBlob->GetBufferSize();
 		compPipelineStateDesc.NodeMask = 0;
 
 		compPipelineStateDesc.CachedPSO.CachedBlobSizeInBytes = 0;
@@ -35,7 +35,7 @@ namespace YAPT
 	}
 
 
-	void ComputePipelineStateDx12::bind(CommandBufferHandle cmdBuffer)
+	void ComputePipelineStateDx12::bind(CommandBufferHandleDx12* cmdBuffer)
 	{
 		cmdBuffer->cmdList->SetPipelineState(m_pipelineState.get());
 		cmdBuffer->cmdList->SetComputeRootSignature(m_signature.get());

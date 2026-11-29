@@ -21,6 +21,8 @@ namespace YAPT
 
 		void waitForDeviceIdle(GfxApiHandle h);
 
+		GfxApiConventions getApiConventions(GfxApiHandle h);
+
 		//swapchain
 		SwapChainHandle createSwapChain(GfxApiHandle h, const WindowSurfaceDefinition& windowSurface);
 		void destroySwapChain(GfxApiHandle h, SwapChainHandle swapChain);

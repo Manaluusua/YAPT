@@ -95,7 +95,7 @@ namespace YAPT
 
 	void CoreRenderResourcesUtility::createBuffers()
 	{
-		const FullScreenPrimitive& fullscreenPrim = getFullscreenPrimitive();
+		const FullScreenPrimitive& fullscreenPrim = getFullscreenPrimitive(m_gfx);
 		size_t fullscreenPrimitivePosSize = sizeof(vec3p) * fullscreenPrim.vertexCount;
 		size_t fullscreenPrimitiveUvSize = sizeof(vec2p) * fullscreenPrim.vertexCount;
 		size_t fullscreenPrimitiveIndexSize = sizeof(uint32_t) * fullscreenPrim.indexCount;
@@ -154,7 +154,7 @@ namespace YAPT
 	void CoreRenderResourcesUtility::uploadBuffers()
 	{
 		//upload
-		const FullScreenPrimitive& fullscreenPrim = getFullscreenPrimitive();
+		const FullScreenPrimitive& fullscreenPrim = getFullscreenPrimitive(m_gfx);
 		size_t fullscreenPrimitivePosSize = sizeof(vec3p) * fullscreenPrim.vertexCount;
 		size_t fullscreenPrimitiveUvSize = sizeof(vec2p) * fullscreenPrim.vertexCount;
 		size_t fullscreenPrimitiveIndexSize = sizeof(uint32_t) * fullscreenPrim.indexCount;

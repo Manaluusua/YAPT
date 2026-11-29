@@ -44,7 +44,7 @@ namespace YAPT
 
 	RenderPassHandle RenderNodeDx12::getRenderPassHandle()
 	{
-		return &m_renderPassDecl;
+		return toHandle<RenderPassHandle>(&m_renderPassDecl);
 	}
 
 	void RenderNodeDx12::setRtvHeapDescriptorBaseOffset(size_t offset)

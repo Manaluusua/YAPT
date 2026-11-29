@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderNode.h>

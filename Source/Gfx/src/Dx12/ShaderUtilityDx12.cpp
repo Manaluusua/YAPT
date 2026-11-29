@@ -6,6 +6,7 @@
 #include <Common/Logger.h>
 #include <Common/CommonUtilities.h>
 #include <Gfx/GfxTypes.h>
+#include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <filesystem>
 #include <assert.h>
 #include <comdef.h>

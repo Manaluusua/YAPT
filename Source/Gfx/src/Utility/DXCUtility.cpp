@@ -1,4 +1,5 @@
 #include <Gfx/Utility/DXCUtility.h>
+#include <Common/Logger.h>
 #include <filesystem>
 #include <assert.h>
 #include <comdef.h>

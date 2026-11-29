@@ -216,7 +216,7 @@ namespace YAPT
 	}
 
 
-	void RendererVk::submitCommandLists(CommandBufferHandle* buffers, size_t numberOfBuffers)
+	void RendererVk::submitCommandLists(const VkCommandBuffer* buffers, size_t numberOfBuffers)
 	{
 		m_submittedCommandBuffers.reserve(m_submittedCommandBuffers.size() + numberOfBuffers);
 		for (size_t i = 0; i < numberOfBuffers; ++i)

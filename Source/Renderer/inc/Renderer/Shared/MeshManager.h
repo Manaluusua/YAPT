@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Renderer/Mesh.h>
 #include <Common/BubbleArray.h>

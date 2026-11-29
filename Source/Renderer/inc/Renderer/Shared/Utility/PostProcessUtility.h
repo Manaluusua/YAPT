@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <renderer/Shared/Utility/PipelineLayoutHelper.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>

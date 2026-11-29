@@ -39,7 +39,7 @@ namespace YAPT
 	RenderGraphVk::RenderGraphVk(GfxApiHandle h)
 		:RenderGraph(h)
 	{
-		m_queueTransitionHelper.initialize(h->getDevice(), h->getFramePipelineLength(), 1);
+		m_queueTransitionHelper.initialize(native(h)->getDevice(), native(h)->getFramePipelineLength(), 1);
 	}
 	RenderGraphVk::~RenderGraphVk()
 	{
@@ -53,14 +53,14 @@ namespace YAPT
 		{
 			if (m_frameBuffers[i] != VK_NULL_HANDLE)
 			{
-				m_gfxHandle->getResourceManager()->deferredDestroyVkResource(m_frameBuffers[i]);
+				native(m_gfxHandle)->getResourceManager()->deferredDestroyVkResource(m_frameBuffers[i]);
 			}
 		}
 		m_frameBuffers.clear();
 
 		for (size_t i = 0; i < m_renderPasses.size(); ++i)
 		{
-			m_gfxHandle->getResourceManager()->deferredDestroyVkResource(m_renderPasses[i]);
+			native(m_gfxHandle)->getResourceManager()->deferredDestroyVkResource(m_renderPasses[i]);
 		}
 		m_renderPasses.clear();
 	}
@@ -73,7 +73,7 @@ namespace YAPT
 
 	void RenderGraphVk::resolveGraphDependenciesInternal()
 	{
-		uint32_t queueFamily = getGfxApiHandle()->getGraphicsQueue().queueFamilyIndex;
+		uint32_t queueFamily = native(getGfxApiHandle())->getGraphicsQueue().queueFamilyIndex;
 
 		m_queueFamilyIndexPerNode.assign(getNodeCount(), queueFamily);
 
@@ -97,7 +97,7 @@ namespace YAPT
 	SwapChainNode* RenderGraphVk::createSwapChainNodeInternal(const char* name)
 	{
 		RenderGraphNodeSlotDefinition slotDef = { ResourceDimension::TEXTURE_2D,
-			m_gfxHandle->getSwapChainFormat(),
+			native(m_gfxHandle)->getSwapChainFormat(),
 			RESOURCE_USAGE_PRESENTABLE_TEXTURE,
 			ACCESS_FLAGS_READ,
 			SHADERSTAGE_NONE,
@@ -108,7 +108,7 @@ namespace YAPT
 		return new (allocateNodeMemory<SwapChainNodeVk>()) SwapChainNodeVk(name, this, &slotDef, 1);
 	}
 
-	void RenderGraphVk::issueBarriers(size_t nodeIndex, CommandBufferHandle buffer)
+	void RenderGraphVk::issueBarriers(size_t nodeIndex, VkCommandBuffer buffer)
 	{
 		BarriersPerNode& barriersPerNode = m_barriers[nodeIndex];
 
@@ -168,7 +168,7 @@ namespace YAPT
 		size_t numberOfColorTargets = node->getNumberOfColorTargets();
 		size_t frameBufferRenderPassIndex = node->getRenderGraphInternalRenderNodeResourcesIndex();
 		size_t totalNumberOfAttachments = numberOfColorTargets + (hasDepthStencil ? 1 : 0);
-		VkDevice device = m_gfxHandle->getDevice();
+		VkDevice device = native(m_gfxHandle)->getDevice();
 
 		uint32_t width = 0;
 		uint32_t height = 0;
@@ -187,7 +187,7 @@ namespace YAPT
 
 			assert(m_boundRenderGraphResources[resId].textureHandles.size() == 1 && "Binding more than one resource per slot is not allowed for rendertargets!");
 
-			const TextureHandle& texHandle = m_boundRenderGraphResources[resId].textureHandles[0];
+			TextureHandleVk* texHandle = native(m_boundRenderGraphResources[resId].textureHandles[0]);
 
 			if (attInd == 0)
 			{
@@ -208,7 +208,7 @@ namespace YAPT
 		{
 			if (m_frameBuffers[frameBufferRenderPassIndex] != VK_NULL_HANDLE)
 			{
-				m_gfxHandle->getResourceManager()->deferredDestroyVkResource(m_frameBuffers[frameBufferRenderPassIndex]);
+				native(m_gfxHandle)->getResourceManager()->deferredDestroyVkResource(m_frameBuffers[frameBufferRenderPassIndex]);
 				m_frameBuffers[frameBufferRenderPassIndex] = VK_NULL_HANDLE;
 			}
 
@@ -223,7 +223,7 @@ namespace YAPT
 		renderPassBeginInfo.pClearValues = node->getClearValues();
 		renderPassBeginInfo.clearValueCount = node->getClearValueCount();
 
-		vkCmdBeginRenderPass(context.cmdBuffer, &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+		vkCmdBeginRenderPass(native(context.cmdBuffer), &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 	}
 	void RenderGraphVk::prepareNodeExecution(ComputeNodeVk* node, const RenderGraphNodeExecutionContext& context)
 	{
@@ -236,7 +236,7 @@ namespace YAPT
 
 	void RenderGraphVk::endNodeExecution(RenderNodeVk* node, const RenderGraphNodeExecutionContext& context)
 	{
-		vkCmdEndRenderPass(context.cmdBuffer);
+		vkCmdEndRenderPass(native(context.cmdBuffer));
 	}
 	void RenderGraphVk::endNodeExecution(ComputeNodeVk* node, const RenderGraphNodeExecutionContext& context)
 	{
@@ -250,12 +250,12 @@ namespace YAPT
 
 	void RenderGraphVk::afterPrepareExecution()
 	{
-		VkSemaphore waitSemaphore = m_gfxHandle->getResourceManager()->getLastSignaledSemaphore();
+		VkSemaphore waitSemaphore = native(m_gfxHandle)->getResourceManager()->getLastSignaledSemaphore();
 		VkSemaphore semaphoreOut;
-		m_queueTransitionHelper.issueTransitionBarriers(m_gfxHandle->getSubmissionThread(), 0, &waitSemaphore, 1, semaphoreOut);
+		m_queueTransitionHelper.issueTransitionBarriers(native(m_gfxHandle)->getSubmissionThread(), 0, &waitSemaphore, 1, semaphoreOut);
 		if (semaphoreOut != VK_NULL_HANDLE)
 		{
-			m_gfxHandle->getResourceManager()->overrideLastSignaledSemaphore(semaphoreOut);
+			native(m_gfxHandle)->getResourceManager()->overrideLastSignaledSemaphore(semaphoreOut);
 		}
 	}
 	void RenderGraphVk::beginExecution()
@@ -280,7 +280,7 @@ namespace YAPT
 		for (size_t i = 0; i < nodeCount; ++i)
 		{
 			size_t nodeIndex = nodes[i]->getSortedIndex();
-			issueBarriers(nodeIndex, context.cmdBuffer);
+			issueBarriers(nodeIndex, native(context.cmdBuffer));
 
 			switch (nodes[i]->getType())
 			{
@@ -370,7 +370,7 @@ namespace YAPT
 		size_t numberOfColorTargets = node->getNumberOfColorTargets();
 		size_t totalNumberOfAttachments = numberOfColorTargets + (hasDepthStencil ? 1 : 0);
 		size_t frameBufferRenderPassIndex = node->getRenderGraphInternalRenderNodeResourcesIndex();
-		VkDevice device = m_gfxHandle->getDevice();
+		VkDevice device = native(m_gfxHandle)->getDevice();
 
 		uint32_t width = 0;
 		uint32_t height = 0;
@@ -387,7 +387,7 @@ namespace YAPT
 			assert(view.textureViews.size() == 1 && "Binding more than one resource per slot is not allowed for rendertargets!");
 			assert(m_boundRenderGraphResources[resId].textureHandles.size() == 1 && "Binding more than one resource per slot is not allowed for rendertargets!");
 
-			const TextureHandle& texHandle = m_boundRenderGraphResources[resId].textureHandles[0];
+			TextureHandleVk* texHandle = native(m_boundRenderGraphResources[resId].textureHandles[0]);
 			
 			if (attInd == 0)
 			{
@@ -404,7 +404,7 @@ namespace YAPT
 			
 			
 
-			imageViews[attInd] = view.textureViews[0];
+			imageViews[attInd] = native(view.textureViews[0]);
 		}
 
 		VkFramebufferCreateInfo fbCreateInfo = {};
@@ -606,7 +606,7 @@ namespace YAPT
 		subPassDesc.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
 
 
-		VkResult res = vkCreateRenderPass(getGfxApiHandle()->getDevice(), &createInfo, VK_ALLOC_CB, &renderPass);
+		VkResult res = vkCreateRenderPass(native(getGfxApiHandle())->getDevice(), &createInfo, VK_ALLOC_CB, &renderPass);
 		assert(res == VK_SUCCESS);
 		return renderPass;
 	}
@@ -835,9 +835,9 @@ namespace YAPT
 
 					if (m_boundRenderGraphResources[id].type == BoundResourceType::TEXTURE)
 					{
-						bool subresourcesShareState = m_boundRenderGraphResources[id].textureHandles[resIndex]->currentLayouts.allSubResourcesShareState();
+						bool subresourcesShareState = native(m_boundRenderGraphResources[id].textureHandles[resIndex])->currentLayouts.allSubResourcesShareState();
 						const RenderGraphResourceUsage& resourceUsage = m_resourceRequirements.getRenderGraphResourceUsage(nodeIndex, slotIndex);
-						TextureHandleVk* imageHandle = m_boundRenderGraphResources[id].textureHandles[resIndex];
+						TextureHandleVk* imageHandle = native(m_boundRenderGraphResources[id].textureHandles[resIndex]);
 
 						uint32_t mipOffset = 0;
 						uint32_t mipCount = 1;
@@ -856,7 +856,7 @@ namespace YAPT
 							{
 								VkImageMemoryBarrier imgBarrier;
 								uint32_t fromQueueFamilyIndex = imageHandle->owningQueueFamily;
-								TextureHandleVk* imageHandle = m_boundRenderGraphResources[id].textureHandles[resIndex];
+								TextureHandleVk* imageHandle = native(m_boundRenderGraphResources[id].textureHandles[resIndex]);
 								VkImageLayout previousLayout = imageHandle->currentLayouts.getStateForSubResource((size_t)calculateSubresourceIndex(mip, arraySlice, resourceUsage.resourceDescription.mipCount, resourceUsage.resourceDescription.arraySliceCount));
 								VkImageLayout currentLayout = yaptUsageToVkImageLayout(resourceUsage.resourceDescription.resourceUsage, resourceUsage.resourceDescription.accessFlags);
 								VkPipelineStageFlags fromStages = imageHandle->lastUsedStages;
@@ -896,7 +896,7 @@ namespace YAPT
 					{
 
 						const RenderGraphResourceUsage& resourceUsage = m_resourceRequirements.getRenderGraphResourceUsage(nodeIndex, slotIndex);
-						BufferHandleVk* bufferHandle = m_boundRenderGraphResources[id].bufferHandles[resIndex];
+						BufferHandleVk* bufferHandle = native(m_boundRenderGraphResources[id].bufferHandles[resIndex]);
 
 						if (bufferHandle->owningQueueFamily != toQueueFamilyIndex)
 						{
@@ -966,7 +966,7 @@ namespace YAPT
 				if (m_boundRenderGraphResources[id].type == BoundResourceType::TEXTURE)
 				{
 					size_t imageBarriersPerResource = barrierDescs.preGeneratedImageBarriers.size();
-					VkImage imageHandle = m_boundRenderGraphResources[id].textureHandles[resIndex]->image;
+					VkImage imageHandle = native(m_boundRenderGraphResources[id].textureHandles[resIndex])->image;
 					for (size_t barrierIndex = 0; barrierIndex < imageBarriersPerResource; ++barrierIndex)
 					{
 						size_t dstBarrierIndex = resIndex * imageBarriersPerResource + barrierIndex;
@@ -977,7 +977,7 @@ namespace YAPT
 				else if (m_boundRenderGraphResources[id].type == BoundResourceType::BUFFER)
 				{
 					size_t bufferBarriersPerResource = barrierDescs.preGeneratedBufferBarriers.size();
-					VkBuffer buffer = m_boundRenderGraphResources[id].bufferHandles[resIndex]->buffer;
+					VkBuffer buffer = native(m_boundRenderGraphResources[id].bufferHandles[resIndex])->buffer;
 					for (size_t barrierIndex = 0; barrierIndex < bufferBarriersPerResource; ++barrierIndex)
 					{
 						size_t dstBarrierIndex = resIndex * bufferBarriersPerResource + barrierIndex;
@@ -1031,7 +1031,7 @@ namespace YAPT
 		{
 			for (size_t i = 0; i < m_boundRenderGraphResources[id].textureHandles.size(); ++i)
 			{
-				TextureHandle handle = m_boundRenderGraphResources[id].textureHandles[i];
+				TextureHandleVk* handle = native(m_boundRenderGraphResources[id].textureHandles[i]);
 				ResourceStateTracker<VkImageLayout>& tracker = handle->currentLayouts;
 				const ResourceStateDescription& desc = getLastStateForResource(id);
 				VkImageLayout layout = yaptUsageToVkImageLayout(desc.resourceUsage, desc.accessFlags);
@@ -1044,7 +1044,7 @@ namespace YAPT
 		{
 			for (size_t i = 0; i < m_boundRenderGraphResources[id].bufferHandles.size(); ++i)
 			{
-				BufferHandle handle = m_boundRenderGraphResources[id].bufferHandles[i];
+				BufferHandleVk* handle = native(m_boundRenderGraphResources[id].bufferHandles[i]);
 				handle->owningQueueFamily = toQueueFamilyIndex;
 				handle->lastUsedStages = stageFlags;
 			}

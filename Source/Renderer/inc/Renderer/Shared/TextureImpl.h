@@ -1,5 +1,6 @@
 #ifndef YAPT_SHARED_TEXTUREIMPL_H
 #define YAPT_SHARED_TEXTUREIMPL_H
+#include <string>
 
 #include <Renderer/Texture.h>
 #include <Gfx/GfxTypes.h>

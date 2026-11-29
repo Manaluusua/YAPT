@@ -6,7 +6,7 @@ namespace YAPT
 {
 	GraphicsPipelineStateDx12::GraphicsPipelineStateDx12(ResourceManagerDx12& resMngr, const GraphicsPipelineStateDesc& desc)
 		:m_resMngr(resMngr),
-		m_layout(desc.pipelineLayout)
+		m_layout(native(desc.pipelineLayout))
 
 	{
 		//assign without incrementing the counter
@@ -25,12 +25,12 @@ namespace YAPT
 		fillRasterizerDesc(*desc.rasterizerStateDescription, desc.multisampleState->sampleCount != SampleCount::SAMPLE_COUNT_1, graphicsStateDesc.RasterizerState);
 		fillDepthStencilDesc(*desc.depthStencilState, graphicsStateDesc.DepthStencilState);
 
-		graphicsStateDesc.NumRenderTargets = desc.renderPass->renderTargetCount;
+		graphicsStateDesc.NumRenderTargets = native(desc.renderPass)->renderTargetCount;
 		for (size_t i = 0; i < 8; ++i)
 		{
 			if (i < graphicsStateDesc.NumRenderTargets)
 			{
-				graphicsStateDesc.RTVFormats[i] = desc.renderPass->rtvFormats[i];
+				graphicsStateDesc.RTVFormats[i] = native(desc.renderPass)->rtvFormats[i];
 			}
 			else
 			{
@@ -38,7 +38,7 @@ namespace YAPT
 			}
 			
 		}
-		graphicsStateDesc.DSVFormat = desc.renderPass->dsvFormat;
+		graphicsStateDesc.DSVFormat = native(desc.renderPass)->dsvFormat;
 
 		graphicsStateDesc.IBStripCutValue = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
 		graphicsStateDesc.SampleMask = (UINT)desc.multisampleState->sampleMask;
@@ -125,7 +125,7 @@ namespace YAPT
 
 	}
 
-	void GraphicsPipelineStateDx12::bind(CommandBufferHandle cmdBuffer)
+	void GraphicsPipelineStateDx12::bind(CommandBufferHandleDx12* cmdBuffer)
 	{
 		cmdBuffer->cmdList->SetPipelineState(m_pipelineState.get());
 		cmdBuffer->cmdList->SetGraphicsRootSignature(m_signature.get());

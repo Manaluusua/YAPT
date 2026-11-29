@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+#include <string>
 
 #include <Gfx/GfxTypes.h>
 #include <Gfx/ShaderPipelineReflection.h>

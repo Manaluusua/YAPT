@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include <Common/TightlyPackedArray.h>
 #include <Math/Math.h>
 #include <Math/AABB.h>

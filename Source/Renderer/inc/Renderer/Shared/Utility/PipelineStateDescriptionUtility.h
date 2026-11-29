@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/Utility/ShaderLoader.h>

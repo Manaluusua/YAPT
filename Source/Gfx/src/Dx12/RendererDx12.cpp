@@ -249,7 +249,7 @@ namespace YAPT
 	SwapChainDx12* RendererDx12::createSwapChain(const WindowSurfaceDefinition& windowSurface)
 	{
 		SwapChainDx12* sc = new SwapChainDx12(*m_resourceManager, *m_factory);
-		sc->setupSwapChain(windowSurface.windowHandle, *m_mainGraphicsQueue.get(), m_config.pipelineLength, windowSurface.width, windowSurface.height);
+		sc->setupSwapChain((HWND)windowSurface.windowHandle, *m_mainGraphicsQueue.get(), m_config.pipelineLength, windowSurface.width, windowSurface.height);
 		return sc;
 	}
 
@@ -315,7 +315,7 @@ namespace YAPT
 		m_fenceHelper.waitForNextFrameCPU();
 	}
 
-	void RendererDx12::submitCommandLists(CommandBufferHandle* buffers, size_t numberOfBuffers)
+	void RendererDx12::submitCommandLists(CommandBufferHandleDx12* const* buffers, size_t numberOfBuffers)
 	{
 		m_submittedCommandLists.reserve(m_submittedCommandLists.size() + numberOfBuffers);
 		for (size_t i = 0; i < numberOfBuffers; ++i)

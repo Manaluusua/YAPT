@@ -30,9 +30,9 @@ namespace YAPT
 		createInfo.basePipelineHandle = VK_NULL_HANDLE;
 		createInfo.basePipelineIndex = -1;
 
-		createInfo.layout = desc.pipelineLayout;
-		createInfo.renderPass = desc.renderPass->pass;
-		createInfo.subpass = desc.renderPass->index;
+		createInfo.layout = native(desc.pipelineLayout);
+		createInfo.renderPass = native(desc.renderPass)->pass;
+		createInfo.subpass = native(desc.renderPass)->index;
 		
 		//shader stages
 		std::vector<VkPipelineShaderStageCreateInfo> stageCreateInfos;
@@ -44,7 +44,7 @@ namespace YAPT
 			dstInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 			dstInfo.pNext = NULL;
 			dstInfo.flags = 0;
-			dstInfo.module = srcInfo.shaderModule->m_vkShaderModule;
+			dstInfo.module = native(srcInfo.shaderModule)->m_vkShaderModule;
 			dstInfo.pName = srcInfo.entryPoint;
 			dstInfo.stage = yaptShaderStageBitstoVk(srcInfo.stage);
 			dstInfo.pSpecializationInfo = NULL;
@@ -87,12 +87,12 @@ namespace YAPT
 			attributeDescs.resize(numberOfAttributeDescs);
 
 			size_t attributeDescOffset = 0;
-			ShaderModuleHandle vertexShader = nullptr;
+			ShaderModuleVk* vertexShader = nullptr;
 			for (size_t i = 0; i < desc.numberOfShaderStages; ++i)
 			{
 				if (desc.shaderStages[i].stage == SHADERSTAGE_VERTEX)
 				{
-					vertexShader = desc.shaderStages[i].shaderModule;
+					vertexShader = native(desc.shaderStages[i].shaderModule);
 					break;
 				}
 			}

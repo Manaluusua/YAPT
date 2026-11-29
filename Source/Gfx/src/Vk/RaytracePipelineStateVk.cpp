@@ -17,7 +17,7 @@ namespace YAPT
 		createInfo.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
 		createInfo.flags = renderer->isGPUCaptureEnabled() ? VK_PIPELINE_CREATE_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR : 0; //VK_PIPELINE_CREATE_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR 
 
-		createInfo.layout = desc.layout;
+		createInfo.layout = native(desc.layout);
 
 		createInfo.basePipelineHandle = VK_NULL_HANDLE;
 		createInfo.basePipelineIndex = -1;
@@ -46,7 +46,7 @@ namespace YAPT
 
 			shdInfo.pSpecializationInfo = NULL;
 
-			shdInfo.module = shdInfoSrc.shaderModule->m_vkShaderModule;
+			shdInfo.module = native(shdInfoSrc.shaderModule)->m_vkShaderModule;
 			shdInfo.pName = shdInfoSrc.entryPoint;
 			shdInfo.stage = yaptShaderStageBitstoVk(stage);
 			shdInfo.flags = 0;
@@ -65,7 +65,7 @@ namespace YAPT
 
 			shdInfo.pSpecializationInfo = NULL;
 
-			shdInfo.module = shdInfoSrc.shaderModule->m_vkShaderModule;
+			shdInfo.module = native(shdInfoSrc.shaderModule)->m_vkShaderModule;
 			shdInfo.pName = shdInfoSrc.entryPoint;
 			shdInfo.stage = yaptShaderStageBitstoVk(shdInfoSrc.stage);
 			shdInfo.flags = 0;

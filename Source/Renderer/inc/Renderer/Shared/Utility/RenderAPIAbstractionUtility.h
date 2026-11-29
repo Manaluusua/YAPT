@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Math/Math.h>
+#include <Gfx/GfxApi.h>
+#include <Common/CommonUtilities.h>
 
 namespace YAPT
 {
@@ -14,71 +16,40 @@ namespace YAPT
 
     };
 
-    //static stuff
-    inline const mat4& fromCommonNDCtoPlatformSpecificNDC()
+    inline mat4 fromCommonNDCtoPlatformSpecificNDC(GfxApiHandle h)
     {
-#ifdef RENDERER_DX12
-        static const mat4 ndc = mat4(
+        const float ySign = Gfx::getApiConventions(h).clipSpaceYPointsDown ? -1.f : 1.f;
+        return mat4(
             1.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, 1.0f, 0.0f, 0.0f,
+            0.0f, ySign, 0.0f, 0.0f,
             0.0f, 0.0f, 0.5f, 0.0f,
             0.0f, 0.0f, 0.5f, 1.0f);
-#elif RENDERER_VK
-        static const mat4 ndc = mat4(
-            1.0f, 0.0f, 0.0f, 0.0f,
-            0.0f, -1.0f, 0.0f, 0.0f,
-            0.0f, 0.0f, 0.5f, 0.0f,
-            0.0f, 0.0f, 0.5f, 1.0f);
-#else
-#error "NOT IMPLEMENTED"
-#endif
-        return ndc;
     }
 
-    inline const mat4& fromPlatformNDCToTextureSpace()
+    inline mat4 fromPlatformNDCToTextureSpace(GfxApiHandle h)
     {
-         
-#ifdef RENDERER_DX12
-        static const mat4 toUv = mat4(
+        const float yScale = Gfx::getApiConventions(h).clipSpaceYPointsDown ? 0.5f : -0.5f;
+        return mat4(
             0.5f, 0.0f, 0.0f, 0.0f,
-            0.0f, -0.5f, 0.0f, 0.0f,
+            0.0f, yScale, 0.0f, 0.0f,
             0.0f, 0.0f, 1.0f, 0.0f,
             0.5f, 0.5f, 0.0f, 1.0f);
-#elif RENDERER_VK
-        static const mat4 toUv = mat4(
-            0.5f, 0.0f, 0.0f, 0.0f,
-            0.0f, 0.5f, 0.0f, 0.0f,
-            0.0f, 0.0f, 1.0f, 0.0f,
-            0.5f, 0.5f, 0.0f, 1.0f);
-#else
-#error "NOT IMPLEMENTED"
-#endif
-        return toUv;
     }
-     
-    inline const FullScreenPrimitive& getFullscreenPrimitive()
+
+    inline const FullScreenPrimitive& getFullscreenPrimitive(GfxApiHandle h)
     {
-#ifdef RENDERER_DX12
         static const vec3p p[] = { vec3p(-1.f, -1.f, 1.f), vec3p(3.f, -1.f, 1.f), vec3p(-1.f, 3.f, 1.f) };
-        static const vec2p uv[] = { vec2p(0.f, 2.f), vec2p(2.f, 2.f), vec2p(0.f, 0.f) };
-        static const uint32_t indices[] = { 0, 1, 2 };
-#elif RENDERER_VK
-        static const vec3p p[] = { vec3p(-1.f, -1.f, 1.f), vec3p(3.f, -1.f, 1.f), vec3p(-1.f, 3.f, 1.f) };
-        static const vec2p uv[] = { vec2p(0.f, 0.f), vec2p(2.f, 0.f), vec2p(0.f, 2.f) };
-        static const uint32_t indices[] = { 0, 2, 1 };
-#else
-#error "NOT IMPLEMENTED"
-#endif
-        static const FullScreenPrimitive fsp{
-           p,
-           uv,
-           sizeof(p) / sizeof(vec3p),
-           indices,
-           sizeof(indices) / sizeof(uint32_t) };
-        return fsp;
+
+        static const vec2p uvYUp[] = { vec2p(0.f, 2.f), vec2p(2.f, 2.f), vec2p(0.f, 0.f) };
+        static const uint32_t indicesYUp[] = { 0, 1, 2 };
+
+        static const vec2p uvYDown[] = { vec2p(0.f, 0.f), vec2p(2.f, 0.f), vec2p(0.f, 2.f) };
+        static const uint32_t indicesYDown[] = { 0, 2, 1 };
+
+        static const FullScreenPrimitive yUp{ p, uvYUp, countOf(p), indicesYUp, countOf(indicesYUp) };
+        static const FullScreenPrimitive yDown{ p, uvYDown, countOf(p), indicesYDown, countOf(indicesYDown) };
+
+        return Gfx::getApiConventions(h).clipSpaceYPointsDown ? yDown : yUp;
     }
-
-
-
 
 }

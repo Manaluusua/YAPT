@@ -2,6 +2,7 @@
 
 #include <Gfx/GfxTypes.h>
 #include <vector>
+#include <string>
 #include <unordered_map>
 
 #define SHADERTABLE_EXTRADATA_NAME "___ShaderTableExtraData___"

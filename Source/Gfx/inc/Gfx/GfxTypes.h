@@ -2,16 +2,11 @@
 #define YAPT_SHARED_GFXTYPES_H
 
 #include <Gfx/GfxBasicTypes.h>
+#include <Gfx/GfxHandles.h>
 
 #include <Gfx/WindowSurfaceDefinition.h>
 #include <assert.h>
-#ifdef RENDERER_DX12
-#include <Gfx/Dx12/PlatformtypesDx12.h>
-#elif RENDERER_VK
-#include <Gfx/Vk/PlatformtypesVk.h>
-#endif
 
-#define YAPT_NULL_HANDLE nullptr
 #define YAPT_NULL_INDEX size_t(-1)
 
 #define MAX_NUMBER_OF_ALLOWED_BINDINGPOINT_ALIASES 10
@@ -23,6 +18,12 @@ namespace YAPT
 {
 
 
+
+	struct GfxApiConventions
+	{
+		//clip space +y points down (Vulkan), up otherwise (DirectX)
+		bool clipSpaceYPointsDown;
+	};
 
 	struct GfxApiInitConfig
 	{

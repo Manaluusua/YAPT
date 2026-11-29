@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 #include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
 

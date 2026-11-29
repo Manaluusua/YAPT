@@ -1,6 +1,8 @@
 #pragma once
+#include <vector>
+#include <string>
 #include <PyBindingsCommon.h>
-#include <Gfx/GfxTypes.h>
+#include <Gfx/GfxBasicTypes.h>
 #include <Renderer/Mesh.h>
 #include <Common/RCObjectPtr.h>
 #include <tuple>

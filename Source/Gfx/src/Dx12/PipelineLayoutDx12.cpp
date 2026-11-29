@@ -3,10 +3,11 @@
 #include <Gfx/Dx12/YaptToDx12Conversions.h>
 
 #include <Gfx/GfxTypes.h>
+#include <Gfx/Dx12/PlatformtypesDx12.h>
 
 namespace YAPT
 {
-	PipelineLayoutDx12::PipelineLayoutDx12(GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayout, size_t descSetLayoutCount)
+	PipelineLayoutDx12::PipelineLayoutDx12(RendererDx12* h, DescriptorSetLayoutDx12* const* descSetLayout, size_t descSetLayoutCount)
 		:m_renderer(h)
 	{
 		m_descSetLayouts.assign(descSetLayout, descSetLayout + descSetLayoutCount);
@@ -68,7 +69,7 @@ namespace YAPT
 
 							for (size_t i = 0; i < binding.descriptorCount; ++i)
 							{
-								const D3D12_SAMPLER_DESC& sampDesc = binding.staticSamplers[i]->samplerDesc;
+								const D3D12_SAMPLER_DESC& sampDesc = native(binding.staticSamplers[i])->samplerDesc;
 								staticSamplerDesc.Filter = sampDesc.Filter;
 								staticSamplerDesc.AddressU = sampDesc.AddressU;
 								staticSamplerDesc.AddressV = sampDesc.AddressV;
@@ -249,7 +250,7 @@ namespace YAPT
 	}
 
 
-	void PipelineLayoutDx12::bindRootParameters(GraphicsCommandListDx12* cmdList, const DescriptorSetHandle* bindings, size_t bindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t dynamicOffsetCount, bool isCompute) const
+	void PipelineLayoutDx12::bindRootParameters(GraphicsCommandListDx12* cmdList, DescriptorSetDx12* const* bindings, size_t bindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t dynamicOffsetCount, bool isCompute) const
 	{
 		size_t currentDynamicOffsetIndex = 0;
 		for (size_t i = 0; i < numberOfBindings; ++i)
