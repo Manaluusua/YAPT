@@ -1,5 +1,6 @@
 #pragma once
 #include <Renderer/CommonDefines.h>
+#include <Common/Vector.h>
 #include <Renderer/Shared/ChangeVersion.h>
 #include <Common/TightlyPackedArray.h>
 #include <Math/Math.h>
@@ -27,37 +28,31 @@ namespace YAPT
 	class MeshManager;
 	class MaterialManager;
 
-	//read by pipelines in other modules: storage is a plain array, everything that allocates is out of line
+	//most objects have one material, so that one is stored without a heap allocation
 	struct MaterialPerSubmeshArray
 	{
-		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray();
+		MaterialPerSubmeshArray() = default;
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount);
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(MaterialInternal* material);
-		RENDERER_MODULE_INTERFACE ~MaterialPerSubmeshArray();
-		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(const MaterialPerSubmeshArray& other);
-		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray& operator=(const MaterialPerSubmeshArray& other);
-		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(MaterialPerSubmeshArray&& other) noexcept;
-		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray& operator=(MaterialPerSubmeshArray&& other) noexcept;
 
-		RENDERER_MODULE_INTERFACE void resize(size_t count);
+		void resize(size_t count) { m_materials.resize(count, InvalidMaterialId); }
 
-		size_t size() const { return m_count; }
-		bool empty() const { return m_count == 0; }
-		MaterialIndex& operator[](size_t index) { return m_data[index]; }
-		MaterialIndex operator[](size_t index) const { return m_data[index]; }
+		size_t size() const { return m_materials.size(); }
+		bool empty() const { return m_materials.empty(); }
+		MaterialIndex& operator[](size_t index) { return m_materials[index]; }
+		MaterialIndex operator[](size_t index) const { return m_materials[index]; }
 
 		MaterialIndex getMaterialIDForSubmeshIndex(size_t submesh) const
 		{
-			if (m_count == 0)
+			if (m_materials.empty())
 			{
 				return InvalidMaterialId;
 			}
-			return submesh < m_count ? m_data[submesh] : m_data[m_count - 1];
+			return submesh < m_materials.size() ? m_materials[submesh] : m_materials.back();
 		}
 
 	private:
-		MaterialIndex* m_data;
-		size_t m_count;
+		Vector<MaterialIndex, 1> m_materials;
 	};
 
 	class RenderObjectManager

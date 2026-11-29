@@ -11,89 +11,18 @@
 
 namespace YAPT
 {
-	MaterialPerSubmeshArray::MaterialPerSubmeshArray()
-		:m_data(nullptr),
-		m_count(0)
-	{
-	}
-
 	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount)
-		:MaterialPerSubmeshArray()
 	{
-		resize(materialCount);
+		m_materials.resize(materialCount);
 		for (size_t i = 0; i < materialCount; ++i)
 		{
-			m_data[i] = matPtr[i]->getID();
+			m_materials[i] = matPtr[i]->getID();
 		}
 	}
 
 	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal* material)
-		:MaterialPerSubmeshArray()
 	{
-		resize(1);
-		m_data[0] = material->getID();
-	}
-
-	MaterialPerSubmeshArray::~MaterialPerSubmeshArray()
-	{
-		delete[] m_data;
-	}
-
-	MaterialPerSubmeshArray::MaterialPerSubmeshArray(const MaterialPerSubmeshArray& other)
-		:MaterialPerSubmeshArray()
-	{
-		*this = other;
-	}
-
-	MaterialPerSubmeshArray& MaterialPerSubmeshArray::operator=(const MaterialPerSubmeshArray& other)
-	{
-		if (this != &other)
-		{
-			resize(other.m_count);
-			for (size_t i = 0; i < m_count; ++i)
-			{
-				m_data[i] = other.m_data[i];
-			}
-		}
-		return *this;
-	}
-
-	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialPerSubmeshArray&& other) noexcept
-		:m_data(other.m_data),
-		m_count(other.m_count)
-	{
-		other.m_data = nullptr;
-		other.m_count = 0;
-	}
-
-	MaterialPerSubmeshArray& MaterialPerSubmeshArray::operator=(MaterialPerSubmeshArray&& other) noexcept
-	{
-		if (this != &other)
-		{
-			delete[] m_data;
-			m_data = other.m_data;
-			m_count = other.m_count;
-			other.m_data = nullptr;
-			other.m_count = 0;
-		}
-		return *this;
-	}
-
-	void MaterialPerSubmeshArray::resize(size_t count)
-	{
-		if (count == m_count)
-		{
-			return;
-		}
-
-		MaterialIndex* data = count > 0 ? new MaterialIndex[count] : nullptr;
-		for (size_t i = 0; i < count; ++i)
-		{
-			data[i] = i < m_count ? m_data[i] : InvalidMaterialId;
-		}
-		delete[] m_data;
-		m_data = data;
-		m_count = count;
+		m_materials.push_back(material->getID());
 	}
 
 	const size_t RenderObjectManager::PEROBJECTDATA_GROW_COUNT = 256;

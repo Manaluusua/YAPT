@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <Math/Math.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Renderer/Shared/MaterialManager.h>
@@ -56,7 +56,7 @@ namespace YAPT
 
 		CRenderer* m_renderer;
 		DynamicSizeGpuBufferHelper<MaterialEntryGPU> m_gpuBuffer;
-		std::vector<size_t> m_materialIDToBufferIndex;
+		Vector<size_t> m_materialIDToBufferIndex;
 		uint64_t m_syncedVersion = 0;
 	};
 }

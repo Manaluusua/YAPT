@@ -62,6 +62,10 @@ class CameraController:
             relativeMov = cam.getTransform().right() * self._active_movement.x() + cam.getTransform().up() * self._active_movement.y() + cam.getTransform().forward() * self._active_movement.z();
             cam.getTransform().addTranslation(relativeMov * self._movement_speed * dt)
 
+    def reset_input(self):
+        self._active_movement = QVector3D(0, 0, 0)
+        self._last_screen_delta = QVector2D(0, 0)
+
     def mousePressEvent(self, event):
         self._last_mouse_pos = event.pos()
 

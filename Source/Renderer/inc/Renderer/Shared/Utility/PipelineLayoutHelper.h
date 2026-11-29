@@ -3,7 +3,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/Utility/DescriptorSetUtility.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class PipelineLayoutHelper
@@ -39,8 +39,31 @@ namespace YAPT
 
 	private:
 
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		struct ExtraData
+		{
+			Vector<SamplerHandle> samplerHandles;
+		};
+
+		struct DescriptorSetLayoutDef
+		{
+			Vector<DescriptorSetLayoutBinding> bindings;
+			Vector<ExtraData> extraData;
+		};
+
+		struct BindingPointMapping
+		{
+			uint64_t bindingPoint;
+			size_t layoutDefIndex;
+		};
+
+		void setBindingPointMapping(uint64_t bindingPoint, size_t layoutDefIndex);
+		const BindingPointMapping* findBindingPointMapping(uint64_t bindingPoint) const;
+
+		Vector<DescriptorSetLayoutDef> m_descriptorSetLayoutDefinitions;
+		Vector<DescriptorSetLayoutHandle> m_descriptorSetLayouts;
+		Vector<DescriptorSetUtility> m_descriptorSetUtilities;
+		Vector<size_t> m_externalDescSetLayouts;
+		Vector<BindingPointMapping> m_bindingPointMappings;
 
 		PipelineLayoutHandle m_pipelineLayout;
 

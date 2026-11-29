@@ -1,31 +1,13 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
-#include <string>
-#include <vector>
 #include <string.h>
+#include <xxhash.h>
 
 namespace YAPT
 {
-	struct RenderResourcesPool::Impl
+	static uint64_t hashResourceName(const char* name)
 	{
-		struct TextureEntry
-		{
-			TextureHandle handle;
-			TextureDesc desc;
-			std::string name;
-			bool claimed;
-		};
-
-		struct BufferEntry
-		{
-			BufferHandle handle;
-			BufferDesc desc;
-			std::string name;
-			bool claimed;
-		};
-
-		std::vector<TextureEntry> m_textures;
-		std::vector<BufferEntry> m_buffers;
-	};
+		return XXH64(name, strlen(name), 0);
+	}
 
 	static bool isSameTextureDesc(const TextureDesc& a, const TextureDesc& b)
 	{
@@ -54,8 +36,7 @@ namespace YAPT
 	}
 
 	RenderResourcesPool::RenderResourcesPool(GfxApiHandle apiHandle)
-		:m_impl(new Impl),
-		m_apiHandle(apiHandle),
+		:m_apiHandle(apiHandle),
 		m_inGeneration(false)
 	{
 
@@ -77,12 +58,13 @@ namespace YAPT
 	TextureHandle RenderResourcesPool::requestTexture(const YAPT::TextureDesc& desc, const ResourceStateDescription& initialState, const char* name)
 	{
 		if (name == nullptr) name = "unnamed texture";
+		uint64_t nameHash = hashResourceName(name);
 
 		if (m_inGeneration)
 		{
-			for (Impl::TextureEntry& entry : m_impl->m_textures)
+			for (TextureEntry& entry : m_textures)
 			{
-				if (!entry.claimed && entry.name == name && isSameTextureDesc(entry.desc, desc))
+				if (!entry.claimed && entry.nameHash == nameHash && isSameTextureDesc(entry.desc, desc))
 				{
 					entry.claimed = true;
 					return entry.handle;
@@ -91,18 +73,19 @@ namespace YAPT
 		}
 
 		TextureHandle texHandle =  Gfx::createTexture(m_apiHandle, desc, initialState, name);
-		m_impl->m_textures.push_back({ texHandle, desc, name, true });
+		m_textures.push_back({ texHandle, desc, nameHash, true });
 		return texHandle;
 	}
 	BufferHandle RenderResourcesPool::requestBuffer(const YAPT::BufferDesc& desc, const ResourceStateDescription& initialState, const char* name)
 	{
 		if (name == nullptr) name = "unnamed buffer";
+		uint64_t nameHash = hashResourceName(name);
 
 		if (m_inGeneration)
 		{
-			for (Impl::BufferEntry& entry : m_impl->m_buffers)
+			for (BufferEntry& entry : m_buffers)
 			{
-				if (!entry.claimed && entry.name == name && isSameBufferDesc(entry.desc, desc))
+				if (!entry.claimed && entry.nameHash == nameHash && isSameBufferDesc(entry.desc, desc))
 				{
 					entry.claimed = true;
 					return entry.handle;
@@ -111,7 +94,7 @@ namespace YAPT
 		}
 
 		BufferHandle buffHandle = Gfx::createBuffer(m_apiHandle, desc, initialState, name);
-		m_impl->m_buffers.push_back({ buffHandle, desc, name, true });
+		m_buffers.push_back({ buffHandle, desc, nameHash, true });
 		return buffHandle;
 	}
 
@@ -120,11 +103,11 @@ namespace YAPT
 		assert(!m_inGeneration);
 		m_inGeneration = true;
 
-		for (Impl::TextureEntry& entry : m_impl->m_textures)
+		for (TextureEntry& entry : m_textures)
 		{
 			entry.claimed = false;
 		}
-		for (Impl::BufferEntry& entry : m_impl->m_buffers)
+		for (BufferEntry& entry : m_buffers)
 		{
 			entry.claimed = false;
 		}
@@ -136,48 +119,48 @@ namespace YAPT
 		m_inGeneration = false;
 
 		size_t texturesKept = 0;
-		for (size_t i = 0; i < m_impl->m_textures.size(); ++i)
+		for (size_t i = 0; i < m_textures.size(); ++i)
 		{
-			if (m_impl->m_textures[i].claimed)
+			if (m_textures[i].claimed)
 			{
-				m_impl->m_textures[texturesKept++] = std::move(m_impl->m_textures[i]);
+				m_textures[texturesKept++] = std::move(m_textures[i]);
 			}
 			else
 			{
-				Gfx::destroyTexture(m_apiHandle, m_impl->m_textures[i].handle);
+				Gfx::destroyTexture(m_apiHandle, m_textures[i].handle);
 			}
 		}
-		m_impl->m_textures.resize(texturesKept);
+		m_textures.resize(texturesKept);
 
 		size_t buffersKept = 0;
-		for (size_t i = 0; i < m_impl->m_buffers.size(); ++i)
+		for (size_t i = 0; i < m_buffers.size(); ++i)
 		{
-			if (m_impl->m_buffers[i].claimed)
+			if (m_buffers[i].claimed)
 			{
-				m_impl->m_buffers[buffersKept++] = std::move(m_impl->m_buffers[i]);
+				m_buffers[buffersKept++] = std::move(m_buffers[i]);
 			}
 			else
 			{
-				Gfx::destroyBuffer(m_apiHandle, m_impl->m_buffers[i].handle);
+				Gfx::destroyBuffer(m_apiHandle, m_buffers[i].handle);
 			}
 		}
-		m_impl->m_buffers.resize(buffersKept);
+		m_buffers.resize(buffersKept);
 	}
 
 	void RenderResourcesPool::deallocate()
 	{
-		for (size_t i = 0; i < m_impl->m_textures.size(); ++i)
+		for (size_t i = 0; i < m_textures.size(); ++i)
 		{
-			Gfx::destroyTexture(m_apiHandle, m_impl->m_textures[i].handle);
+			Gfx::destroyTexture(m_apiHandle, m_textures[i].handle);
 		}
 
-		for (size_t i = 0; i < m_impl->m_buffers.size(); ++i)
+		for (size_t i = 0; i < m_buffers.size(); ++i)
 		{
-			Gfx::destroyBuffer(m_apiHandle, m_impl->m_buffers[i].handle);
+			Gfx::destroyBuffer(m_apiHandle, m_buffers[i].handle);
 		}
 
-		m_impl->m_textures.clear();
-		m_impl->m_buffers.clear();
+		m_textures.clear();
+		m_buffers.clear();
 		m_inGeneration = false;
 	}
 }

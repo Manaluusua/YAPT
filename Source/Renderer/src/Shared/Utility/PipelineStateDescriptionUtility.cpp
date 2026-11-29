@@ -155,14 +155,13 @@ namespace YAPT
 	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLoader::ShaderPipelineInfo* info)
 	{
 		size_t stageCount = info->shaderModuleCount;
-		assert(stageCount <= MAX_SHADER_STAGES);
-		stageCount = stageCount < MAX_SHADER_STAGES ? stageCount : MAX_SHADER_STAGES;
+		shaderStages.resize(stageCount);
 		for (size_t i = 0; i < stageCount; ++i)
 		{
 			fillShaderModuleCreateInfo(info->shaderModules[i], shaderStages[i]);
 		}
 
-		pipelineDesc.shaderStages = shaderStages;
+		pipelineDesc.shaderStages = shaderStages.data();
 		pipelineDesc.numberOfShaderStages = (uint32_t)stageCount;
 
 		return *this;
@@ -177,19 +176,19 @@ namespace YAPT
 
 	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(float width, float height, uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
 	{
-		assert(blendTargetsCount <= MAX_BLEND_TARGETS && viewPortCount <= MAX_VIEWPORTS);
-		blendTargetsCount = blendTargetsCount < MAX_BLEND_TARGETS ? blendTargetsCount : MAX_BLEND_TARGETS;
-		viewPortCount = viewPortCount < MAX_VIEWPORTS ? viewPortCount : MAX_VIEWPORTS;
+		blendTargetDescriptions.resize(blendTargetsCount);
+		viewports.resize(viewPortCount);
+		scissors.resize(viewPortCount);
 
-		fillDefaults(viewports, scissors, viewPortCount, width, height);
-		fillDefaults(blendTargetDescriptions, blendTargetsCount, blendEnable);
+		fillDefaults(viewports.data(), scissors.data(), viewPortCount, width, height);
+		fillDefaults(blendTargetDescriptions.data(), blendTargetsCount, blendEnable);
 
 		fillDefaults(blendStateDescription);
 		fillDefaults(depthStencilState);
 		fillDefaults(rasterizerStateDescription);
 		fillDefaults(multisampleState);
 
-		blendStateDescription.blendTargetDescriptions = blendTargetDescriptions;
+		blendStateDescription.blendTargetDescriptions = blendTargetDescriptions.data();
 		blendStateDescription.numberOfBlendTargets = blendTargetsCount;
 
 		pipelineDesc.blendStateDescription = &blendStateDescription;
@@ -197,8 +196,8 @@ namespace YAPT
 		pipelineDesc.rasterizerStateDescription = &rasterizerStateDescription;
 		pipelineDesc.multisampleState = &multisampleState;
 
-		pipelineDesc.viewports = viewports;
-		pipelineDesc.scissors = scissors;
+		pipelineDesc.viewports = viewports.data();
+		pipelineDesc.scissors = scissors.data();
 		pipelineDesc.numberOfViewportsAndScissors = viewPortCount;
 
 		pipelineDesc.primitivetopology = PrimitiveTopology::TRIANGLELIST;

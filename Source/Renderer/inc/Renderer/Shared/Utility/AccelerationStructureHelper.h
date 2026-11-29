@@ -2,7 +2,9 @@
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/CommonDefines.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
+#include <Common/CommonUtilities.h>
+#include <string.h>
 #include <Renderer/Shared/RenderObjectManager.h>
 
 namespace YAPT
@@ -18,8 +20,7 @@ namespace YAPT
 
 		RENDERER_MODULE_INTERFACE AccelerationStructureHelper();
 		RENDERER_MODULE_INTERFACE ~AccelerationStructureHelper();
-		RENDERER_MODULE_INTERFACE AccelerationStructureHelper(AccelerationStructureHelper&&) noexcept;
-		RENDERER_MODULE_INTERFACE AccelerationStructureHelper& operator=(AccelerationStructureHelper&&) noexcept;
+		YAPT_NOCOPY(AccelerationStructureHelper);
 
 		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer);
 		RENDERER_MODULE_INTERFACE void deinit();
@@ -45,8 +46,56 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE bool doesTopLevelAccelerationStructureNeedRebuild();
 		RENDERER_MODULE_INTERFACE void fillInstanceTransform(const mat4& src, float dst[12]);
 
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		struct MeshBLASArray
+		{
+			void pushToArrayAndClear(Vector<BottomLevelAccelerationStructureHandle>& arr)
+			{
+				for (size_t k = 0; k < blasPerSubMesh.size(); ++k)
+				{
+					if (blasPerSubMesh[k] != YAPT_NULL_HANDLE)
+					{
+						arr.push_back(blasPerSubMesh[k]);
+						blasPerSubMesh[k] = YAPT_NULL_HANDLE;
+					}
+				}
+			}
+
+			void resize(size_t size)
+			{
+				blasPerSubMesh.resize(size);
+			}
+
+			size_t fill(BottomLevelAccelerationStructureHandle* dataInput)
+			{
+				memcpy(blasPerSubMesh.data(), dataInput, sizeof(BottomLevelAccelerationStructureHandle) * blasPerSubMesh.size());
+				return blasPerSubMesh.size();
+			}
+
+			Vector<BottomLevelAccelerationStructureHandle> blasPerSubMesh;
+		};
+
+		struct TemporaryContainers
+		{
+			Vector<AccelerationStructureGeometryDefinition> geomDefs;
+			Vector<AccelerationStructureInstanceDefinition> instanceDefs;
+			Vector<size_t> meshIndexOfBlas;
+			Vector<BottomLevelAccelerationStructureDefinition> blasDefs;
+			Vector<BottomLevelAccelerationStructureHandle> blasHandles;
+			Vector<BottomLevelAccelerationStructureHandle> blasHandlesToRelease;
+
+			void clear()
+			{
+				geomDefs.clear();
+				instanceDefs.clear();
+				meshIndexOfBlas.clear();
+				blasDefs.clear();
+				blasHandles.clear();
+				blasHandlesToRelease.clear();
+			}
+		};
+
+		TemporaryContainers m_temporaryContainers;
+		Vector<MeshBLASArray> m_blasArrayPerMesh;
 
 		CRenderer* m_renderer;
 		TopLevelAccelerationStructureHandle m_tlasHandle;

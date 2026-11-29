@@ -20,7 +20,7 @@ namespace YAPT
 		void pumpFreeWritesToNextList();
 		void flushNextFreeList();
 
-		std::vector<std::atomic<uint32_t>> m_deferredFreeLists;
+		Vector<Atomic<uint32_t>> m_deferredFreeLists;
 		size_t m_currentWriteIndex;
 		size_t m_nextFreeListToFlushIndex;
 		size_t m_bitMasksPerFreeList;

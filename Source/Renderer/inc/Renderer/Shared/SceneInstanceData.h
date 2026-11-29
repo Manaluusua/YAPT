@@ -4,7 +4,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Renderer/Shared/RenderObjectManager.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -60,7 +60,6 @@ namespace YAPT
 		BindlessMeshManager* m_meshMngr;
 		DynamicSizeGpuBufferHelper<uvec2p> m_materialAndMeshIndices;
 		DynamicSizeGpuBufferHelper<RenderObjectTransformDataGPU> m_transformData;
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<size_t> m_instanceOffsetPerRenderObject;
 	};
 }

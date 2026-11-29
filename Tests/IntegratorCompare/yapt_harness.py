@@ -147,6 +147,8 @@ class TestHarness:
         os.chdir(BIN_DIR.parent)
 
         self._app = Application()
+        #stray clicks or key presses in the window would move the camera and change the captures
+        self._app.set_scene_input_locked(True)
         self._window = self._app._main_window
         self._window.resize(width, height)
         self._window.show()

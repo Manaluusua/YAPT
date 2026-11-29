@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 #include <Renderer/CommonDefines.h>
 #include <renderer/Shared/Utility/PipelineLayoutHelper.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
@@ -58,8 +58,7 @@ namespace YAPT
 		GraphicsPipelineStateHandle m_pso;
 		uint64_t m_renderPassSignature;
 		uint64_t m_psoRenderPassSignature;
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<DescriptorSetHandle> m_descSetHandles;
 		uint64_t m_externallyOwnedDescSets;
 	};
 
@@ -94,8 +93,7 @@ namespace YAPT
 		PipelineLayoutHelper m_layout;
 		ComputePipelineStateHandle m_pso;
 		ComputePipelineStateDesc m_stateDesc;
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<DescriptorSetHandle> m_descSetHandles;
 		uint64_t m_externallyOwnedDescSets;
 	};
 }

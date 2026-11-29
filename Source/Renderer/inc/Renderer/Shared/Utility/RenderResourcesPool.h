@@ -4,7 +4,7 @@
 #include <Gfx/GfxApi.h>
 #include <Renderer/CommonDefines.h>
 #include <Common/CommonUtilities.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -31,8 +31,24 @@ namespace YAPT
 		GfxApiHandle getGfxHandle() const { return m_apiHandle; }
 
 	private:
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		struct TextureEntry
+		{
+			TextureHandle handle;
+			TextureDesc desc;
+			uint64_t nameHash;
+			bool claimed;
+		};
+
+		struct BufferEntry
+		{
+			BufferHandle handle;
+			BufferDesc desc;
+			uint64_t nameHash;
+			bool claimed;
+		};
+
+		Vector<TextureEntry> m_textures;
+		Vector<BufferEntry> m_buffers;
 
 		GfxApiHandle m_apiHandle;
 		bool m_inGeneration;

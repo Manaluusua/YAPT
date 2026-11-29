@@ -1,7 +1,9 @@
 #pragma once
 #include <Gfx/GfxApi.h>
 #include <Renderer/CommonDefines.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
+#include <Common/Atomic.h>
+#include <Common/CommonUtilities.h>
 namespace YAPT
 {
 	class BindlessResourceUtility
@@ -9,8 +11,7 @@ namespace YAPT
 	public:
 		RENDERER_MODULE_INTERFACE BindlessResourceUtility();
 		RENDERER_MODULE_INTERFACE ~BindlessResourceUtility();
-		RENDERER_MODULE_INTERFACE BindlessResourceUtility(BindlessResourceUtility&&) noexcept;
-		RENDERER_MODULE_INTERFACE BindlessResourceUtility& operator=(BindlessResourceUtility&&) noexcept;
+		YAPT_NOCOPY(BindlessResourceUtility);
 
 		RENDERER_MODULE_INTERFACE void init(GfxApiHandle handle, uint32_t numberOfEntries, const DescriptorSetLayoutBinding& bindingDefinition);
 		RENDERER_MODULE_INTERFACE void deinit();
@@ -25,8 +26,12 @@ namespace YAPT
 		DescriptorSetHandle getResourceArrayDescSet() const { return m_descriptorSet; }
 	private:
 
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		template<typename ViewHandle>
+		void queueDescriptorUpdate(uint32_t bindingIndex, uint32_t index, ViewHandle handle);
+
+		Vector<DescriptorSetUpdate> m_pendingUpdates;
+		Vector<void*> m_handles;
+		Atomic<uint32_t> m_numberOfPendingUpdates;
 
 		GfxApiHandle m_gfxHandle;
 		DescriptorSetLayoutHandle m_layout;

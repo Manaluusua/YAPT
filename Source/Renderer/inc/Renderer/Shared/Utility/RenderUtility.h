@@ -3,7 +3,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/MeshInternal.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class MeshToVertexInputLayoutMappingUtility
@@ -21,8 +21,9 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE size_t getBufferIndexForDefinitionAtIndex(size_t index) const;
 
 	private:
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<size_t> m_vertexBufferDefinitionToBufferIndexMapping;
+		Vector<VertexBufferDefinition> m_vertexBufferDefs;
+		Vector<VertexInputAttribute> m_attributes;
 	};
 
 }

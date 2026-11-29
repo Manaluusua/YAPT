@@ -1,5 +1,4 @@
 #include <Renderer/Shared/SceneInstanceData.h>
-#include <vector>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
@@ -7,14 +6,8 @@
 
 namespace YAPT
 {
-	struct SceneInstanceData::Impl
-	{
-		std::vector<size_t> m_instanceOffsetPerRenderObject;
-	};
-
 	SceneInstanceData::SceneInstanceData()
-		:m_impl(new Impl),
-		m_renderer(nullptr),
+		:m_renderer(nullptr),
 		m_materialMngr(nullptr),
 		m_meshMngr(nullptr),
 		m_materialAndMeshIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
@@ -42,12 +35,12 @@ namespace YAPT
 	{
 		m_materialAndMeshIndices.free();
 		m_transformData.free();
-		m_impl->m_instanceOffsetPerRenderObject.clear();
+		m_instanceOffsetPerRenderObject.clear();
 	}
 
 	size_t SceneInstanceData::getInstanceOffset(size_t renderObjectDataIndex) const
 	{
-		return m_impl->m_instanceOffsetPerRenderObject[renderObjectDataIndex];
+		return m_instanceOffsetPerRenderObject[renderObjectDataIndex];
 	}
 
 	size_t SceneInstanceData::computeInstanceOffsets(CRenderer* rend, size_t* offsetsOut)
@@ -94,7 +87,7 @@ namespace YAPT
 		m_transformData.allocate(numberOfEntriesNeeded, "RenderObjectsTransformsBuffer");
 		char* matAndMeshData = m_materialAndMeshIndices.map(0, numberOfEntriesNeeded);
 		char* transformsData = m_transformData.map(0, numberOfEntriesNeeded);
-		m_impl->m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
+		m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
 
 		if (!emptyScene)
 		{
@@ -102,7 +95,7 @@ namespace YAPT
 			{
 				MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
 				size_t entryOffset = sceneData.instanceOffsetPerRenderObject[i];
-				m_impl->m_instanceOffsetPerRenderObject[i] = entryOffset;
+				m_instanceOffsetPerRenderObject[i] = entryOffset;
 
 				//glm keeps things in column major order, tranpose to get rows out easily
 				mat4 wMatT = glm::transpose(sceneData.objToWorldMatrices[i]);

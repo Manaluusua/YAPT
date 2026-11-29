@@ -2,7 +2,8 @@
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/CommonDefines.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
+#include <Common/CommonUtilities.h>
 
 namespace YAPT
 {
@@ -12,8 +13,7 @@ namespace YAPT
 	public:
 		RENDERER_MODULE_INTERFACE ShaderTableHelper();
 		RENDERER_MODULE_INTERFACE ~ShaderTableHelper();
-		RENDERER_MODULE_INTERFACE ShaderTableHelper(ShaderTableHelper&&) noexcept;
-		RENDERER_MODULE_INTERFACE ShaderTableHelper& operator=(ShaderTableHelper&&) noexcept;
+		YAPT_NOCOPY(ShaderTableHelper);
 
 		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer, RaytracePipelineStateHandle pso, size_t rayGenExtraConstantsSizeInBytes, size_t missExtraConstantsSizeInBytes, size_t hitGroupExtraConstantsSizeInBytes);
 		RENDERER_MODULE_INTERFACE void deinit();
@@ -43,8 +43,13 @@ namespace YAPT
 		size_t m_missExtraConstantsSizeInBytes;
 		size_t m_hitGroupExtraConstantsSizeInBytes;
 
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<uint8_t> m_rayGenExtraData;
+		Vector<uint8_t> m_missExtraData;
+		Vector<uint8_t> m_hitGroupExtraData;
+
+		Vector<ShaderTableEntry> m_updatedRayGenEntries;
+		Vector<ShaderTableEntry> m_updatedMissEntries;
+		Vector<ShaderTableEntry> m_updatedHitGroupEntries;
 	};
 
 }

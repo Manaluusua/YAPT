@@ -67,6 +67,12 @@ class Application:
     def get_scene(self):
         return self._scene
 
+    def set_scene_input_locked(self, locked):
+        self._main_window.set_scene_input_locked(locked)
+
+    def is_scene_input_locked(self):
+        return self._main_window.is_scene_input_locked()
+
     def get_camera_controller(self):
         return self._scene.get_camera_controller()
 

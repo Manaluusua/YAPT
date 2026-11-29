@@ -5,6 +5,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Common/CommonUtilities.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -62,9 +63,24 @@ namespace YAPT
 		bool m_resolutionDependantResourcesNeedRebind;
 
 	private:
-		//containers live behind the pointer so pipelines in other modules don't depend on their layout
-		struct Impl;
-		Impl* m_impl;
+		struct NamedTextureMapping
+		{
+			NamedRenderPipelineTexture namedTexture;
+			size_t nodeIndex;
+			size_t slotIndex;
+		};
+
+		struct NamedBufferMapping
+		{
+			NamedRenderPipelineBuffer namedBuffer;
+			size_t nodeIndex;
+			size_t slotIndex;
+		};
+
+		Vector<RenderStage*> m_stages;
+		Vector<JobHandle> m_jobsToWait;
+		Vector<NamedTextureMapping> m_namedTextureMappings;
+		Vector<NamedBufferMapping> m_namedBufferMappings;
 
 	};
 }

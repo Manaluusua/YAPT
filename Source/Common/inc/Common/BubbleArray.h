@@ -1,6 +1,8 @@
 #pragma once
 
-#include <vector>
+#include <Common/Vector.h>
+#include <new>
+#include <utility>
 #include <assert.h>
 
 namespace YAPT
@@ -34,21 +36,8 @@ namespace YAPT
 			friend class BubbleArray<T>;
 		public:
 
-			BubbleArrayIterator(const BubbleArrayIterator<U, V>& o)
-				:m_current(o.m_current),
-				m_begin(o.m_begin)
-				m_end(o.m_end)
-			{
-
-			}
-
-			BubbleArrayIterator(const BubbleArrayIterator<U, V>&& o)
-				:m_current(o.m_current),
-				m_begin(o.m_begin)
-				m_end(o.m_end)
-			{
-
-			}
+			BubbleArrayIterator(const BubbleArrayIterator<U, V>& o) = default;
+			BubbleArrayIterator& operator=(const BubbleArrayIterator<U, V>& o) = default;
 
 			V getNextValidEntry()
 			{
@@ -141,8 +130,8 @@ namespace YAPT
 		}
 
 	private:
-		std::vector<DataEntry> m_data;
-		std::vector<size_t> m_freeIds;
+		Vector<DataEntry> m_data;
+		Vector<size_t> m_freeIds;
 		size_t m_nextId;
 
 	};
@@ -169,7 +158,11 @@ namespace YAPT
 			id = m_freeIds.back();
 			m_freeIds.pop_back();
 
-			new (&m_data[id].data) T(id, (params)...);
+			//removed entries stay readable until their slot is reused
+			DataEntry& entry = m_data[id];
+			entry.data.~T();
+			new (&entry.data) T(id, std::forward<Params>(params)...);
+			entry.entryValid = true;
 		}
 		else
 		{

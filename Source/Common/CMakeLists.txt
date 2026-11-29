@@ -22,7 +22,8 @@ set(HEADERS
 	inc/Common/ChunkedArenaAllocator.h
 	inc/Common/JobSystem.h
 	inc/Common/JobScheduler.h
-	inc/Common/ImplPtr.h
+	inc/Common/Vector.h
+	inc/Common/Atomic.h
 
 	inc/Math/Math.h
 	inc/Math/MathUtility.h
@@ -61,6 +62,9 @@ target_include_directories(Common PUBLIC "${YAPT_EXTERNALS_PATH}/xxhash")
 target_sources(Common PRIVATE "${YAPT_EXTERNALS_PATH}/xxhash/xxhash.c")
 
 generateVSFilters("${HEADERS}" ${CMAKE_CURRENT_SOURCE_DIR})
+
+#consumers link the visualizers into their pdbs
+target_sources(Common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Common.natvis")
 generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(Common 

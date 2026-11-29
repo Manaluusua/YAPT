@@ -2,7 +2,7 @@
 
 #include <Gfx/GfxTypes.h>
 #include <Renderer/CommonDefines.h>
-#include <Common/ImplPtr.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -27,9 +27,13 @@ namespace YAPT
 	private:
 
 		RENDERER_MODULE_INTERFACE void allocateNewDescSetBatch(size_t count);
+		void compactPendingDescriptors();
 
-		struct Impl;
-		ImplPtr<Impl> m_impl;
+		Vector<DescriptorSetPoolHandle> m_descSetPools;
+		Vector<DescriptorSetHandle> m_freeDescriptors;
+		//FIFO, entries before m_pendingDescriptorsHead were already handed back to the free list
+		Vector<DescriptorSetHandle> m_pendingDescriptors;
+		size_t m_pendingDescriptorsHead;
 
 		DescriptorSetLayoutHandle m_descSetLayoutHandle;
 		GfxApiHandle m_gfx;

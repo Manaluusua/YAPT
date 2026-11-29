@@ -2,66 +2,10 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MeshInternal.h>
 #include <Gfx/GfxBasicTypesUtility.h>
-#include <vector>
 #include <string.h>
 
 namespace YAPT
 {
-	struct AccelerationStructureHelper::Impl
-	{
-		struct MeshBLASArray
-		{
-			void pushToArrayAndClear(std::vector<BottomLevelAccelerationStructureHandle>& arr)
-			{
-				for (size_t k = 0; k < blasPerSubMesh.size(); ++k)
-				{
-					if (blasPerSubMesh[k] != YAPT_NULL_HANDLE)
-					{
-						arr.push_back(blasPerSubMesh[k]);
-						blasPerSubMesh[k] = YAPT_NULL_HANDLE;
-					}
-				}
-			}
-
-			void resize(size_t size)
-			{
-				blasPerSubMesh.resize(size);
-			}
-
-			size_t fill(BottomLevelAccelerationStructureHandle* dataInput)
-			{
-				memcpy(blasPerSubMesh.data(), dataInput, sizeof(BottomLevelAccelerationStructureHandle) * blasPerSubMesh.size());
-				return blasPerSubMesh.size();
-			}
-
-			std::vector<BottomLevelAccelerationStructureHandle> blasPerSubMesh;
-		};
-
-		struct
-		{
-			std::vector<AccelerationStructureGeometryDefinition> geomDefs;
-			std::vector<AccelerationStructureInstanceDefinition> instanceDefs;
-			std::vector<size_t> meshIndexOfBlas;
-			std::vector<BottomLevelAccelerationStructureDefinition> blasDefs;
-			std::vector<BottomLevelAccelerationStructureHandle> blasHandles;
-			std::vector<BottomLevelAccelerationStructureHandle> blasHandlesToRelease;
-
-			void clear()
-			{
-				geomDefs.clear();
-				instanceDefs.clear();
-				meshIndexOfBlas.clear();
-				blasDefs.clear();
-				blasHandles.clear();
-				blasHandlesToRelease.clear();
-			}
-
-		} m_temporaryContainers;
-
-		std::vector<MeshBLASArray> m_blasArrayPerMesh;
-	};
-
-
 	void fillGeometryDefinitions(const MeshInternal* mesh, AccelerationStructureGeometryDefinition* targetDef)
 	{
 		const MeshLayoutInfo& info = mesh->getLayoutInfo();
@@ -110,37 +54,33 @@ namespace YAPT
 
 
 	AccelerationStructureHelper::AccelerationStructureHelper()
-		:m_impl(new Impl),
-		m_renderer(nullptr),
+		:m_renderer(nullptr),
 		m_lastMeshVersion(0),
 		m_lastRenderObjectVersion(0),
 		m_lastAlphaMaskVersion(0),
 		m_isFirstUpdate(true),
 		m_tlasHandle(YAPT_NULL_HANDLE)
 	{
-		m_impl->m_blasArrayPerMesh.resize(256);
+		m_blasArrayPerMesh.resize(256);
 	}
 	AccelerationStructureHelper::~AccelerationStructureHelper()
 	{
 		deinit();
 	}
 
-	AccelerationStructureHelper::AccelerationStructureHelper(AccelerationStructureHelper&&) noexcept = default;
-	AccelerationStructureHelper& AccelerationStructureHelper::operator=(AccelerationStructureHelper&&) noexcept = default;
 
 	void AccelerationStructureHelper::deinit()
 	{
-		if (!m_impl) return;
-		m_impl->m_temporaryContainers.clear();
+		m_temporaryContainers.clear();
 
-		for (size_t i = 0; i < m_impl->m_blasArrayPerMesh.size(); ++i)
+		for (size_t i = 0; i < m_blasArrayPerMesh.size(); ++i)
 		{
-			Impl::MeshBLASArray& arr = m_impl->m_blasArrayPerMesh[i];
-			arr.pushToArrayAndClear(m_impl->m_temporaryContainers.blasHandlesToRelease);
+			MeshBLASArray& arr = m_blasArrayPerMesh[i];
+			arr.pushToArrayAndClear(m_temporaryContainers.blasHandlesToRelease);
 		}
-		if (m_impl->m_temporaryContainers.blasHandlesToRelease.size() > 0)
+		if (m_temporaryContainers.blasHandlesToRelease.size() > 0)
 		{
-			Gfx::destroyBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), m_impl->m_temporaryContainers.blasHandlesToRelease.data(), m_impl->m_temporaryContainers.blasHandlesToRelease.size());
+			Gfx::destroyBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), m_temporaryContainers.blasHandlesToRelease.data(), m_temporaryContainers.blasHandlesToRelease.size());
 		}
 
 		if (m_tlasHandle != YAPT_NULL_HANDLE)
@@ -165,19 +105,19 @@ namespace YAPT
 		//make sure our internal structure can hold all the potential blas handles
 		MeshManager& mngr = m_renderer->getMeshManager();
 		size_t requiredSize = mngr.getHighestAllocatedIndex() + 1;
-		if (m_impl->m_blasArrayPerMesh.size() < requiredSize)
+		if (m_blasArrayPerMesh.size() < requiredSize)
 		{
-			m_impl->m_blasArrayPerMesh.resize(requiredSize);
+			m_blasArrayPerMesh.resize(requiredSize);
 		}
 
-		m_impl->m_temporaryContainers.clear();
+		m_temporaryContainers.clear();
 
 		//for now put all geometry to different BLAS structures. Later on could mark meshes that could be put to the same BLAS?
-		std::vector<AccelerationStructureGeometryDefinition>& geomDefs = m_impl->m_temporaryContainers.geomDefs;
-		std::vector<MeshIndex>& meshIndicesWithBLASBuilt = m_impl->m_temporaryContainers.meshIndexOfBlas;
-		std::vector<BottomLevelAccelerationStructureDefinition>& blasDefs = m_impl->m_temporaryContainers.blasDefs;
-		std::vector<BottomLevelAccelerationStructureHandle>& blasHandles = m_impl->m_temporaryContainers.blasHandles;
-		std::vector<BottomLevelAccelerationStructureHandle>& blasHandlesToRelease = m_impl->m_temporaryContainers.blasHandlesToRelease;
+		auto& geomDefs = m_temporaryContainers.geomDefs;
+		auto& meshIndicesWithBLASBuilt = m_temporaryContainers.meshIndexOfBlas;
+		auto& blasDefs = m_temporaryContainers.blasDefs;
+		auto& blasHandles = m_temporaryContainers.blasHandles;
+		auto& blasHandlesToRelease = m_temporaryContainers.blasHandlesToRelease;
 
 
 
@@ -189,7 +129,7 @@ namespace YAPT
 
 		if (fullRebuild)
 		{
-			for (Impl::MeshBLASArray& arr : m_impl->m_blasArrayPerMesh)
+			for (MeshBLASArray& arr : m_blasArrayPerMesh)
 			{
 				arr.pushToArrayAndClear(blasHandlesToRelease);
 			}
@@ -205,7 +145,7 @@ namespace YAPT
 				fillGeometryDefinitions(mesh, geomDefs.data() + offset);
 				MeshIndex meshIndex = mesh->getID();
 				meshIndicesWithBLASBuilt.push_back(meshIndex);
-				m_impl->m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
+				m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
 
 				mesh = iter.getNextValidEntry();
 			}
@@ -227,7 +167,7 @@ namespace YAPT
 				geomDefs.resize(geomDefs.size() + subMeshCount);
 				fillGeometryDefinitions(mesh, geomDefs.data() + offset);
 				meshIndicesWithBLASBuilt.push_back(meshIndex);
-				m_impl->m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
+				m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
 			}
 
 			//let go of old entries
@@ -237,7 +177,7 @@ namespace YAPT
 			{
 				MeshIndex meshIndex = meshIndices[i];
 
-				Impl::MeshBLASArray& arr = m_impl->m_blasArrayPerMesh[meshIndex];
+				MeshBLASArray& arr = m_blasArrayPerMesh[meshIndex];
 				arr.pushToArrayAndClear(blasHandlesToRelease);
 
 			}
@@ -251,7 +191,7 @@ namespace YAPT
 				MeshIndex meshIndex = meshIndices[i];
 
 				//let go of old
-				Impl::MeshBLASArray& arr = m_impl->m_blasArrayPerMesh[meshIndex];
+				MeshBLASArray& arr = m_blasArrayPerMesh[meshIndex];
 				arr.pushToArrayAndClear(blasHandlesToRelease);
 
 				const MeshInternal* mesh = mngr.getMeshInternal(meshIndex);
@@ -291,7 +231,7 @@ namespace YAPT
 			for (size_t i = 0; i < meshIndicesWithBLASBuilt.size(); ++i)
 			{
 				size_t meshIndex = meshIndicesWithBLASBuilt[i];
-				blasOffset += m_impl->m_blasArrayPerMesh[meshIndex].fill(blasHandles.data() + blasOffset);
+				blasOffset += m_blasArrayPerMesh[meshIndex].fill(blasHandles.data() + blasOffset);
 			}
 
 			m_blasHadChanges = true;
@@ -321,7 +261,7 @@ namespace YAPT
 			m_lastRenderObjectVersion = mngr.getVersion();
 			m_lastAlphaMaskVersion = m_renderer->getMaterialManager().getAlphaMaskVersion();
 
-			std::vector<AccelerationStructureInstanceDefinition>& instanceDefs = m_impl->m_temporaryContainers.instanceDefs;
+			auto& instanceDefs = m_temporaryContainers.instanceDefs;
 			size_t numberOfRenderObjects = mngr.getNumberOfObjects();
 			instanceDefs.reserve(numberOfRenderObjects);
 
@@ -332,7 +272,7 @@ namespace YAPT
 			for (size_t i = 0; i < numberOfRenderObjects; ++i)
 			{
 				size_t meshIndex = meshes[i];
-				const Impl::MeshBLASArray& blasArray = m_impl->m_blasArrayPerMesh[meshIndex];
+				const MeshBLASArray& blasArray = m_blasArrayPerMesh[meshIndex];
 				size_t instanceDefsOffset = instanceDefs.size();
 				instanceDefs.resize(instanceDefs.size() + blasArray.blasPerSubMesh.size());
 

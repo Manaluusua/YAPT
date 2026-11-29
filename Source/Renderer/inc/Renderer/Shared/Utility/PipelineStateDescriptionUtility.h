@@ -3,6 +3,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Renderer/CommonDefines.h>
 #include <Common/CommonUtilities.h>
+#include <Common/Vector.h>
 #include <Renderer/Shared/Utility/ShaderLoader.h>
 
 namespace YAPT
@@ -21,13 +22,9 @@ namespace YAPT
 
 	RENDERER_MODULE_INTERFACE void fillShaderModuleCreateInfo(const ShaderLoader::ShaderModuleInfo& from, ShaderStageCreateInfo& to);
 
-	//pipelineDesc points into this object's own arrays, so it can't be copied or moved
+	//pipelineDesc points into this object (inline storage included), so it can't be copied or moved
 	struct GraphicsPipelineStateDescHelper
 	{
-		static constexpr uint32_t MAX_SHADER_STAGES = 5;
-		static constexpr uint32_t MAX_BLEND_TARGETS = 8;
-		static constexpr uint32_t MAX_VIEWPORTS = 16;
-
 		GraphicsPipelineStateDescHelper() = default;
 		YAPT_NOCOPY(GraphicsPipelineStateDescHelper);
 
@@ -38,10 +35,10 @@ namespace YAPT
 
 		GraphicsPipelineStateDesc pipelineDesc;
 
-		ShaderStageCreateInfo shaderStages[MAX_SHADER_STAGES];
-		BlendTargetDescription blendTargetDescriptions[MAX_BLEND_TARGETS];
-		ViewPort viewports[MAX_VIEWPORTS];
-		ScissorRect scissors[MAX_VIEWPORTS];
+		Vector<ShaderStageCreateInfo, 5> shaderStages;
+		Vector<BlendTargetDescription, 8> blendTargetDescriptions;
+		Vector<ViewPort, 1> viewports;
+		Vector<ScissorRect, 1> scissors;
 		BlendStateDescription blendStateDescription;
 		DepthStencilStateDescription depthStencilState;
 		RasterizerStateDescription rasterizerStateDescription;

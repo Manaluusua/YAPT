@@ -1,5 +1,4 @@
 #include <Renderer/Shared/Utility/DescriptorSetUtility.h>
-#include <deque>
 #include <vector>
 
 #include <Gfx/GfxApi.h>
@@ -7,15 +6,8 @@
 
 namespace YAPT
 {
-	struct DescriptorSetUtility::Impl
-	{
-		std::vector<DescriptorSetPoolHandle> m_descSetPools;
-		std::vector<DescriptorSetHandle> m_freeDescriptors;
-		std::deque<DescriptorSetHandle> m_pendingDescriptors;
-	};
-
 	DescriptorSetUtility::DescriptorSetUtility()
-		:m_impl(new Impl),
+		:m_pendingDescriptorsHead(0),
 		m_gfx(YAPT_NULL_HANDLE),
 		m_descSetLayoutHandle(YAPT_NULL_HANDLE),
 		m_growAmount(8)
@@ -45,43 +37,43 @@ namespace YAPT
 
 	void DescriptorSetUtility::deinit()
 	{
-		if (!m_impl) return;
-		for (DescriptorSetPoolHandle descSetpool : m_impl->m_descSetPools)
+		for (DescriptorSetPoolHandle descSetpool : m_descSetPools)
 		{
 			Gfx::destroyDescriptorSetPool(m_gfx, descSetpool);
 		}
-		m_impl->m_descSetPools.clear();
+		m_descSetPools.clear();
 	}
 
 	void DescriptorSetUtility::freeDescriptorSet(DescriptorSetHandle handle)
 	{
 		Gfx::freeDescriptorSet(handle);
-		m_impl->m_pendingDescriptors.push_back(handle);
+		m_pendingDescriptors.push_back(handle);
 	}
 	DescriptorSetHandle DescriptorSetUtility::getNewDescriptorSet()
 	{
 		DescriptorSetHandle handle = YAPT_NULL_HANDLE;
 
-		if (m_impl->m_freeDescriptors.size() > 0)
+		if (m_freeDescriptors.size() > 0)
 		{
-			handle = m_impl->m_freeDescriptors.back();
-			m_impl->m_freeDescriptors.pop_back();
+			handle = m_freeDescriptors.back();
+			m_freeDescriptors.pop_back();
 		}
 
 		if (handle == YAPT_NULL_HANDLE)
 		{
-			if (m_impl->m_pendingDescriptors.size() > 0)
+			if (m_pendingDescriptorsHead < m_pendingDescriptors.size())
 			{
-				while (m_impl->m_pendingDescriptors.size() > 0 && Gfx::isDescriptorSetUnused(m_impl->m_pendingDescriptors.front()))
+				while (m_pendingDescriptorsHead < m_pendingDescriptors.size() && Gfx::isDescriptorSetUnused(m_pendingDescriptors[m_pendingDescriptorsHead]))
 				{
-					m_impl->m_freeDescriptors.push_back(m_impl->m_pendingDescriptors.front());
-					m_impl->m_pendingDescriptors.pop_front();
+					m_freeDescriptors.push_back(m_pendingDescriptors[m_pendingDescriptorsHead]);
+					++m_pendingDescriptorsHead;
 				}
+				compactPendingDescriptors();
 
-				if (m_impl->m_freeDescriptors.size() > 0)
+				if (m_freeDescriptors.size() > 0)
 				{
-					handle = m_impl->m_freeDescriptors.back();
-					m_impl->m_freeDescriptors.pop_back();
+					handle = m_freeDescriptors.back();
+					m_freeDescriptors.pop_back();
 				}
 			}
 		}
@@ -91,9 +83,9 @@ namespace YAPT
 		{
 			//if were here, all the descriptors are in use or pending, create new pool
 			allocateNewDescSetBatch(m_growAmount);
-			assert(m_impl->m_freeDescriptors.size() > 0);
-			handle = m_impl->m_freeDescriptors.back();
-			m_impl->m_freeDescriptors.pop_back();
+			assert(m_freeDescriptors.size() > 0);
+			handle = m_freeDescriptors.back();
+			m_freeDescriptors.pop_back();
 		}
 		
 
@@ -103,16 +95,27 @@ namespace YAPT
 	}
 
 
+	void DescriptorSetUtility::compactPendingDescriptors()
+	{
+		size_t remaining = m_pendingDescriptors.size() - m_pendingDescriptorsHead;
+		for (size_t i = 0; i < remaining; ++i)
+		{
+			m_pendingDescriptors[i] = m_pendingDescriptors[m_pendingDescriptorsHead + i];
+		}
+		m_pendingDescriptors.resize(remaining);
+		m_pendingDescriptorsHead = 0;
+	}
+
 	void DescriptorSetUtility::allocateNewDescSetBatch(size_t count)
 	{
 		DescriptorSetPoolHandle pool = Gfx::createDescriptorSetPool(m_gfx, m_descSetLayoutHandle, count);
-		m_impl->m_descSetPools.push_back(pool);
+		m_descSetPools.push_back(pool);
 
-		m_impl->m_freeDescriptors.reserve(m_impl->m_freeDescriptors.size() + count);
+		m_freeDescriptors.reserve(m_freeDescriptors.size() + count);
 
 		for (size_t i = 0; i < count; ++i)
 		{
-			m_impl->m_freeDescriptors.push_back(Gfx::getDescriptorSet(pool, i));
+			m_freeDescriptors.push_back(Gfx::getDescriptorSet(pool, i));
 		}
 
 	}

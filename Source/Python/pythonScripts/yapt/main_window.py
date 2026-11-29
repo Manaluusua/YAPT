@@ -13,9 +13,9 @@ class MainWindow(QMainWindow):
     def __init__(self, app):
         super().__init__()
         self._app = app
-        self.setWindowTitle("YAPT")
+        self._scene_input_locked = False
         self.setGeometry(100, 100, 1920, 1080)
-        self.setWindowTitle("YAPT")
+        self._update_title()
         self.set_dark_theme()
         self.create_menu()
         self.setup_render_area()
@@ -82,6 +82,14 @@ class MainWindow(QMainWindow):
         screenshot_action = QAction("Screenshot", self)
         screenshot_action.triggered.connect(self.show_screenshot_dialog)
         options_menu.addAction(screenshot_action)
+        options_menu.addSeparator()
+        self._lock_input_action = QAction("Lock Scene Input", self)
+        self._lock_input_action.setCheckable(True)
+        self._lock_input_action.setShortcut("Ctrl+L")
+        self._lock_input_action.setToolTip("Ignore camera mouse and keyboard input to prevent accidental movement")
+        self._lock_input_action.triggered.connect(self.set_scene_input_locked)
+        options_menu.addAction(self._lock_input_action)
+        options_menu.setToolTipsVisible(True)
 
         # Settings Menu
         settings_menu = menu_bar.addMenu("Settings")
@@ -142,6 +150,20 @@ class MainWindow(QMainWindow):
             sceneLoader = SceneLoader(resources, scene, renderer)
             sceneLoader.load_scene_gltf(os.path.abspath(file_name))
 
+    def set_scene_input_locked(self, locked):
+        self._scene_input_locked = bool(locked)
+        self._lock_input_action.setChecked(self._scene_input_locked)
+        if self._scene_input_locked:
+            #drop keys held down and mouse movement queued before locking
+            self._app.get_camera_controller().reset_input()
+        self._update_title()
+
+    def is_scene_input_locked(self):
+        return self._scene_input_locked
+
+    def _update_title(self):
+        self.setWindowTitle("YAPT [Scene input locked]" if self._scene_input_locked else "YAPT")
+
     def set_meshlet_mode(self, mode):
         self._app.get_resources().set_meshlet_mode(mode)
         print(f"meshlet mode '{mode}' for subsequently loaded scenes")
@@ -194,18 +216,23 @@ class MainWindow(QMainWindow):
         self.sizeChanged = True
 
     def mousePressEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mouseMoveEvent(event)
 
     def keyPressEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().keyPressEvent(event)
 
     def keyReleaseEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().keyReleaseEvent(event)
 
 
