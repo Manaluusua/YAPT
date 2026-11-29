@@ -55,7 +55,7 @@ namespace YAPT
 		m_materialMngr = matMngr;
 		m_meshMngr = meshMngr;
 
-		ShaderLoader* loader = m_renderer->getShaderLoader();
+		ShaderLibrary* loader = m_renderer->getShaderLibrary();
 
 		BindlessTextureManager* texMngr = m_renderer->getTextureManager();
 		BindlessBufferManager* buffMngr = m_renderer->getBufferManager();
@@ -100,45 +100,45 @@ namespace YAPT
 		};
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* shd = loader->getShaderPipeline("resetCountersBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* shd = loader->getShaderPipeline("resetCountersBDPT");
 			m_resetCountersNodeUtility.init(m_renderer, shd, nullptr, 0, nullptr, 0);
 			m_resetCountersNodeUtility.createPipelineState();
 			
 		}
 		
 		{
-			const ShaderLoader::ShaderPipelineInfo* lightRays = loader->getShaderPipeline("lightRaysBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* lightRays = loader->getShaderPipeline("lightRaysBDPT");
 			m_lightPathHelperUtility.init(m_renderer, lightRays,staticSamplers, countOf(staticSamplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
 			m_lightPathHelperUtility.createPipelineState();
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* sortLightPaths = loader->getShaderPipeline("sortLightVertices");
+			const ShaderLibrary::ShaderPipelineInfo* sortLightPaths = loader->getShaderPipeline("sortLightVertices");
 			m_lightPathSortHelperUtility.init(m_renderer, sortLightPaths, nullptr);
 			m_lightPathSortHelperUtility.createPipelineState();
 			
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* cameraRays = loader->getShaderPipeline("cameraRaysBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* cameraRays = loader->getShaderPipeline("cameraRaysBDPT");
 			m_cameraPathHelperUtility.init(m_renderer, cameraRays, staticSamplers, countOf(staticSamplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
 			m_cameraPathHelperUtility.createPipelineState();
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* pureLightPath0 = loader->getShaderPipeline("initializePureLightPathsBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* pureLightPath0 = loader->getShaderPipeline("initializePureLightPathsBDPT");
 			m_initPureLightPathsUtility.init(m_renderer, pureLightPath0, nullptr);
 			m_initPureLightPathsUtility.createPipelineState();
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* pureLightPath1 = loader->getShaderPipeline("calculatePureLightPathsBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* pureLightPath1 = loader->getShaderPipeline("calculatePureLightPathsBDPT");
 			m_calculatePureLightPathsUtility.init(m_renderer, pureLightPath1, staticSamplers, countOf(staticSamplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
 			m_calculatePureLightPathsUtility.createPipelineState();
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* pureLightPath2 = loader->getShaderPipeline("accumulatePureLightPathsBDPT");
+			const ShaderLibrary::ShaderPipelineInfo* pureLightPath2 = loader->getShaderPipeline("accumulatePureLightPathsBDPT");
 			m_accumulatePathHelperUtility.init(m_renderer, pureLightPath2, nullptr);
 			m_accumulatePathHelperUtility.createPipelineState();
 		}

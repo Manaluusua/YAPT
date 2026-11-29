@@ -522,7 +522,7 @@ namespace YAPT
 		
 	}
 
-	ShaderModuleDx12* ResourceManagerDx12::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+	ShaderModuleDx12* ResourceManagerDx12::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options)
 	{
 
 		const static LPCWSTR extraCompilerParams[] =
@@ -565,7 +565,7 @@ namespace YAPT
 		
 
 		mod->type = moduleType;
-		mod->shaderBlob = compileFromFile(profileWStr.data(), entryPointWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams));
+		mod->shaderBlob = compileFromFile(profileWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams), options);
 		if (mod->shaderBlob.get())
 		{
 			readReflectionData(mod->shaderBlob.get(), entryPoint, mod->reflection);

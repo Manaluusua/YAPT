@@ -47,6 +47,7 @@ set(HEADERS
 	inc/Renderer/Shared/BindlessMaterialManager.h
 	inc/Renderer/Shared/BindlessMeshManager.h
 	inc/Renderer/Shared/SceneInstanceData.h
+	inc/Renderer/Shared/SceneGpuData.h
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
@@ -62,7 +63,7 @@ set(HEADERS
 	inc/Renderer/Shared/Utility/CoreRenderResourcesUtility.h
 	inc/Renderer/Shared/Utility/RenderResourcesPool.h
 	inc/Renderer/Shared/Utility/RenderAPIAbstractionUtility.h
-	inc/Renderer/Shared/Utility/ShaderLoader.h
+	inc/Renderer/Shared/Utility/ShaderLibrary.h
 	inc/Renderer/Shared/Utility/PipelineLayoutHelper.h
 	
 	inc/Renderer/Shared/Utility/DescriptorSetUtility.h
@@ -137,6 +138,7 @@ set(SOURCE
 	src/Shared/BindlessMaterialManager.cpp
 	src/Shared/BindlessMeshManager.cpp
 	src/Shared/SceneInstanceData.cpp
+	src/Shared/SceneGpuData.cpp
 	src/Shared/RendererCache.cpp
 
 	src/Shared/Meshlets/MeshletBuilder.cpp
@@ -146,7 +148,7 @@ set(SOURCE
 	src/Shared/Utility/PipelineStateDescriptionUtility.cpp
 	src/Shared/Utility/CoreRenderResourcesUtility.cpp
 	src/Shared/Utility/RenderResourcesPool.cpp
-	src/Shared/Utility/ShaderLoader.cpp
+	src/Shared/Utility/ShaderLibrary.cpp
 	src/Shared/Utility/PipelineLayoutHelper.cpp
 	src/Shared/Utility/DescriptorSetUtility.cpp
 	src/Shared/Utility/PostProcessUtility.cpp
@@ -192,9 +194,6 @@ set(SHADER_SHARED_HEADERS
 
 add_library(Renderer SHARED)
 
-#copy shader
-copy_folder(Renderer ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
-
 generateVSFilters("${HEADERS}" ${CMAKE_CURRENT_SOURCE_DIR})
 generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -222,7 +221,11 @@ set(SHADER_FOLDER "shaders")
 file(GLOB_RECURSE SHADERS_SOURCES ${SHADER_FOLDER}/*.*)
 
 add_custom_target( Shaders SOURCES ${SHADERS_SOURCES})
+#every module copies its shaders to Bin/shaders/<Module>. The folder is wiped first so a moved or deleted shader can't be picked up from a stale copy
+set(RENDERER_SHADER_OUTPUT_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders/Renderer)
 add_custom_target(CopyShadersToBin ALL
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders
+	COMMAND ${CMAKE_COMMAND} -E rm -rf ${RENDERER_SHADER_OUTPUT_DIR}
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${RENDERER_SHADER_OUTPUT_DIR}
 	)
+add_dependencies(Renderer CopyShadersToBin)
 #####################SHADER SOURCES###################################

@@ -4,7 +4,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Common/CommonUtilities.h>
 #include <Common/Vector.h>
-#include <Renderer/Shared/Utility/ShaderLoader.h>
+#include <Renderer/Shared/Utility/ShaderLibrary.h>
 
 namespace YAPT
 {
@@ -20,7 +20,7 @@ namespace YAPT
 
 	RENDERER_MODULE_INTERFACE void fillDefaults(SamplerDescription& desc, Filter min = Filter::NEAREST, Filter magn = Filter::NEAREST, Filter mip = Filter::NEAREST, SamplerAddressMode addressMode = SamplerAddressMode::REPEAT);
 
-	RENDERER_MODULE_INTERFACE void fillShaderModuleCreateInfo(const ShaderLoader::ShaderModuleInfo& from, ShaderStageCreateInfo& to);
+	RENDERER_MODULE_INTERFACE void fillShaderModuleCreateInfo(const ShaderLibrary::ShaderModuleInfo& from, ShaderStageCreateInfo& to);
 
 	//pipelineDesc points into this object (inline storage included), so it can't be copied or moved
 	struct GraphicsPipelineStateDescHelper
@@ -29,7 +29,7 @@ namespace YAPT
 		YAPT_NOCOPY(GraphicsPipelineStateDescHelper);
 
 		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setDefaults(float width, float height, uint32_t blendTargetsCount = 1, bool blendEnable = false, uint32_t viewPortCount = 1);
-		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setupShaderStages(const ShaderLoader::ShaderPipelineInfo* info);
+		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setupShaderStages(const ShaderLibrary::ShaderPipelineInfo* info);
 		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setVertexBufferDefinitions(const VertexBufferDefinition* vertexBufferDefinitions, size_t numberOfDefinitions);
 
 

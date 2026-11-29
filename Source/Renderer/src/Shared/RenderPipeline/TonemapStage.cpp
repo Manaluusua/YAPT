@@ -61,11 +61,11 @@ namespace YAPT
 		m_rendererVars.exposureCompensation = config.getFloatVariable(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION);
 		m_rendererVars.enable = config.getOptionsVariable(RVARNAME_TONEMAP_ENABLE);
 
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
 		//<pipeline layouts>
 		//clear histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* clear = loader->getShaderPipeline("clearLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* clear = loader->getShaderPipeline("clearLuminanceHistogram");
 			m_clearHistogramPass.init(getRenderer(), clear, nullptr, 0);
 			m_clearHistogramPass.createPipelineState();
 			 
@@ -73,7 +73,7 @@ namespace YAPT
 		}
 		//generate histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* generate = loader->getShaderPipeline("gatherLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* generate = loader->getShaderPipeline("gatherLuminanceHistogram");
 			m_generateHistogramPass.init(getRenderer(),  generate, nullptr, 0);
 			m_generateHistogramPass.createPipelineState();
 		}
@@ -81,14 +81,14 @@ namespace YAPT
 
 		//analyze histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* analyze = loader->getShaderPipeline("analyzeLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* analyze = loader->getShaderPipeline("analyzeLuminanceHistogram");
 			m_analyzeHistogramPass.init(getRenderer(),  analyze, nullptr, 0);
 			m_analyzeHistogramPass.createPipelineState();
 		}
 
 		//prepareTonemap data
 		{
-			const ShaderLoader::ShaderPipelineInfo* prepare = loader->getShaderPipeline("PrepareTonemapData");
+			const ShaderLibrary::ShaderPipelineInfo* prepare = loader->getShaderPipeline("PrepareTonemapData");
 			m_preparetonemapDataPass.init(getRenderer(),  prepare, nullptr, 0);
 			m_preparetonemapDataPass.createPipelineState();
 		}
@@ -96,7 +96,7 @@ namespace YAPT
 		    
 		//tonemap
 		{
-			const ShaderLoader::ShaderPipelineInfo* aces = loader->getShaderPipeline("tonemapAces");
+			const ShaderLibrary::ShaderPipelineInfo* aces = loader->getShaderPipeline("tonemapAces");
 			StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 			m_tonemapPass.init(getRenderer(), aces, samplers, countOf(samplers));
 

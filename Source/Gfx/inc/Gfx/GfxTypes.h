@@ -87,6 +87,13 @@ namespace YAPT
 		const char* value;
 	};
 
+	struct ShaderCompileOptions
+	{
+		//searched in order after the including file's own folder
+		const char* const* includeDirectories = nullptr;
+		size_t includeDirectoryCount = 0;
+	};
+
 	struct ShaderStageCreateInfo 
 	{
 		ShaderStageBits stage;

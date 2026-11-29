@@ -1,8 +1,8 @@
-﻿#include "../globalDefinitions.hlsl"
-#include "../common/common.hlsl"
-#include "../common/commonMath.hlsl"
+﻿#include "globalDefinitions.hlsl"
+#include "common/common.hlsl"
+#include "common/commonMath.hlsl"
 #include "denoiseFeatures.hlsl"
-#include "../common/colorSpaces.hlsl"
+#include "common/colorSpaces.hlsl"
 
 
 //#define DENOISE_CHROMA_SEPARATELY

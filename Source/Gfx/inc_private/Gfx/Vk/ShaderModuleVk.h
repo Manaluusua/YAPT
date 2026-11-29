@@ -25,7 +25,7 @@ namespace YAPT
 			uint32_t location;
 		};
 
-		bool compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount);
+		bool compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options);
 		bool reflect();
 
 		ShaderModuleType m_moduleType;

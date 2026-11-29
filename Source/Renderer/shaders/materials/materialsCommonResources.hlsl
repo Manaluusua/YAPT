@@ -1,11 +1,11 @@
 #ifndef MATERIALS_COMMON_RESOURCES_HLSL_INCL
 #define MATERIALS_COMMON_RESOURCES_HLSL_INCL
 
-#include "../globalDefinitions.hlsl"
-#include "../sharedIncludes/lightTypes.h"
-#include "../sharedIncludes/meshletTypes.h"
-#include "../common/commonMath.hlsl"
-#include "../common/random.hlsl"
+#include "globalDefinitions.hlsl"
+#include "sharedIncludes/lightTypes.h"
+#include "sharedIncludes/meshletTypes.h"
+#include "common/commonMath.hlsl"
+#include "common/random.hlsl"
 
 //TODO: pack
 struct MaterialEntryGPU

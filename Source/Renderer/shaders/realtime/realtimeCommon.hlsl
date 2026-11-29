@@ -1,8 +1,8 @@
 #ifndef REALTIME_COMMON_HLSL_INCL
 #define REALTIME_COMMON_HLSL_INCL
 
-#include "../materials/materialsCommon.hlsl"
-#include "../common/sceneInstanceData.hlsl"
+#include "materials/materialsCommon.hlsl"
+#include "common/sceneInstanceData.hlsl"
 
 //keep in sync with RealtimeViewConstants
 struct RealtimeViewConstants

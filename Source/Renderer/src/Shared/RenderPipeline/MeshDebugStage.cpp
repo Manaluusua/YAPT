@@ -36,8 +36,8 @@ namespace YAPT
 		m_renderDataIndex = getRenderer()->getRenderObjectManager().acquireRenderDataIndex();
 		assert(getRenderer()->getRenderObjectManager().isValidRenderDataIndex(m_renderDataIndex));
 
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
-		const ShaderLoader::ShaderPipelineInfo* dbg = loader->getShaderPipeline("meshDebug");
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
+		const ShaderLibrary::ShaderPipelineInfo* dbg = loader->getShaderPipeline("meshDebug");
 
 		m_vertexInputSemantics.assign(dbg->reflection->getInputAttributes(), dbg->reflection->getInputAttributes() + dbg->reflection->getNumberOfInputAttributes());
 

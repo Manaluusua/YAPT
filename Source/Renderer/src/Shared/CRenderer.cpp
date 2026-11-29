@@ -5,12 +5,13 @@
 #include <Renderer/Shared/TextureImpl.h>
 #include <Renderer/Shared/BufferImpl.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
-#include <Renderer/Shared/Utility/ShaderLoader.h>
+#include <Renderer/Shared/Utility/ShaderLibrary.h>
 #include <Renderer/Shared/RenderPipeline/RenderPipelineManager.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/BindlessBufferManager.h>
 #include <Renderer/Shared/LightManager.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/LightProxy.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
@@ -51,7 +52,7 @@ namespace YAPT
 		m_swapChain(YAPT_NULL_HANDLE),
 		m_renderPipelineMngr(nullptr),
 		m_coreResourcesUtility(nullptr),
-		m_shaderLoader(nullptr),
+		m_shaderLibrary(nullptr),
 		m_rendererCache(nullptr),
 		m_meshletBuildService(nullptr),
 		m_renderWorkPending(false),
@@ -160,9 +161,22 @@ namespace YAPT
 
 		m_coreResourcesUtility = new CoreRenderResourcesUtility(this);
 
-		m_shaderLoader = new ShaderLoader(m_gfxHandle);
-
-		
+		m_shaderLibrary = new ShaderLibrary(m_gfxHandle);
+		{
+			//until the pipelines live in their own modules and load their own definitions
+			const char* rendererShaderRoot = "shaders/Renderer";
+			const char* pipelineDefinitions[] = {
+				"postProcessPipelineDefinitions.json",
+				"rayTracePipelineDefinitions.json",
+				"toolsPipelineDefinitions.json",
+				"realtimePipelineDefinitions.json"
+			};
+			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
+			for (const char* definitions : pipelineDefinitions)
+			{
+				m_shaderLibrary->loadPipelineDefinitions(definitions, rendererShaderRoot);
+			}
+		}
 
 		m_meshMngr = new MeshManager(getGfxHandle());
 		m_materialMngr = new MaterialManager;
@@ -173,6 +187,9 @@ namespace YAPT
 		m_bufferManager->init(MAX_BINDLESS_BUFFERS_COUNT);
 
 		m_lightManager = new LightManager(this);
+
+		m_sceneGpuData = new SceneGpuData();
+		m_sceneGpuData->init(this);
 
 		m_currentRenderView = new RenderView(m_gfxHandle);
 
@@ -218,6 +235,13 @@ namespace YAPT
 			m_renderPipelineMngr = nullptr;
 		}
 
+		if (m_sceneGpuData)
+		{
+			m_sceneGpuData->shutdown();
+			delete m_sceneGpuData;
+			m_sceneGpuData = nullptr;
+		}
+
  		m_rendererConfig.clear();
 
 		m_renderObjectManager->commitChanges();
@@ -236,8 +260,8 @@ namespace YAPT
 		m_meshMngr = nullptr;
 		delete m_materialMngr;
 		m_materialMngr = nullptr;
-		delete m_shaderLoader;
-		m_shaderLoader = nullptr;
+		delete m_shaderLibrary;
+		m_shaderLibrary = nullptr;
 		delete m_readbackManager;
 		m_readbackManager = nullptr;
 		
@@ -438,6 +462,9 @@ namespace YAPT
 		JobHandle transformsAndBoundsJobs = m_renderObjectManager->issueTransformAndBoundsUpdateJobs(getJobSystem());
 		JobHandle lightManagerJobs = m_lightManager->update(getJobSystem(), transformsAndBoundsJobs);
 
+		//once for every pipeline, before any of them prepares
+		m_sceneGpuData->update();
+
 		if (m_renderPipelineMngr)
 		{
 			glm::ivec2 res = m_renderResolutionVar.getVec<ivec2p>();
@@ -533,9 +560,9 @@ namespace YAPT
 		return m_coreResourcesUtility;
 	}
 
-	ShaderLoader* CRenderer::getShaderLoader()
+	ShaderLibrary* CRenderer::getShaderLibrary()
 	{
-		return m_shaderLoader;
+		return m_shaderLibrary;
 	}
 
 	size_t CRenderer::getPipelineLength() const
@@ -576,6 +603,11 @@ namespace YAPT
 	LightManager* CRenderer::getLightManager()
 	{
 		return m_lightManager;
+	}
+
+	SceneGpuData* CRenderer::getSceneGpuData()
+	{
+		return m_sceneGpuData;
 	}
 
 	CRendererConfiguration& CRenderer::getConcreteRendererConfiguration()

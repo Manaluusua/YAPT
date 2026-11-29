@@ -1,4 +1,6 @@
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h>
+#include <Renderer/Shared/SceneGpuData.h>
+#include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.h>
 #include <Renderer/Shared/RenderPipeline/CopyTextureStage.h>
@@ -22,9 +24,6 @@ namespace YAPT
 
 	void RealtimePipeline::initialize(const InitializeContext& cntx)
 	{
-		m_matManager.init(cntx.renderer);
-		m_meshManager.init(cntx.renderer);
-
 		RenderPipelineBase::initialize(cntx);
 	}
 
@@ -36,14 +35,12 @@ namespace YAPT
 		delete m_sceneResources;
 		m_sceneResources = nullptr;
 
-		m_matManager.shutdown();
-		m_meshManager.shutdown();
 	}
 
 	void RealtimePipeline::createStages()
 	{
 		m_sceneResources = new RealtimeSceneResources();
-		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, &m_matManager, &m_meshManager);
+		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager());
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources);
@@ -76,8 +73,6 @@ namespace YAPT
 
 	JobHandle RealtimePipeline::update(const UpdateContext& cntx)
 	{
-		m_matManager.update();
-		m_meshManager.update();
 		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
 		return RenderPipelineBase::update(cntx);
 	}

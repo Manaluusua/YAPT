@@ -4,6 +4,7 @@
 
 # kind 1: other modules only hold pointers and call per method exported functions
 Source/Renderer/inc/Renderer/Shared/CRenderer.h
+Source/Renderer/inc/Renderer/Shared/CRendererConfiguration.h
 Source/Renderer/inc/Renderer/Shared/RenderObjectManager.h
 Source/Renderer/inc/Renderer/Shared/MeshManager.h
 Source/Renderer/inc/Renderer/Shared/MaterialManager.h
@@ -12,7 +13,7 @@ Source/Renderer/inc/Renderer/Shared/MeshInternal.h
 Source/Renderer/inc/Renderer/Shared/RenderView.h
 Source/Renderer/inc/Renderer/Shared/BufferImpl.h
 Source/Renderer/inc/Renderer/Shared/TextureImpl.h
-Source/Renderer/inc/Renderer/Shared/Utility/ShaderLoader.h
+Source/Renderer/inc/Renderer/Shared/Utility/ShaderLibrary.h
 
 # Renderer internals that no other module uses
 Source/Renderer/inc/Renderer/Shared/MeshProxy.h

@@ -1,9 +1,9 @@
 #ifndef HITSHADERSCOMMON_HLSL_INCL
 #define HITSHADERSCOMMON_HLSL_INCL
 
-#include "../materials/materialsCommon.hlsl"
+#include "materials/materialsCommon.hlsl"
 #include "raytraceCommonResources.hlsl"
-#include "../postprocess/materialParameterTextures.hlsl"
+#include "postprocess/materialParameterTextures.hlsl"
 
 #define MaterialMask_TwoSided (1 << 0)
 #define MaterialMask_Dispersion (1 << 1)

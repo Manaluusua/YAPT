@@ -66,7 +66,7 @@ namespace YAPT
 		GFX_MODULE_INTERFACE SamplerHandle createSampler(GfxApiHandle h, const SamplerDescription& desc);
 		GFX_MODULE_INTERFACE void destroySampler(GfxApiHandle h, SamplerHandle sampler);
 
-		GFX_MODULE_INTERFACE ShaderModuleHandle createShaderModuleFromFile(GfxApiHandle h, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount);
+		GFX_MODULE_INTERFACE ShaderModuleHandle createShaderModuleFromFile(GfxApiHandle h, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options);
 		GFX_MODULE_INTERFACE void destroyShaderModule(GfxApiHandle h, ShaderModuleHandle m);
 
 		GFX_MODULE_INTERFACE DescriptorSetLayoutHandle createDescriptorSetLayout(GfxApiHandle h, const DescriptorSetLayoutBinding* bindings, size_t numberOfBindings, DescriptorSetLayoutFlags flags);

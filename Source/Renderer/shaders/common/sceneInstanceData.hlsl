@@ -1,7 +1,7 @@
 #ifndef SCENE_INSTANCE_DATA_HLSL_INCL
 #define SCENE_INSTANCE_DATA_HLSL_INCL
 
-#include "../materials/materialsCommonResources.hlsl"
+#include "materials/materialsCommonResources.hlsl"
 
 //keep in sync with SceneInstanceData
 StructuredBuffer<RenderObjectTransformDataGPU> g_renderObjectTransforms : register(t3, space0);

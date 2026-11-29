@@ -1,11 +1,11 @@
 #ifndef RAYTRACE_COMMON_HLSL_INCL
 #define RAYTRACE_COMMON_HLSL_INCL
 
-#include "../globalDefinitions.hlsl"
-#include "../common/commonMath.hlsl"
+#include "globalDefinitions.hlsl"
+#include "common/commonMath.hlsl"
 
 //keep in sync with SpectralData.h
-#include "../sharedIncludes/spectralConstants.h"
+#include "sharedIncludes/spectralConstants.h"
 
 //keep in sync with raytrace stage
 #define NUMBER_OF_RANDOM_SAMPLES 1u

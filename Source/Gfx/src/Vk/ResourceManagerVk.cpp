@@ -645,10 +645,10 @@ namespace YAPT
 	}
 
 
-	ShaderModuleVk* ResourceManagerVk::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+	ShaderModuleVk* ResourceManagerVk::createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options)
 	{
 		ShaderModuleVk* mod = new ShaderModuleVk();
-		bool success = mod->compileFromHLSL(m_device, filepath, moduleType, entryPoint, defines, defineCount);
+		bool success = mod->compileFromHLSL(m_device, filepath, moduleType, entryPoint, defines, defineCount, options);
 		assert(success);
 		return mod;
 	}

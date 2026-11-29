@@ -1,4 +1,5 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 #include <Renderer/Shared/RenderPipeline/CopyTextureStage.h>
@@ -23,23 +24,17 @@ namespace YAPT
 
 	void PathTracerPipeline::initialize(const InitializeContext& cntx)
 	{
-		m_matManager.init(cntx.renderer);
-		m_meshManager.init(cntx.renderer);
-
 		RenderPipelineBase::initialize(cntx);
 	}
 	void PathTracerPipeline::shutdown()
 	{
-		m_matManager.shutdown();
-		m_meshManager.shutdown();
-
 		RenderPipelineBase::shutdown();
 	}
 
 
 	void PathTracerPipeline::createStages()
 	{
-		m_pathTraceStage = new PathTraceStage(&m_matManager, &m_meshManager, m_pathTraceType);
+		m_pathTraceStage = new PathTraceStage(m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager(), m_pathTraceType);
 		m_tonemapStage = createTonemapStage(false);
 		m_copyStage = createCopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
 		m_swapChainStage = createSwapChainStage();
@@ -71,8 +66,6 @@ namespace YAPT
 
 	JobHandle PathTracerPipeline::update(const UpdateContext& cntx)
 	{
-		m_matManager.update();
-		m_meshManager.update();
 		return RenderPipelineBase::update(cntx);
 	}
 }

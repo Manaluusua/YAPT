@@ -41,11 +41,11 @@ namespace YAPT
 		m_materialMngr = matMngr;
 		m_meshMngr = meshMngr;
 
-		ShaderLoader* loader = m_renderer->getShaderLoader();
-		const ShaderLoader::ShaderPipelineInfo* rayGen = loader->getShaderPipeline("rayGenPrimaryRays");
-		const ShaderLoader::ShaderPipelineInfo* rayHit = loader->getShaderPipeline(m_useNEE ? "rayHitDefaultWithNEE" : "rayHitDefault");
-		const ShaderLoader::ShaderPipelineInfo* rayMiss = loader->getShaderPipeline("rayMissEnvironment");
-		const ShaderLoader::ShaderPipelineInfo* rayAnyHit = loader->getShaderPipeline("rayAnyHitAlphaTest");
+		ShaderLibrary* loader = m_renderer->getShaderLibrary();
+		const ShaderLibrary::ShaderPipelineInfo* rayGen = loader->getShaderPipeline("rayGenPrimaryRays");
+		const ShaderLibrary::ShaderPipelineInfo* rayHit = loader->getShaderPipeline(m_useNEE ? "rayHitDefaultWithNEE" : "rayHitDefault");
+		const ShaderLibrary::ShaderPipelineInfo* rayMiss = loader->getShaderPipeline("rayMissEnvironment");
+		const ShaderLibrary::ShaderPipelineInfo* rayAnyHit = loader->getShaderPipeline("rayAnyHitAlphaTest");
 
 		ShaderPipelineReflection* reflArray[] = { rayGen->reflection, rayHit->reflection, rayMiss->reflection, rayAnyHit->reflection };
 		m_rtLayout.initRaytraceLayoutFromShaderReflections(m_renderer->getGfxHandle(), reflArray, countOf(reflArray));

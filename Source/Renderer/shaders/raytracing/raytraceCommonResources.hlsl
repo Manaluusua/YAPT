@@ -2,8 +2,8 @@
 #define RAYTRACE_COMMON_RESOURCES_HLSL_INCL
 
 #include "raytraceCommon.hlsl"
-#include "../materials/materialsCommonResources.hlsl"
-#include "../common/sceneInstanceData.hlsl"
+#include "materials/materialsCommonResources.hlsl"
+#include "common/sceneInstanceData.hlsl"
 //data structs, keep in sync with raytracestage
 
 struct RaytraceConstantData
@@ -146,7 +146,7 @@ bool projectThroughLensToUV(float3 lensPosVS, float3 posWS, out float2 uvOut)
 #define GET_RANDOM_NUMBER_SEQUENCE_3(dimOffset) (g_randomSamples.Load3(dimOffset << 2))
 #define GET_RANDOM_NUMBER_SEQUENCE_4(dimOffset) (g_randomSamples.Load4(dimOffset << 2))
 
-#include "../common/randomSampler.hlsl"
+#include "common/randomSampler.hlsl"
 #include "spectralDistribution.hlsl"
 #include "rayState.hlsl"
 

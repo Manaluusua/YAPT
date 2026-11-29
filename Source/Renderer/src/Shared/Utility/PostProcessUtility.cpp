@@ -18,7 +18,7 @@ namespace YAPT
 	{
 		deinit();
 	}
-	void PostProcessGraphicsPassUtility::init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs , size_t numberOfExplicitDescSetDefs)
+	void PostProcessGraphicsPassUtility::init(CRenderer* r, const ShaderLibrary::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs , size_t numberOfExplicitDescSetDefs)
 	{
 		m_renderer = r;
 		m_layout.initFromShaderReflection(m_renderer->getGfxHandle(), pipelineInfo->reflection);
@@ -186,7 +186,7 @@ namespace YAPT
 		}
 		return m_descSetHandles[index];
 	}
-	void PostProcessComputePassUtility::init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs, size_t numberOfExplicitDescSetDefs)
+	void PostProcessComputePassUtility::init(CRenderer* r, const ShaderLibrary::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs, size_t numberOfExplicitDescSetDefs)
 	{
 		m_renderer = r;
 		m_layout.initFromShaderReflection(m_renderer->getGfxHandle(), pipelineInfo->reflection);

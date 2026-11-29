@@ -1,4 +1,4 @@
-#include "../globalDefinitions.hlsl"
+#include "globalDefinitions.hlsl"
 
 struct ObjectData
 {

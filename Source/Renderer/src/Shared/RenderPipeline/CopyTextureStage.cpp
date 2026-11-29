@@ -25,8 +25,8 @@ namespace YAPT
 
 	void CopyTextureStage::initialize(const InitializeData& data)
 	{
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
-		const ShaderLoader::ShaderPipelineInfo* copy = loader->getShaderPipeline("copyTexture");
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
+		const ShaderLibrary::ShaderPipelineInfo* copy = loader->getShaderPipeline("copyTexture");
 		StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 		m_copyPass.init(getRenderer(), copy, samplers, countOf(samplers));
 	}

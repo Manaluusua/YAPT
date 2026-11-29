@@ -1,7 +1,7 @@
 #ifndef RAYTRACE_LIGHT_SAMPLING_INCL
 #define RAYTRACE_LIGHT_SAMPLING_INCL
 
-#include "../common/miscBrdf.hlsl"
+#include "common/miscBrdf.hlsl"
 
 struct LightSampleOutput
 {

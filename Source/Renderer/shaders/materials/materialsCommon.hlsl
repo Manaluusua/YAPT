@@ -2,7 +2,7 @@
 #define MATERIALS_COMMON_HLSL_INCL
 
 #include "materialsCommonResources.hlsl"
-#include "../common/bsdfSample.hlsl"
+#include "common/bsdfSample.hlsl"
 
 #define MaterialMask_TwoSided (1 << 0)
 #define MaterialMask_Dispersion (1 << 1)

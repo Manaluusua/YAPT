@@ -1,8 +1,8 @@
 #include "BPTShared.hlsl"
 #include "raytraceCommonResources.hlsl"
-#include "../common/common.hlsl"
-#include "../common/random.hlsl"
-#include "../common/commonMath.hlsl"
+#include "common/common.hlsl"
+#include "common/random.hlsl"
+#include "common/commonMath.hlsl"
 #include "payload.hlsl"
 
 

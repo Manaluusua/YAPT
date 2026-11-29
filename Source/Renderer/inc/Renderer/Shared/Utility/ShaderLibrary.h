@@ -8,9 +8,8 @@
 #include <unordered_map>
 namespace YAPT
 {
-	
-
-	class ShaderLoader
+	//registration (source directories, pipeline definitions) only while the render thread is idle
+	class ShaderLibrary
 	{
 	public:
 		struct ShaderModuleInfo
@@ -27,9 +26,16 @@ namespace YAPT
 			ShaderPipelineReflection* reflection;
 		};
 
+		ShaderLibrary(GfxApiHandle gfx);
+		~ShaderLibrary();
 
-		ShaderLoader(GfxApiHandle gfx);
-		~ShaderLoader();
+		//root for root relative includes ("common/x.hlsl"), searched in the order they were added after the including file's own folder.
+		//relative paths resolve against the working directory
+		RENDERER_MODULE_INTERFACE void addShaderSourceDirectory(const char* path);
+
+		//sourceFile entries in the json resolve against sourceRoot, a relative jsonPath does too. sourceRoot is added as a source directory if it isn't one yet.
+		//pipelines are compiled right away
+		RENDERER_MODULE_INTERFACE bool loadPipelineDefinitions(const char* jsonPath, const char* sourceRoot);
 
 		RENDERER_MODULE_INTERFACE const ShaderPipelineInfo* getShaderPipeline(const char* name);
 
@@ -56,14 +62,12 @@ namespace YAPT
 			ShaderPipelineInfo info;
 		};
 
-		void loadJson();
-		void loadDefaultShaders();
-
+		static std::string toAbsolutePath(const std::string& path);
+		bool parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, std::vector<std::string>& loadedNamesOut);
+		void compilePipeline(ShaderPipelineInternal& pipeline);
 
 		GfxApiHandle m_gfx;
+		std::vector<std::string> m_sourceDirectories;
 		std::unordered_map<std::string, ShaderPipelineInternal> m_loadedShaderPipelines;
 	};
-
-	
-
 }

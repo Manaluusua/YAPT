@@ -3,75 +3,12 @@
 #include <filesystem>
 #include <assert.h>
 #include <comdef.h>
+#include <Common/CommonWindowsUtility.h>
+#include <vector>
+#include <string>
 namespace YAPT
 {
-	//quick hacky includehandler to allow including relative to the original shader file
-	class IncludeHandler : public IDxcIncludeHandler
-	{
-	public:
-		IncludeHandler(LPCWSTR includingFile, IDxcIncludeHandler* actualHandler)
-			:m_includingFile(includingFile),
-			m_actualHandler(actualHandler),
-			m_refCount(0)
-		{
-
-		}
-		virtual HRESULT STDMETHODCALLTYPE LoadSource(
-			_In_ LPCWSTR pFilename,                                   // Candidate filename.
-			_COM_Outptr_result_maybenull_ IDxcBlob** ppIncludeSource  // Resultant source object for included file, nullptr if not found.
-		)
-		{
-			const wchar_t* str;
-
-
-			std::filesystem::path p(m_includingFile);
-			p = p.remove_filename();
-			p += pFilename;
-			//first check if the file exists relative to the shader. if not, use default search (from workplace dir)
-			if (std::filesystem::exists(p))
-			{
-				str = p.c_str();
-			}
-			else
-			{
-				str = pFilename;
-			}
-
-
-			return m_actualHandler->LoadSource(str, ppIncludeSource);
-
-		};
-
-		virtual HRESULT STDMETHODCALLTYPE QueryInterface(
-			/* [in] */ REFIID riid,
-			/* [iid_is][out] */ _COM_Outptr_ void __RPC_FAR* __RPC_FAR* ppvObject)
-		{
-			return m_actualHandler->QueryInterface(riid, ppvObject);
-		}
-
-		virtual ULONG STDMETHODCALLTYPE AddRef(void)
-		{
-			return m_refCount++;
-		}
-
-		virtual ULONG STDMETHODCALLTYPE Release(void)
-		{
-			--m_refCount;
-			if (m_refCount == 0)
-			{
-				delete this;
-			}
-			return 0;
-		}
-
-
-	private:
-		ULONG m_refCount;
-		LPCWSTR m_includingFile;
-		IDxcIncludeHandler* m_actualHandler;
-	};
-
-	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR dbgName, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount)
+	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount, const ShaderCompileOptions& options)
 	{
 		RCPtr<IDxcLibrary> dxcLibrary;
 		RCPtr<IDxcCompiler2> dxcCompiler;
@@ -88,10 +25,12 @@ namespace YAPT
 		
 		
 
-		RCPtr<IncludeHandler> inclHandler = new IncludeHandler(filePath, defaultIncludeHandler);
+		//the source name is the absolute path, so DXC resolves includes next to the including file before trying the include directories.
+		//the default handler fails on missing files, which makes DXC move on to the next candidate
+		std::wstring absoluteFilePath = std::filesystem::absolute(std::filesystem::path(filePath)).lexically_normal().wstring();
 
 		{
-			HRESULT res = dxcLibrary->CreateBlobFromFile(filePath, nullptr, &srcBlob);
+			HRESULT res = dxcLibrary->CreateBlobFromFile(absoluteFilePath.c_str(), nullptr, &srcBlob);
 			if (FAILED(res))
 			{
 				_com_error err(res);
@@ -106,22 +45,34 @@ namespace YAPT
 
 		//compiler arguments (currently none)
 		std::vector<LPCWSTR> compilerOptions;
-		compilerOptions.push_back(L"/enable_unbounded_descriptor_tables");
-		compilerOptions.push_back(L"/res_may_alias");
+		compilerOptions.push_back(L"-res-may-alias");
 
 		for (size_t i = 0; i < extraParamsCount; ++i)
 		{
 			compilerOptions.push_back(extraParameters[i]);
 		}
+
+		std::vector<std::wstring> includeDirectories(options.includeDirectoryCount);
+		for (size_t i = 0; i < options.includeDirectoryCount; ++i)
+		{
+			std::wstring dir;
+			stringToWString(options.includeDirectories[i], dir);
+			includeDirectories[i] = std::filesystem::absolute(std::filesystem::path(dir)).lexically_normal().wstring();
+		}
+		for (const std::wstring& dir : includeDirectories)
+		{
+			compilerOptions.push_back(L"-I");
+			compilerOptions.push_back(dir.c_str());
+		}
 #ifdef PRESERVE_SHADER_DEBUG_INFO
 		compilerOptions.push_back(L"/Zi");
 #endif
 		HRESULT result = dxcCompiler->Compile(
-			srcBlob.get(), dbgName,
+			srcBlob.get(), absoluteFilePath.c_str(),
 			entryPoint, profile,
 			compilerOptions.data(), static_cast<UINT32>(compilerOptions.size()),
 			defines, defineCount,
-			inclHandler.get(),
+			defaultIncludeHandler.get(),
 			&compilerOpResult
 		);
 

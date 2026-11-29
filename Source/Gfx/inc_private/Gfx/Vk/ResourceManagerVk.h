@@ -76,7 +76,7 @@ namespace YAPT
 		FenceState getFenceState(FenceHandle handle);
 		void freeFence(FenceHandle handle);
 
-		ShaderModuleVk* createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount);
+		ShaderModuleVk* createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options);
 		void destroyShaderModule(ShaderModuleVk* m);
 
 		CommandBufferPoolVk* createCommandBufferPool(size_t numberOfBuffersPerFrame, size_t queueId);

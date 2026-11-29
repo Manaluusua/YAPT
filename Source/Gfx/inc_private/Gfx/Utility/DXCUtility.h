@@ -39,5 +39,6 @@ namespace YAPT
 		profileOut += L"6_5";
 	}
 
-	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR dbgName, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount,const LPCWSTR* extraParameters = nullptr, size_t extraParamsCount = 0);
+	//includes resolve against the including file's folder first, then options.includeDirectories in order
+	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount, const ShaderCompileOptions& options);
 }

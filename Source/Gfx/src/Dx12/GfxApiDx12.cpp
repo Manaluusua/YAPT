@@ -393,9 +393,9 @@ namespace YAPT
 			delete native(sampler);
 		}
 
-		ShaderModuleHandle createShaderModuleFromFile(GfxApiHandle h, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+		ShaderModuleHandle createShaderModuleFromFile(GfxApiHandle h, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options)
 		{
-			return toHandle<ShaderModuleHandle>(native(h)->getResourceManager().createShaderModule(filepath, moduleType, entryPoint, defines, defineCount));
+			return toHandle<ShaderModuleHandle>(native(h)->getResourceManager().createShaderModule(filepath, moduleType, entryPoint, defines, defineCount, options));
 		}
 		void destroyShaderModule(GfxApiHandle h, ShaderModuleHandle m)
 		{

@@ -99,7 +99,7 @@ namespace YAPT
 	}
 
 
-	bool ShaderModuleVk::compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+	bool ShaderModuleVk::compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options)
 	{
 		std::wstring profileWStr;
 
@@ -134,7 +134,7 @@ namespace YAPT
 		definesDxc.back().Name = L"VK";
 		definesDxc.back().Value = L"1";
 
-		RCPtr<IDxcBlob> shaderBlob = compileFromFile(profileWStr.data(), entryPointWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams));
+		RCPtr<IDxcBlob> shaderBlob = compileFromFile(profileWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams), options);
 		if (shaderBlob.get() && shaderBlob->GetBufferSize() > 0)
 		{
 			char* ptr = static_cast<char*>(shaderBlob->GetBufferPointer());

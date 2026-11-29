@@ -8,7 +8,7 @@
 #include <Renderer/Shared/MaterialManager.h>
 #include <Renderer/Shared/RenderObjectManager.h>
 #include <Gfx/GfxApi.h>
-#include <Renderer/Shared/Utility/ShaderLoader.h>
+#include <Renderer/Shared/Utility/ShaderLibrary.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
 #include <Renderer/Shared/RenderView.h>
 #include <thread>
@@ -42,6 +42,7 @@ namespace YAPT
 	class BindlessTextureManager;
 	class BindlessBufferManager;
 	class LightManager;
+	class SceneGpuData;
 	class ReadbackManager;
 	class RendererCache;
 	class MeshletBuildService;
@@ -80,7 +81,7 @@ namespace YAPT
 
 		RENDERER_MODULE_INTERFACE GfxApiHandle getGfxHandle();
 		RENDERER_MODULE_INTERFACE CoreRenderResourcesUtility* getCoreResources();
-		RENDERER_MODULE_INTERFACE ShaderLoader* getShaderLoader();
+		RENDERER_MODULE_INTERFACE ShaderLibrary* getShaderLibrary();
 
 		RENDERER_MODULE_INTERFACE size_t getPipelineLength() const;
 
@@ -100,6 +101,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE BindlessTextureManager* getTextureManager();
 		RENDERER_MODULE_INTERFACE BindlessBufferManager* getBufferManager();
 		RENDERER_MODULE_INTERFACE LightManager* getLightManager();
+		RENDERER_MODULE_INTERFACE SceneGpuData* getSceneGpuData();
 		RENDERER_MODULE_INTERFACE CRendererConfiguration& getConcreteRendererConfiguration();
 
 		RENDERER_MODULE_INTERFACE uint64_t getFrameIndex() const;
@@ -137,12 +139,13 @@ namespace YAPT
 		MaterialManager* m_materialMngr;
 		RenderObjectManager* m_renderObjectManager;
 		LightManager* m_lightManager;
+		SceneGpuData* m_sceneGpuData = nullptr;
 		BindlessTextureManager* m_textureManager;
 		BindlessBufferManager* m_bufferManager;
 
 		RenderPipelineManager* m_renderPipelineMngr;
 		CoreRenderResourcesUtility* m_coreResourcesUtility;
-		ShaderLoader* m_shaderLoader;
+		ShaderLibrary* m_shaderLibrary;
 
 		RendererCache* m_rendererCache;
 		MeshletBuildService* m_meshletBuildService;

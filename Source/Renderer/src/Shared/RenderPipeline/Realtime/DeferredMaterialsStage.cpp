@@ -32,8 +32,8 @@ namespace YAPT
 
 	void DeferredMaterialsStage::initialize(const InitializeData& data)
 	{
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
-		const ShaderLoader::ShaderPipelineInfo* pipelineInfo = loader->getShaderPipeline("realtimeDeferredMaterials");
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
+		const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = loader->getShaderPipeline("realtimeDeferredMaterials");
 
 		m_layout.initFromShaderReflection(getRenderer()->getGfxHandle(), pipelineInfo->reflection);
 		{

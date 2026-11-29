@@ -1,8 +1,8 @@
 #ifndef SPECTRAL_DISTRIBUTION_HLSL_INCL
 #define SPECTRAL_DISTRIBUTION_HLSL_INCL
 
-#include "../common/colorSpaces.hlsl"
-#include "../sharedIncludes/spectralConstants.h"
+#include "common/colorSpaces.hlsl"
+#include "sharedIncludes/spectralConstants.h"
 
 //the resources needed are defined in raytraceCommonResources.hlsl
 

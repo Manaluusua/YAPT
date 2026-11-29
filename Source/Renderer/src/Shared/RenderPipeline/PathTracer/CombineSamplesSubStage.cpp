@@ -51,9 +51,9 @@ namespace YAPT
 			m_denoisePasses[i].subStage = this;
 		}
 
-		ShaderLoader* loader = m_renderer->getShaderLoader();
+		ShaderLibrary* loader = m_renderer->getShaderLibrary();
 		{
-			const ShaderLoader::ShaderPipelineInfo* merge = loader->getShaderPipeline("mergeRaytraceResults");
+			const ShaderLibrary::ShaderPipelineInfo* merge = loader->getShaderPipeline("mergeRaytraceResults");
 			StaticSamplerEntry samplers[] = { {"colorSampler", m_renderer->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 			m_mergePass.init(m_renderer, merge, samplers, countOf(samplers));
 			m_mergePass.createPipelineState();
@@ -61,21 +61,21 @@ namespace YAPT
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* clearMergeBuffer = loader->getShaderPipeline("clearRaytraceMergeTarget");
+			const ShaderLibrary::ShaderPipelineInfo* clearMergeBuffer = loader->getShaderPipeline("clearRaytraceMergeTarget");
 			m_clearMergeBufferPass.init(m_renderer, clearMergeBuffer, nullptr, 0);
 			m_clearMergeBufferPass.createPipelineState();
 			m_clearMergeBufferConstants.init(data.pipelineLifetimeResources);
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* prefilter = loader->getShaderPipeline("prefilterDenoiseFeatures");
+			const ShaderLibrary::ShaderPipelineInfo* prefilter = loader->getShaderPipeline("prefilterDenoiseFeatures");
 			m_prefilterFeaturesPass.init(m_renderer, prefilter, nullptr, 0);
 			m_prefilterFeaturesPass.createPipelineState();
 			m_prefilterFeaturesConstants.init(data.pipelineLifetimeResources);
 		}
 
 		{
-			const ShaderLoader::ShaderPipelineInfo* denoise = loader->getShaderPipeline("denoise");
+			const ShaderLibrary::ShaderPipelineInfo* denoise = loader->getShaderPipeline("denoise");
 			for (uint32_t i = 0; i < m_denoisePasses.size(); ++i)
 			{
 				m_denoisePasses[i].m_denoisePassUtility.init(m_renderer, denoise, nullptr, 0);

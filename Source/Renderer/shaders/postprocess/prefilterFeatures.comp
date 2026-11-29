@@ -1,6 +1,6 @@
-#include "../globalDefinitions.hlsl"
-#include "../common/common.hlsl"
-#include "../common/commonMath.hlsl"
+#include "globalDefinitions.hlsl"
+#include "common/common.hlsl"
+#include "common/commonMath.hlsl"
 #include "denoiseFeatures.hlsl"
 
 //Resolves the accumulated feature moments into means and variances and prefilters them: at low sample counts the averaged features

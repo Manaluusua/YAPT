@@ -1,6 +1,6 @@
-#include "../globalDefinitions.hlsl"
-#include "../common/common.hlsl"
-#include "../common/colorSpaces.hlsl"
+#include "globalDefinitions.hlsl"
+#include "common/common.hlsl"
+#include "common/colorSpaces.hlsl"
 #include "denoiseFeatures.hlsl"
 
 struct MergeNewSamplesParams
@@ -32,7 +32,7 @@ RWTexture2DArray<float4> g_featureAccumTex : register(u8, space0);
 #define GET_RANDOM_NUMBER_SEQUENCE_2(dimOffset) (g_mergeParams.randomSequence.xy)
 #define GET_RANDOM_NUMBER_SEQUENCE_3(dimOffset) (g_mergeParams.randomSequence.xyz)
 #define GET_RANDOM_NUMBER_SEQUENCE_4(dimOffset) (g_mergeParams.randomSequence.xyxw)
-#include "../common/randomSampler.hlsl"
+#include "common/randomSampler.hlsl"
 
 #define USE_PER_PIXEL_SAMPLE_COUNT
 #define NEAREST_SAMPLE_MERGE

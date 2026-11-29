@@ -32,7 +32,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE PostProcessGraphicsPassUtility();
 		RENDERER_MODULE_INTERFACE ~PostProcessGraphicsPassUtility();
 		YAPT_NOCOPY(PostProcessGraphicsPassUtility);
-		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0 );
+		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLibrary::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers, size_t numberOfStaticSamplers, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0 );
 		RENDERER_MODULE_INTERFACE void setRenderPass(RenderNode* node);
 		RENDERER_MODULE_INTERFACE void createPso();
 		RENDERER_MODULE_INTERFACE void createPsoIfRenderPassChanged();
@@ -69,7 +69,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE ~PostProcessComputePassUtility();
 		RENDERER_MODULE_INTERFACE PostProcessComputePassUtility(PostProcessComputePassUtility&&) noexcept;
 		RENDERER_MODULE_INTERFACE PostProcessComputePassUtility& operator=(PostProcessComputePassUtility&&) noexcept;
-		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLoader::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers = nullptr, size_t numberOfStaticSamplers = 0, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0);
+		RENDERER_MODULE_INTERFACE void init(CRenderer* r, const ShaderLibrary::ShaderPipelineInfo* pipelineInfo, const StaticSamplerEntry* staticSamplers = nullptr, size_t numberOfStaticSamplers = 0, const ExplicitDescriptorSetDefinition* explicitDescSetDefs = nullptr, size_t numberOfExplicitDescSetDefs = 0);
 
 
 		RENDERER_MODULE_INTERFACE void createPipelineState();

@@ -144,7 +144,7 @@ namespace YAPT
 		desc.mipLodBias = 0;
 	}
 
-	void fillShaderModuleCreateInfo(const ShaderLoader::ShaderModuleInfo& from, ShaderStageCreateInfo& to)
+	void fillShaderModuleCreateInfo(const ShaderLibrary::ShaderModuleInfo& from, ShaderStageCreateInfo& to)
 	{
 		to.entryPoint = from.entryPoint;
 		to.shaderModule = from.handle;
@@ -152,7 +152,7 @@ namespace YAPT
 	}
 
 
-	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLoader::ShaderPipelineInfo* info)
+	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLibrary::ShaderPipelineInfo* info)
 	{
 		size_t stageCount = info->shaderModuleCount;
 		shaderStages.resize(stageCount);

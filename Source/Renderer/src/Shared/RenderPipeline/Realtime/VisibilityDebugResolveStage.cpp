@@ -22,7 +22,7 @@ namespace YAPT
 
 	void VisibilityDebugResolveStage::initialize(const InitializeData& data)
 	{
-		const ShaderLoader::ShaderPipelineInfo* resolve = getRenderer()->getShaderLoader()->getShaderPipeline("realtimeVisibilityDebugResolve");
+		const ShaderLibrary::ShaderPipelineInfo* resolve = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeVisibilityDebugResolve");
 		m_resolvePass.init(getRenderer(), resolve, nullptr, 0);
 	}
 

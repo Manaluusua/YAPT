@@ -1,8 +1,6 @@
 #pragma once
 
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
-#include <Renderer/Shared/BindlessMaterialManager.h>
-#include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
 
 namespace YAPT
@@ -26,8 +24,6 @@ namespace YAPT
 		virtual void connectStages() override;
 		virtual void afterRenderGraphCompiled() override;
 
-		BindlessMaterialManager m_matManager;
-		BindlessMeshManager m_meshManager;
 		RealtimeSceneResources* m_sceneResources;
 
 		DeferredMaterialsStage* m_deferredMaterialsStage;

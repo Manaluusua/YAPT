@@ -3,8 +3,6 @@
 
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
-#include <Renderer/Shared/BindlessMaterialManager.h>
-#include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 #include <Renderer/Shared/RenderPipeline/CopyTextureStage.h>
@@ -27,8 +25,6 @@ namespace YAPT
 		virtual void connectStages() override;
 		virtual void afterRenderGraphCompiled() override;
 
-		BindlessMaterialManager m_matManager;
-		BindlessMeshManager m_meshManager;
 		PathTraceStage::PathIntegratorType m_pathTraceType;
 
 		PathTraceStage* m_pathTraceStage;
