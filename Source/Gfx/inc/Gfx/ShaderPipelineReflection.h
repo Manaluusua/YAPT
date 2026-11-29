@@ -1,20 +1,16 @@
 #pragma once
 
 #include <Gfx/GfxTypes.h>
-#include <vector>
-#include <string>
-#include <unordered_map>
 
 #define SHADERTABLE_EXTRADATA_NAME "___ShaderTableExtraData___"
 
 namespace YAPT
 {
-	
-
+	//created and destroyed through Gfx::createShaderPipelineReflection/destroyShaderPipelineReflection
 	class ShaderPipelineReflection
 	{
 	public:
-		
+
 		struct ResourceBinding
 		{
 			uint32_t bindingIndex = uint32_t(-1);
@@ -30,41 +26,21 @@ namespace YAPT
 			uint32_t bindingPoint;
 		};
 
-		ShaderPipelineReflection();
-		virtual ~ShaderPipelineReflection();
+		virtual ~ShaderPipelineReflection() {}
 
-		size_t getHighestDescSetIndex() const;
+		virtual size_t getHighestDescSetIndex() const = 0;
 
-		size_t getNumberOfBindingDefinitionsForDescSet(size_t index) const;
+		virtual size_t getNumberOfBindingDefinitionsForDescSet(size_t index) const = 0;
 
-		const ResourceBinding* getBindingDefinitionsForDescSet(size_t index) const;
+		virtual const ResourceBinding* getBindingDefinitionsForDescSet(size_t index) const = 0;
 
-		bool getNameMapping(ShaderModuleType type, const char* resourceName, NameMapping& mapping) const;
+		virtual bool getNameMapping(ShaderModuleType type, const char* resourceName, NameMapping& mapping) const = 0;
 
-		bool hasShaderTableBuffer() const { return m_hasShaderTableBuffer; }
+		virtual bool hasShaderTableBuffer() const = 0;
 
-		size_t getNumberOfInputAttributes() const { return m_inputAttributes.size(); }
+		virtual size_t getNumberOfInputAttributes() const = 0;
 
-		const AttributeSemantic* getInputAttributes() const { return m_inputAttributes.data(); }
-
-
-	protected:
-
-		struct DescriptorSetReflection
-		{
-			std::vector<ResourceBinding> bindingDefinitions;
-		};
-
-		struct ShaderTableBufferEntry
-		{
-			uint32_t descSetIndex;
-			uint32_t bindingPoint;
-		};
-
-		std::vector<DescriptorSetReflection> m_reflectionDataPerDescSet;
-		std::unordered_map<std::string, NameMapping> m_nameMappings[(size_t)ShaderModuleType::LAST];
-		std::vector<AttributeSemantic> m_inputAttributes;
-		bool m_hasShaderTableBuffer;
+		virtual const AttributeSemantic* getInputAttributes() const = 0;
 	};
 
 }

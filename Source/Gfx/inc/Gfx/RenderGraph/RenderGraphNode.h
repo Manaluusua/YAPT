@@ -2,7 +2,6 @@
 #define YAPT_SHARED_RENDERGRAPHNODE_H
 
 #include "RenderGraphCommon.h"
-#include <Common/ChunkedArenaAllocator.h>
 
 namespace YAPT
 {
@@ -70,10 +69,12 @@ namespace YAPT
 	typedef void(*RenderGraphNodeExecutionCallback)(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData);
 
 	class RenderGraph;
+	class RenderGraphBase;
+	class ChunkedArenaAllocator;
 
-	class RenderGraphNode
+	class GFX_MODULE_INTERFACE RenderGraphNode
 	{
-		friend class RenderGraph;
+		friend class RenderGraphBase;
 		friend class RenderGraphResourceRequirements;
 	public:
 
@@ -92,7 +93,7 @@ namespace YAPT
 		size_t getNumberOfSlots() const { return m_numberOfSlots; }
 		Type getType() const { return m_type; }
 
-		RenderGraph* getGraph() { return m_graph; }
+		RenderGraph* getGraph();
 
 		const RenderGraphNodeSlotDefinition& getNodeSlotResourceDefinition(size_t slot) const;
 		
@@ -123,7 +124,7 @@ namespace YAPT
 		};
 
 
-		RenderGraphNode(Type type, const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderGraphNode(Type type, const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderGraphNode();
 
 		void setCallback(RenderGraphNodeExecutionCallback callback, void* usrData);
@@ -142,7 +143,7 @@ namespace YAPT
 		virtual void renderGraphCompilationComplete() {}
 
 		const Type m_type;
-		RenderGraph* m_graph;
+		RenderGraphBase* m_graph;
 
 		RenderGraphNodeSlotDefinition* m_slotDefinitions;
 		SlotEdges* m_slotConnections;

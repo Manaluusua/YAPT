@@ -1,10 +1,10 @@
 #pragma once
 
-#include <Gfx/ShaderPipelineReflection.h>
+#include <Gfx/ShaderPipelineReflectionBase.h>
 
 namespace YAPT
 {
-	class ShaderPipelineReflectionVk : public ShaderPipelineReflection
+	class ShaderPipelineReflectionVk : public ShaderPipelineReflectionBase
 	{
 	public:
 		ShaderPipelineReflectionVk(ShaderModuleHandle* shaderModules, size_t shaderModuleCount);

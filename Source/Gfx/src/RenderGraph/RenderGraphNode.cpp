@@ -1,8 +1,8 @@
-#include <Gfx/RenderGraph/RenderGraph.h>
+#include <Gfx/RenderGraph/RenderGraphBase.h>
 #include <assert.h>
 namespace YAPT
 {
-	RenderGraphNode::RenderGraphNode(Type type, const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions  )
+	RenderGraphNode::RenderGraphNode(Type type, const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions  )
 		:m_type(type),
 		m_graph(graph),
 		m_slotDefinitions(nullptr),
@@ -25,6 +25,11 @@ namespace YAPT
 	RenderGraphNode::~RenderGraphNode()
 	{
 
+	}
+
+	RenderGraph* RenderGraphNode::getGraph()
+	{
+		return m_graph;
 	}
 
 	ChunkedArenaAllocator& RenderGraphNode::getArena()

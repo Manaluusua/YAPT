@@ -1,5 +1,9 @@
 #pragma once
-#include <atomic>
+#ifdef YAPT_WINDOWS
+#include <intrin.h>
+#else
+#error "Not implemented"
+#endif
 
 namespace YAPT
 {
@@ -18,18 +22,17 @@ namespace YAPT
 		
     private:
 
-        std::atomic<size_t> m_referenceCount;
+        //not std::atomic, the layout is shared across modules
+        volatile long long m_referenceCount;
     };
 
     inline void RCObject::AddRef()
     {
-        m_referenceCount.fetch_add(1);
+        _InterlockedIncrement64(&m_referenceCount);
     }
     inline void RCObject::Release()
     {
-        size_t old = m_referenceCount.fetch_sub(1);
-
-        if( old == 1 )
+        if( _InterlockedDecrement64(&m_referenceCount) == 0 )
         {
 			allReferencesReleased();
         }

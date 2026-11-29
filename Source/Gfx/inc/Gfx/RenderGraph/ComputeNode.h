@@ -6,13 +6,13 @@
 
 namespace YAPT
 {
-	class ComputeNode : public RenderGraphNode
+	class GFX_MODULE_INTERFACE ComputeNode : public RenderGraphNode
 	{
 	public:
 
 
 	protected:
-		ComputeNode(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		ComputeNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~ComputeNode();
 	};
 }

@@ -23,7 +23,7 @@ namespace YAPT
 	{
 	public:
 
-		SwapChainNodeVk(const char* name, RenderGraph* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount)
+		SwapChainNodeVk(const char* name, RenderGraphBase* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount)
 			:SwapChainNode(name, graph, definitions, definitionCount)
 		{
 
@@ -37,7 +37,7 @@ namespace YAPT
 	};
 
 	RenderGraphVk::RenderGraphVk(GfxApiHandle h)
-		:RenderGraph(h)
+		:RenderGraphBase(h)
 	{
 		m_queueTransitionHelper.initialize(native(h)->getDevice(), native(h)->getFramePipelineLength(), 1);
 	}
@@ -67,7 +67,7 @@ namespace YAPT
 
 	void RenderGraphVk::reset()
 	{
-		RenderGraph::reset();
+		RenderGraphBase::reset();
 		releaseRenderPassesAndFrameBuffers();
 	}
 
@@ -260,15 +260,15 @@ namespace YAPT
 	}
 	void RenderGraphVk::beginExecution()
 	{
-		RenderGraph::beginExecution();
+		RenderGraphBase::beginExecution();
 	}
 	void RenderGraphVk::endExecution()
 	{
-		RenderGraph::endExecution();
+		RenderGraphBase::endExecution();
 	}
 	void RenderGraphVk::afterRenderGraphSubmit()
 	{
-		RenderGraph::afterRenderGraphSubmit();
+		RenderGraphBase::afterRenderGraphSubmit();
 		m_queueTransitionHelper.clearBarriers();
 	}
 

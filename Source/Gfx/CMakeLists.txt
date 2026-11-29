@@ -24,11 +24,13 @@ set(HEADERS
 
 	inc/Gfx/GfxTypes.h
 	inc/Gfx/GfxHandles.h
+	inc/Gfx/CommonDefines.h
 	inc/Gfx/GfxApi.h
 	inc/Gfx/GfxBasicTypes.h
 	inc/Gfx/GfxBasicTypesUtility.h
 	inc/Gfx/WindowSurfaceDefinition.h
 	inc/Gfx/ShaderPipelineReflection.h
+	inc_private/Gfx/ShaderPipelineReflectionBase.h
 	
 	inc_private/Gfx/Common/SyncPrimitiveManager.h
 	inc_private/Gfx/Common/HandleCast.h
@@ -39,7 +41,8 @@ set(HEADERS
 
 	inc/Gfx/RenderGraph/RenderGraph.h
 	inc/Gfx/RenderGraph/RenderGraphNode.h
-	inc/Gfx/RenderGraph/RenderGraphResourceRequirements.h
+	inc_private/Gfx/RenderGraph/RenderGraphResourceRequirements.h
+	inc_private/Gfx/RenderGraph/RenderGraphBase.h
 	inc/Gfx/RenderGraph/RenderGraphCommon.h
 	inc/Gfx/RenderGraph/RenderNode.h
 	inc/Gfx/RenderGraph/ComputeNode.h
@@ -69,7 +72,7 @@ set(SOURCE
 
 )
 
-add_library(Gfx STATIC)
+add_library(Gfx SHARED)
 if(${BUILD_DX12_BACKEND})
 	list(APPEND HEADERS 
 		inc_private/Gfx/Dx12/RendererDx12.h
@@ -284,4 +287,5 @@ generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(Gfx PRIVATE ${SOURCE} ${HEADERS})
 target_link_libraries(Gfx PUBLIC Common)
 target_include_directories(Gfx PUBLIC inc PRIVATE inc_private)
+target_compile_definitions(Gfx PRIVATE GFX_MODULE)
 

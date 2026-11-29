@@ -21,6 +21,7 @@ set(HEADERS
 	inc/Common/ArenaAllocator.h
 	inc/Common/ChunkedArenaAllocator.h
 	inc/Common/JobSystem.h
+	inc/Common/JobScheduler.h
 
 	inc/Math/Math.h
 	inc/Math/MathUtility.h

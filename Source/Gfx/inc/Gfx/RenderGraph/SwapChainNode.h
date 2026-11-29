@@ -6,16 +6,17 @@ namespace YAPT
 {
 
 	class RenderGraph;
-	class SwapChainNode : public CustomNode
+	class RenderGraphBase;
+	class GFX_MODULE_INTERFACE SwapChainNode : public CustomNode
 	{
-		friend class RenderGraph;
+		friend class RenderGraphBase;
 	public:
 		void setSwapChain(SwapChainHandle swapChain) { m_swapChain = swapChain; }
 		virtual void renderGraphAfterSubmit();
 		
 	protected:
 
-		SwapChainNode(const char* name, RenderGraph* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount);
+		SwapChainNode(const char* name, RenderGraphBase* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount);
 		
 		virtual ~SwapChainNode() 
 		{

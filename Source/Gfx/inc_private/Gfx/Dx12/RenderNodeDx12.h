@@ -28,7 +28,7 @@ namespace YAPT
 		virtual void renderGraphCompilationComplete() override;
 
 	private:
-		RenderNodeDx12(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderNodeDx12(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderNodeDx12();
 
 		RenderPassDeclarationDx12 m_renderPassDecl;

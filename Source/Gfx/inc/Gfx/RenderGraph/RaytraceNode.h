@@ -8,13 +8,13 @@ namespace YAPT
 {
 
 
-	class RaytraceNode : public RenderGraphNode
+	class GFX_MODULE_INTERFACE RaytraceNode : public RenderGraphNode
 	{
 	public:
 
 
 	protected:
-		RaytraceNode(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RaytraceNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RaytraceNode();
 	};
 }

@@ -11,7 +11,7 @@ namespace YAPT
 	public:
 
 	private:
-		RaytraceNodeDx12(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RaytraceNodeDx12(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RaytraceNodeDx12();
 	};
 }

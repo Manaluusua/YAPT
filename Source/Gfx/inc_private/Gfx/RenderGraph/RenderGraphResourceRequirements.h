@@ -1,7 +1,7 @@
 #ifndef YAPT_SHARED_RENDERGRAPHRESOURCEREQUIREMENTS_H
 #define YAPT_SHARED_RENDERGRAPHRESOURCEREQUIREMENTS_H
 #include <Gfx/GfxApi.h>
-#include "RenderGraphNode.h"
+#include <Gfx/RenderGraph/RenderGraphNode.h>
 #include <vector>
 
 namespace YAPT

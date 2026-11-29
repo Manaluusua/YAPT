@@ -8,19 +8,11 @@
 #include <stdint.h>
 
 #include <Common/CommonUtilities.h>
+#include <Common/JobScheduler.h>
 
 namespace YAPT
 {
-	typedef void(*JobFunc)(void*);
-
-	struct JobHandle
-	{
-		uint32_t index = uint32_t(-1);
-		uint32_t generation = 0;
-
-		bool isValid() const { return index != uint32_t(-1); }
-	};
-	class JobSystem
+	class JobSystem final : public JobScheduler
 	{
 	public:
 		YAPT_NOCOPY(JobSystem);
@@ -34,13 +26,8 @@ namespace YAPT
 		void reset();
 		void waitAllJobs();
 
-		JobHandle submit(JobFunc func, void* userData, const JobHandle* dependencies = nullptr, size_t numDependencies = 0);
-		JobHandle combineDependencies(const JobHandle* dependencies, size_t numDependencies)
-		{
-			return submit(nullptr, nullptr, dependencies, numDependencies);
-		}
-
-		void wait(JobHandle job);
+		JobHandle submit(JobFunc func, void* userData, const JobHandle* dependencies = nullptr, size_t numDependencies = 0) override;
+		void wait(JobHandle job) override;
 
 	private:
 		struct WaiterNode

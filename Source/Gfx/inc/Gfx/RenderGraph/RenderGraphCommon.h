@@ -2,6 +2,7 @@
 #define YAPT_SHARED_RENDERGRAPHCOMMON_H
 
 #include <Gfx/GfxTypes.h>
+#include <Gfx/CommonDefines.h>
 #include <Math/Math.h>
 #include <Common/CommonUtilities.h>
 #include <Common/Logger.h>

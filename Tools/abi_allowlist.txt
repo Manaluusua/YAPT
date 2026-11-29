@@ -1,0 +1,3 @@
+# Headers skipped by check_abi_headers.py, one repo relative path per line.
+# Only for classes other modules reach through a pointer and per method exports (STL members stay private),
+# or header only code that compiles into the module using it.

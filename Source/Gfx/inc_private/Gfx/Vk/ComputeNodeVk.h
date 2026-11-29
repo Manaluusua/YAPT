@@ -12,7 +12,7 @@ namespace YAPT
 		
 
 	private:
-		ComputeNodeVk(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		ComputeNodeVk(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~ComputeNodeVk();
 	};
 }

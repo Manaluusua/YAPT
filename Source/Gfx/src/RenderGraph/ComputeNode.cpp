@@ -2,7 +2,7 @@
 
 namespace YAPT
 {
-	ComputeNode::ComputeNode(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	ComputeNode::ComputeNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 		:RenderGraphNode(RenderGraphNode::Type::COMPUTE, name, graph, numberOfConnectionSlots, slotDefinitions)
 	{
 		for (size_t i = 0; i < numberOfConnectionSlots; ++i)
