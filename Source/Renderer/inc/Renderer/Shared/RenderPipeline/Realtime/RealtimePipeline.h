@@ -28,7 +28,5 @@ namespace YAPT
 
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		VisibilityDebugResolveStage* m_resolveStage;
-		RenderStage* m_copyStage;
-		RenderStage* m_swapChainStage;
 	};
 }

@@ -59,14 +59,16 @@ namespace YAPT
 			{
 				{
 					RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-					ResourceFormat::UNKNOWN,
+					m_outputToSwapchain ? ResourceFormat::UNKNOWN : ResourceFormat::RGBA8_SRGB,
 					RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
 					ACCESS_FLAGS_READ_WRITE,
 					SHADERSTAGE_FRAGMENT,
 					1,
 					1,
 					RenderNodeClearFrequency::ALWAYS,
-					s_ColorClear)
+					s_ColorClear,
+					//read after the graph (present, readback), keep the contents
+					RGNS_FLAG_ALWAYS_REQUIRE_STORE)
 				},
 				{
 					RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,

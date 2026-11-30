@@ -31,12 +31,16 @@ namespace YAPT
 		RenderGraphNodeSlotDefinition slotdefs[] =
 		{
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				ResourceFormat::UNKNOWN,
+				ResourceFormat::RGBA8_SRGB,
 				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
 				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_FRAGMENT,
 				1,
-				1)},
+				1,
+				//read after the graph (present, readback), keep the contents
+				RenderNodeClearFrequency::NONE,
+				ClearValue(),
+				RGNS_FLAG_ALWAYS_REQUIRE_STORE)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
 				ResourceFormat::UNKNOWN,
 				RESOURCE_USAGE_SAMPLED_TEXTURE,

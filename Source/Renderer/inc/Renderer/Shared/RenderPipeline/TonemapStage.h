@@ -18,7 +18,7 @@ namespace YAPT
 		{
 			TONEMAP_STAGE_CONNECTION_COLOR
 		};
-		TonemapStage(bool outputDirectlyToSwapchain);
+		TonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat);
 		~TonemapStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -103,6 +103,7 @@ namespace YAPT
 		uint32_t m_renderHeight;
 
 		bool m_outputToSwapchain;
+		ResourceFormat m_outputFormat;
 		bool m_isFirstRun;
 
 		struct RendererVars
@@ -120,6 +121,6 @@ namespace YAPT
 	};
 
 	//stages are created and destroyed inside the Renderer module
-	RENDERER_MODULE_INTERFACE RenderStage* createTonemapStage(bool outputDirectlyToSwapchain);
+	RENDERER_MODULE_INTERFACE RenderStage* createTonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat = ResourceFormat::RGBA8_SRGB);
 }
 #endif

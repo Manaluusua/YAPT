@@ -2,6 +2,7 @@
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h>
 #include <Renderer/Shared/RenderPipeline/DebugDrawPipeline.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h>
+#include <Renderer/Shared/RenderPipeline/PresentPipeline.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <algorithm>
 namespace YAPT
@@ -15,6 +16,9 @@ namespace YAPT
 
 	RenderPipelineManager::RenderPipelineManager()
 		:m_mainPipeline(nullptr),
+		m_presentPipeline(nullptr),
+		m_present{},
+		m_presentThisFrame(false),
 		m_renderer(nullptr),
 		m_lastSelectedRenderPipelineIndex(-1)
 	{
@@ -33,6 +37,10 @@ namespace YAPT
 		m_renderer = cntx.renderer;
 		m_lastSelectedRenderPipelineIndex = -1;
 
+		m_presentPipeline = new PresentPipeline();
+		m_presentPipeline->initialize(cntx);
+		m_present.pipeline = m_presentPipeline;
+
 		checkPipelineChange();
 
 	}
@@ -47,6 +55,15 @@ namespace YAPT
 		for (auto pipeline : m_pipelines)
 		{
 			delete pipeline;
+		}
+		m_pipelines.clear();
+
+		if (m_presentPipeline)
+		{
+			m_presentPipeline->shutdown();
+			delete m_presentPipeline;
+			m_presentPipeline = nullptr;
+			m_present.pipeline = nullptr;
 		}
 
 		m_pipelines.clear();
@@ -131,6 +148,19 @@ namespace YAPT
 				m_jobHandles.push_back(h);
 			}
 		}
+
+		//after the output pipeline's prepare, a resize reallocates FinalColor there
+		TextureHandle finalColor = m_mainPipeline ? m_mainPipeline->getNamedResource(RenderPipeline::NamedRenderPipelineTexture::FinalColor) : YAPT_NULL_HANDLE;
+		m_presentThisFrame = finalColor != YAPT_NULL_HANDLE;
+		if (m_presentThisFrame)
+		{
+			m_presentPipeline->setSource(finalColor);
+			JobHandle h = m_presentPipeline->prepare(cntx);
+			if (h.isValid())
+			{
+				m_jobHandles.push_back(h);
+			}
+		}
 		return combineCollectedJobHandles(cntx.prepareTasksPool);
 	}
 
@@ -145,53 +175,63 @@ namespace YAPT
 				m_jobHandles.push_back(h);
 			}
 		}
+		if (m_presentThisFrame)
+		{
+			JobHandle h = m_presentPipeline->update(cntx);
+			if (h.isValid())
+			{
+				m_jobHandles.push_back(h);
+			}
+		}
 		return combineCollectedJobHandles(cntx.updateTasksPool);
 	}
 
 	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx)
 	{
-		if (m_activePipelines.empty()) return;
-
+		ActivePipeline* frame[MAX_PIPELINES_PER_FRAME];
+		size_t frameCount = 0;
 		for (ActivePipeline& active : m_activePipelines)
 		{
-			active.output.commandBuffers = { active.commandBufferStorage, 0, MAX_COMMAND_BUFFERS_PER_PIPELINE };
-			active.pipeline->prepareExecute(cntx);
-		}
-
-		if (m_activePipelines.size() == 1)
-		{
-			m_activePipelines[0].pipeline->execute(cntx, m_activePipelines[0].output);
-		}
-		else
-		{
-			auto executeJob = [](void* usrData)
+			if (frameCount < MAX_PIPELINES_PER_FRAME - 1)
 			{
-				ExecuteJobData* data = static_cast<ExecuteJobData*>(usrData);
-				data->pipeline->execute(*data->cntx, *data->output);
-			};
-
-			m_executeJobData.resize(m_activePipelines.size());
-			m_jobHandles.clear();
-			for (size_t i = 0; i < m_activePipelines.size(); ++i)
-			{
-				m_executeJobData[i] = { m_activePipelines[i].pipeline, &cntx, &m_activePipelines[i].output };
-				m_jobHandles.push_back(cntx.executeTasksPool->submit(executeJob, &m_executeJobData[i]));
-			}
-			cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
-		}
-
-		GfxApiHandle gfxHandle = m_renderer->getGfxHandle();
-		for (ActivePipeline& active : m_activePipelines)
-		{
-			if (active.output.commandBuffers.count > 0)
-			{
-				Gfx::submitCommandBuffers(gfxHandle, active.output.commandBuffers.data, active.output.commandBuffers.count);
+				frame[frameCount++] = &active;
 			}
 		}
-
-		for (ActivePipeline& active : m_activePipelines)
+		if (m_presentThisFrame)
 		{
-			active.pipeline->afterSubmit();
+			frame[frameCount++] = &m_present;
+		}
+		if (frameCount == 0) return;
+
+		//serially and in order: preparing a graph's execution records the resource states the next graph starts from
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			frame[i]->output.commandBuffers = { frame[i]->commandBufferStorage, 0, MAX_COMMAND_BUFFERS_PER_PIPELINE };
+			frame[i]->pipeline->prepareExecute(cntx);
+		}
+
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			frame[i]->pipeline->execute(cntx, frame[i]->output);
+		}
+
+		uint32_t commandBufferCount = 0;
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			const CommandBufferList& list = frame[i]->output.commandBuffers;
+			for (uint32_t k = 0; k < list.count; ++k)
+			{
+				m_frameCommandBuffers[commandBufferCount++] = list.data[k];
+			}
+		}
+		if (commandBufferCount > 0)
+		{
+			Gfx::submitCommandBuffers(m_renderer->getGfxHandle(), m_frameCommandBuffers, commandBufferCount);
+		}
+
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			frame[i]->pipeline->afterSubmit();
 		}
 	}
 

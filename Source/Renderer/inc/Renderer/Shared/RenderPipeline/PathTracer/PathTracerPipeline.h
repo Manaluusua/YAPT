@@ -5,8 +5,6 @@
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
-#include <Renderer/Shared/RenderPipeline/CopyTextureStage.h>
-#include <Renderer/Shared/RenderPipeline/SwapChainStage.h>
 
 
 namespace YAPT
@@ -29,8 +27,6 @@ namespace YAPT
 
 		PathTraceStage* m_pathTraceStage;
 		RenderStage* m_tonemapStage;
-		RenderStage* m_copyStage;
-		RenderStage* m_swapChainStage;
 	};
 }
 #endif

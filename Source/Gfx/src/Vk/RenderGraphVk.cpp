@@ -875,7 +875,8 @@ namespace YAPT
 
 									imgBarrier.oldLayout = previousLayout;
 									imgBarrier.newLayout = currentLayout;
-									imgBarrier.srcAccessMask = VK_ACCESS_NONE;
+									//the previous user may be another graph in the same submit, its writes have to be available before the transition
+									imgBarrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
 									imgBarrier.dstAccessMask = yaptUsageAccessToVkAccess(resourceUsage.resourceDescription.resourceUsage, resourceUsage.resourceDescription.accessFlags);
 
 									imgBarrier.subresourceRange.aspectMask = yaptUsageToAspectFlags(resourceUsage.resourceDescription.resourceUsage);

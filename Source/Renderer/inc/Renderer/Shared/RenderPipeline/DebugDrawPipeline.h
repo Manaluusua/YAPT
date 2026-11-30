@@ -4,7 +4,6 @@
 #include "RenderPipelineBase.h"
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/RenderPipeline/MeshDebugStage.h>
-#include <Renderer/Shared/RenderPipeline/SwapChainStage.h>
 
 namespace YAPT
 {
@@ -17,9 +16,9 @@ namespace YAPT
 	protected:
 		virtual void createStages() override;
 		virtual void connectStages() override;
+		virtual void afterRenderGraphCompiled() override;
 
 		MeshDebugStage* m_meshDebugStage;
-		RenderStage* m_swapChainStage;
 
 
 	};

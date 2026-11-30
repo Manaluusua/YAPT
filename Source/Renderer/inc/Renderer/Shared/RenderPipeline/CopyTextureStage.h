@@ -34,6 +34,8 @@ namespace YAPT
 		virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
 
 		TextureHandle getDestinationTexture() const { return m_destinationTexture; }
+		//sampled input, bind a texture to it when nothing in the graph produces it
+		RenderStageConnection getSourceSlot() const { return { m_copyNode, 1 }; }
 
 	private:
 

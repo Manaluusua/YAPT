@@ -86,6 +86,7 @@ set(HEADERS
 	
 	inc/Renderer/Shared/RenderPipeline/RenderStage.h
 	inc/Renderer/Shared/RenderPipeline/DebugDrawPipeline.h	
+	inc/Renderer/Shared/RenderPipeline/PresentPipeline.h
 	
 	inc/Renderer/Shared/RenderPipeline/TonemapStage.h
 	inc/Renderer/Shared/RenderPipeline/SwapChainStage.h
@@ -164,6 +165,7 @@ set(SOURCE
 	src/Shared/RenderPipeline/RenderStage.cpp
 	
 	src/Shared/RenderPipeline/DebugDrawPipeline.cpp
+	src/Shared/RenderPipeline/PresentPipeline.cpp
 	src/Shared/RenderPipeline/TonemapStage.cpp
 	
 	src/Shared/RenderPipeline/SwapChainStage.cpp

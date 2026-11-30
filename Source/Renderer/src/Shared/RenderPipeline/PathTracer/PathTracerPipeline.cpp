@@ -2,8 +2,6 @@
 #include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
-#include <Renderer/Shared/RenderPipeline/CopyTextureStage.h>
-#include <Renderer/Shared/RenderPipeline/SwapChainStage.h>
 
 namespace YAPT
 {
@@ -11,9 +9,7 @@ namespace YAPT
 	PathTracerPipeline::PathTracerPipeline(PathTraceStage::PathIntegratorType type)
 		:m_pathTraceType(type),
 		m_pathTraceStage(nullptr),
-		m_tonemapStage(nullptr),
-		m_copyStage(nullptr),
-		m_swapChainStage(nullptr)
+		m_tonemapStage(nullptr)
 	{
 
 	}
@@ -35,14 +31,10 @@ namespace YAPT
 	void PathTracerPipeline::createStages()
 	{
 		m_pathTraceStage = new PathTraceStage(m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager(), m_pathTraceType);
-		m_tonemapStage = createTonemapStage(false);
-		m_copyStage = createCopyTextureStage(ResourceFormat::UNKNOWN, ResourceFormat::RGBA8_SRGB);
-		m_swapChainStage = createSwapChainStage();
+		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 
 		addRenderStage(m_pathTraceStage);
 		addRenderStage(m_tonemapStage);
-		addRenderStage(m_copyStage);
-		addRenderStage(m_swapChainStage);
 
 		m_numberOfCommandBuffers = 2;
 	}
@@ -50,16 +42,14 @@ namespace YAPT
 	void PathTracerPipeline::connectStages()
 	{
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_pathTraceStage->getOutputConnection(PathTraceStage::RAYTRACE_STAGE_CONNECTION_COLOR));
-		m_copyStage->setInputConnection(CopyTextureStage::COPYTEXTURE_STAGE_CONNECTION_SOURCE, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
-		m_swapChainStage->setInputConnection(SwapChainStage::SWAPCHAIN_STAGE_CONNECTION_COLOR, m_copyStage->getOutputConnection(CopyTextureStage::COPYTEXTURE_STAGE_CONNECTION_DESTINATION));
 	}
 
 	void PathTracerPipeline::afterRenderGraphCompiled()
 	{
-		//for readback
 		RenderStageConnection conn = m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR);
 		RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(conn.node->getSortedIndex(), conn.slot);
-		getRenderGraph()->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE);
+		//copy source for readback, sampled by the present pipeline
+		getRenderGraph()->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
 
 		setNamedResourceMapping(NamedRenderPipelineTexture::FinalColor, conn.node->getSortedIndex(), conn.slot);
 	}
