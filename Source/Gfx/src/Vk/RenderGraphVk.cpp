@@ -795,6 +795,14 @@ namespace YAPT
 	}
 
 
+	static bool needsAccessBarrier(VkAccessFlags previous, VkAccessFlags current)
+	{
+		const VkAccessFlags writeAccess = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+			| VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+		//read after read needs nothing, anything involving a write does
+		return previous != 0 && ((previous | current) & writeAccess) != 0;
+	}
+
 	bool RenderGraphVk::isUsingFullResource(const RenderGraphResourceDescription& resourceDesc,  const RenderGraphResourceUsage& to)
 	{
 		 
@@ -865,8 +873,10 @@ namespace YAPT
 									fromStages = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 								}
 								barrierDescs.srcStages |= fromStages;
+								VkAccessFlags currentAccess = yaptUsageAccessToVkAccess(resourceUsage.resourceDescription.resourceUsage, resourceUsage.resourceDescription.accessFlags);
+								bool accessHazard = needsAccessBarrier(imageHandle->lastAccess, currentAccess);
 								//TODO: correct queue transitions
-								if (previousLayout != currentLayout || fromQueueFamilyIndex != toQueueFamilyIndex)
+								if (previousLayout != currentLayout || fromQueueFamilyIndex != toQueueFamilyIndex || accessHazard)
 								{
 									imgBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 									imgBarrier.pNext = NULL;
@@ -899,11 +909,14 @@ namespace YAPT
 						const RenderGraphResourceUsage& resourceUsage = m_resourceRequirements.getRenderGraphResourceUsage(nodeIndex, slotIndex);
 						BufferHandleVk* bufferHandle = native(m_boundRenderGraphResources[id].bufferHandles[resIndex]);
 
-						if (bufferHandle->owningQueueFamily != toQueueFamilyIndex)
+						VkAccessFlags currentAccess = yaptUsageAccessToVkAccess(resourceUsage.resourceDescription.resourceUsage, resourceUsage.resourceDescription.accessFlags);
+						bool queueTransfer = bufferHandle->owningQueueFamily != toQueueFamilyIndex;
+						if (queueTransfer || needsAccessBarrier(bufferHandle->lastAccess, currentAccess))
 						{
 							VkBufferMemoryBarrier barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, nullptr };
-							barrier.srcAccessMask = 0;
-							barrier.dstAccessMask = 0;
+							//queue transfers are ordered by the transition semaphores, a same queue hazard needs the accesses
+							barrier.srcAccessMask = queueTransfer ? 0 : VK_ACCESS_MEMORY_WRITE_BIT;
+							barrier.dstAccessMask = queueTransfer ? 0 : currentAccess;
 							barrier.dstQueueFamilyIndex = toQueueFamilyIndex;
 							barrier.srcQueueFamilyIndex = bufferHandle->owningQueueFamily;
 							barrier.buffer = bufferHandle->buffer;
@@ -1028,6 +1041,7 @@ namespace YAPT
 
 		uint32_t toQueueFamilyIndex = m_queueFamilyIndexPerNode[lastNodeIndex];
 		VkShaderStageFlags stageFlags = getPipelineStageFlags(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags, slotDef.resourceDescription.shaderStages);
+		VkAccessFlags lastAccess = yaptUsageAccessToVkAccess(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
 		if(type == BoundResourceType::TEXTURE)
 		{
 			for (size_t i = 0; i < m_boundRenderGraphResources[id].textureHandles.size(); ++i)
@@ -1039,6 +1053,7 @@ namespace YAPT
 				tracker.setSharedState(layout);
 				handle->owningQueueFamily = toQueueFamilyIndex;
 				handle->lastUsedStages = stageFlags;
+				handle->lastAccess = lastAccess;
 			}
 		}
 		else if (type == BoundResourceType::BUFFER)
@@ -1048,6 +1063,7 @@ namespace YAPT
 				BufferHandleVk* handle = native(m_boundRenderGraphResources[id].bufferHandles[i]);
 				handle->owningQueueFamily = toQueueFamilyIndex;
 				handle->lastUsedStages = stageFlags;
+				handle->lastAccess = lastAccess;
 			}
 		}
 

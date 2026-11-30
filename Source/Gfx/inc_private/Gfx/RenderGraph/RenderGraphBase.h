@@ -29,6 +29,7 @@ namespace YAPT
 		RenderGraphResourceId getRenderGraphResourceIdUsedInSlot(size_t nodeIndex, size_t slot) const override;
 		const RenderGraphResourceDescription& getRenderGraphResourceDescription(RenderGraphResourceId id) const override;
 		void markExtraUsageFlagsForResource(RenderGraphResourceId id, ResourceUsage usage) override;
+		void markSlotUsedAfterGraph(RenderGraphNode* node, size_t slot) override;
 
 
 		void setRenderGraphResourceBuffers(RenderGraphResourceId id, BufferHandle* handles, size_t handleCount) override;

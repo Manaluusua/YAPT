@@ -11,6 +11,7 @@ namespace YAPT
 {
 	class RenderResourcesPool;
 	class RenderStage;
+	struct RenderStageConnection;
 	class RenderPipelineBase : public RenderPipeline
 	{
 	public:
@@ -39,6 +40,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void setNamedResourceMapping(NamedRenderPipelineBuffer buff, size_t nodeIndex, size_t slotIndex);
 
 		RENDERER_MODULE_INTERFACE void addRenderStage(RenderStage* stage);
+		//from connectStages: the connection's contents are kept after the graph and exposed as the named resource
+		RENDERER_MODULE_INTERFACE void setOutput(NamedRenderPipelineTexture tex, const RenderStageConnection& connection);
 
 		virtual void createStages() = 0;
 		virtual void connectStages() = 0;
@@ -84,6 +87,14 @@ namespace YAPT
 		Vector<JobHandle> m_jobsToWait;
 		Vector<NamedTextureMapping> m_namedTextureMappings;
 		Vector<NamedBufferMapping> m_namedBufferMappings;
+
+		struct DeclaredOutput
+		{
+			NamedRenderPipelineTexture namedTexture;
+			RenderGraphNode* node;
+			size_t slot;
+		};
+		Vector<DeclaredOutput, 1> m_declaredOutputs;
 
 	};
 }

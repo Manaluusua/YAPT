@@ -225,6 +225,13 @@ namespace YAPT
 		m_resourceRequirements.addExtraUsageFlagsforResource(id, usage);
 	}
 
+	void RenderGraphBase::markSlotUsedAfterGraph(RenderGraphNode* node, size_t slot)
+	{
+		assert(slot < node->m_numberOfSlots);
+		RenderGraphNodeSlotDefinition& def = node->m_slotDefinitions[slot];
+		def.flags = (RenderGraphNodeSlotFlags)(def.flags | RGNS_FLAG_ALWAYS_REQUIRE_STORE);
+	}
+
 	void RenderGraphBase::setRenderGraphResourceBuffers(RenderGraphResourceId id, BufferHandle* handles, size_t handleCount)
 	{
 		if (getRenderGraphResourceDescription(id).resourceDimensions != ResourceDimension::BUFFER)

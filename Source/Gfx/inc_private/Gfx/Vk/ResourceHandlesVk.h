@@ -31,6 +31,8 @@ namespace YAPT
 		BufferDesc buffDesc;
 		uint32_t owningQueueFamily;
 		VkPipelineStageFlags lastUsedStages;
+		//access of the last graph that used it, 0 until a graph has
+		VkAccessFlags lastAccess = 0;
 		char* mappedMemory;
 		bool mappable;
 #ifdef VK_DEBUGNAMES_ENABLE
@@ -54,6 +56,8 @@ namespace YAPT
 		uint32_t owningQueueFamily;
 		ResourceStateTracker<VkImageLayout> currentLayouts;
 		VkPipelineStageFlags lastUsedStages;
+		//access of the last graph that used it, 0 until a graph has
+		VkAccessFlags lastAccess = 0;
 		char* mappedMemory;
 		bool mappable;
 #ifdef VK_DEBUGNAMES_ENABLE

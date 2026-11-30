@@ -30,6 +30,8 @@ namespace YAPT
 		virtual RenderGraphResourceId getRenderGraphResourceIdUsedInSlot(size_t nodeIndex, size_t slot) const = 0;
 		virtual const RenderGraphResourceDescription& getRenderGraphResourceDescription(RenderGraphResourceId id) const = 0;
 		virtual void markExtraUsageFlagsForResource(RenderGraphResourceId id, ResourceUsage usage) = 0;
+		//before compile: the slot's contents are read after the graph (another graph, readback), so they have to be kept
+		virtual void markSlotUsedAfterGraph(RenderGraphNode* node, size_t slot) = 0;
 
 		virtual void setRenderGraphResourceBuffers(RenderGraphResourceId id, BufferHandle* handles, size_t handleCount) = 0;
 		virtual void setRenderGraphResourceTextures(RenderGraphResourceId id, TextureHandle* handles, size_t handleCount) = 0;

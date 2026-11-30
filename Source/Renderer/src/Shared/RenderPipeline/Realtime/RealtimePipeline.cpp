@@ -50,16 +50,7 @@ namespace YAPT
 	void RealtimePipeline::connectStages()
 	{
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
-	}
-
-	void RealtimePipeline::afterRenderGraphCompiled()
-	{
-		RenderStageConnection conn = m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR);
-		RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(conn.node->getSortedIndex(), conn.slot);
-		//copy source for readback, sampled by the present pipeline
-		getRenderGraph()->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
-
-		setNamedResourceMapping(NamedRenderPipelineTexture::FinalColor, conn.node->getSortedIndex(), conn.slot);
+		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
 
 	JobHandle RealtimePipeline::update(const UpdateContext& cntx)

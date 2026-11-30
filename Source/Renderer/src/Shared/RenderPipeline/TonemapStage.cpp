@@ -204,11 +204,7 @@ namespace YAPT
 				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_FRAGMENT,
 				1,
-				1,
-				//read after the graph (present, readback), keep the contents
-				RenderNodeClearFrequency::NONE,
-				ClearValue(),
-				RGNS_FLAG_ALWAYS_REQUIRE_STORE)},
+				1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
 				ResourceFormat::UNKNOWN,
 				RESOURCE_USAGE_SAMPLED_TEXTURE,

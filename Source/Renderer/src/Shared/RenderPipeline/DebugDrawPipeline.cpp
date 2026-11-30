@@ -26,15 +26,6 @@ namespace YAPT
 
 	void DebugDrawPipeline::connectStages()
 	{
-	}
-
-	void DebugDrawPipeline::afterRenderGraphCompiled()
-	{
-		RenderStageConnection conn = m_meshDebugStage->getOutputConnection(MeshDebugStage::MESHDEBUG_STAGE_CONNECTION_COLOR);
-		RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(conn.node->getSortedIndex(), conn.slot);
-		//copy source for readback, sampled by the present pipeline
-		getRenderGraph()->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
-
-		setNamedResourceMapping(NamedRenderPipelineTexture::FinalColor, conn.node->getSortedIndex(), conn.slot);
+		setOutput(NamedRenderPipelineTexture::FinalColor, m_meshDebugStage->getOutputConnection(MeshDebugStage::MESHDEBUG_STAGE_CONNECTION_COLOR));
 	}
 }

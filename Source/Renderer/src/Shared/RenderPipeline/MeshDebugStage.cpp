@@ -66,9 +66,7 @@ namespace YAPT
 					1,
 					1,
 					RenderNodeClearFrequency::ALWAYS,
-					s_ColorClear,
-					//read after the graph (present, readback), keep the contents
-					RGNS_FLAG_ALWAYS_REQUIRE_STORE)
+					s_ColorClear)
 				},
 				{
 					RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,

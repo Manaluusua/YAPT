@@ -42,16 +42,7 @@ namespace YAPT
 	void PathTracerPipeline::connectStages()
 	{
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_pathTraceStage->getOutputConnection(PathTraceStage::RAYTRACE_STAGE_CONNECTION_COLOR));
-	}
-
-	void PathTracerPipeline::afterRenderGraphCompiled()
-	{
-		RenderStageConnection conn = m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR);
-		RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(conn.node->getSortedIndex(), conn.slot);
-		//copy source for readback, sampled by the present pipeline
-		getRenderGraph()->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
-
-		setNamedResourceMapping(NamedRenderPipelineTexture::FinalColor, conn.node->getSortedIndex(), conn.slot);
+		setOutput(NamedRenderPipelineTexture::FinalColor, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
 	}
 
 	JobHandle PathTracerPipeline::update(const UpdateContext& cntx)

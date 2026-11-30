@@ -84,6 +84,7 @@ namespace YAPT
 		{
 			m_stages[i]->createNodes();
 		}
+		m_declaredOutputs.clear();
 		connectStages();
 
 		m_graph->compile();
@@ -91,6 +92,14 @@ namespace YAPT
 
 		m_namedTextureMappings.clear();
 		m_namedBufferMappings.clear();
+		for (const DeclaredOutput& output : m_declaredOutputs)
+		{
+			size_t nodeIndex = output.node->getSortedIndex();
+			RenderGraphResourceId resId = m_graph->getRenderGraphResourceIdUsedInSlot(nodeIndex, output.slot);
+			//copied for readback, sampled by the present pipeline
+			m_graph->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
+			setNamedResourceMapping(output.namedTexture, nodeIndex, output.slot);
+		}
 		afterRenderGraphCompiled();
 
 		RenderStage::RenderGraphLifetimeData data;
@@ -212,6 +221,12 @@ namespace YAPT
 	void RenderPipelineBase::afterSubmit()
 	{
 		m_graph->afterSubmit();
+	}
+
+	void RenderPipelineBase::setOutput(NamedRenderPipelineTexture tex, const RenderStageConnection& connection)
+	{
+		m_graph->markSlotUsedAfterGraph(connection.node, connection.slot);
+		m_declaredOutputs.push_back({ tex, connection.node, connection.slot });
 	}
 
 	void RenderPipelineBase::addRenderStage(RenderStage* stage)

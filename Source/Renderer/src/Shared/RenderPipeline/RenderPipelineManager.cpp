@@ -197,10 +197,26 @@ namespace YAPT
 			m_frame[i].pipeline->prepareExecute(cntx);
 		}
 
-		for (size_t i = 0; i < frameCount; ++i)
+		//recording is independent per pipeline, the submission below keeps the frame order
+		struct ExecuteJob
 		{
-			m_frame[i].pipeline->execute(cntx, m_frame[i].output);
+			RenderPipeline* pipeline;
+			const RenderPipeline::ExecuteContext* cntx;
+			RenderPipeline::ExecuteOutput* output;
+		};
+		ExecuteJob jobs[MAX_PIPELINES_PER_FRAME + 1];
+		m_jobHandles.clear();
+		for (size_t i = 1; i < frameCount; ++i)
+		{
+			jobs[i] = { m_frame[i].pipeline, &cntx, &m_frame[i].output };
+			m_jobHandles.push_back(cntx.executeTasksPool->submit([](void* usrData)
+				{
+					ExecuteJob* job = static_cast<ExecuteJob*>(usrData);
+					job->pipeline->execute(*job->cntx, *job->output);
+				}, &jobs[i]));
 		}
+		m_frame[0].pipeline->execute(cntx, m_frame[0].output);
+		cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
 
 		uint32_t commandBufferCount = 0;
 		for (size_t i = 0; i < frameCount; ++i)

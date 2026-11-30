@@ -22,7 +22,6 @@ namespace YAPT
 	protected:
 		virtual void createStages() override;
 		virtual void connectStages() override;
-		virtual void afterRenderGraphCompiled() override;
 
 		RealtimeSceneResources* m_sceneResources;
 
