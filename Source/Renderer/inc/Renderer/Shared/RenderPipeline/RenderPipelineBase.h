@@ -1,7 +1,7 @@
 #ifndef YAPT_SHARED_RENDERPIPELINEBASE_H
 #define YAPT_SHARED_RENDERPIPELINEBASE_H
 
-#include <Renderer/Shared/RenderPipeline/RenderPipeline.h>
+#include <Renderer/RenderPipeline.h>
 #include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Common/CommonUtilities.h>
@@ -10,6 +10,7 @@
 namespace YAPT
 {
 	class RenderResourcesPool;
+	class RenderStage;
 	class RenderPipelineBase : public RenderPipeline
 	{
 	public:
@@ -49,6 +50,8 @@ namespace YAPT
 		RenderGraph* m_graph;
 		CRenderer* m_renderer;
 		GfxApiHandle m_gfxHandle;
+		//only the present pipeline has a swapchain
+		SwapChainHandle m_swapChain;
 		
 		size_t m_renderResolutionWidth;
 		size_t m_renderResolutionHeight;

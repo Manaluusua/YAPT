@@ -10,6 +10,8 @@
 #include <Renderer/RendererConfiguration.h>
 #include <Renderer/RendererCacheProvider.h>
 #include <Renderer/ReadbackHandle.h>
+#include <Renderer/RenderPipeline.h>
+#include <Common/RCObjectPtr.h>
 
 namespace YAPT
 {
@@ -69,6 +71,15 @@ namespace YAPT
 		virtual bool hasPendingMeshletBuilds() const = 0;
 
 		virtual RendererConfiguration* getRendererConfiguration() = 0;
+
+		//pipeline types are registered by name when their module loads, register only from the thread calling render
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) = 0;
+		virtual size_t getRegisteredRenderPipelineTypeCount() const = 0;
+		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const = 0;
+		//nullptr for unknown names
+		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) = 0;
+		//runs the pipeline in the next render call, queue it again for every frame it should run in
+		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) = 0;
 
 	protected:
 		virtual ~Renderer() {};

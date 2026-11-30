@@ -16,6 +16,8 @@ namespace YAPT
 
         void AddRef();
         void Release();
+        //a snapshot, only meaningful while no other thread can add or drop references
+        long long getReferenceCount() const { return m_referenceCount; }
 	protected:
 		virtual void allReferencesReleased();
 		virtual ~RCObject();

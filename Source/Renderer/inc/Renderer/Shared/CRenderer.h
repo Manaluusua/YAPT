@@ -14,6 +14,8 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
+#include <string>
+#include <vector>
 
 #define RVARNAME_RENDER_RESOLUTION "Generic.RenderResolution"
 #define RVARNAME_SKYBOX "World.Skycube"
@@ -79,6 +81,12 @@ namespace YAPT
 
 		virtual RendererConfiguration* getRendererConfiguration() final;
 
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) final;
+		virtual size_t getRegisteredRenderPipelineTypeCount() const final;
+		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const final;
+		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) final;
+		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) final;
+
 		RENDERER_MODULE_INTERFACE GfxApiHandle getGfxHandle();
 		RENDERER_MODULE_INTERFACE CoreRenderResourcesUtility* getCoreResources();
 		RENDERER_MODULE_INTERFACE ShaderLibrary* getShaderLibrary();
@@ -118,7 +126,26 @@ namespace YAPT
 
 	private:
 
+		static constexpr size_t MAX_QUEUED_PIPELINES = 16;
+
+		struct RegisteredPipelineType
+		{
+			std::string name;
+			RenderPipelineFactoryFn factory;
+			void* userData;
+		};
+
+		struct QueuedPipeline
+		{
+			RCPtr<RenderPipeline> pipeline;
+			RenderPipelineQueueParams params;
+		};
+
 		void initVariables();
+		void assertSubmittingThread() const;
+		void handOverQueuedPipelines();
+		void queueSelectedBuiltinPipeline();
+		void releasePipelines();
 
 		void deinit();
 
@@ -144,6 +171,19 @@ namespace YAPT
 		BindlessBufferManager* m_bufferManager;
 
 		RenderPipelineManager* m_renderPipelineMngr;
+
+		//touched only from the submitting thread, or while the render thread is idle
+		std::thread::id m_submittingThread;
+		std::vector<RegisteredPipelineType> m_pipelineTypes;
+		//one reference each, a pipeline nobody else references is retired at the next handover
+		std::vector<RenderPipeline*> m_livePipelines;
+		QueuedPipeline m_pendingFrame[MAX_QUEUED_PIPELINES];
+		size_t m_pendingFrameCount = 0;
+		QueuedPipeline m_renderFrame[MAX_QUEUED_PIPELINES];
+		size_t m_renderFrameCount = 0;
+		//temporary, maps the RenderPipeline variable to a queued pipeline until the app queues its own
+		RCPtr<RenderPipeline> m_selectedBuiltinPipeline;
+		uint32_t m_selectedBuiltinOption = uint32_t(-1);
 		CoreRenderResourcesUtility* m_coreResourcesUtility;
 		ShaderLibrary* m_shaderLibrary;
 

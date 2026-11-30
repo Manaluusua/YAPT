@@ -8,6 +8,7 @@ namespace YAPT
 {
 	RenderPipelineBase::RenderPipelineBase()
 		:m_gfxHandle(YAPT_NULL_HANDLE),
+		m_swapChain(YAPT_NULL_HANDLE),
 		m_graph(nullptr),
 		m_renderer(nullptr),
 		m_renderResolutionWidth(0),
@@ -138,7 +139,7 @@ namespace YAPT
 		m_jobsToWait.clear();
 		m_jobsToWait.reserve(m_stages.size());
 		RenderStage::PrepareData stagePrepareContext;
-		stagePrepareContext.swapChain = cntx.swapChain;
+		stagePrepareContext.swapChain = m_swapChain;
 		stagePrepareContext.prepareTasksPool = cntx.prepareTasksPool;
 		for (size_t i = 0; i < m_stages.size(); ++i)
 		{

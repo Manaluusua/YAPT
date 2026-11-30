@@ -83,6 +83,9 @@ namespace YAPT
 
 		waitForRenderThreadIdle();
 
+		queueSelectedBuiltinPipeline();
+		handOverQueuedPipelines();
+
 		{
 			if (m_currentRenderView->getView() != renderParams.view || m_currentRenderView->getProjection() != renderParams.projection)
 			{
@@ -122,6 +125,157 @@ namespace YAPT
 	}
 
 
+	void CRenderer::assertSubmittingThread() const
+	{
+		assert(m_submittingThread == std::this_thread::get_id() && "render pipeline registration and queueing only from the thread calling render");
+	}
+
+	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData)
+	{
+		assertSubmittingThread();
+		for (const RegisteredPipelineType& type : m_pipelineTypes)
+		{
+			if (type.name == name)
+			{
+				YAPT_LOG_ERROR("Render pipeline type %s is already registered", name);
+				return false;
+			}
+		}
+		m_pipelineTypes.push_back({ name, factory, userData });
+		return true;
+	}
+
+	size_t CRenderer::getRegisteredRenderPipelineTypeCount() const
+	{
+		return m_pipelineTypes.size();
+	}
+
+	const char* CRenderer::getRegisteredRenderPipelineTypeName(size_t index) const
+	{
+		return index < m_pipelineTypes.size() ? m_pipelineTypes[index].name.c_str() : nullptr;
+	}
+
+	RCPtr<RenderPipeline> CRenderer::createRenderPipeline(const char* typeName)
+	{
+		assertSubmittingThread();
+		for (const RegisteredPipelineType& type : m_pipelineTypes)
+		{
+			if (type.name == typeName)
+			{
+				//the creation reference stays with the renderer
+				RenderPipeline* pipeline = type.factory(type.userData);
+				if (pipeline == nullptr) return nullptr;
+				m_livePipelines.push_back(pipeline);
+				return RCPtr<RenderPipeline>(pipeline);
+			}
+		}
+		YAPT_LOG_ERROR("Unknown render pipeline type %s", typeName);
+		return nullptr;
+	}
+
+	void CRenderer::queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params)
+	{
+		assertSubmittingThread();
+		if (pipeline == nullptr) return;
+		if (m_pendingFrameCount >= MAX_QUEUED_PIPELINES)
+		{
+			YAPT_LOG_ERROR("More than %zu render pipelines queued for a frame, dropping the rest", MAX_QUEUED_PIPELINES);
+			return;
+		}
+		m_pendingFrame[m_pendingFrameCount].pipeline = pipeline;
+		m_pendingFrame[m_pendingFrameCount].params = params;
+		++m_pendingFrameCount;
+	}
+
+	void CRenderer::queueSelectedBuiltinPipeline()
+	{
+		RendererVariable* var = m_rendererConfig.getRendererVariable(RVARNAME_ACTIVE_RENDERPIPELINE);
+		RenderVariableOptions* options = var ? var->as<RenderVariableOptions>() : nullptr;
+		if (options == nullptr) return;
+
+		uint32_t selected = options->get();
+		if (selected != m_selectedBuiltinOption)
+		{
+			m_selectedBuiltinPipeline = selected < options->getOptionsCount() ? createRenderPipeline(options->getOptions()[selected]) : nullptr;
+			m_selectedBuiltinOption = selected;
+		}
+		if (m_selectedBuiltinPipeline)
+		{
+			RenderPipelineQueueParams params;
+			params.isOutput = true;
+			queueRenderPipeline(m_selectedBuiltinPipeline, params);
+		}
+	}
+
+	void CRenderer::handOverQueuedPipelines()
+	{
+		//the render thread is idle here, last frame's references are dropped on this thread so it never deletes a pipeline
+		for (size_t i = 0; i < m_renderFrameCount; ++i)
+		{
+			m_renderFrame[i].pipeline = nullptr;
+		}
+
+		RenderPipelineManager::FrameEntry entries[MAX_QUEUED_PIPELINES];
+		RenderPipeline* output = nullptr;
+		size_t outputCount = 0;
+		for (size_t i = 0; i < m_pendingFrameCount; ++i)
+		{
+			m_renderFrame[i] = m_pendingFrame[i];
+			m_pendingFrame[i].pipeline = nullptr;
+			entries[i] = { m_renderFrame[i].pipeline.get(), m_renderFrame[i].params.order };
+			if (m_renderFrame[i].params.isOutput)
+			{
+				output = m_renderFrame[i].pipeline.get();
+				++outputCount;
+			}
+		}
+		m_renderFrameCount = m_pendingFrameCount;
+		m_pendingFrameCount = 0;
+		if (outputCount > 1)
+		{
+			YAPT_LOG_WARNING("%zu render pipelines queued as output, using the last one", outputCount);
+		}
+
+		size_t kept = 0;
+		for (size_t i = 0; i < m_livePipelines.size(); ++i)
+		{
+			RenderPipeline* pipeline = m_livePipelines[i];
+			if (pipeline->getReferenceCount() == 1)
+			{
+				m_renderPipelineMngr->retirePipeline(pipeline, m_frameIndex);
+			}
+			else
+			{
+				m_livePipelines[kept++] = pipeline;
+			}
+		}
+		m_livePipelines.resize(kept);
+
+		m_renderPipelineMngr->setFrame(entries, m_renderFrameCount, output);
+	}
+
+	void CRenderer::releasePipelines()
+	{
+		for (size_t i = 0; i < m_renderFrameCount; ++i)
+		{
+			m_renderFrame[i].pipeline = nullptr;
+		}
+		for (size_t i = 0; i < m_pendingFrameCount; ++i)
+		{
+			m_pendingFrame[i].pipeline = nullptr;
+		}
+		m_renderFrameCount = 0;
+		m_pendingFrameCount = 0;
+		m_selectedBuiltinPipeline = nullptr;
+
+		//already shut down by the pipeline manager, whatever is still referenced from outside is deleted with its last reference
+		for (RenderPipeline* pipeline : m_livePipelines)
+		{
+			pipeline->Release();
+		}
+		m_livePipelines.clear();
+	}
+
 	void CRenderer::waitForRenderThreadIdle()
 	{
 		std::unique_lock<std::mutex> lock(m_renderWorkerMutex);
@@ -136,6 +290,7 @@ namespace YAPT
 	{
 
 		assert(m_gfxHandle == YAPT_NULL_HANDLE);
+		m_submittingThread = std::this_thread::get_id();
 
 		GfxApiInitConfig init;
 		init.pipelineLength = getPipelineLength();
@@ -198,6 +353,7 @@ namespace YAPT
 
 		m_renderPipelineMngr = new RenderPipelineManager();
 		m_renderPipelineMngr->initialize(initContext);
+		registerBuiltinPipelines(*this);
 
 		m_readbackManager = new ReadbackManager(*this);
 
@@ -234,6 +390,7 @@ namespace YAPT
 			delete m_renderPipelineMngr;
 			m_renderPipelineMngr = nullptr;
 		}
+		releasePipelines();
 
 		if (m_sceneGpuData)
 		{
@@ -477,11 +634,11 @@ namespace YAPT
 
 			RenderPipeline::PrepareContext prepareContext;
 			prepareContext.prepareTasksPool = &getJobSystem();
-			prepareContext.swapChain = m_swapChain;
 			prepareContext.renderWidth = res.x;
 			prepareContext.renderHeight = res.y;
 
 			m_readbackManager->onBeforeRender(m_renderPipelineMngr);
+			m_renderPipelineMngr->setSwapChain(m_swapChain);
 
 			JobHandle jobsToWait = m_renderPipelineMngr->prepare(prepareContext);
 			getJobSystem().wait(jobsToWait);
