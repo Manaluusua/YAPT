@@ -72,6 +72,11 @@ namespace YAPT
 
 		virtual RendererConfiguration* getRendererConfiguration() = 0;
 
+		//register variables only from the thread calling render, an existing name with the same type returns the existing variable, nullptr on a type mismatch
+		virtual RendererVariable* registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount) = 0;
+		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) = 0;
+		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) = 0;
+
 		//pipeline types are registered by name when their module loads, register only from the thread calling render
 		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) = 0;
 		virtual size_t getRegisteredRenderPipelineTypeCount() const = 0;

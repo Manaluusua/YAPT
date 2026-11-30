@@ -9,6 +9,8 @@
 #include <PyMaterial.h>
 #include <PyReadback.h>
 #include <PyMeshlet.h>
+#include <PyRenderPipeline.h>
+#include <stdexcept>
 
 namespace YAPT
 {
@@ -66,6 +68,80 @@ namespace YAPT
 		rendererVars.resize(rendererVarsCount);
 		m_renderer->getRendererConfiguration()->queryRendererVariableNamesList(rendererVars.data(), rendererVarsCount);
 		return rendererVars;
+	}
+
+	static PyRendererVar checkedVariable(RendererVariable* var, const char* name)
+	{
+		if (var == nullptr)
+		{
+			throw std::runtime_error(std::string("renderer variable ") + name + " is already registered with a different type, component count or option count");
+		}
+		return PyRendererVar(var);
+	}
+
+	static void checkComponents(size_t defaults, size_t min, size_t max, const char* name)
+	{
+		if (defaults == 0 || defaults > 4 || defaults != min || defaults != max)
+		{
+			throw std::runtime_error(std::string("renderer variable ") + name + " needs 1-4 components, the same number for the default, min and max");
+		}
+	}
+
+	PyRendererVar PyRenderer::registerOptionsVariable(const char* name, uint32_t defaultOption, const std::vector<std::string>& options)
+	{
+		assert(m_renderer != nullptr);
+		std::vector<const char*> optionPtrs;
+		for (const std::string& option : options)
+		{
+			optionPtrs.push_back(option.c_str());
+		}
+		return checkedVariable(m_renderer->registerOptionsVariable(name, defaultOption, optionPtrs.data(), optionPtrs.size()), name);
+	}
+
+	PyRendererVar PyRenderer::registerFloatVariable(const char* name, const std::vector<float>& defaultValue, const std::vector<float>& min, const std::vector<float>& max)
+	{
+		assert(m_renderer != nullptr);
+		checkComponents(defaultValue.size(), min.size(), max.size(), name);
+		return checkedVariable(m_renderer->registerFloatVariable(name, (uint32_t)defaultValue.size(), defaultValue.data(), min.data(), max.data()), name);
+	}
+
+	PyRendererVar PyRenderer::registerIntVariable(const char* name, const std::vector<int32_t>& defaultValue, const std::vector<int32_t>& min, const std::vector<int32_t>& max)
+	{
+		assert(m_renderer != nullptr);
+		checkComponents(defaultValue.size(), min.size(), max.size(), name);
+		return checkedVariable(m_renderer->registerIntVariable(name, (uint32_t)defaultValue.size(), defaultValue.data(), min.data(), max.data()), name);
+	}
+
+	std::vector<const char*> PyRenderer::getRegisteredRenderPipelineTypes()
+	{
+		assert(m_renderer != nullptr);
+		std::vector<const char*> names(m_renderer->getRegisteredRenderPipelineTypeCount());
+		for (size_t i = 0; i < names.size(); ++i)
+		{
+			names[i] = m_renderer->getRegisteredRenderPipelineTypeName(i);
+		}
+		return names;
+	}
+
+	std::shared_ptr<PyRenderPipeline> PyRenderer::createRenderPipeline(const char* typeName)
+	{
+		assert(m_renderer != nullptr);
+		RCPtr<RenderPipeline> pipeline = m_renderer->createRenderPipeline(typeName);
+		if (!pipeline.get())
+		{
+			return nullptr;
+		}
+		return std::make_shared<PyRenderPipeline>(pipeline, typeName);
+	}
+
+	void PyRenderer::queueRenderPipeline(const std::shared_ptr<PyRenderPipeline>& pipeline, int32_t order, bool isOutput)
+	{
+		assert(m_renderer != nullptr);
+		if (!pipeline) return;
+		RenderPipelineQueueParams params;
+		params.order = order;
+		params.isOutput = isOutput;
+		m_renderer->queueRenderPipeline(pipeline->getPipeline(), params);
 	}
 
 	void PyRenderer::setRenderOutputToSurface(size_t width, size_t height, uintptr_t windowHandle)
@@ -194,6 +270,12 @@ namespace YAPT
 			.def("shutdown", &PyRenderer::shutdown)
 			.def("getRendererVariable", &PyRenderer::getRendererVariable)
 			.def("getAllRendererVariableNames", &PyRenderer::getAllRendererVariableNames)
+			.def("registerOptionsVariable", &PyRenderer::registerOptionsVariable, pybind11::arg("name"), pybind11::arg("default_option"), pybind11::arg("options"))
+			.def("registerFloatVariable", &PyRenderer::registerFloatVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
+			.def("registerIntVariable", &PyRenderer::registerIntVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
+			.def("getRegisteredRenderPipelineTypes", &PyRenderer::getRegisteredRenderPipelineTypes)
+			.def("createRenderPipeline", &PyRenderer::createRenderPipeline)
+			.def("queueRenderPipeline", &PyRenderer::queueRenderPipeline, pybind11::arg("pipeline"), pybind11::arg("order") = 0, pybind11::arg("is_output") = false)
 			.def("setRenderOutputToSurface", &PyRenderer::setRenderOutputToSurface)
 			.def("resetRenderOutput", &PyRenderer::resetRenderOutput)
 			.def("createTexture", &PyRenderer::createTexture)

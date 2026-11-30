@@ -21,7 +21,6 @@
 #define RVARNAME_SKYBOX "World.Skycube"
 #define RVARNAME_ENV_INTENSITY_SCALE "World.EnvIntensityScale"
 
-#define RVARNAME_ACTIVE_RENDERPIPELINE "RenderPipeline"
 #define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
 #define RVARNAME_ACCUMULATION_MAX_FRAMES "_DEBUG.Accumulation.MaxFrames"
 
@@ -80,6 +79,10 @@ namespace YAPT
 		virtual bool hasPendingMeshletBuilds() const final;
 
 		virtual RendererConfiguration* getRendererConfiguration() final;
+
+		virtual RendererVariable* registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount) final;
+		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) final;
+		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) final;
 
 		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) final;
 		virtual size_t getRegisteredRenderPipelineTypeCount() const final;
@@ -144,8 +147,9 @@ namespace YAPT
 		void initVariables();
 		void assertSubmittingThread() const;
 		void handOverQueuedPipelines();
-		void queueSelectedBuiltinPipeline();
 		void releasePipelines();
+		RendererVariable* registeredVariable(const char* name, RendererVariableType type);
+		bool canRegisterVariable(const char* name, RendererVariableType type, size_t count);
 
 		void deinit();
 
@@ -181,9 +185,6 @@ namespace YAPT
 		size_t m_pendingFrameCount = 0;
 		QueuedPipeline m_renderFrame[MAX_QUEUED_PIPELINES];
 		size_t m_renderFrameCount = 0;
-		//temporary, maps the RenderPipeline variable to a queued pipeline until the app queues its own
-		RCPtr<RenderPipeline> m_selectedBuiltinPipeline;
-		uint32_t m_selectedBuiltinOption = uint32_t(-1);
 		CoreRenderResourcesUtility* m_coreResourcesUtility;
 		ShaderLibrary* m_shaderLibrary;
 

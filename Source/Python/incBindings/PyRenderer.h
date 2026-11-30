@@ -17,6 +17,7 @@ namespace YAPT
 	class PyMaterial;
 	class PyReadbackObject;
 	class PyMeshletBuildResult;
+	class PyRenderPipeline;
 
 	class PyRenderer
 	{
@@ -47,6 +48,14 @@ namespace YAPT
 
 		PyRendererVar getRendererVariable(const char* varName);
 		std::vector<const char*> getAllRendererVariableNames();
+
+		PyRendererVar registerOptionsVariable(const char* name, uint32_t defaultOption, const std::vector<std::string>& options);
+		PyRendererVar registerFloatVariable(const char* name, const std::vector<float>& defaultValue, const std::vector<float>& min, const std::vector<float>& max);
+		PyRendererVar registerIntVariable(const char* name, const std::vector<int32_t>& defaultValue, const std::vector<int32_t>& min, const std::vector<int32_t>& max);
+
+		std::vector<const char*> getRegisteredRenderPipelineTypes();
+		std::shared_ptr<PyRenderPipeline> createRenderPipeline(const char* typeName);
+		void queueRenderPipeline(const std::shared_ptr<PyRenderPipeline>& pipeline, int32_t order, bool isOutput);
 
 		inline Renderer* getRenderer() { return m_renderer; }
 	private:

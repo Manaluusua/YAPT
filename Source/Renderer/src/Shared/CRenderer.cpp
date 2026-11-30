@@ -83,7 +83,6 @@ namespace YAPT
 
 		waitForRenderThreadIdle();
 
-		queueSelectedBuiltinPipeline();
 		handOverQueuedPipelines();
 
 		{
@@ -128,6 +127,57 @@ namespace YAPT
 	void CRenderer::assertSubmittingThread() const
 	{
 		assert(m_submittingThread == std::this_thread::get_id() && "render pipeline registration and queueing only from the thread calling render");
+	}
+
+	RendererVariable* CRenderer::registeredVariable(const char* name, RendererVariableType type)
+	{
+		RendererVariable* var = m_rendererConfig.getRendererVariable(name);
+		return var != nullptr && var->getType() == type ? var : nullptr;
+	}
+
+	bool CRenderer::canRegisterVariable(const char* name, RendererVariableType type, size_t count)
+	{
+		RendererVariable* existing = m_rendererConfig.getRendererVariable(name);
+		if (existing == nullptr) return true;
+
+		bool compatible = existing->getType() == type;
+		if (compatible && type == RendererVariableType::FLOAT) compatible = existing->as<RenderVariableFloat>()->getComponentCount() == count;
+		if (compatible && type == RendererVariableType::INT) compatible = existing->as<RenderVariableInt>()->getComponentCount() == count;
+		if (compatible && type == RendererVariableType::OPTIONS) compatible = existing->as<RenderVariableOptions>()->getOptionsCount() == count;
+		if (!compatible)
+		{
+			//not fatal, the request comes from a script
+			YAPT_LOG_ERROR("Renderer variable %s is already registered with a different type, component count or option count", name);
+		}
+		return compatible;
+	}
+
+	RendererVariable* CRenderer::registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount)
+	{
+		assertSubmittingThread();
+		//stages look variables up from the render thread when they initialize
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::OPTIONS, optionCount)) return nullptr;
+		m_rendererConfig.registerOptions(name, defaultOption, options, optionCount);
+		return registeredVariable(name, RendererVariableType::OPTIONS);
+	}
+
+	RendererVariable* CRenderer::registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max)
+	{
+		assertSubmittingThread();
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::FLOAT, componentCount)) return nullptr;
+		m_rendererConfig.registerFloat(name, componentCount, defaultValue, min, max);
+		return registeredVariable(name, RendererVariableType::FLOAT);
+	}
+
+	RendererVariable* CRenderer::registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max)
+	{
+		assertSubmittingThread();
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::INT, componentCount)) return nullptr;
+		m_rendererConfig.registerInt(name, componentCount, defaultValue, min, max);
+		return registeredVariable(name, RendererVariableType::INT);
 	}
 
 	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData)
@@ -185,26 +235,6 @@ namespace YAPT
 		m_pendingFrame[m_pendingFrameCount].pipeline = pipeline;
 		m_pendingFrame[m_pendingFrameCount].params = params;
 		++m_pendingFrameCount;
-	}
-
-	void CRenderer::queueSelectedBuiltinPipeline()
-	{
-		RendererVariable* var = m_rendererConfig.getRendererVariable(RVARNAME_ACTIVE_RENDERPIPELINE);
-		RenderVariableOptions* options = var ? var->as<RenderVariableOptions>() : nullptr;
-		if (options == nullptr) return;
-
-		uint32_t selected = options->get();
-		if (selected != m_selectedBuiltinOption)
-		{
-			m_selectedBuiltinPipeline = selected < options->getOptionsCount() ? createRenderPipeline(options->getOptions()[selected]) : nullptr;
-			m_selectedBuiltinOption = selected;
-		}
-		if (m_selectedBuiltinPipeline)
-		{
-			RenderPipelineQueueParams params;
-			params.isOutput = true;
-			queueRenderPipeline(m_selectedBuiltinPipeline, params);
-		}
 	}
 
 	void CRenderer::handOverQueuedPipelines()
@@ -266,7 +296,6 @@ namespace YAPT
 		}
 		m_renderFrameCount = 0;
 		m_pendingFrameCount = 0;
-		m_selectedBuiltinPipeline = nullptr;
 
 		//already shut down by the pipeline manager, whatever is still referenced from outside is deleted with its last reference
 		for (RenderPipeline* pipeline : m_livePipelines)
@@ -684,8 +713,6 @@ namespace YAPT
 		config.registerTexture(RVARNAME_SKYBOX);
 		config.registerFloat(RVARNAME_ENV_INTENSITY_SCALE, 1.f, 0.f, 100000.f);
 		m_renderResolutionVar = config.registerInt(RVARNAME_RENDER_RESOLUTION, ivec2p(1920, 1080), ivec2p(2, 2), ivec2p(99999999, 99999999));
-		const char* const pipelines[] = { "BPT", "BPT_WITH_NEE", "BDPT", "DBG_Normals", "DBG_Tangents", "DBG_UV", "Realtime (WIP)" };
-		config.registerOptions(RVARNAME_ACTIVE_RENDERPIPELINE, 1, pipelines);
 
 		config.registerOptions(RVARNAME_ACCUMULATION_DISABLE, 0, offOn);
 		//0 = unlimited

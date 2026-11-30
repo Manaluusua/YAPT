@@ -3,6 +3,7 @@ from yapt.main_window import MainWindow
 from yapt.resources import Resources
 from yapt.scene_wrapper import SceneWrapper
 from yapt.screenshot_controller import ScreenshotController
+from yapt.render_pipeline_selector import RenderPipelineSelector
 from yapt.settings import CACHE_PATH
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer, QDateTime
@@ -19,6 +20,8 @@ class Application:
         self._renderer.init(
             renderer_cache, self._main_window.get_render_area_widget().winId(), False
         )
+        #after every module registered its pipeline types
+        self._pipeline_selector = RenderPipelineSelector(self._renderer)
         self._scene = SceneWrapper(self._renderer)
         self._resources = Resources(self._renderer)
 
@@ -51,6 +54,8 @@ class Application:
         self._resources = None
         self._scene.shutdown()
         self._scene = None
+        self._pipeline_selector.shutdown()
+        self._pipeline_selector = None
         gc.collect()
 
         self._renderer.resetRenderOutput()
@@ -66,6 +71,9 @@ class Application:
 
     def get_scene(self):
         return self._scene
+
+    def get_pipeline_selector(self):
+        return self._pipeline_selector
 
     def set_scene_input_locked(self, locked):
         self._main_window.set_scene_input_locked(locked)
@@ -119,6 +127,8 @@ class Application:
 
         current_time = QDateTime.currentMSecsSinceEpoch()
         dt = (current_time - self._last_update_ms) * 1e-3;
+        #queued for the render call inside the scene update
+        self._pipeline_selector.queue()
         self._scene.update(dt);
         self._last_update_ms = current_time;
         self.notify_tick_listeners(dt)
