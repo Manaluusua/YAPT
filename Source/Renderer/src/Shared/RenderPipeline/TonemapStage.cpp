@@ -3,6 +3,7 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/GfxApi.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
 

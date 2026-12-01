@@ -1,5 +1,6 @@
 #include <PathTracer/RaytraceCommonResources.h>
 #include <PathTracer/PathTracerVariables.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>

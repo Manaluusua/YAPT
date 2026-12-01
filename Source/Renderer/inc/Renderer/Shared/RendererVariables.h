@@ -1,0 +1,18 @@
+#pragma once
+
+//variables the renderer registers itself (CRenderer::initVariables), pipeline modules register their own
+#define RVARNAME_RENDER_RESOLUTION "Generic.RenderResolution"
+#define RVARNAME_SKYBOX "World.Skycube"
+#define RVARNAME_ENV_INTENSITY_SCALE "World.EnvIntensityScale"
+
+#define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
+#define RVARNAME_ACCUMULATION_MAX_FRAMES "_DEBUG.Accumulation.MaxFrames"
+
+#define RVARNAME_TONEMAP_ENABLE "Tonemap.Enable"
+#define RVARNAME_TONEMAP_TOE "Tonemap.Toe"
+#define RVARNAME_TONEMAP_MID "Tonemap.Mid"
+#define RVARNAME_TONEMAP_SHOULDER "Tonemap.Shoulder"
+#define RVARNAME_TONEMAP_USE_AUTOEXPOSURE "Tonemap.UseAutoExposure"
+#define RVARNAME_TONEMAP_MANUALEXPOSURE "Tonemap.ManualExposure"
+#define RVARNAME_TONEMAP_EXPOSURE_COMPENSATION "Tonemap.ExposureCompensation"
+#define RVARNAME_TONEMAP_EYE_ADAPT_SPEED "Tonemap.EyeAdaptationSpeed"

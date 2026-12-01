@@ -40,6 +40,7 @@ set(HEADERS
 	inc/Renderer/Shared/BufferImpl.h
 	inc/Renderer/Shared/TextureImpl.h
 	inc/Renderer/Shared/CRenderer.h
+	inc/Renderer/Shared/RendererVariables.h
 	inc/Renderer/Shared/ReadbackManager.h
 	
 	inc/Renderer/Shared/BindlessTextureManager.h

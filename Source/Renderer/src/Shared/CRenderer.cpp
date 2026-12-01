@@ -1,4 +1,5 @@
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/MeshProxy.h>
 #include <Renderer/Shared/MaterialProxy.h>
 #include <Renderer/Shared/RenderObjectProxy.h>
@@ -364,15 +365,12 @@ namespace YAPT
 
 		m_shaderLibrary = new ShaderLibrary(m_gfxHandle);
 		{
-			//until the pipelines live in their own modules and load their own definitions
+			//the renderer's own stages (tonemap, copy, swapchain), pipeline modules add their roots and definitions when they load
 			const char* rendererShaderRoot = "shaders/Renderer";
-			const char* pipelineDefinitions[] = {
-				"postProcessPipelineDefinitions.json"
-			};
 			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
-			for (const char* definitions : pipelineDefinitions)
+			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot))
 			{
-				m_shaderLibrary->loadPipelineDefinitions(definitions, rendererShaderRoot);
+				YAPT_LOG_ERROR("Failed to load the renderer's shader pipeline definitions from %s", rendererShaderRoot);
 			}
 		}
 

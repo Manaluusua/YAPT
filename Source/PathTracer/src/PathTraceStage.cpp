@@ -1,6 +1,7 @@
 #include <PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/SceneGpuData.h>
 #include <PathTracer/PathTracerVariables.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
