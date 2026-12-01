@@ -4,7 +4,7 @@ namespace YAPT
 {
 
 
-	RaytraceNodeDx12::RaytraceNodeDx12(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	RaytraceNodeDx12::RaytraceNodeDx12(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 		:RaytraceNode(name, graph, numberOfConnectionSlots, slotDefinitions)
 	{
 

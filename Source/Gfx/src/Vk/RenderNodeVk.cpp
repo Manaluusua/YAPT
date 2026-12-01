@@ -6,7 +6,7 @@ namespace YAPT
 
 
 
-	RenderNodeVk::RenderNodeVk(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	RenderNodeVk::RenderNodeVk(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 		:RenderNode(name, graph, numberOfConnectionSlots, slotDefinitions),
 		m_renderPassHandle{},
 		m_renderGraphResourcesIndex(0)

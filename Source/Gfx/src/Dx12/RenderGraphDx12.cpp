@@ -28,7 +28,7 @@ namespace YAPT
 	{
 	public:
 
-		SwapChainNodeDx12(const char* name, RenderGraphBase* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount)
+		SwapChainNodeDx12(const char* name, RenderGraphImpl* graph, RenderGraphNodeSlotDefinition* definitions, size_t definitionCount)
 			:SwapChainNode(name, graph, definitions, definitionCount)
 		{
 
@@ -43,7 +43,7 @@ namespace YAPT
 
 
 	RenderGraphDx12::RenderGraphDx12(GfxApiHandle h)
-		:RenderGraphBase(h),
+		:RenderGraphImpl(h),
 		m_rtvHeap(nullptr),
 		m_dsvHeap(nullptr),
 		m_rtvHeapCapacity(0),

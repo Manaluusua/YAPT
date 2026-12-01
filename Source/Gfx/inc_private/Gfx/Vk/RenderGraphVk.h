@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Gfx/RenderGraph/RenderGraphBase.h>
+#include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <Gfx/Vk/QueueTransitionHelperVk.h>
 
 namespace YAPT
@@ -9,7 +9,7 @@ namespace YAPT
 	class ComputeNodeVk;
 	class RaytraceNodeVk;
 	class DescriptorHeapVk;
-	class RenderGraphVk final : public RenderGraphBase 
+	class RenderGraphVk final : public RenderGraphImpl 
 	{
 	public:
 		RenderGraphVk(GfxApiHandle h);

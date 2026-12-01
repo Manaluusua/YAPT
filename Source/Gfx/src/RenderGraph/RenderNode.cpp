@@ -3,7 +3,7 @@
 
 namespace YAPT
 {
-	RenderNode::RenderNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	RenderNode::RenderNode(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 		:RenderGraphNode(RenderGraphNode::Type::RENDER, name, graph, numberOfConnectionSlots, slotDefinitions),
 		m_renderTargetSlotIndices(nullptr),
 		m_numberOfRenderTargets(0),

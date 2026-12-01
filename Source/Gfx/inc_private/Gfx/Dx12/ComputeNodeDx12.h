@@ -12,7 +12,7 @@ namespace YAPT
 		
 
 	private:
-		ComputeNodeDx12(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		ComputeNodeDx12(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~ComputeNodeDx12();
 	};
 }

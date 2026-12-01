@@ -11,7 +11,7 @@ namespace YAPT
 	public:
 
 	private:
-		RaytraceNodeVk(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RaytraceNodeVk(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RaytraceNodeVk();
 	};
 }

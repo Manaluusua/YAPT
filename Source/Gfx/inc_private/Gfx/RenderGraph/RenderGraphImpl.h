@@ -7,14 +7,14 @@
 
 namespace YAPT
 {
-	class RenderGraphBase : public RenderGraph
+	class RenderGraphImpl : public RenderGraph
 	{
 		friend class RenderGraphNode;
 	public:
-		YAPT_NOCOPY(RenderGraphBase);
+		YAPT_NOCOPY(RenderGraphImpl);
 
-		RenderGraphBase(GfxApiHandle h);
-		virtual ~RenderGraphBase();
+		RenderGraphImpl(GfxApiHandle h);
+		virtual ~RenderGraphImpl();
 
 		RenderNode* createRenderNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name) override;
 		ComputeNode* createComputeNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData,  const char* name) override;
@@ -111,7 +111,7 @@ namespace YAPT
 		{
 			std::atomic<size_t> resourceIdsResolved;
 			size_t numberOfResourceIds;
-			RenderGraphBase* rg;
+			RenderGraphImpl* rg;
 		};
 
 		void registerNode(RenderGraphNode* node);

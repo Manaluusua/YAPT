@@ -14,7 +14,7 @@ namespace YAPT
 
 
 	protected:
-		RaytraceNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RaytraceNode(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RaytraceNode();
 	};
 }

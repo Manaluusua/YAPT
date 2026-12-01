@@ -6,7 +6,7 @@ namespace YAPT
 {
 
 	ShaderPipelineReflectionDx12::ShaderPipelineReflectionDx12(ShaderModuleHandle* shaderModules, size_t shaderModuleCount)
-		:ShaderPipelineReflectionBase()
+		:ShaderPipelineReflectionImpl()
 	{
 		init(shaderModules, shaderModuleCount);
 	}

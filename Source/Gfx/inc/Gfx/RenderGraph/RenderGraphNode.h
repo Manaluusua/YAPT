@@ -70,12 +70,12 @@ namespace YAPT
 	typedef void(*RenderGraphNodeExecutionCallback)(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData);
 
 	class RenderGraph;
-	class RenderGraphBase;
+	class RenderGraphImpl;
 	class ChunkedArenaAllocator;
 
 	class RenderGraphNode
 	{
-		friend class RenderGraphBase;
+		friend class RenderGraphImpl;
 		friend class RenderGraphResourceRequirements;
 	public:
 
@@ -130,7 +130,7 @@ namespace YAPT
 		};
 
 
-		RenderGraphNode(Type type, const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderGraphNode(Type type, const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderGraphNode();
 
 		void setCallback(RenderGraphNodeExecutionCallback callback, void* usrData);
@@ -149,7 +149,7 @@ namespace YAPT
 		virtual void renderGraphCompilationComplete() {}
 
 		const Type m_type;
-		RenderGraphBase* m_graph;
+		RenderGraphImpl* m_graph;
 
 		RenderGraphNodeSlotDefinition* m_slotDefinitions;
 		SlotEdges* m_slotConnections;

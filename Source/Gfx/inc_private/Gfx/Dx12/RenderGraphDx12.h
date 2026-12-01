@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Gfx/RenderGraph/RenderGraphBase.h>
+#include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <Gfx/Dx12/DescriptorHeapAllocatorDx12.h>
 
@@ -10,7 +10,7 @@ namespace YAPT
 	class ComputeNodeDx12;
 	class RaytraceNodeDx12;
 	class DescriptorHeapDx12;
-	class RenderGraphDx12 final : public RenderGraphBase 
+	class RenderGraphDx12 final : public RenderGraphImpl 
 	{
 	public:
 		RenderGraphDx12(GfxApiHandle h);

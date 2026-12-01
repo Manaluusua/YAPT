@@ -26,7 +26,7 @@ set(HEADERS
 	inc/Gfx/GfxBasicTypesUtility.h
 	inc/Gfx/WindowSurfaceDefinition.h
 	inc/Gfx/ShaderPipelineReflection.h
-	inc_private/Gfx/ShaderPipelineReflectionBase.h
+	inc_private/Gfx/ShaderPipelineReflectionImpl.h
 
 	inc_private/Gfx/Common/SyncPrimitiveManager.h
 	inc_private/Gfx/Common/HandleCast.h
@@ -38,7 +38,7 @@ set(HEADERS
 	inc/Gfx/RenderGraph/RenderGraph.h
 	inc/Gfx/RenderGraph/RenderGraphNode.h
 	inc_private/Gfx/RenderGraph/RenderGraphResourceRequirements.h
-	inc_private/Gfx/RenderGraph/RenderGraphBase.h
+	inc_private/Gfx/RenderGraph/RenderGraphImpl.h
 	inc/Gfx/RenderGraph/RenderGraphCommon.h
 	inc/Gfx/RenderGraph/RenderNode.h
 	inc/Gfx/RenderGraph/ComputeNode.h

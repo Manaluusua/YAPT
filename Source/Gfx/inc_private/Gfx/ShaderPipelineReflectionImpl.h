@@ -7,12 +7,12 @@
 
 namespace YAPT
 {
-	class ShaderPipelineReflectionBase : public ShaderPipelineReflection
+	class ShaderPipelineReflectionImpl : public ShaderPipelineReflection
 	{
 	public:
 
-		ShaderPipelineReflectionBase();
-		virtual ~ShaderPipelineReflectionBase();
+		ShaderPipelineReflectionImpl();
+		virtual ~ShaderPipelineReflectionImpl();
 
 		size_t getHighestDescSetIndex() const override;
 

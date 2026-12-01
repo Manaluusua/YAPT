@@ -1,8 +1,8 @@
-#include <Gfx/RenderGraph/RenderGraphBase.h>
+#include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <assert.h>
 namespace YAPT
 {
-	RenderGraphNode::RenderGraphNode(Type type, const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions  )
+	RenderGraphNode::RenderGraphNode(Type type, const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions  )
 		:m_type(type),
 		m_graph(graph),
 		m_slotDefinitions(nullptr),

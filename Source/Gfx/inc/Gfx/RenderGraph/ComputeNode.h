@@ -12,7 +12,7 @@ namespace YAPT
 
 
 	protected:
-		ComputeNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		ComputeNode(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~ComputeNode();
 	};
 }

@@ -15,7 +15,7 @@ namespace YAPT
 		const uint32_t getClearValueCount() const { return m_clearValueCount; }
 
 	private:
-		RenderNodeVk(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderNodeVk(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderNodeVk();
 
 		void setRenderPass(VkRenderPass renderPass, uint32_t subpassIndex)
