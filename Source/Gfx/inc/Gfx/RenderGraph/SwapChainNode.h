@@ -7,7 +7,7 @@ namespace YAPT
 
 	class RenderGraph;
 	class RenderGraphBase;
-	class GFX_MODULE_INTERFACE SwapChainNode : public CustomNode
+	class SwapChainNode : public CustomNode
 	{
 		friend class RenderGraphBase;
 	public:

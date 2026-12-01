@@ -37,7 +37,8 @@ namespace YAPT
 
 	YAPT_GFX_NATIVE_HANDLE(BottomLevelAccelerationStructureHandle, BottomLevelAccelerationStructure*)
 	YAPT_GFX_NATIVE_HANDLE(TopLevelAccelerationStructureHandle, TopLevelAccelerationStructure*)
-	YAPT_GFX_NATIVE_HANDLE(GfxApiHandle, RendererVk*)
+	template<> struct NativeHandle<GfxApiHandle> { typedef RendererVk* Type; };
+	template<> inline RendererVk* native<GfxApiHandle>(GfxApiHandle h) { return static_cast<RendererVk*>(h->backend); }
 	YAPT_GFX_NATIVE_HANDLE(TextureHandle, TextureHandleVk*)
 	YAPT_GFX_NATIVE_HANDLE(BufferHandle, BufferHandleVk*)
 	YAPT_GFX_NATIVE_HANDLE(TextureViewHandle, VkImageView)

@@ -232,7 +232,8 @@ namespace YAPT
 
 	YAPT_GFX_NATIVE_HANDLE(BottomLevelAccelerationStructureHandle, BottomLevelAccelerationStructureDx12*)
 	YAPT_GFX_NATIVE_HANDLE(TopLevelAccelerationStructureHandle, TopLevelAccelerationStructureDx12*)
-	YAPT_GFX_NATIVE_HANDLE(GfxApiHandle, RendererDx12*)
+	template<> struct NativeHandle<GfxApiHandle> { typedef RendererDx12* Type; };
+	template<> inline RendererDx12* native<GfxApiHandle>(GfxApiHandle h) { return static_cast<RendererDx12*>(h->backend); }
 	YAPT_GFX_NATIVE_HANDLE(TextureHandle, TextureHandleDx12*)
 	YAPT_GFX_NATIVE_HANDLE(BufferHandle, BufferHandleDx12*)
 	YAPT_GFX_NATIVE_HANDLE(TextureViewHandle, TextureViewDx12*)

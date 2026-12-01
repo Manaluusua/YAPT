@@ -5,7 +5,7 @@
 #include <Gfx/GfxTypes.h>
 namespace YAPT
 {
-	class GFX_MODULE_INTERFACE RenderNode : public RenderGraphNode
+	class RenderNode : public RenderGraphNode
 	{
 	public:
 		virtual RenderPassHandle getRenderPassHandle() = 0;
@@ -17,7 +17,7 @@ namespace YAPT
 		size_t getNodeSlotIndexForRenderTargetIndex(size_t renderTargetIndex) const;
 		size_t getNodeSlotIndexForDepthStencil() const;
 
-		uint64_t getAttachmentSignature() const;
+		virtual uint64_t getAttachmentSignature() const;
 
 	protected:
 		RenderNode(const char* name, RenderGraphBase* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);

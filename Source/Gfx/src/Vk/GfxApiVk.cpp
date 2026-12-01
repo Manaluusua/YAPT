@@ -21,21 +21,13 @@
 
 namespace YAPT
 {
-	namespace Gfx
+	//the implementations behind GfxApiTable, reached only through the table
+	namespace GfxBackend
 	{
-		GfxApiHandle createGfxApiHandle(const GfxApiInitConfig& config)
-		{
-			RendererVk* renderer = new RendererVk(config);
-			if (!renderer->initialize())
-			{
-				delete renderer;
-				renderer = YAPT_NULL_HANDLE;
-			}
-			return toHandle<GfxApiHandle>(renderer);
-		}
 		void destroyGfxApiHandle(GfxApiHandle h)
 		{
 			delete native(h);
+			delete h;
 		}
 
 		SwapChainHandle createSwapChain(GfxApiHandle h, const WindowSurfaceDefinition& windowSurface)
@@ -58,7 +50,7 @@ namespace YAPT
 			native(h)->present(native(swapChain));
 		}
 
-		TextureHandle getTextureHandleToNextBackbuffer(SwapChainHandle swapChain)
+		TextureHandle getTextureHandleToNextBackbuffer(GfxApiHandle h, SwapChainHandle swapChain)
 		{
 			native(swapChain)->acquireNextFrame();
 			return toHandle<TextureHandle>(native(swapChain)->getTextureHandleCurrentFrame());
@@ -420,21 +412,21 @@ namespace YAPT
 		}
 
 
-		DescriptorSetHandle getDescriptorSet(DescriptorSetPoolHandle pool, size_t descSetIndex)
+		DescriptorSetHandle getDescriptorSet(GfxApiHandle h, DescriptorSetPoolHandle pool, size_t descSetIndex)
 		{
 			return toHandle<DescriptorSetHandle>(native(pool)->getDescriptorSet(descSetIndex));
 		}
 
-		void useDescriptorSet(DescriptorSetHandle handle)
+		void useDescriptorSet(GfxApiHandle h, DescriptorSetHandle handle)
 		{
 			native(handle)->setInUse(true);
 		}
 
-		void freeDescriptorSet(DescriptorSetHandle handle)
+		void freeDescriptorSet(GfxApiHandle h, DescriptorSetHandle handle)
 		{
 			native(handle)->setInUse(false);
 		}
-		bool isDescriptorSetUnused(DescriptorSetHandle handle)
+		bool isDescriptorSetUnused(GfxApiHandle h, DescriptorSetHandle handle)
 		{
 			return native(handle)->isInUse();
 		}
@@ -496,11 +488,11 @@ namespace YAPT
 			delete graph;
 		}
 
-		ShaderPipelineReflection* createShaderPipelineReflection(ShaderModuleHandle* shaderModules, size_t shaderModuleCount)
+		ShaderPipelineReflection* createShaderPipelineReflection(GfxApiHandle h, ShaderModuleHandle* shaderModules, size_t shaderModuleCount)
 		{
 			return new ShaderPipelineReflectionVk(shaderModules, shaderModuleCount);
 		}
-		void destroyShaderPipelineReflection(ShaderPipelineReflection* refl)
+		void destroyShaderPipelineReflection(GfxApiHandle h, ShaderPipelineReflection* refl)
 		{
 			delete refl;
 		}
@@ -597,6 +589,40 @@ namespace YAPT
 			}
 		}
 
+		const TextureDesc& getTextureDesc(GfxApiHandle h, TextureHandle handle) { return getDesc(h, handle); }
+		const BufferDesc& getBufferDesc(GfxApiHandle h, BufferHandle handle) { return getDesc(h, handle); }
+		void* mapBuffer(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes) { return map(h, handle, offsetInBytes, sizeInBytes); }
+		void unmapBuffer(GfxApiHandle h, BufferHandle handle, size_t offsetInBytes, size_t sizeInBytes) { unmap(h, handle, offsetInBytes, sizeInBytes); }
+		void* mapTexture(GfxApiHandle h, TextureHandle handle, uint32_t arraySliceOffset, uint32_t mipOffset) { return map(h, handle, arraySliceOffset, mipOffset); }
+		void unmapTexture(GfxApiHandle h, TextureHandle handle, uint32_t arraySliceOffset, uint32_t mipOffset) { unmap(h, handle, arraySliceOffset, mipOffset); }
+
+		GfxApiTable createTable()
+		{
+			GfxApiTable table{};
+#define GFX_API_FUNCTION(returnType, name, parameters, arguments) table.name = &name;
+#include <Gfx/GfxApiFunctions.inl>
+#undef GFX_API_FUNCTION
+			return table;
+		}
+
+		const GfxApiTable s_table = createTable();
 	}
+}
+
+YAPT::GfxApiHandle yaptCreateGfxApi(uint32_t apiVersion, uint32_t tableSize, const YAPT::GfxApiInitConfig& config)
+{
+	if (apiVersion != YAPT::GFX_API_VERSION || tableSize != sizeof(YAPT::GfxApiTable))
+	{
+		YAPT_LOG_ERROR("Gfx backend was built for api version %u (table size %zu), the caller expects version %u (table size %u)", YAPT::GFX_API_VERSION, sizeof(YAPT::GfxApiTable), apiVersion, tableSize);
+		return nullptr;
+	}
+
+	YAPT::RendererVk* renderer = new YAPT::RendererVk(config);
+	if (!renderer->initialize())
+	{
+		delete renderer;
+		return nullptr;
+	}
+	return new YAPT::GfxApiHandle_T{ &YAPT::GfxBackend::s_table, renderer };
 }
 

@@ -49,7 +49,7 @@ namespace YAPT
 		m_bindingDef = bindingDefinition;
 		m_layout = Gfx::createDescriptorSetLayout(m_gfxHandle, &m_bindingDef, 1, DESCRIPTORSETLAYOUTFLAG_BINDINGS_MAY_ALIAS);
 		m_pool = Gfx::createDescriptorSetPool(m_gfxHandle, m_layout, 1);
-		m_descriptorSet = Gfx::getDescriptorSet(m_pool, 0);
+		m_descriptorSet = Gfx::getDescriptorSet(m_gfxHandle, m_pool, 0);
 		m_numberOfPendingUpdates = 0;
 		m_pendingUpdates.resize(numberOfEntries);
 		m_handles.resize(numberOfEntries);

@@ -8,7 +8,7 @@ namespace YAPT
 {
 
 
-	class GFX_MODULE_INTERFACE RaytraceNode : public RenderGraphNode
+	class RaytraceNode : public RenderGraphNode
 	{
 	public:
 

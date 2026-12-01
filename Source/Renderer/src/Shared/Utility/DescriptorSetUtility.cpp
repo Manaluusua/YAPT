@@ -46,7 +46,7 @@ namespace YAPT
 
 	void DescriptorSetUtility::freeDescriptorSet(DescriptorSetHandle handle)
 	{
-		Gfx::freeDescriptorSet(handle);
+		Gfx::freeDescriptorSet(m_gfx, handle);
 		m_pendingDescriptors.push_back(handle);
 	}
 	DescriptorSetHandle DescriptorSetUtility::getNewDescriptorSet()
@@ -63,7 +63,7 @@ namespace YAPT
 		{
 			if (m_pendingDescriptorsHead < m_pendingDescriptors.size())
 			{
-				while (m_pendingDescriptorsHead < m_pendingDescriptors.size() && Gfx::isDescriptorSetUnused(m_pendingDescriptors[m_pendingDescriptorsHead]))
+				while (m_pendingDescriptorsHead < m_pendingDescriptors.size() && Gfx::isDescriptorSetUnused(m_gfx, m_pendingDescriptors[m_pendingDescriptorsHead]))
 				{
 					m_freeDescriptors.push_back(m_pendingDescriptors[m_pendingDescriptorsHead]);
 					++m_pendingDescriptorsHead;
@@ -89,7 +89,7 @@ namespace YAPT
 		}
 		
 
-		Gfx::useDescriptorSet(handle);
+		Gfx::useDescriptorSet(m_gfx, handle);
 		
 		return handle;
 	}
@@ -115,7 +115,7 @@ namespace YAPT
 
 		for (size_t i = 0; i < count; ++i)
 		{
-			m_freeDescriptors.push_back(Gfx::getDescriptorSet(pool, i));
+			m_freeDescriptors.push_back(Gfx::getDescriptorSet(m_gfx, pool, i));
 		}
 
 	}

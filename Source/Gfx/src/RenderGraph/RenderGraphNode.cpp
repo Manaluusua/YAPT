@@ -37,11 +37,6 @@ namespace YAPT
 		return m_graph->getArena();
 	}
 
-	size_t RenderGraphNode::getNumberOfInputEdges(size_t slot) const
-	{
-		assert(slot < getNumberOfSlots());
-		return m_slotConnections[slot].inCount;
-	}
 	const RenderGraphNodeEdge* RenderGraphNode::getInputEdge(size_t slot, size_t inputEdgeIndex) const
 	{
 		assert(inputEdgeIndex < getNumberOfInputEdges(slot));

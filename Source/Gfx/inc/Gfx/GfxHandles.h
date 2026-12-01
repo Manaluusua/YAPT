@@ -9,7 +9,14 @@
 
 namespace YAPT
 {
-	YAPT_GFX_DECLARE_HANDLE(GfxApiHandle)
+	struct GfxApiTable;
+	//created by a backend's yaptCreateGfxApi, every Gfx:: call dispatches through api
+	struct GfxApiHandle_T
+	{
+		const GfxApiTable* api;
+		void* backend;
+	};
+	typedef GfxApiHandle_T* GfxApiHandle;
 	YAPT_GFX_DECLARE_HANDLE(TextureHandle)
 	YAPT_GFX_DECLARE_HANDLE(BufferHandle)
 	YAPT_GFX_DECLARE_HANDLE(TextureViewHandle)

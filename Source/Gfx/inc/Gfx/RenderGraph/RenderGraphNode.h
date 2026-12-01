@@ -2,6 +2,7 @@
 #define YAPT_SHARED_RENDERGRAPHNODE_H
 
 #include "RenderGraphCommon.h"
+#include <assert.h>
 
 namespace YAPT
 {
@@ -72,7 +73,7 @@ namespace YAPT
 	class RenderGraphBase;
 	class ChunkedArenaAllocator;
 
-	class GFX_MODULE_INTERFACE RenderGraphNode
+	class RenderGraphNode
 	{
 		friend class RenderGraphBase;
 		friend class RenderGraphResourceRequirements;
@@ -93,18 +94,23 @@ namespace YAPT
 		size_t getNumberOfSlots() const { return m_numberOfSlots; }
 		Type getType() const { return m_type; }
 
-		RenderGraph* getGraph();
+		//virtual, Gfx exports nothing but its entry point
+		virtual RenderGraph* getGraph();
 
 		const RenderGraphNodeSlotDefinition& getNodeSlotResourceDefinition(size_t slot) const;
 		
-		size_t getNumberOfInputEdges(size_t slot) const;
+		size_t getNumberOfInputEdges(size_t slot) const
+		{
+			assert(slot < getNumberOfSlots());
+			return m_slotConnections[slot].inCount;
+		}
 		const RenderGraphNodeEdge* getInputEdge(size_t slot, size_t inputEdgeIndex) const;
 		size_t getNumberOfOutputEdges(size_t slot) const;
 		const RenderGraphNodeEdge* getOutputEdge(size_t slot, size_t outputEdgeIndex) const;
 
 		size_t getSortedIndex() const { return m_sortedIndex; }
 
-		RenderGraphResourceId getRenderGraphResourceIdForSlot(size_t slotIndex);
+		virtual RenderGraphResourceId getRenderGraphResourceIdForSlot(size_t slotIndex);
 
 		const char* getName() const { return m_name; }
 

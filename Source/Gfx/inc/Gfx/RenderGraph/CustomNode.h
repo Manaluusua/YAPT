@@ -4,7 +4,7 @@
 
 namespace YAPT
 {
-	class GFX_MODULE_INTERFACE CustomNode : public RenderGraphNode
+	class CustomNode : public RenderGraphNode
 	{
 		friend class RenderGraphBase;
 	protected:

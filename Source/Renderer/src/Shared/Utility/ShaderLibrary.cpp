@@ -51,7 +51,7 @@ namespace YAPT
 
 			if (shaderPipelineInfo.reflection != nullptr)
 			{
-				Gfx::destroyShaderPipelineReflection(shaderPipelineInfo.reflection);
+				Gfx::destroyShaderPipelineReflection(m_gfx, shaderPipelineInfo.reflection);
 			}
 
 			for (size_t stageIndex = 0; stageIndex < shaderPipelineInfo.shaderModuleCount; ++stageIndex)
@@ -172,7 +172,7 @@ namespace YAPT
 			shaderModHandles.push_back(shdMod);
 		}
 
-		shaderPipelineDef.info.reflection = Gfx::createShaderPipelineReflection(shaderModHandles.data(), shaderModHandles.size());
+		shaderPipelineDef.info.reflection = Gfx::createShaderPipelineReflection(m_gfx, shaderModHandles.data(), shaderModHandles.size());
 	}
 
 	bool ShaderLibrary::parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, std::vector<std::string>& loadedNamesOut)

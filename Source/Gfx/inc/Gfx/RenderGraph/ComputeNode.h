@@ -6,7 +6,7 @@
 
 namespace YAPT
 {
-	class GFX_MODULE_INTERFACE ComputeNode : public RenderGraphNode
+	class ComputeNode : public RenderGraphNode
 	{
 	public:
 

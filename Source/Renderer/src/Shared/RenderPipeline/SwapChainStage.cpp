@@ -1,5 +1,6 @@
 #include <Renderer/Shared/RenderPipeline/SwapChainStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
+#include <Renderer/Shared/CRenderer.h>
 namespace YAPT
 {
 	SwapChainStage::SwapChainStage()
@@ -34,7 +35,7 @@ namespace YAPT
 
 		RenderGraphResourceId swapChainResourceId = m_swapChainNode->getRenderGraphResourceIdForSlot(0);
 
-		TextureHandle tex = Gfx::getTextureHandleToNextBackbuffer(data.swapChain);
+		TextureHandle tex = Gfx::getTextureHandleToNextBackbuffer(getRenderer()->getGfxHandle(), data.swapChain);
 		m_swapChainNode->getGraph()->setRenderGraphResourceTexture(swapChainResourceId, tex);
 		return {};
 	}
