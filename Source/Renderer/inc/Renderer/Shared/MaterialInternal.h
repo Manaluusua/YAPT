@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Common/RCObjectPtr.h>
+#include <Renderer/CommonDefines.h>
 #include <Math/Math.h>
 #include <Common/BubbleArray.h>
 
@@ -162,7 +163,7 @@ namespace YAPT
 		~MaterialInternal();
 
 		void setMaterialParams(const MaterialParameters& params);
-		const MaterialParameters& getMaterialParams() const;
+		RENDERER_MODULE_INTERFACE const MaterialParameters& getMaterialParams() const;
 		MaterialIndex getID() const { return m_id; }
 
 	private:

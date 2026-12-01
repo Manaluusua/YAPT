@@ -13,7 +13,6 @@
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/LightProxy.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
 #include <Renderer/Shared/ReadBackManager.h>
 #include <Renderer/Shared/RendererCache.h>
@@ -351,7 +350,6 @@ namespace YAPT
 			const char* rendererShaderRoot = "shaders/Renderer";
 			const char* pipelineDefinitions[] = {
 				"postProcessPipelineDefinitions.json",
-				"rayTracePipelineDefinitions.json",
 				"toolsPipelineDefinitions.json",
 				"realtimePipelineDefinitions.json"
 			};
@@ -728,7 +726,6 @@ namespace YAPT
 		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
 
 		//until the pipelines live in their own modules and register on load
-		registerPathTracerVariables(config);
 		registerRealtimeVariables(config);
 
 		config.commitChanges();

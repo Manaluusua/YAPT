@@ -4,7 +4,7 @@
 			"stages": [
 				{
 					"type": "library",
-					"sourceFile": "raytracing/rayGenPrimaryRays.hlsl",
+					"sourceFile": "pathtracer/raytracing/rayGenPrimaryRays.hlsl",
 					"entryPoint": "rayGenPrimaryRays"
 				}
 			]
@@ -13,7 +13,7 @@
 			"stages": [
 				{
 					"type": "library",
-					"sourceFile": "raytracing/rayHitDefault.hlsl",
+					"sourceFile": "pathtracer/raytracing/rayHitDefault.hlsl",
 					"entryPoint": "rayHitDefault"
 				}
 			]
@@ -22,7 +22,7 @@
 			"stages": [
 				{
 					"type": "library",
-					"sourceFile": "raytracing/rayAnyHitAlphaTest.hlsl",
+					"sourceFile": "pathtracer/raytracing/rayAnyHitAlphaTest.hlsl",
 					"entryPoint": "rayAnyHitAlphaTest"
 				}
 			]
@@ -31,7 +31,7 @@
 			"stages": [
 				{
 					"type": "library",
-					"sourceFile": "raytracing/rayHitDefault.hlsl",
+					"sourceFile": "pathtracer/raytracing/rayHitDefault.hlsl",
 					"entryPoint": "rayHitDefault",
 					"defines": [ [ "ENABLE_NEE", "1" ] ]
 				}
@@ -41,7 +41,7 @@
 			"stages": [
 				{
 					"type": "library",
-					"sourceFile": "raytracing/rayMissEnvironment.hlsl",
+					"sourceFile": "pathtracer/raytracing/rayMissEnvironment.hlsl",
 					"entryPoint": "rayMissEnvironment"
 				}
 			]
@@ -50,7 +50,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTResetCounters.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTResetCounters.comp",
 					"entryPoint": "resetCounters"
 				}
 			]
@@ -59,7 +59,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTTraceCameraPath.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTTraceCameraPath.comp",
 					"entryPoint": "traceCameraRays"
 				}
 			]
@@ -68,7 +68,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTSortLightVertices.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTSortLightVertices.comp",
 					"entryPoint": "sortLightVertices"
 				}
 			]
@@ -77,7 +77,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTTraceLightPath.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTTraceLightPath.comp",
 					"entryPoint": "traceLightRays"
 				}
 			]
@@ -86,7 +86,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTInitializePureLightPaths.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTInitializePureLightPaths.comp",
 					"entryPoint": "initializePureLightPathResources"
 				}
 			]
@@ -95,7 +95,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTCalculatePureLightPaths.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTCalculatePureLightPaths.comp",
 					"entryPoint": "calculatePureLightPaths"
 				}
 			]
@@ -104,7 +104,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "raytracing/BDPTAccumulatePureLightPaths.comp",
+					"sourceFile": "pathtracer/raytracing/BDPTAccumulatePureLightPaths.comp",
 					"entryPoint": "accumulatePureLightPaths"
 				}
 			]
@@ -114,7 +114,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "postProcess/clearAccumulatedSamples.comp",
+					"sourceFile": "pathtracer/postprocess/clearAccumulatedSamples.comp",
 					"entryPoint": "main"
 				}
 			]
@@ -123,7 +123,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "postProcess/mergeNewSamples.comp",
+					"sourceFile": "pathtracer/postprocess/mergeNewSamples.comp",
 					"entryPoint": "main"
 				}
 			]
@@ -132,7 +132,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "postProcess/prefilterFeatures.comp",
+					"sourceFile": "pathtracer/postprocess/prefilterFeatures.comp",
 					"entryPoint": "main"
 				}
 			]
@@ -141,7 +141,7 @@
 			"stages": [
 				{
 					"type": "compute",
-					"sourceFile": "postProcess/denoise.comp",
+					"sourceFile": "pathtracer/postprocess/denoise.comp",
 					"entryPoint": "main"
 				}
 			]

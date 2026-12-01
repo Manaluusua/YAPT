@@ -1,7 +1,7 @@
 #pragma once
 
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathIntegratorSubStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
+#include <PathTracer/PathIntegratorSubStage.h>
+#include <PathTracer/RaytraceCommonResources.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/Utility/ShaderTableHelper.h>
 #include <Gfx/RenderGraph/RaytraceNode.h>

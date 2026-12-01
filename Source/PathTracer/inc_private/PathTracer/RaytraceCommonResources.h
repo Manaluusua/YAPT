@@ -5,7 +5,7 @@
 #include <Gfx/GfxTypes.h>
 #include <spectralConstants.h>
 #include <lightTypes.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathIntegratorSubStage.h>
+#include <PathTracer/PathIntegratorSubStage.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SceneInstanceData.h>

@@ -1,4 +1,4 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/BackwardsPathIntegratorSubStage.h>
+#include <PathTracer/BackwardsPathIntegratorSubStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 
 #include <Renderer/Shared/BindlessTextureManager.h>

@@ -2,10 +2,10 @@
 #include <vector>
 #include <Renderer/Shared/RendererVariableHandles.h>
 
-#include <Renderer/Shared/RenderPipeline/PathTracer/RaytraceCommonResources.h>
+#include <PathTracer/RaytraceCommonResources.h>
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/CombineSamplesSubStage.h>
+#include <PathTracer/CombineSamplesSubStage.h>
 #include <Gfx/RenderGraph/RaytraceNode.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Gfx/RenderGraph/GenericExecuteNode.h>

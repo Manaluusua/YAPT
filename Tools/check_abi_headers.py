@@ -25,6 +25,7 @@ MODULE_PUBLIC_DIRS = {
     "Renderer": SOURCE / "Renderer" / "inc",
     "Scene": SOURCE / "Scene" / "inc",
     "AssetLoader": SOURCE / "AssetLoader" / "inc",
+    "PathTracer": SOURCE / "PathTracer" / "inc",
 }
 INCLUDE_ROOTS = [d for d in MODULE_PUBLIC_DIRS.values()] + [SOURCE / "Common" / "inc", SOURCE / "Renderer" / "shaders" / "sharedIncludes"]
 

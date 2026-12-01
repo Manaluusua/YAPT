@@ -1,6 +1,6 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h>
+#include <PathTracer/PathTracerPipeline.h>
 #include <Renderer/Shared/SceneGpuData.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
+#include <PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT

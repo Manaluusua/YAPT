@@ -1,4 +1,4 @@
-from py_yapt import Renderer, RendererCache, ivec2
+from py_yapt import Renderer, RendererCache, ivec2, loadPathTracerModule
 from yapt.main_window import MainWindow
 from yapt.resources import Resources
 from yapt.scene_wrapper import SceneWrapper
@@ -20,6 +20,8 @@ class Application:
         self._renderer.init(
             renderer_cache, self._main_window.get_render_area_widget().winId(), False
         )
+        if not loadPathTracerModule(self._renderer):
+            print("failed to load the path tracer module")
         #after every module registered its pipeline types
         self._pipeline_selector = RenderPipelineSelector(self._renderer)
         self._scene = SceneWrapper(self._renderer)

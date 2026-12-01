@@ -1,4 +1,4 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
+#include <PathTracer/PathTracerVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
 #include <Math/Math.h>
 

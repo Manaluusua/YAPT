@@ -1,5 +1,4 @@
 #include <Renderer/Shared/RenderPipeline/RenderPipelineManager.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h>
 #include <Renderer/Shared/RenderPipeline/DebugDrawPipeline.h>
 #include <Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h>
 #include <Renderer/Shared/RenderPipeline/PresentPipeline.h>
@@ -265,10 +264,6 @@ namespace YAPT
 
 	namespace
 	{
-		RenderPipeline* createPathTracerPipeline(void* userData)
-		{
-			return new PathTracerPipeline((PathTraceStage::PathIntegratorType)(uintptr_t)userData);
-		}
 		RenderPipeline* createDebugDrawPipeline(void*)
 		{
 			return new DebugDrawPipeline();
@@ -281,9 +276,6 @@ namespace YAPT
 
 	void registerBuiltinPipelines(CRenderer& renderer)
 	{
-		renderer.registerRenderPipelineType("BPT", createPathTracerPipeline, (void*)(uintptr_t)PathTraceStage::PathIntegratorType::BACKWARDS);
-		renderer.registerRenderPipelineType("BPT_WITH_NEE", createPathTracerPipeline, (void*)(uintptr_t)PathTraceStage::PathIntegratorType::BACKWARDS_WITH_NEE);
-		renderer.registerRenderPipelineType("BDPT", createPathTracerPipeline, (void*)(uintptr_t)PathTraceStage::PathIntegratorType::BIDIRECTIONAL);
 		//the debug views don't have their modes wired up yet, all three draw the same
 		renderer.registerRenderPipelineType("DBG_Normals", createDebugDrawPipeline, nullptr);
 		renderer.registerRenderPipelineType("DBG_Tangents", createDebugDrawPipeline, nullptr);

@@ -3,7 +3,7 @@
 
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
+#include <PathTracer/PathTraceStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 

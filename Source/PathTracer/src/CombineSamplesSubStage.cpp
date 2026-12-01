@@ -1,9 +1,9 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/CombineSamplesSubStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
+#include <PathTracer/CombineSamplesSubStage.h>
+#include <PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathIntegratorSubStage.h>
+#include <PathTracer/PathIntegratorSubStage.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <Math/RandUtility.h>
 #define MERGE_SAMPLES_WG_SIZE 8

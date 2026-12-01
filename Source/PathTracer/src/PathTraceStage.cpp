@@ -1,5 +1,5 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTraceStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
+#include <PathTracer/PathTraceStage.h>
+#include <PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
@@ -17,8 +17,8 @@
 #include <Renderer/Shared/TextureImpl.h>
 #include <Renderer/Shared/BufferImpl.h>
 
-#include <Renderer/Shared/RenderPipeline/PathTracer/BackwardsPathIntegratorSubStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/BidirectionalPathIntegratorSubStage.h>
+#include <PathTracer/BackwardsPathIntegratorSubStage.h>
+#include <PathTracer/BidirectionalPathIntegratorSubStage.h>
 
 using namespace YAPT::MathUtils;
 

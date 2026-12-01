@@ -3,7 +3,7 @@
 
 #include "materials/materialsCommon.hlsl"
 #include "raytraceCommonResources.hlsl"
-#include "postprocess/materialParameterTextures.hlsl"
+#include "pathtracer/postprocess/materialParameterTextures.hlsl"
 
 #define MaterialMask_TwoSided (1 << 0)
 #define MaterialMask_Dispersion (1 << 1)

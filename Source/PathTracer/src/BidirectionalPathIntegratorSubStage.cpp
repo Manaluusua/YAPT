@@ -1,5 +1,5 @@
-#include <Renderer/Shared/RenderPipeline/PathTracer/BidirectionalPathIntegratorSubStage.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerVariables.h>
+#include <PathTracer/BidirectionalPathIntegratorSubStage.h>
+#include <PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 
 #include <Renderer/Shared/BindlessTextureManager.h>
