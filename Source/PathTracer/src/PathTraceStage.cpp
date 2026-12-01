@@ -1,4 +1,5 @@
 #include <PathTracer/PathTraceStage.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <PathTracer/PathTracerVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
@@ -74,12 +75,9 @@ namespace YAPT
 		m_rendererVars.accumulationDisable = config.getOptionsVariable(RVARNAME_ACCUMULATION_DISABLE);
 		m_rendererVars.accumulationMaxFrames = config.getIntVariable(RVARNAME_ACCUMULATION_MAX_FRAMES);
 
-		m_cmdBufferPool = Gfx::createCommandBufferPool(getRenderer()->getGfxHandle(), 1, Gfx::getQueueId(getRenderer()->getGfxHandle(), QueueType::QUEUE_TYPE_GRAPHICS), nullptr);
-
 		m_rtStage->initialize(this, getRenderer(), getGraph(), m_matMngr, m_meshMngr, data);
 		m_mergeStage.initialize(getRenderer(), getGraph(), data);
 
-		m_accStructureHelper.init(getRenderer());
 
 		m_firstTimeUpdate = true;
 	}
@@ -104,11 +102,8 @@ namespace YAPT
 
 	void PathTraceStage::shutdown()
 	{
-		Gfx::destroyCommandBufferPool(getRenderer()->getGfxHandle(), m_cmdBufferPool);
-
 		m_rtStage->shutdown();
 		m_mergeStage.shutdown();
-		m_accStructureHelper.deinit();
 	}
 	 
 	void PathTraceStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
@@ -231,42 +226,11 @@ namespace YAPT
 
 	void PathTraceStage::beforeExecute(const ExecuteData& data)
 	{
-		if (m_accelerationStructureNeedsRebuild || m_firstTimeUpdate)
-		{
-			Gfx::resetCommandPool(getRenderer()->getGfxHandle(), m_cmdBufferPool);
-			CommandBufferHandle buff = Gfx::startRecording(getRenderer()->getGfxHandle(), m_cmdBufferPool, 0);
-
-			m_accStructureHelper.updateBottomLevelStructures(buff);
-
-			MaterialPerSubmeshArray* materials = getRenderer()->getRenderObjectManager().getAllMaterials();
-			MaterialManager& matMngr = getRenderer()->getMaterialManager();
-			auto assignPerInstanceParams = [this, materials, &matMngr](size_t arrayIndex, RenderObjectId id, size_t submeshIndex, uint32_t& instanceIdOut, uint32_t& instanceMaskOut, size_t& hitGroupShaderTableOffset, bool& forceNonOpaqueOut)
-				{
-					size_t shdTblOffset = m_instanceOffsetPerRenderObject[arrayIndex];
-
-					instanceIdOut = (uint32_t)(shdTblOffset + submeshIndex);
-					instanceMaskOut = ~0;
-					hitGroupShaderTableOffset = (shdTblOffset + submeshIndex);
-
-					//alpha tested materials need their candidate hits reported
-					forceNonOpaqueOut = false;
-					if (!materials[arrayIndex].empty())
-					{
-						MaterialIndex matId = materials[arrayIndex].getMaterialIDForSubmeshIndex(submeshIndex);
-						forceNonOpaqueOut = matId != InvalidMaterialId && matMngr.getMaterialInternal(matId)->getMaterialParams().alphaCutoff > 0.f;
-					}
-				};
-
-			m_accStructureHelper.updateTopLevelStructures(buff, assignPerInstanceParams);
-
-			Gfx::stopRecording(getRenderer()->getGfxHandle(), buff);
-			data.commandBuffersOut->push(buff);
-
-			m_firstTimeUpdate = false;
-			m_accelerationStructureNeedsRebuild = false;
-		}
+		//the scene's acceleration structures are built by the renderer before the pipelines record
+		m_firstTimeUpdate = false;
+		m_accelerationStructureNeedsRebuild = false;
 	}
-	
+
 	void PathTraceStage::updateInstanceOffsets()
 	{
 		m_instanceOffsetPerRenderObject.resize(getRenderer()->getRenderObjectManager().getNumberOfObjects());
@@ -275,6 +239,8 @@ namespace YAPT
 
 	void PathTraceStage::prepareAccelerationStructure()
 	{
+		getRenderer()->getSceneGpuData()->requestAccelerationStructures();
+
 		bool sceneHasChanges = hasSceneChanged() || m_firstTimeUpdate;
 		bool accelerationStructureShouldBeRebuilt = sceneHasChanges;
 
@@ -284,7 +250,7 @@ namespace YAPT
 
 	TopLevelAccelerationStructureHandle PathTraceStage::getAccelerationStructure()
 	{
-		return m_accStructureHelper.getTopLevelAccelerationStructure();
+		return getRenderer()->getSceneGpuData()->getTopLevelAccelerationStructure();
 	}
 
 	RenderStageConnection PathTraceStage::getOutputConnection(size_t id)

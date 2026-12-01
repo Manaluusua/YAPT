@@ -3,6 +3,8 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
+#include <Renderer/Shared/Utility/AccelerationStructureHelper.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -23,8 +25,27 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE BindlessMaterialManager* getMaterialManager();
 		RENDERER_MODULE_INTERFACE BindlessMeshManager* getMeshManager();
 
+		//from a pipeline's prepare: the acceleration structures are built from this frame on, nothing pays for them before.
+		//every instance uses its SceneInstanceData index as instance id and hit group offset, so pipelines lay their shader tables out the same way
+		RENDERER_MODULE_INTERFACE void requestAccelerationStructures();
+		//valid from the execute phase of the frame that requested them, may change whenever the scene does
+		RENDERER_MODULE_INTERFACE TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const;
+
+		//render thread, after the frame's executeBegin: records the BLAS and TLAS updates when they are wanted and the scene changed, null otherwise
+		CommandBufferHandle recordAccelerationStructureUpdates();
+
 	private:
+		CRenderer* m_renderer;
 		BindlessMaterialManager m_materials;
 		BindlessMeshManager m_meshes;
+
+		AccelerationStructureHelper m_accelerationStructures;
+		CommandBufferPoolHandle m_accelerationStructureCommands;
+		Vector<size_t> m_instanceOffsets;
+		bool m_accelerationStructuresRequested;
+		bool m_accelerationStructuresBuilt;
+		uint64_t m_builtMeshVersion;
+		uint64_t m_builtRenderObjectVersion;
+		uint64_t m_builtAlphaMaskVersion;
 	};
 }

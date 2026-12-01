@@ -10,7 +10,6 @@
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Gfx/RenderGraph/GenericExecuteNode.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
-#include <Renderer/Shared/Utility/AccelerationStructureHelper.h>
 #include <Renderer/Shared/Utility/ShaderTableHelper.h>
 #include <spectralConstants.h>
 
@@ -70,12 +69,10 @@ namespace YAPT
 		uint64_t getCurrentNumberOfSamplesPerPixel();
 		void updateInstanceOffsets();
 
-		CommandBufferPoolHandle m_cmdBufferPool;
 
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
 
-		AccelerationStructureHelper m_accStructureHelper;
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
 		size_t m_totalInstanceCount;
 

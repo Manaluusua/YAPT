@@ -178,14 +178,22 @@ namespace YAPT
 		return combineCollectedJobHandles(cntx.updateTasksPool);
 	}
 
-	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx)
+	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx, const CommandBufferHandle* leadingCommandBuffers, size_t leadingCommandBufferCount)
 	{
+		assert(leadingCommandBufferCount <= MAX_LEADING_COMMAND_BUFFERS);
 		size_t frameCount = m_frameCount;
 		if (m_swapChain != YAPT_NULL_HANDLE)
 		{
 			m_frame[frameCount++].pipeline = m_presentPipeline;
 		}
-		if (frameCount == 0) return;
+		if (frameCount == 0)
+		{
+			if (leadingCommandBufferCount > 0)
+			{
+				Gfx::submitCommandBuffers(m_renderer->getGfxHandle(), const_cast<CommandBufferHandle*>(leadingCommandBuffers), leadingCommandBufferCount);
+			}
+			return;
+		}
 
 		//serially and in order: preparing a graph's execution records the resource states the next graph starts from
 		for (size_t i = 0; i < frameCount; ++i)
@@ -216,6 +224,10 @@ namespace YAPT
 		cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
 
 		uint32_t commandBufferCount = 0;
+		for (size_t i = 0; i < leadingCommandBufferCount; ++i)
+		{
+			m_frameCommandBuffers[commandBufferCount++] = leadingCommandBuffers[i];
+		}
 		for (size_t i = 0; i < frameCount; ++i)
 		{
 			const CommandBufferList& list = m_frame[i].output.commandBuffers;

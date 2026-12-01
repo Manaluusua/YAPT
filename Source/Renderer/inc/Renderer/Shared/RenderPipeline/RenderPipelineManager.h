@@ -34,7 +34,8 @@ namespace YAPT
 
 		JobHandle prepare(const RenderPipeline::PrepareContext& cntx);
 		JobHandle update(const RenderPipeline::UpdateContext& cntx);
-		void execute(const RenderPipeline::ExecuteContext& cntx);
+		//leadingCommandBuffers are submitted before the pipelines' (e.g. the scene's acceleration structure updates)
+		void execute(const RenderPipeline::ExecuteContext& cntx, const CommandBufferHandle* leadingCommandBuffers, size_t leadingCommandBufferCount);
 
 		void readbackRequested(ReadbackTarget target);
 		TextureHandle getReadbackTextureResource(ReadbackTarget target);
@@ -75,6 +76,7 @@ namespace YAPT
 		PresentPipeline* m_presentPipeline;
 		SwapChainHandle m_swapChain;
 		CRenderer* m_renderer;
-		CommandBufferHandle m_frameCommandBuffers[MAX_COMMAND_BUFFERS_PER_PIPELINE * (MAX_PIPELINES_PER_FRAME + 1)];
+		static constexpr uint32_t MAX_LEADING_COMMAND_BUFFERS = 4;
+		CommandBufferHandle m_frameCommandBuffers[MAX_LEADING_COMMAND_BUFFERS + MAX_COMMAND_BUFFERS_PER_PIPELINE * (MAX_PIPELINES_PER_FRAME + 1)];
 	};
 }

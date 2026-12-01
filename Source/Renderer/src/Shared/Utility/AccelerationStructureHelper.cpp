@@ -214,6 +214,7 @@ namespace YAPT
 
 		if (geomDefs.size() > 0)
 		{
+			YAPT_LOG_DEBUG("Building %zu bottom level acceleration structures", geomDefs.size());
 			blasDefs.resize(geomDefs.size());
 			for (size_t i = 0; i < geomDefs.size(); ++i)
 			{

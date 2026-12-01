@@ -685,7 +685,9 @@ namespace YAPT
 		{
 			RenderPipeline::ExecuteContext execContext;
 			execContext.executeTasksPool = &getJobSystem();
-			m_renderPipelineMngr->execute(execContext);
+			//before the pipelines record, they read the TLAS handle while recording
+			CommandBufferHandle accelerationStructureUpdates = m_sceneGpuData->recordAccelerationStructureUpdates();
+			m_renderPipelineMngr->execute(execContext, &accelerationStructureUpdates, accelerationStructureUpdates != YAPT_NULL_HANDLE ? 1 : 0);
 		}
 		m_readbackManager->onAfterRender(m_renderPipelineMngr);
 		Gfx::executeEnd(m_gfxHandle);
