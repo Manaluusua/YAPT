@@ -1,12 +1,12 @@
-"""Builds YAPT for both graphics backends and runs smoke_test.py against each build.
+"""Builds YAPT (both graphics backends, GfxDx12.dll and GfxVk.dll) and runs smoke_test.py once per backend.
 
-Each backend gets its own build tree (Build/SmokeTest/<api>), so switching backends does not
-rebuild everything and the main Build folder is left alone. The smoke test runs in its own
+The build has its own tree (Build/SmokeTest/All), so the main Build folder is left alone. The backend is
+picked at startup (YAPT_GRAPHICS_BACKEND), so one build serves both runs. The smoke test runs in its own
 process per backend; a crash, failed assert, hang (timeout) or failed check is a failure.
 
     python Tests/Smoke/run_smoke_tests.py                       # build + test DirectX12 and Vulkan
     python Tests/Smoke/run_smoke_tests.py --backends Vulkan     # only one backend
-    python Tests/Smoke/run_smoke_tests.py --skip-build          # test the existing builds
+    python Tests/Smoke/run_smoke_tests.py --skip-build          # test the existing build
     python Tests/Smoke/run_smoke_tests.py --config Release
 
 Captures and the renderer's debug log (OutputDebugString, see dbgview.py) land in
@@ -31,7 +31,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--backends", nargs="+", choices=BACKENDS, default=BACKENDS)
     parser.add_argument("--config", default="Debug", choices=["Debug", "Release"])
-    parser.add_argument("--build-root", default=str(REPO_ROOT / "Build" / "SmokeTest"))
+    parser.add_argument("--build-dir", default=str(REPO_ROOT / "Build" / "SmokeTest" / "All"))
     parser.add_argument("--skip-build", action="store_true", help="test the existing builds as they are")
     parser.add_argument("--timeout", type=float, default=600.0, help="seconds per backend before the test counts as hung")
     return parser.parse_args()
@@ -42,10 +42,10 @@ def run(command, **kwargs):
     return subprocess.run([str(c) for c in command], **kwargs).returncode
 
 
-def build(backend, build_dir, config):
+def build(build_dir, config):
     if not (build_dir / "CMakeCache.txt").is_file():
-        configure = ["cmake", "-S", REPO_ROOT, "-B", build_dir, "-G", GENERATOR, f"-DGRAPHICS_API={backend}"]
-        #reuse the vcpkg checkout of the main build tree instead of cloning it once per backend
+        configure = ["cmake", "-S", REPO_ROOT, "-B", build_dir, "-G", GENERATOR]
+        #reuse the vcpkg checkout of the main build tree instead of cloning it again
         vcpkg_src = REPO_ROOT / "Build" / "_deps" / "vcpkg-src"
         if (vcpkg_src / "bootstrap-vcpkg.bat").is_file():
             configure.append(f"-DFETCHCONTENT_SOURCE_DIR_VCPKG={vcpkg_src.as_posix()}")
@@ -103,7 +103,7 @@ def smoke_test(backend, build_dir, config, timeout_s):
     listener = start_debug_log_listener(timeout_s + 30, raw_log_path)
     time.sleep(0.5)
 
-    command = [sys.executable, TEST_DIR / "smoke_test.py", "--bin-dir", bin_dir, "--out", out_dir]
+    command = [sys.executable, TEST_DIR / "smoke_test.py", "--bin-dir", bin_dir, "--backend", backend, "--out", out_dir]
     print(f"> {' '.join(str(c) for c in command)}", flush=True)
     process = subprocess.Popen([str(c) for c in command])
     try:
@@ -130,16 +130,19 @@ def smoke_test(backend, build_dir, config, timeout_s):
 
 def main():
     args = parse_args()
-    build_root = Path(args.build_root).resolve()
+    build_dir = Path(args.build_dir).resolve()
     results = {}
+
+    if not args.skip_build:
+        print(f"\n==== build ({args.config}) ====", flush=True)
+        error = build(build_dir, args.config)
+        if error is not None:
+            print(f"\n==== smoke test summary ====\n  {error}")
+            return 1
 
     for backend in args.backends:
         print(f"\n==== {backend} ({args.config}) ====", flush=True)
-        build_dir = build_root / backend
-        error = None if args.skip_build else build(backend, build_dir, args.config)
-        if error is None:
-            error = smoke_test(backend, build_dir, args.config, args.timeout)
-        results[backend] = error
+        results[backend] = smoke_test(backend, build_dir, args.config, args.timeout)
 
     print("\n==== smoke test summary ====")
     for backend, error in results.items():

@@ -1,4 +1,5 @@
 #include <Gfx/GfxApi.h>
+#include <Gfx/Utility/DXCUtility.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <algorithm>
 #include <Gfx/Dx12/RendererDx12.h>
@@ -30,6 +31,7 @@ namespace YAPT
 		{
 			delete native(h);
 			delete h;
+			unloadDxcModule();
 		}
 
 		SwapChainHandle createSwapChain(GfxApiHandle h, const WindowSurfaceDefinition& windowSurface)
@@ -697,10 +699,16 @@ YAPT::GfxApiHandle yaptCreateGfxApi(uint32_t apiVersion, uint32_t tableSize, con
 		return nullptr;
 	}
 
+	if (!YAPT::loadDxcModule())
+	{
+		return nullptr;
+	}
+
 	YAPT::RendererDx12* renderer = new YAPT::RendererDx12(config);
 	if (!renderer->initialize())
 	{
 		delete renderer;
+		YAPT::unloadDxcModule();
 		return nullptr;
 	}
 	return new YAPT::GfxApiHandle_T{ &YAPT::GfxBackend::s_table, renderer };

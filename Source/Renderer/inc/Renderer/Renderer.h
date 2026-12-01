@@ -21,11 +21,18 @@ namespace YAPT
 
 
 	
+	enum class GraphicsBackend : uint32_t
+	{
+		DirectX12,	//GfxDx12.dll
+		Vulkan		//GfxVk.dll
+	};
+
 	struct RendererInitializeConfig
 	{
 		RendererCacheProvider* cache = nullptr;
 		YaptRenderSurfaceHandle renderSurfaceHandle;
 		bool enableGPUDebugCapture;
+		GraphicsBackend graphicsBackend = GraphicsBackend::DirectX12;
 	};
 
 	struct RenderParameters

@@ -4,7 +4,7 @@ from yapt.resources import Resources
 from yapt.scene_wrapper import SceneWrapper
 from yapt.screenshot_controller import ScreenshotController
 from yapt.render_pipeline_selector import RenderPipelineSelector
-from yapt.settings import CACHE_PATH
+from yapt.settings import CACHE_PATH, GRAPHICS_BACKEND
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer, QDateTime
 import sys
@@ -17,9 +17,11 @@ class Application:
         self._main_window = MainWindow(self)
         renderer_cache = RendererCache.getDefaultRendererCache(str(CACHE_PATH))
         self._renderer = Renderer()
-        self._renderer.init(
-            renderer_cache, self._main_window.get_render_area_widget().winId(), False
-        )
+        if not self._renderer.init(
+            renderer_cache, self._main_window.get_render_area_widget().winId(), False, GRAPHICS_BACKEND
+        ):
+            raise RuntimeError(f"failed to initialize the renderer with the {GRAPHICS_BACKEND} backend")
+        print(f"renderer: {GRAPHICS_BACKEND} backend")
         #load order is the order of the RenderPipeline options
         if not loadPathTracerModule(self._renderer):
             print("failed to load the path tracer module")

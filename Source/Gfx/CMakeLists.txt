@@ -1,20 +1,15 @@
-
 include("../../CMakeCommon.txt")
 
-SET(GRAPHICS_API "DirectX12" CACHE STRING "Graphics API to build")
-
-SET_PROPERTY(CACHE GRAPHICS_API PROPERTY STRINGS DirectX12 Vulkan) 
+#each backend is its own dll (GfxDx12.dll / GfxVk.dll), the renderer loads the one picked at startup
+option(YAPT_GFX_BUILD_DX12 "Build the DirectX 12 backend (GfxDx12.dll)" ON)
+option(YAPT_GFX_BUILD_VULKAN "Build the Vulkan backend (GfxVk.dll)" ON)
 option(ENABLE_GPU_PERF_MARKERS "Enable GPU perf markers" ON)
 
-if(${GRAPHICS_API} MATCHES "DirectX12")
-	set(BUILD_DX12_BACKEND TRUE)
-elseif(${GRAPHICS_API} MATCHES "Vulkan")
-	set(BUILD_VK_BACKEND TRUE)
-else()
-message(FATAL_ERROR "No Graphics API selected")
+if(NOT YAPT_GFX_BUILD_DX12 AND NOT YAPT_GFX_BUILD_VULKAN)
+	message(FATAL_ERROR "No graphics backend selected, enable YAPT_GFX_BUILD_DX12 and/or YAPT_GFX_BUILD_VULKAN")
 endif()
 
-list(APPEND CMAKE_MODULE_PATH 
+list(APPEND CMAKE_MODULE_PATH
 	"${CMAKE_CURRENT_LIST_DIR}/cmake/"
 )
 
@@ -26,15 +21,16 @@ set(HEADERS
 	inc/Gfx/GfxHandles.h
 	inc/Gfx/CommonDefines.h
 	inc/Gfx/GfxApi.h
+	inc/Gfx/GfxApiFunctions.inl
 	inc/Gfx/GfxBasicTypes.h
 	inc/Gfx/GfxBasicTypesUtility.h
 	inc/Gfx/WindowSurfaceDefinition.h
 	inc/Gfx/ShaderPipelineReflection.h
 	inc_private/Gfx/ShaderPipelineReflectionBase.h
-	
+
 	inc_private/Gfx/Common/SyncPrimitiveManager.h
 	inc_private/Gfx/Common/HandleCast.h
-	
+
 	inc_private/Gfx/Utility/ResourceViewPool.h
 	inc_private/Gfx/Utility/ResourceStateTracker.h
 	inc_private/Gfx/Utility/DXCUtility.h
@@ -55,9 +51,9 @@ set(HEADERS
 set(SOURCE
 
 	src/Utility/DXCUtility.cpp
-	
+
 	src/ShaderPipelineReflection.cpp
-	
+
 	src/Common/SyncPrimitiveManager.cpp
 
 	src/RenderGraph/RenderGraph.cpp
@@ -72,12 +68,31 @@ set(SOURCE
 
 )
 
-add_library(Gfx SHARED)
-if(${BUILD_DX12_BACKEND})
-	list(APPEND HEADERS 
+generateVSFilters("${HEADERS}" ${CMAKE_CURRENT_SOURCE_DIR})
+generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
+
+#public headers only, what the backends build against
+add_library(GfxHeaders INTERFACE)
+target_include_directories(GfxHeaders INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/inc)
+target_link_libraries(GfxHeaders INTERFACE Common)
+
+#what the other modules link: the headers, plus a build dependency on every backend dll. Nothing links a backend
+add_library(Gfx INTERFACE)
+target_link_libraries(Gfx INTERFACE GfxHeaders)
+
+function(add_gfx_backend _target _backendDefine)
+	add_library(${_target} SHARED)
+	target_sources(${_target} PRIVATE ${SOURCE} ${HEADERS} ${ARGN})
+	target_link_libraries(${_target} PRIVATE GfxHeaders)
+	target_include_directories(${_target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/inc_private)
+	target_compile_definitions(${_target} PRIVATE GFX_MODULE ${_backendDefine})
+	add_dependencies(Gfx ${_target})
+endfunction()
+
+if(YAPT_GFX_BUILD_DX12)
+	set(HEADERS_DX12
 		inc_private/Gfx/Dx12/RendererDx12.h
 		inc_private/Gfx/Dx12/d3dx12.h
-		inc_private/Gfx/Dx12/RendererDx12.h
 		inc_private/Gfx/Dx12/Dx12CommonIncludes.h
 		inc_private/Gfx/Dx12/ResourceManagerDx12.h
 		inc_private/Gfx/Dx12/DescriptorHeapDx12.h
@@ -108,9 +123,8 @@ if(${BUILD_DX12_BACKEND})
 		inc_private/Gfx/Dx12/ShaderPipelineReflectionDx12.h
 		inc_private/Gfx/Dx12/ShaderTableDx12.h
 		)
-	
-	list(APPEND SOURCE
-		
+
+	set(SOURCE_DX12
 		src/Dx12/RendererDx12.cpp
 		src/Dx12/ResourceManagerDx12.cpp
 		src/Dx12/DescriptorHeapDx12.cpp
@@ -140,68 +154,51 @@ if(${BUILD_DX12_BACKEND})
 		src/Dx12/ShaderPipelineReflectionDx12.cpp
 		src/Dx12/ShaderTableDx12.cpp
 		)
-	
+
+	generateVSFilters("${HEADERS_DX12}" ${CMAKE_CURRENT_SOURCE_DIR})
+	generateVSFilters("${SOURCE_DX12}" ${CMAKE_CURRENT_SOURCE_DIR})
+	add_gfx_backend(GfxDx12 RENDERER_DX12 ${HEADERS_DX12} ${SOURCE_DX12})
+
 	set(WINDOWS10KIT_PATH "C:/Program Files (x86)/Windows Kits/10" CACHE PATH "Path to DirectX dependencies")
 	set(WINDOWS10KIT_VERSION ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION} CACHE PATH "Windowskit version")
 	find_package(Dx12 REQUIRED)
-	
-	target_link_libraries(Gfx PRIVATE d3d12::d3d12 d3d12::dxgi d3d12::dxc)
-	
+
+	#dxcompiler.dll is loaded at runtime (DXCUtility.cpp), only its headers are needed
+	target_link_libraries(GfxDx12 PRIVATE d3d12::d3d12 d3d12::dxgi)
+
 	#add pix perf markers support
 	if(${ENABLE_GPU_PERF_MARKERS})
 		set(PIX_VERSION 1.0.240308001)
 		set(PIX_INSTALL_PATH "")
 		install_with_nuget(WinPixEventRuntime ${PIX_VERSION} PIX_INSTALL_PATH)
 
-		target_include_directories(Gfx PRIVATE "${PIX_INSTALL_PATH}/Include/")
-		target_link_libraries(Gfx PRIVATE "${PIX_INSTALL_PATH}/bin/${CMAKE_VS_PLATFORM_TOOLSET_HOST_ARCHITECTURE}/WinPixEventRuntime.lib")
-		add_custom_command(TARGET Gfx POST_BUILD
+		target_include_directories(GfxDx12 PRIVATE "${PIX_INSTALL_PATH}/Include/")
+		target_link_libraries(GfxDx12 PRIVATE "${PIX_INSTALL_PATH}/bin/${CMAKE_VS_PLATFORM_TOOLSET_HOST_ARCHITECTURE}/WinPixEventRuntime.lib")
+		add_custom_command(TARGET GfxDx12 POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${PIX_INSTALL_PATH}/bin/${CMAKE_VS_PLATFORM_TOOLSET_HOST_ARCHITECTURE}/WinPixEventRuntime.dll" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/WinPixEventRuntime.dll")
-		
-		target_compile_definitions(Gfx PRIVATE USE_PIX)
+
+		target_compile_definitions(GfxDx12 PRIVATE USE_PIX)
 	endif()
-	
+
 	#dx12 memory allocator
 	add_library(Dx12MemoryAllocator STATIC)
 	target_sources(Dx12MemoryAllocator PUBLIC "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/src/D3D12MemAlloc.cpp" "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/include/D3D12MemAlloc.h")
 	target_include_directories(Dx12MemoryAllocator PUBLIC "${YAPT_EXTERNALS_PATH}/D3D12MemoryAllocator/include/")
-	target_link_libraries(Gfx PRIVATE Dx12MemoryAllocator)
-	
-	
-	#copy dxil and dxcompiler
-	add_custom_command(TARGET Gfx POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different 
+	target_link_libraries(GfxDx12 PRIVATE Dx12MemoryAllocator)
+
+
+	#copy dxil and dxcompiler (Windows SDK)
+	add_custom_command(TARGET GfxDx12 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:d3d12::dxc> "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/dxcompiler.dll"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different 
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_PROPERTY:d3d12::dxc,DXIL_RUNTIME> "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/dxil.dll")
-	
-	target_compile_definitions(Gfx 
-		PRIVATE
-			RENDERER_DX12
-	)
-	
+
 endif()
 
-if(${BUILD_VK_BACKEND})
-	
-	find_package(Vulkan REQUIRED COMPONENTS dxc)
-	target_link_libraries(Gfx PRIVATE Vulkan::Vulkan Vulkan::dxc_lib)
-	
-	get_filename_component(DXC_BIN_DIR "${Vulkan_dxc_EXECUTABLE}" DIRECTORY)
+if(YAPT_GFX_BUILD_VULKAN)
 
-	
-	add_custom_command(TARGET Gfx POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different 
-        ${DXC_BIN_DIR}/dxcompiler.dll "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/dxcompiler.dll")
-	
-	#spirv-reflect
-	target_include_directories(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/SPIRV-Reflect/")
-	target_sources(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/SPIRV-Reflect/spirv_reflect.c")
-
-	
-
-	
-	list(APPEND HEADERS 
+	set(HEADERS_VK
 		inc_private/Gfx/Vk/RendererVk.h
 		inc_private/Gfx/Vk/PlatformTypesVk.h
 		inc_private/Gfx/Vk/CommonVk.h
@@ -236,7 +233,7 @@ if(${BUILD_VK_BACKEND})
 		inc_private/Gfx/Vk/VkExtensions.h
 		inc_private/Gfx/Vk/SimpleBufferAllocationUtility.h
 		)
-	list(APPEND SOURCE
+	set(SOURCE_VK
 		src/Vk/RendererVk.cpp
 		src/Vk/GfxApiVk.cpp
 		src/Vk/SwapChainVk.cpp
@@ -267,25 +264,27 @@ if(${BUILD_VK_BACKEND})
 		src/Vk/AccelerationStructuresVk.cpp
 		src/Vk/SimpleBufferAllocationUtility.cpp
 		)
-		
+
+	generateVSFilters("${HEADERS_VK}" ${CMAKE_CURRENT_SOURCE_DIR})
+	generateVSFilters("${SOURCE_VK}" ${CMAKE_CURRENT_SOURCE_DIR})
+	add_gfx_backend(GfxVk RENDERER_VK ${HEADERS_VK} ${SOURCE_VK})
+
+	find_package(Vulkan REQUIRED COMPONENTS dxc)
+	target_link_libraries(GfxVk PRIVATE Vulkan::Vulkan)
+	#the Vulkan SDK's dxcompiler (with SPIR-V codegen) is loaded at runtime as dxcompiler_vk.dll, so it can sit next to the Windows SDK one
+	target_include_directories(GfxVk PRIVATE $<TARGET_PROPERTY:Vulkan::dxc_lib,INTERFACE_INCLUDE_DIRECTORIES>)
+
+	get_filename_component(DXC_BIN_DIR "${Vulkan_dxc_EXECUTABLE}" DIRECTORY)
+	add_custom_command(TARGET GfxVk POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${DXC_BIN_DIR}/dxcompiler.dll "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/dxcompiler_vk.dll")
+
+	#spirv-reflect
+	target_include_directories(GfxVk PRIVATE "${YAPT_EXTERNALS_PATH}/SPIRV-Reflect/")
+	target_sources(GfxVk PRIVATE "${YAPT_EXTERNALS_PATH}/SPIRV-Reflect/spirv_reflect.c")
+
 	#VMA
-	target_include_directories(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/")
-	target_sources(Gfx PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/vk_mem_alloc.h")
-		
-	target_compile_definitions(Gfx 
-		PRIVATE
-			RENDERER_VK
-	)
-	
-	
-	
+	target_include_directories(GfxVk PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/")
+	target_sources(GfxVk PRIVATE "${YAPT_EXTERNALS_PATH}/VulkanMemoryAllocator/include/vk_mem_alloc.h")
+
 endif()
-
-generateVSFilters("${HEADERS}" ${CMAKE_CURRENT_SOURCE_DIR})
-generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
-
-target_sources(Gfx PRIVATE ${SOURCE} ${HEADERS})
-target_link_libraries(Gfx PUBLIC Common)
-target_include_directories(Gfx PUBLIC inc PRIVATE inc_private)
-target_compile_definitions(Gfx PRIVATE GFX_MODULE)
-

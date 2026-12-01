@@ -18,6 +18,7 @@ set(HEADERS
 	inc/Common/RangeAllocator.h
 	inc/Common/StructureOfArrays.h
 	inc/Common/CommonWindowsUtility.h
+	inc/Common/DynamicLibrary.h
 	inc/Common/ArenaAllocator.h
 	inc/Common/ChunkedArenaAllocator.h
 	inc/Common/JobSystem.h

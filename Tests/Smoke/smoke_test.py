@@ -2,9 +2,9 @@
 and resizes the window, checking after every step that frames are still being rendered.
 
 Normally run through run_smoke_tests.py, which builds both backends and runs this once per
-build in its own process, so a crash shows up as a failed exit code.
+backend in its own process, so a crash shows up as a failed exit code.
 
-    python smoke_test.py --bin-dir Build/SmokeTest/DirectX12/Bin/Debug --out results/DirectX12
+    python smoke_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan --out results/Vulkan
 """
 
 import argparse
@@ -25,6 +25,7 @@ SETTLE_S = 2.0
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to test")
+    parser.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
     parser.add_argument("--out", default=str(TEST_DIR / "results" / "default"), help="where captures are written")
     return parser.parse_args()
 
@@ -35,6 +36,7 @@ def main():
     #the harness picks the build up at import time
     os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
     os.environ["YAPT_SCENE_SEED"] = SCENE_SEED
+    os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
     sys.path.insert(0, str(TEST_DIR.parent / "IntegratorCompare"))
 
     from yapt_harness import TestHarness, HarnessError, SCRIPTS_DIR
@@ -54,7 +56,7 @@ def main():
     def load():
         harness.load_scene(SCRIPTS_DIR / "examples" / "load_random_shapes_scene.py")
         harness.set_option("RenderPipeline", INTEGRATORS[0])
-        print(f"  backend bin dir {os.environ['YAPT_BIN_DIR']}", flush=True)
+        print(f"  {args.backend} backend, bin dir {os.environ['YAPT_BIN_DIR']}", flush=True)
 
     def switch(integrator):
         def step():

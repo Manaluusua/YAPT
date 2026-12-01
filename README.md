@@ -54,7 +54,7 @@ cmake --build Build --config Debug
 ```
 
 - vcpkg is bootstrapped automatically if it isn't already on `PATH`, so the first configure can take a while.
-- DirectX 12 is the default backend. To use Vulkan, configure with `-DGRAPHICS_API=Vulkan`.
+- Both graphics backends are built (`GfxDx12.dll`, `GfxVk.dll`; turn one off with `-DYAPT_GFX_BUILD_DX12=OFF` or `-DYAPT_GFX_BUILD_VULKAN=OFF`). The one used is picked at startup by `backend` in the `[render]` section of `settings.cfg`, DirectX 12 by default.
 - Python 3 with pip is required. Configure installs `pybind11`, `pyside6`, `pygltflib` and `pyktx` into that environment.
 - Binaries end up in `Build/Bin/<Config>/`.
 

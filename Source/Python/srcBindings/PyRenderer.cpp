@@ -28,20 +28,38 @@ namespace YAPT
 
 	}
 
-	void PyRenderer::init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace)
+	bool PyRenderer::init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace, const std::string& backend)
 	{
 		if (m_renderer)
 		{
 			shutdown();
 		}
-		m_renderer = YAPT::createRenderer();
 
 		RendererInitializeConfig config;
+		if (backend == "DirectX12")
+		{
+			config.graphicsBackend = GraphicsBackend::DirectX12;
+		}
+		else if (backend == "Vulkan")
+		{
+			config.graphicsBackend = GraphicsBackend::Vulkan;
+		}
+		else
+		{
+			throw pybind11::value_error("unknown graphics backend '" + backend + "', expected DirectX12 or Vulkan");
+		}
 		config.cache = cache->getRendererCache();
 		config.renderSurfaceHandle = (YaptRenderSurfaceHandle)windowHandle;
 		config.enableGPUDebugCapture = enableGPUTrace;
 
-		m_renderer->initialize(config);
+		m_renderer = YAPT::createRenderer();
+		if (!m_renderer->initialize(config))
+		{
+			YAPT::destroyRenderer(m_renderer);
+			m_renderer = nullptr;
+			return false;
+		}
+		return true;
 	}
 	void PyRenderer::shutdown()
 	{
@@ -266,7 +284,7 @@ namespace YAPT
 	{
 		pybind11::class_<PyRenderer>(m, "Renderer")
 			.def(pybind11::init<>())
-			.def("init", &PyRenderer::init)
+			.def("init", &PyRenderer::init, pybind11::arg("cache"), pybind11::arg("window_handle"), pybind11::arg("enable_gpu_trace"), pybind11::arg("backend") = "DirectX12")
 			.def("shutdown", &PyRenderer::shutdown)
 			.def("getRendererVariable", &PyRenderer::getRendererVariable)
 			.def("getAllRendererVariableNames", &PyRenderer::getAllRendererVariableNames)

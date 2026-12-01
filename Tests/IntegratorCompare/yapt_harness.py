@@ -37,7 +37,7 @@ def find_repo_root():
 
 REPO_ROOT = find_repo_root()
 CONFIG = os.environ.get("YAPT_CONFIG", "Debug")
-#YAPT_BIN_DIR points at another build tree's Build/Bin/<Config>, e.g. the smoke test's per backend builds
+#YAPT_BIN_DIR points at another build tree's Build/Bin/<Config>, e.g. the smoke test's build. YAPT_GRAPHICS_BACKEND picks the backend (yapt/settings.py)
 BIN_DIR = Path(os.environ["YAPT_BIN_DIR"]).resolve() if os.environ.get("YAPT_BIN_DIR") else REPO_ROOT / "Build" / "Bin" / CONFIG
 SCRIPTS_DIR = REPO_ROOT / "Source" / "Python" / "pythonScripts"
 TEST_DIR = Path(__file__).resolve().parent

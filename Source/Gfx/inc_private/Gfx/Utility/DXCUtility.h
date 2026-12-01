@@ -39,6 +39,11 @@ namespace YAPT
 		profileOut += L"6_5";
 	}
 
+	//dxcompiler is loaded at runtime from the backend dll's folder (dxcompiler.dll for DX12, dxcompiler_vk.dll for Vulkan), one load per created api
+	bool loadDxcModule();
+	void unloadDxcModule();
+	HRESULT dxcCreateInstance(REFCLSID clsid, REFIID iid, void** out);
+
 	//includes resolve against the including file's folder first, then options.includeDirectories in order
 	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount, const ShaderCompileOptions& options);
 }

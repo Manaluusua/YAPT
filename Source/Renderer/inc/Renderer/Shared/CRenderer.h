@@ -161,6 +161,8 @@ namespace YAPT
 		const size_t m_pipelineLength = 3;
 		uint64_t m_frameIndex;
 
+		//the backend dll (HMODULE), freed after the api handle is destroyed
+		void* m_gfxModule = nullptr;
 		GfxApiHandle m_gfxHandle;
 		SwapChainHandle m_swapChain;
 

@@ -16,6 +16,7 @@
 #include <Renderer/Shared/ReadBackManager.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
+#include <Common/DynamicLibrary.h>
 
 #define MAX_BINDLESS_TEXTURES_COUNT 0xFFFF
 #define MAX_BINDLESS_BUFFERS_COUNT 0xFFFF
@@ -319,17 +320,35 @@ namespace YAPT
 		assert(m_gfxHandle == YAPT_NULL_HANDLE);
 		m_submittingThread = std::this_thread::get_id();
 
+		const wchar_t* gfxModuleName = config.graphicsBackend == GraphicsBackend::Vulkan ? L"GfxVk.dll" : L"GfxDx12.dll";
+		HMODULE gfxModule = loadLibraryNextToModule(reinterpret_cast<const void*>(&createRenderer), gfxModuleName);
+		if (gfxModule == nullptr)
+		{
+			YAPT_LOG_ERROR("Failed to load the graphics backend %ls next to the renderer (error %lu)", gfxModuleName, GetLastError());
+			return false;
+		}
+		YaptCreateGfxApiFunction createGfxApi = reinterpret_cast<YaptCreateGfxApiFunction>(GetProcAddress(gfxModule, YAPT_CREATE_GFX_API_FUNCTION_NAME));
+		if (createGfxApi == nullptr)
+		{
+			YAPT_LOG_ERROR("%ls does not export %s", gfxModuleName, YAPT_CREATE_GFX_API_FUNCTION_NAME);
+			FreeLibrary(gfxModule);
+			return false;
+		}
+		m_gfxModule = gfxModule;
+
 		GfxApiInitConfig init;
 		init.pipelineLength = getPipelineLength();
 		init.renderSurfaceHandle = config.renderSurfaceHandle;
 		init.enableGPUDebugCapture = config.enableGPUDebugCapture;
 
-		m_gfxHandle = Gfx::createGfxApiHandle(init);
+		m_gfxHandle = Gfx::createGfxApiHandle(createGfxApi, init);
 
 		m_frameIndex = 0;
 
 		if (m_gfxHandle == YAPT_NULL_HANDLE)
 		{
+			FreeLibrary(gfxModule);
+			m_gfxModule = nullptr;
 			return false;
 		}
 
@@ -474,6 +493,13 @@ namespace YAPT
 			}
 
 			Gfx::destroyGfxApiHandle(m_gfxHandle);
+			m_gfxHandle = YAPT_NULL_HANDLE;
+		}
+
+		if (m_gfxModule != nullptr)
+		{
+			FreeLibrary(static_cast<HMODULE>(m_gfxModule));
+			m_gfxModule = nullptr;
 		}
 
 		

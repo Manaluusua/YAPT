@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <string>
 #include <PyBindingsCommon.h>
 #include <Common/RCObjectPtr.h>
 #include <PyRendererVar.h>
@@ -27,7 +28,8 @@ namespace YAPT
 		PyRenderer();
 		~PyRenderer();
 
-		void init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace);
+		//backend is "DirectX12" or "Vulkan", false when the backend dll or the device fails to load
+		bool init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace, const std::string& backend);
 		void shutdown();
 		
 		void setRenderOutputToSurface(size_t width, size_t height, uintptr_t windowHandle);

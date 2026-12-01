@@ -4,7 +4,7 @@ capture  renders a fixed scene with every pipeline until accumulation stops at
          _DEBUG.Accumulation.MaxFrames, and writes one png per pipeline
 compare  compares two capture folders and fails if any pipeline drifted
 
-    python image_regression.py capture --bin-dir Build/SmokeTest/DirectX12/Bin/Debug --out results/baseline/DirectX12
+    python image_regression.py capture --bin-dir Build/SmokeTest/All/Bin/Debug --backend DirectX12 --out results/baseline/DirectX12
     python image_regression.py compare results/baseline/DirectX12 results/current/DirectX12
 
 GPU float atomics (BDPT light paths) make results not bit exact between runs, so compare
@@ -40,6 +40,7 @@ def file_name(pipeline):
 def capture(args):
     os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
     os.environ["YAPT_SCENE_SEED"] = SCENE_SEED
+    os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
 
     from yapt_harness import TestHarness, HarnessError, SCRIPTS_DIR
 
@@ -115,6 +116,7 @@ def main():
 
     cap = sub.add_parser("capture")
     cap.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to render with")
+    cap.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
     cap.add_argument("--out", required=True, help="folder the captures are written to")
 
     cmp = sub.add_parser("compare")

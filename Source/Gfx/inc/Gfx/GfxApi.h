@@ -18,17 +18,22 @@ namespace YAPT
 	};
 }
 
-//the only symbol a backend exports: nullptr when the versions or table sizes differ, or the device can't be created
+//the only symbol a backend dll (GfxDx12.dll, GfxVk.dll) exports, looked up by name after loading it:
+//nullptr when the versions or table sizes differ, or the device can't be created
+#define YAPT_CREATE_GFX_API_FUNCTION_NAME "yaptCreateGfxApi"
+typedef YAPT::GfxApiHandle (*YaptCreateGfxApiFunction)(uint32_t apiVersion, uint32_t tableSize, const YAPT::GfxApiInitConfig& config);
+#ifdef GFX_MODULE
 extern "C" GFX_MODULE_INTERFACE YAPT::GfxApiHandle yaptCreateGfxApi(uint32_t apiVersion, uint32_t tableSize, const YAPT::GfxApiInitConfig& config);
+#endif
 
 namespace YAPT
 {
 	//every call goes through the table the handle carries, so any module holding a handle can call the backend that created it
 	namespace Gfx
 	{
-		inline GfxApiHandle createGfxApiHandle(const GfxApiInitConfig& config)
+		inline GfxApiHandle createGfxApiHandle(YaptCreateGfxApiFunction createFunction, const GfxApiInitConfig& config)
 		{
-			return yaptCreateGfxApi(GFX_API_VERSION, (uint32_t)sizeof(GfxApiTable), config);
+			return createFunction(GFX_API_VERSION, (uint32_t)sizeof(GfxApiTable), config);
 		}
 
 #define GFX_API_FUNCTION(returnType, name, parameters, arguments) inline returnType name parameters { return h->api->name arguments; }

@@ -239,7 +239,7 @@ namespace YAPT
 	void readReflectionData(IDxcBlob* blob, const char* entryPointName, ShaderReflectionDataDx12& reflOut)
 	{
 		RCPtr<IDxcContainerReflection> reflContainer;
-		checkForDxError(DxcCreateInstance(CLSID_DxcContainerReflection, __uuidof(reflContainer), reflContainer.asVoid()));
+		checkForDxError(dxcCreateInstance(CLSID_DxcContainerReflection, __uuidof(reflContainer), reflContainer.asVoid()));
 		checkForDxError(reflContainer->Load(blob));
 		
 
