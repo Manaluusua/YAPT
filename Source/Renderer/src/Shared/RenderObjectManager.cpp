@@ -145,8 +145,11 @@ namespace YAPT
 		}
 	}
 
-	RenderObjectId RenderObjectManager::createRenderObjectEntry(const RenderObjectProxy* proxy)
+	RenderObjectId RenderObjectManager::createRenderObjectEntry(RenderObjectProxy* proxy)
 	{
+		proxy->m_committedMesh = proxy->m_mesh;
+		proxy->m_committedMaterials = proxy->m_materials;
+
 		mat4 t = proxy->m_transform;
 		RenderData rData;
 		rData.index = 0;
@@ -175,11 +178,13 @@ namespace YAPT
 			fillMaterials(src->m_materials, matArray);
 
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Material>(dstIndex) = matArray;
+			src->m_committedMaterials = src->m_materials;
 		}
 
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0)
 		{
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Mesh>(dstIndex) = static_cast<MeshProxy*>(src->m_mesh.get())->getMeshInternal()->getID();
+			src->m_committedMesh = src->m_mesh;
 		}
 
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_TRANSFORM_CHANGED) != 0)

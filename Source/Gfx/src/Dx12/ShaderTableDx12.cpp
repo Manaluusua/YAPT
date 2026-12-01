@@ -72,7 +72,7 @@ namespace YAPT
 	{
 		for (size_t i = 0; i < getActualBufferCount(); ++i)
 		{
-			m_resMngr.deallocate(m_bufferHandles[i]->allocBlock);
+			m_resMngr.addToPendingDestructionList(m_bufferHandles[i]->allocBlock);
 			m_resMngr.addToPendingDestructionList(m_bufferHandles[i]->resource);
 			delete m_bufferHandles[i];
 		}

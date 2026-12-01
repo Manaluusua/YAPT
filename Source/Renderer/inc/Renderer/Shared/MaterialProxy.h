@@ -117,12 +117,17 @@ namespace YAPT
 		virtual void allReferencesReleased() final;
 
 	private:
-		void assignMaterialTextureParam(const TextureParameter& source, MaterialParameterTexture& dest);
+		void assignMaterialTextureParam(const TextureParameter& source, MaterialParameterTexture& dest, RCObjectPtr<Texture>& holder);
 		uint32_t getTextureViewIndex(Texture* tex);
 
 		void setDirty();
 
 		MaterialParameters m_materialParams;
+		//the params only carry bindless indices, these keep the textures behind them alive
+		RCObjectPtr<Texture> m_albedoTexture;
+		RCObjectPtr<Texture> m_normalTexture;
+		RCObjectPtr<Texture> m_ormTexture;
+		RCObjectPtr<Texture> m_emissiveTexture;
 		MaterialManager* m_mngr;
 
 		//Handled by MaterialManager

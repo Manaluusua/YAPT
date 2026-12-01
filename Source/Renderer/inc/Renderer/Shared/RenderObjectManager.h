@@ -145,7 +145,7 @@ namespace YAPT
 		void renderObjectChanged(RenderObjectProxy* obj);
 		void addToChangedListIfNotAdded(RenderObjectProxy* obj);
 
-		RenderObjectId createRenderObjectEntry(const RenderObjectProxy* proxy);
+		RenderObjectId createRenderObjectEntry(RenderObjectProxy* proxy);
 		void replicateChanges(RenderObjectProxy* src, size_t destinationIndex);
 		void fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
 

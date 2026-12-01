@@ -20,13 +20,40 @@ namespace YAPT
 
 		struct DataEntry
 		{
-			template<typename ...PARAMS>
-			DataEntry(PARAMS... params)
-				:data(params...),
-				entryValid(true)
-			{}
+			struct ConstructTag {};
 
-			T data;
+			template<typename ...PARAMS>
+			DataEntry(ConstructTag, PARAMS&&... params)
+				:entryValid(true)
+			{
+				new (&data) T(std::forward<PARAMS>(params)...);
+			}
+
+			DataEntry(DataEntry&& other)
+				:entryValid(other.entryValid)
+			{
+				if (entryValid)
+				{
+					new (&data) T(std::move(other.data));
+				}
+			}
+
+			DataEntry(const DataEntry&) = delete;
+			DataEntry& operator=(const DataEntry&) = delete;
+			DataEntry& operator=(DataEntry&&) = delete;
+
+			~DataEntry()
+			{
+				if (entryValid)
+				{
+					data.~T();
+				}
+			}
+
+			union
+			{
+				T data;
+			};
 			bool entryValid;
 		};
 
@@ -158,16 +185,15 @@ namespace YAPT
 			id = m_freeIds.back();
 			m_freeIds.pop_back();
 
-			//removed entries stay readable until their slot is reused
 			DataEntry& entry = m_data[id];
-			entry.data.~T();
+			assert(!entry.entryValid);
 			new (&entry.data) T(id, std::forward<Params>(params)...);
 			entry.entryValid = true;
 		}
 		else
 		{
 			id = m_nextId++;
-			m_data.emplace_back(id, std::forward<Params>(params)...);
+			m_data.emplace_back(typename DataEntry::ConstructTag{}, id, std::forward<Params>(params)...);
 		}
 		return id;
 	}
@@ -176,8 +202,10 @@ namespace YAPT
 	void BubbleArray<T>::removeEntry(size_t entry)
 	{
 		assert(m_data.size() > entry);
+		assert(m_data[entry].entryValid);
 		m_freeIds.push_back(entry);
 		m_data[entry].entryValid = false;
+		m_data[entry].data.~T();
 	}
 
 
@@ -185,14 +213,14 @@ namespace YAPT
 	template<typename T>
 	T& BubbleArray<T>::getDataEntryWithId(size_t id)
 	{
-		assert(id < m_data.size());
+		assert(id < m_data.size() && m_data[id].entryValid);
 		return m_data[id].data;
 	}
 
 	template<typename T>
 	const T& BubbleArray<T>::getDataEntryWithId(size_t id) const
 	{
-		assert(id < m_data.size());
+		assert(id < m_data.size() && m_data[id].entryValid);
 		return m_data[id].data;
 	}
 

@@ -60,7 +60,6 @@ namespace YAPT
 
 		MeshIndex createMeshEntry(MeshProxy* obj);
 		void replicateChanges(MeshProxy* src, MeshInternal& dst);
-		void destroyMeshEntry(MeshProxy* obj);
 
 		GfxApiHandle m_gfx;
 

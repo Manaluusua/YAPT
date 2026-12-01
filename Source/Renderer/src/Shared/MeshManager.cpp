@@ -62,7 +62,6 @@ namespace YAPT
 			if ((meshState & MeshProxy::MESHSTATE_DESTROYED) != 0)
 			{
 				m_destroyedEntries.push_back(meshImpl->_id);
-				destroyMeshEntry(meshImpl);
 				m_totalSubmeshCount -= meshImpl->getSubmeshCount();
 				delete meshImpl;
 				meshImpl = nullptr;
@@ -165,12 +164,6 @@ namespace YAPT
 		}
 		dst.updateBounds();
 
-		
-	}
-
-	void MeshManager::destroyMeshEntry(MeshProxy* obj)
-	{
-		//release resources
 		
 	}
 

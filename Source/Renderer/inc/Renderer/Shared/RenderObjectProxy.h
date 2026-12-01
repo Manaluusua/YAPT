@@ -42,6 +42,10 @@ namespace YAPT
 		std::vector<RCObjectPtr<Material>> m_materials;
 		mat4 m_transform;
 
+		//what the committed entry renders, kept alive until the entry is updated or destroyed
+		RCObjectPtr<Mesh> m_committedMesh;
+		std::vector<RCObjectPtr<Material>> m_committedMaterials;
+
 		RenderObjectManager* m_mngr;
 
 		size_t _renderObjectState;

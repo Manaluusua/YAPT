@@ -209,14 +209,14 @@ namespace YAPT
 		void destroyTexture(GfxApiHandle h, TextureHandle handle)
 		{
 			ResourceManagerDx12& mngr = native(h)->getResourceManager();
-			mngr.deallocate(native(handle)->allocBlock);
+			mngr.addToPendingDestructionList(native(handle)->allocBlock);
 			mngr.addToPendingDestructionList(native(handle)->resource);
 			delete native(handle);
 		}
 		void destroyBuffer(GfxApiHandle h, BufferHandle handle)
 		{
 			ResourceManagerDx12& mngr = native(h)->getResourceManager();
-			mngr.deallocate(native(handle)->allocBlock);
+			mngr.addToPendingDestructionList(native(handle)->allocBlock);
 			mngr.addToPendingDestructionList(native(handle)->resource);
 			delete native(handle);
 		}
