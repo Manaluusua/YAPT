@@ -13,7 +13,6 @@
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/LightProxy.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
 #include <Renderer/Shared/ReadBackManager.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
@@ -349,9 +348,7 @@ namespace YAPT
 			//until the pipelines live in their own modules and load their own definitions
 			const char* rendererShaderRoot = "shaders/Renderer";
 			const char* pipelineDefinitions[] = {
-				"postProcessPipelineDefinitions.json",
-				"toolsPipelineDefinitions.json",
-				"realtimePipelineDefinitions.json"
+				"postProcessPipelineDefinitions.json"
 			};
 			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
 			for (const char* definitions : pipelineDefinitions)
@@ -380,7 +377,6 @@ namespace YAPT
 
 		m_renderPipelineMngr = new RenderPipelineManager();
 		m_renderPipelineMngr->initialize(initContext);
-		registerBuiltinPipelines(*this);
 
 		m_readbackManager = new ReadbackManager(*this);
 
@@ -726,7 +722,6 @@ namespace YAPT
 		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
 
 		//until the pipelines live in their own modules and register on load
-		registerRealtimeVariables(config);
 
 		config.commitChanges();
 	}

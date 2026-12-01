@@ -1,5 +1,5 @@
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
+#include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>

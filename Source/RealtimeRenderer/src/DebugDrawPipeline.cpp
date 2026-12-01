@@ -1,5 +1,5 @@
-#include <Renderer/Shared/RenderPipeline/DebugDrawPipeline.h>
-#include <Renderer/Shared/RenderPipeline/MeshDebugStage.h>
+#include <RealtimeRenderer/DebugDrawPipeline.h>
+#include <RealtimeRenderer/MeshDebugStage.h>
 
 namespace YAPT
 {

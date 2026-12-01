@@ -1,5 +1,5 @@
-#include <Renderer/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
+#include <RealtimeRenderer/DeferredMaterialsStage.h>
+#include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>

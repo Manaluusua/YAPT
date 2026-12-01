@@ -1,9 +1,9 @@
-#include <Renderer/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.h>
+#include <RealtimeRenderer/VisibilityDebugResolveStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeSceneResources.h>
 
 namespace YAPT
 {

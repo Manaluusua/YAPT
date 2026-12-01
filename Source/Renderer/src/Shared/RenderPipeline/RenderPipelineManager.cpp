@@ -1,6 +1,4 @@
 #include <Renderer/Shared/RenderPipeline/RenderPipelineManager.h>
-#include <Renderer/Shared/RenderPipeline/DebugDrawPipeline.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h>
 #include <Renderer/Shared/RenderPipeline/PresentPipeline.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <algorithm>
@@ -262,24 +260,4 @@ namespace YAPT
 		return jobSystem->combineDependencies(m_jobHandles.data(), m_jobHandles.size());
 	}
 
-	namespace
-	{
-		RenderPipeline* createDebugDrawPipeline(void*)
-		{
-			return new DebugDrawPipeline();
-		}
-		RenderPipeline* createRealtimePipeline(void*)
-		{
-			return new RealtimePipeline();
-		}
-	}
-
-	void registerBuiltinPipelines(CRenderer& renderer)
-	{
-		//the debug views don't have their modes wired up yet, all three draw the same
-		renderer.registerRenderPipelineType("DBG_Normals", createDebugDrawPipeline, nullptr);
-		renderer.registerRenderPipelineType("DBG_Tangents", createDebugDrawPipeline, nullptr);
-		renderer.registerRenderPipelineType("DBG_UV", createDebugDrawPipeline, nullptr);
-		renderer.registerRenderPipelineType("Realtime (WIP)", createRealtimePipeline, nullptr);
-	}
 }

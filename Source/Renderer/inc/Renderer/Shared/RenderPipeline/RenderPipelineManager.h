@@ -77,7 +77,4 @@ namespace YAPT
 		CRenderer* m_renderer;
 		CommandBufferHandle m_frameCommandBuffers[MAX_COMMAND_BUFFERS_PER_PIPELINE * (MAX_PIPELINES_PER_FRAME + 1)];
 	};
-
-	//until the pipelines live in their own modules and register themselves on load
-	void registerBuiltinPipelines(CRenderer& renderer);
 }

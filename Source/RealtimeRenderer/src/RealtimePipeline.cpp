@@ -1,8 +1,8 @@
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h>
+#include <RealtimeRenderer/RealtimePipeline.h>
 #include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/CRenderer.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.h>
+#include <RealtimeRenderer/DeferredMaterialsStage.h>
+#include <RealtimeRenderer/VisibilityDebugResolveStage.h>
 
 namespace YAPT
 {

@@ -1,9 +1,9 @@
 #ifndef YAPT_SHARED_DEBUGDRAWPIPELINE_H
 #define YAPT_SHARED_DEBUGDRAWPIPELINE_H
 
-#include "RenderPipelineBase.h"
+#include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
-#include <Renderer/Shared/RenderPipeline/MeshDebugStage.h>
+#include <RealtimeRenderer/MeshDebugStage.h>
 
 namespace YAPT
 {

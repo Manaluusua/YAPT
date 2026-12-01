@@ -5,11 +5,11 @@
 			[
 				{
 					"type": "vertex",
-					"sourceFile": "tools/meshDebug.vertex"
+					"sourceFile": "realtime/tools/meshDebug.vertex"
 				},
 				{
 					"type": "fragment",
-					"sourceFile": "tools/meshDebug.frag"
+					"sourceFile": "realtime/tools/meshDebug.frag"
 				}
 			]
 

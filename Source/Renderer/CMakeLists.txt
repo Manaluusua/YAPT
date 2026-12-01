@@ -85,20 +85,13 @@ set(HEADERS
 	inc/Renderer/Shared/RenderPipeline/RenderPipelineManager.h
 	
 	inc/Renderer/Shared/RenderPipeline/RenderStage.h
-	inc/Renderer/Shared/RenderPipeline/DebugDrawPipeline.h	
 	inc/Renderer/Shared/RenderPipeline/PresentPipeline.h
 	
 	inc/Renderer/Shared/RenderPipeline/TonemapStage.h
 	inc/Renderer/Shared/RenderPipeline/SwapChainStage.h
-	inc/Renderer/Shared/RenderPipeline/MeshDebugStage.h
 	inc/Renderer/Shared/RenderPipeline/CopyTextureStage.h
 	
 	
-	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimePipeline.h
-	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h
-	inc/Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h
-	inc/Renderer/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.h
-	inc/Renderer/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.h
 )
 
 set(SOURCE
@@ -156,21 +149,14 @@ set(SOURCE
 	src/Shared/RenderPipeline/RenderPipelineBase.cpp
 	src/Shared/RenderPipeline/RenderStage.cpp
 	
-	src/Shared/RenderPipeline/DebugDrawPipeline.cpp
 	src/Shared/RenderPipeline/PresentPipeline.cpp
 	src/Shared/RenderPipeline/TonemapStage.cpp
 	
 	src/Shared/RenderPipeline/SwapChainStage.cpp
-	src/Shared/RenderPipeline/MeshDebugStage.cpp
 	src/Shared/RenderPipeline/CopyTextureStage.cpp
 	src/Shared/RenderPipeline/RenderPipelineManager.cpp
 	
 	
-	src/Shared/RenderPipeline/Realtime/RealtimePipeline.cpp
-	src/Shared/RenderPipeline/Realtime/RealtimeSceneResources.cpp
-	src/Shared/RenderPipeline/Realtime/RealtimeVariables.cpp
-	src/Shared/RenderPipeline/Realtime/DeferredMaterialsStage.cpp
-	src/Shared/RenderPipeline/Realtime/VisibilityDebugResolveStage.cpp
 
 )
 

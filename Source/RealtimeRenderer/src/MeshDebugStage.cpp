@@ -1,4 +1,4 @@
-#include <Renderer/Shared/RenderPipeline/MeshDebugStage.h>
+#include <RealtimeRenderer/MeshDebugStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/GfxApi.h>

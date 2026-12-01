@@ -33,7 +33,8 @@ namespace YAPT
 		//relative paths resolve against the working directory
 		RENDERER_MODULE_INTERFACE void addShaderSourceDirectory(const char* path);
 
-		//sourceFile entries in the json resolve against sourceRoot, a relative jsonPath does too. sourceRoot is added as a source directory if it isn't one yet.
+		//sourceFile entries in the json resolve against sourceRoot first, then the other source directories in order. A relative jsonPath resolves against sourceRoot.
+		//sourceRoot is added as a source directory if it isn't one yet.
 		//pipelines are compiled right away
 		RENDERER_MODULE_INTERFACE bool loadPipelineDefinitions(const char* jsonPath, const char* sourceRoot);
 
@@ -63,6 +64,7 @@ namespace YAPT
 		};
 
 		static std::string toAbsolutePath(const std::string& path);
+		std::string resolveSourceFile(const std::string& sourceFile, const std::string& sourceRoot) const;
 		bool parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, std::vector<std::string>& loadedNamesOut);
 		void compilePipeline(ShaderPipelineInternal& pipeline);
 

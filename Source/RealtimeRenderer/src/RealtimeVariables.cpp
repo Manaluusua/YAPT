@@ -1,4 +1,4 @@
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeVariables.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
 
 namespace YAPT

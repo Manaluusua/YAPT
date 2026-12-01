@@ -66,6 +66,25 @@ namespace YAPT
 		return std::filesystem::absolute(std::filesystem::path(path)).lexically_normal().string();
 	}
 
+	std::string ShaderLibrary::resolveSourceFile(const std::string& sourceFile, const std::string& sourceRoot) const
+	{
+		std::filesystem::path inOwnRoot = (std::filesystem::path(sourceRoot) / sourceFile).lexically_normal();
+		if (std::filesystem::exists(inOwnRoot))
+		{
+			return inOwnRoot.string();
+		}
+		for (const std::string& dir : m_sourceDirectories)
+		{
+			std::filesystem::path candidate = (std::filesystem::path(dir) / sourceFile).lexically_normal();
+			if (std::filesystem::exists(candidate))
+			{
+				return candidate.string();
+			}
+		}
+		YAPT_LOG_ERROR("Shader source %s not found in %s or the other shader source directories", sourceFile.c_str(), sourceRoot.c_str());
+		return inOwnRoot.string();
+	}
+
 	void ShaderLibrary::addShaderSourceDirectory(const char* path)
 	{
 		std::string absolutePath = toAbsolutePath(path);
@@ -197,7 +216,7 @@ namespace YAPT
 				ShaderStageDefinition& stageDef = pipelineDef.stages.back();
 				stageDef.moduletype = moduletype;
 				const std::string& sourceFile = stagesIter->at("sourceFile");
-				stageDef.filePath = (std::filesystem::path(sourceRoot) / sourceFile).lexically_normal().string();
+				stageDef.filePath = resolveSourceFile(sourceFile, sourceRoot);
 				stageDef.entryPoint = stagesIter->contains("entryPoint") ? stagesIter->at("entryPoint") : "main";
 
 

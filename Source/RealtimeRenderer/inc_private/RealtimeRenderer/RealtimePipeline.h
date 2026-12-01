@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
-#include <Renderer/Shared/RenderPipeline/Realtime/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeSceneResources.h>
 
 namespace YAPT
 {
