@@ -36,12 +36,12 @@ namespace YAPT
 			if (m_creationState[index] == CreationStateNotInitialized)
 			{
 				m_primitives[index] = m_impl.createFence();
-				m_creationState[index] = CreationStateInUse;
 			}
 			else
 			{
 				m_impl.resetFence(m_primitives[index]);
 			}
+			m_creationState[index] = CreationStateInUse;
 
 			return index;
 
@@ -57,6 +57,7 @@ namespace YAPT
 			}
 			else
 			{
+				m_creationState[ind] = CreationStateFreed;
 				m_indexAllocators.free(ind);
 			}
 
@@ -85,6 +86,7 @@ namespace YAPT
 				if (getFenceState(fenceIndex) != FenceState::Pending)
 				{
 					//done with the gpu, can finally be handed out again
+					m_creationState[fenceIndex] = CreationStateFreed;
 					m_indexAllocators.free(fenceIndex);
 					std::swap(m_pendingFreePrimitives[i], m_pendingFreePrimitives[freeCount - 1]);
 					--freeCount;

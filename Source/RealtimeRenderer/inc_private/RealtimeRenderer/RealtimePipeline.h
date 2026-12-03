@@ -9,6 +9,8 @@ namespace YAPT
 	class VisibilityDebugResolveStage;
 	class CopyTextureStage;
 	class SwapChainStage;
+	class InstanceCullEntriesStage;
+	class CullingStage;
 
 	class RealtimePipeline : public RenderPipelineBase
 	{
@@ -25,6 +27,8 @@ namespace YAPT
 
 		RealtimeSceneResources* m_sceneResources;
 
+		InstanceCullEntriesStage* m_cullEntriesStage;
+		CullingStage* m_cullingStage;
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};

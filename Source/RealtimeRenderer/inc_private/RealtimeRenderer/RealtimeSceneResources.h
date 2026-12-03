@@ -49,6 +49,7 @@ namespace YAPT
 
 		const std::vector<DrawBucket>& getDrawBuckets() const { return m_drawBuckets; }
 		uint32_t getDrawCount() const { return m_drawCount; }
+		uint32_t getInstanceCount() const { return m_instanceCount; }
 		BufferHandle getDrawArgumentsBuffer() const { return m_drawArgs.getBufferHandle(); }
 		BufferViewHandle getDrawInstanceIndicesView() const { return m_drawInstanceIndices.getBufferViewHandle(); }
 
@@ -70,6 +71,7 @@ namespace YAPT
 		std::vector<DrawBucket> m_drawBuckets;
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
 		uint32_t m_drawCount;
+		uint32_t m_instanceCount;
 		int32_t m_debugView;
 		OptionsVarHandle m_debugViewVar;
 		bool m_firstUpdate;

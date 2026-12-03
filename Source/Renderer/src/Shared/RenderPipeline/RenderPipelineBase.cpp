@@ -221,6 +221,10 @@ namespace YAPT
 	void RenderPipelineBase::afterSubmit()
 	{
 		m_graph->afterSubmit();
+		for (size_t i = 0; i < m_stages.size(); ++i)
+		{
+			m_stages[i]->afterSubmit();
+		}
 	}
 
 	void RenderPipelineBase::setOutput(NamedRenderPipelineTexture tex, const RenderStageConnection& connection)

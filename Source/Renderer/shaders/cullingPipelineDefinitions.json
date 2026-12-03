@@ -1,0 +1,30 @@
+{
+	"shaderPipelines": {
+		"cullReset": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/cull.comp",
+					"entryPoint": "resetCull"
+				}
+			]
+		},
+		"cullPhase1": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/cull.comp",
+					"entryPoint": "cullPhase1"
+				}
+			]
+		},
+		"buildInstanceCullEntries": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/instanceCullEntries.comp"
+				}
+			]
+		}
+	}
+}

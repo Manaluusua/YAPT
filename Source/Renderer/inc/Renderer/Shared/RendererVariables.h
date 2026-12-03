@@ -8,6 +8,11 @@
 #define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
 #define RVARNAME_ACCUMULATION_MAX_FRAMES "_DEBUG.Accumulation.MaxFrames"
 
+//every CullingStage keeps culling with the view it had when this was turned on
+#define RVARNAME_CULLING_FREEZE "_DEBUG.Culling.Freeze"
+//every CullingStage periodically logs its visible count and bounds (OutputDebugString)
+#define RVARNAME_CULLING_LOG_STATS "_DEBUG.Culling.LogStats"
+
 #define RVARNAME_TONEMAP_ENABLE "Tonemap.Enable"
 #define RVARNAME_TONEMAP_TOE "Tonemap.Toe"
 #define RVARNAME_TONEMAP_MID "Tonemap.Mid"

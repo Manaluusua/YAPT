@@ -77,6 +77,8 @@ namespace YAPT
 		virtual JobHandle prepare(const PrepareData& data) = 0;
 		virtual JobHandle update(const UpdateData& data) = 0;
 		virtual void beforeExecute(const ExecuteData& data) = 0;
+		//after the frame's command buffers were submitted, e.g. to queue readbacks of what it renders
+		virtual void afterSubmit() {}
 
 		CRenderer* getRenderer() { return m_renderer; }
 		RenderGraph* getGraph() { return m_renderGraph; }

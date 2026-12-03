@@ -368,7 +368,8 @@ namespace YAPT
 			//the renderer's own stages (tonemap, copy, swapchain), pipeline modules add their roots and definitions when they load
 			const char* rendererShaderRoot = "shaders/Renderer";
 			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
-			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot))
+			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot) ||
+				!m_shaderLibrary->loadPipelineDefinitions("cullingPipelineDefinitions.json", rendererShaderRoot))
 			{
 				YAPT_LOG_ERROR("Failed to load the renderer's shader pipeline definitions from %s", rendererShaderRoot);
 			}
@@ -737,6 +738,9 @@ namespace YAPT
 		config.registerOptions(RVARNAME_ACCUMULATION_DISABLE, 0, offOn);
 		//0 = unlimited
 		config.registerInt(RVARNAME_ACCUMULATION_MAX_FRAMES, 0, 0, 99999999);
+
+		config.registerOptions(RVARNAME_CULLING_FREEZE, 0, offOn);
+		config.registerOptions(RVARNAME_CULLING_LOG_STATS, 0, offOn);
 
 		config.registerOptions(RVARNAME_TONEMAP_ENABLE, 1, offOn);
 		config.registerFloat(RVARNAME_TONEMAP_TOE, 1.f, 0.f, 100.f);

@@ -1,0 +1,40 @@
+#include "common/sceneInstanceData.hlsl"
+#include "culling/cullingCommon.hlsl"
+
+//keep in sync with InstanceCullEntriesStage::Constants
+struct InstanceCullEntriesConstants
+{
+	uint instanceCount;
+	uint mask;
+	uint2 pad;
+};
+
+ConstantBuffer<InstanceCullEntriesConstants> g_constants : register(b0, space0);
+RWStructuredBuffer<CullEntryGPU> g_cullEntries : register(u1, space0);
+
+//one entry per instance (render object * submesh): the submesh's local AABB transformed to world space
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	uint instanceIndex = dispatchThreadId.x;
+	if (instanceIndex >= g_constants.instanceCount)
+	{
+		return;
+	}
+
+	uint meshEntryIndex = getMaterialAndMeshIndicesForInstance(instanceIndex).y;
+	MeshEntryGPU meshEntry = g_meshEntries[meshEntryIndex];
+	float3x4 objToWorld = getTransformDataForInstance(instanceIndex).getObjToWorld();
+
+	float3 localCenter = (meshEntry.boundsMin + meshEntry.boundsMax) * 0.5f;
+	float3 localExtents = (meshEntry.boundsMax - meshEntry.boundsMin) * 0.5f;
+	float3 center = mul(objToWorld, float4(localCenter, 1.f));
+	float3 extents = mul(abs((float3x3)objToWorld), localExtents);
+
+	CullEntryGPU entry;
+	entry.boundsMin = center - extents;
+	entry.payload = instanceIndex;
+	entry.boundsMax = center + extents;
+	entry.mask = g_constants.mask;
+	g_cullEntries[instanceIndex] = entry;
+}

@@ -91,6 +91,8 @@ set(HEADERS
 	inc/Renderer/Shared/RenderPipeline/TonemapStage.h
 	inc/Renderer/Shared/RenderPipeline/SwapChainStage.h
 	inc/Renderer/Shared/RenderPipeline/CopyTextureStage.h
+	inc/Renderer/Shared/RenderPipeline/CullingStage.h
+	inc/Renderer/Shared/RenderPipeline/InstanceCullEntriesStage.h
 	
 	
 )
@@ -155,6 +157,8 @@ set(SOURCE
 	
 	src/Shared/RenderPipeline/SwapChainStage.cpp
 	src/Shared/RenderPipeline/CopyTextureStage.cpp
+	src/Shared/RenderPipeline/CullingStage.cpp
+	src/Shared/RenderPipeline/InstanceCullEntriesStage.cpp
 	src/Shared/RenderPipeline/RenderPipelineManager.cpp
 	
 	

@@ -15,6 +15,7 @@ namespace YAPT
 		m_drawInstanceIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_VERTEX_BUFFER | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
 		m_drawArgs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
 		m_drawCount(0),
+		m_instanceCount(0),
 		m_debugView(0),
 		m_firstUpdate(true)
 	{
@@ -40,6 +41,7 @@ namespace YAPT
 
 		m_drawBuckets.clear();
 		m_drawCount = 0;
+		m_instanceCount = 0;
 		m_firstUpdate = true;
 	}
 
@@ -86,6 +88,7 @@ namespace YAPT
 		size_t instanceCount = SceneInstanceData::computeInstanceOffsets(m_renderer, m_instanceOffsetPerRenderObject.data());
 		SceneInstanceData::SceneData sceneData = SceneInstanceData::gatherSceneData(m_renderer, m_instanceOffsetPerRenderObject.data(), instanceCount);
 		m_instanceData.update(sceneData);
+		m_instanceCount = (uint32_t)instanceCount;
 
 		struct InstanceKey
 		{
