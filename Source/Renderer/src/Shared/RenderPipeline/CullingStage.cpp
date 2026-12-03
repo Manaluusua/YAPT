@@ -224,6 +224,7 @@ namespace YAPT
 		constants->view.flags = m_frustumEnabled ? (m_mainView.flags | CULL_VIEW_FLAG_FRUSTUM) : (m_mainView.flags & ~CULL_VIEW_FLAG_FRUSTUM);
 		constants->entryCount = m_entryCount;
 		constants->boundsMask = m_boundsMask;
+		constants->listCapacity = m_visibleList.getCapacity();
 		m_constants.flush();
 
 		BufferViewHandle listView = getRawView(gfx, m_visibleList.getBuffer());
@@ -271,7 +272,7 @@ namespace YAPT
 			return;
 		}
 
-		uint32_t groups = (m_entryCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE;
+		uint32_t groups = min((m_entryCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE, (uint32_t)CULL_MAX_DISPATCH_GROUPS);
 		if (groups > 0)
 		{
 			m_phase1Pass.dispatch(execContext.cmdBuffer, groups, 1, 1);

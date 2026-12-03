@@ -741,6 +741,7 @@ namespace YAPT
 
 		config.registerOptions(RVARNAME_CULLING_FREEZE, 0, offOn);
 		config.registerOptions(RVARNAME_CULLING_LOG_STATS, 0, offOn);
+		config.registerInt(RVARNAME_CULLING_MESHLET_ENTRY_BUDGET, 262144, 1024, 1 << 28);
 
 		config.registerOptions(RVARNAME_TONEMAP_ENABLE, 1, offOn);
 		config.registerFloat(RVARNAME_TONEMAP_TOE, 1.f, 0.f, 100.f);

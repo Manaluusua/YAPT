@@ -5,6 +5,9 @@
 
 //every culling dispatch and every consumer dispatching indirectly over a visible list uses this group size
 #define CULL_THREADGROUP_SIZE 64
+//thread groups per dispatch dimension (D3D12's limit). Indirect args are clamped to it and the shaders loop over
+//groups with this stride, so lists may hold more than CULL_MAX_DISPATCH_GROUPS * CULL_THREADGROUP_SIZE items
+#define CULL_MAX_DISPATCH_GROUPS 65535
 
 //CullEntryGPU::mask bits, the rest are free for callers
 #define CULL_MASK_VISIBLE 0x1u
@@ -19,6 +22,10 @@
 
 //visible list: uint count, 3 uints padding, then one uint payload per visible entry
 #define CULL_LIST_HEADER_SIZE_IN_BYTES 16
+
+//GPU entry count (CullingStageDesc::gpuEntryCount): uint written entry count, uint entries needed (can exceed the
+//capacity, the extra ones were dropped), 2 uints padding
+#define CULL_ENTRY_COUNT_SIZE_IN_BYTES 16
 
 //meshlet expansion (MeshletCullEntriesStage): visible instances are split into chunks of up to
 //CULL_MESHLET_CHUNK_SIZE meshlets, one group per chunk. chunk list: uint count, 3 uints padding, uint4 per chunk

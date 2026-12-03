@@ -98,7 +98,7 @@ namespace YAPT
 
 	void InstanceCullEntriesStage::execute(const RenderGraphNodeExecutionContext& execContext)
 	{
-		uint32_t groups = (m_instanceCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE;
+		uint32_t groups = min((m_instanceCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE, (uint32_t)CULL_MAX_DISPATCH_GROUPS);
 		if (groups > 0)
 		{
 			m_pass.dispatch(execContext.cmdBuffer, groups, 1, 1);

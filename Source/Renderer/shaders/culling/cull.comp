@@ -6,7 +6,8 @@ struct CullConstants
 	CullViewGPU view;
 	uint entryCount;
 	uint boundsMask;
-	uint2 pad;
+	uint listCapacity;
+	uint pad;
 };
 
 ConstantBuffer<CullConstants> g_cull : register(b0, space0);
@@ -43,17 +44,17 @@ void appendVisible(uint payload, bool visible)
 	if (WaveIsFirstLane() && waveCount > 0)
 	{
 		g_visibleList.InterlockedAdd(0, waveCount, base);
-		g_visibleArgs.InterlockedMax(0, (base + waveCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE);
+		g_visibleArgs.InterlockedMax(0, cullDispatchGroupCount(base + waveCount));
 	}
 	base = WaveReadLaneFirst(base);
-	if (visible)
+	if (visible && base + laneOffset < g_cull.listCapacity)
 	{
 		g_visibleList.Store(CULL_LIST_HEADER_SIZE_IN_BYTES + (base + laneOffset) * 4, payload);
 	}
 }
 
 [numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
-void cullPhase1(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupIndex : SV_GroupIndex)
+void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 {
 	if (groupIndex == 0)
 	{
@@ -66,32 +67,37 @@ void cullPhase1(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupIndex : 
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	uint entryIndex = dispatchThreadId.x;
-	bool visible = false;
-	CullEntryGPU entry = (CullEntryGPU)0;
-	if (entryIndex < getEntryCount())
+	uint entryCount = getEntryCount();
+	uint groupCount = cullGroupCount(entryCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
 	{
-		entry = g_entries[entryIndex];
-		visible = (entry.mask & g_cull.view.includeMask) != 0;
-		if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_FRUSTUM) != 0)
+		uint entryIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
+		bool visible = false;
+		CullEntryGPU entry = (CullEntryGPU)0;
+		if (entryIndex < entryCount)
 		{
-			float3 center = (entry.boundsMin + entry.boundsMax) * 0.5f;
-			float3 extents = (entry.boundsMax - entry.boundsMin) * 0.5f;
-			visible = cullIsAabbInFrustum(g_cull.view, center, extents);
+			entry = g_entries[entryIndex];
+			visible = (entry.mask & g_cull.view.includeMask) != 0;
+			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_FRUSTUM) != 0)
+			{
+				float3 center = (entry.boundsMin + entry.boundsMax) * 0.5f;
+				float3 extents = (entry.boundsMax - entry.boundsMin) * 0.5f;
+				visible = cullIsAabbInFrustum(g_cull.view, center, extents);
+			}
 		}
-	}
 
-	if (visible && (entry.mask & g_cull.boundsMask) != 0)
-	{
-		InterlockedMin(gs_boundsMin[0], cullFloatToOrderedUint(entry.boundsMin.x));
-		InterlockedMin(gs_boundsMin[1], cullFloatToOrderedUint(entry.boundsMin.y));
-		InterlockedMin(gs_boundsMin[2], cullFloatToOrderedUint(entry.boundsMin.z));
-		InterlockedMax(gs_boundsMax[0], cullFloatToOrderedUint(entry.boundsMax.x));
-		InterlockedMax(gs_boundsMax[1], cullFloatToOrderedUint(entry.boundsMax.y));
-		InterlockedMax(gs_boundsMax[2], cullFloatToOrderedUint(entry.boundsMax.z));
-	}
+		if (visible && (entry.mask & g_cull.boundsMask) != 0)
+		{
+			InterlockedMin(gs_boundsMin[0], cullFloatToOrderedUint(entry.boundsMin.x));
+			InterlockedMin(gs_boundsMin[1], cullFloatToOrderedUint(entry.boundsMin.y));
+			InterlockedMin(gs_boundsMin[2], cullFloatToOrderedUint(entry.boundsMin.z));
+			InterlockedMax(gs_boundsMax[0], cullFloatToOrderedUint(entry.boundsMax.x));
+			InterlockedMax(gs_boundsMax[1], cullFloatToOrderedUint(entry.boundsMax.y));
+			InterlockedMax(gs_boundsMax[2], cullFloatToOrderedUint(entry.boundsMax.z));
+		}
 
-	appendVisible(entry.payload, visible);
+		appendVisible(entry.payload, visible);
+	}
 
 	GroupMemoryBarrierWithGroupSync();
 	if (groupIndex == 0 && gs_boundsMax[0] != 0)

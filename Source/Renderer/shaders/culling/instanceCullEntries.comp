@@ -13,15 +13,8 @@ ConstantBuffer<InstanceCullEntriesConstants> g_constants : register(b0, space0);
 RWStructuredBuffer<CullEntryGPU> g_cullEntries : register(u1, space0);
 
 //one entry per instance (render object * submesh): the submesh's local AABB transformed to world space
-[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
-void main(uint3 dispatchThreadId : SV_DispatchThreadID)
+void writeEntry(uint instanceIndex)
 {
-	uint instanceIndex = dispatchThreadId.x;
-	if (instanceIndex >= g_constants.instanceCount)
-	{
-		return;
-	}
-
 	uint meshEntryIndex = getMaterialAndMeshIndicesForInstance(instanceIndex).y;
 	MeshEntryGPU meshEntry = g_meshEntries[meshEntryIndex];
 	float3x4 objToWorld = getTransformDataForInstance(instanceIndex).getObjToWorld();
@@ -37,4 +30,18 @@ void main(uint3 dispatchThreadId : SV_DispatchThreadID)
 	entry.boundsMax = center + extents;
 	entry.mask = g_constants.mask;
 	g_cullEntries[instanceIndex] = entry;
+}
+
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint groupCount = cullGroupCount(g_constants.instanceCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint instanceIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
+		if (instanceIndex < g_constants.instanceCount)
+		{
+			writeEntry(instanceIndex);
+		}
+	}
 }

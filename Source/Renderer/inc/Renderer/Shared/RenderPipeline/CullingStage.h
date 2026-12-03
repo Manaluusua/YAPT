@@ -79,7 +79,8 @@ namespace YAPT
 			CullViewGPU view;
 			uint32_t entryCount;
 			uint32_t boundsMask;
-			uint32_t pad[2];
+			uint32_t listCapacity;
+			uint32_t pad;
 		};
 
 		void executeReset(const RenderGraphNodeExecutionContext& execContext);

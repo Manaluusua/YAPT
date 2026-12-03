@@ -23,6 +23,17 @@ struct CullViewGPU
 	uint2 pad;
 };
 
+uint cullGroupCount(uint itemCount)
+{
+	return (itemCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE;
+}
+
+//what an indirect args writer stores for itemCount items, the shader loops over cullGroupCount groups
+uint cullDispatchGroupCount(uint itemCount)
+{
+	return min(cullGroupCount(itemCount), CULL_MAX_DISPATCH_GROUPS);
+}
+
 //monotonic float -> uint mapping so InterlockedMin/Max order floats correctly
 uint cullFloatToOrderedUint(float f)
 {

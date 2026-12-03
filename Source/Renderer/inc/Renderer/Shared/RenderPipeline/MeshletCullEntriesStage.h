@@ -18,6 +18,8 @@ namespace YAPT
 	//expands a CullingStage's visible instance list into one CullEntryGPU per front facing meshlet (world AABB,
 	//payload = slot), for a second CullingStage with CullingStageDesc::gpuEntryCount. The records output holds the
 	//(instance index, meshlet buffer index) of each slot, CULL_MESHLET_RECORD_SIZE_IN_BYTES each.
+	//The entry buffers start at Culling.MeshletEntryBudget entries (at most the scene's meshlet count). A frame that
+	//needs more drops the extra entries, the needed count is read back and the buffers grow a few frames later.
 	class MeshletCullEntriesStage final : public RenderStage
 	{
 	public:
@@ -42,6 +44,7 @@ namespace YAPT
 		virtual JobHandle prepare(const PrepareData& data) override;
 		virtual JobHandle update(const UpdateData& data) override;
 		virtual void beforeExecute(const ExecuteData& data) override {};
+		virtual void afterSubmit() override;
 
 		RENDERER_MODULE_INTERFACE virtual RenderStageConnection getOutputConnection(size_t id) override;
 		RENDERER_MODULE_INTERFACE virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
@@ -49,6 +52,8 @@ namespace YAPT
 		//call before the pipeline's update every frame. meshletCount: total meshlets of all instances,
 		//chunkCount: sum of ceil(meshletCount / CULL_MESHLET_CHUNK_SIZE) per instance
 		RENDERER_MODULE_INTERFACE void setCapacities(uint32_t meshletCount, uint32_t chunkCount);
+		//entries this frame can hold, valid after setCapacities. The CullingStage culling the entries needs it as its entry count
+		RENDERER_MODULE_INTERFACE uint32_t getEntryCapacity() const;
 		//for the cone test, ignored while _DEBUG.Culling.Freeze is on
 		RENDERER_MODULE_INTERFACE void setCameraPosition(const vec3& positionWS);
 		RENDERER_MODULE_INTERFACE void setConeCullingEnabled(bool enabled);
@@ -67,6 +72,7 @@ namespace YAPT
 		void executeReset(const RenderGraphNodeExecutionContext& execContext);
 		void executeChunks(const RenderGraphNodeExecutionContext& execContext);
 		void executeEntries(const RenderGraphNodeExecutionContext& execContext);
+		void readBackNeededEntries();
 
 		const SceneInstanceData* m_instanceData;
 		BindlessMeshManager* m_meshMngr;
@@ -86,11 +92,16 @@ namespace YAPT
 		BufferHandle m_entryCount;
 		BufferHandle m_entryArgs;
 
-		uint32_t m_meshletCapacity;
+		uint32_t m_entryCapacity;
+		uint32_t m_grownEntryCapacity;
 		uint32_t m_chunkCapacity;
 		vec4p m_cameraPosition;
 		bool m_coneCullingEnabled;
 		OptionsVarHandle m_freezeVar;
+		IntVarHandle m_budgetVar;
+
+		BufferHandle m_neededReadback;
+		FenceHandle m_neededFence;
 	};
 
 	RENDERER_MODULE_INTERFACE MeshletCullEntriesStage* createMeshletCullEntriesStage(const SceneInstanceData* instanceData, BindlessMeshManager* meshMngr);

@@ -5,6 +5,8 @@
 #include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
+#include <Common/Logger.h>
+#include <string.h>
 
 namespace YAPT
 {
@@ -71,10 +73,13 @@ namespace YAPT
 		m_chunkArgs(YAPT_NULL_HANDLE),
 		m_entryCount(YAPT_NULL_HANDLE),
 		m_entryArgs(YAPT_NULL_HANDLE),
-		m_meshletCapacity(0),
+		m_entryCapacity(MIN_CAPACITY),
+		m_grownEntryCapacity(0),
 		m_chunkCapacity(0),
 		m_cameraPosition(0.f),
-		m_coneCullingEnabled(true)
+		m_coneCullingEnabled(true),
+		m_neededReadback(YAPT_NULL_HANDLE),
+		m_neededFence(InvalidFenceHandle)
 	{
 
 	}
@@ -86,7 +91,9 @@ namespace YAPT
 
 	void MeshletCullEntriesStage::initialize(const InitializeData& data)
 	{
-		m_freezeVar = getRenderer()->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_CULLING_FREEZE);
+		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
+		m_freezeVar = config.getOptionsVariable(RVARNAME_CULLING_FREEZE);
+		m_budgetVar = config.getIntVariable(RVARNAME_CULLING_MESHLET_ENTRY_BUDGET);
 
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
 		m_resetPass.init(getRenderer(), shaders->getShaderPipeline("resetMeshletEntries"));
@@ -148,7 +155,7 @@ namespace YAPT
 
 		m_chunkArgs = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(chunkArgsId).resourceUsage, sizeof(DispatchIndirectArguments)), "Meshlet Cull Chunk Args");
 		graph->setRenderGraphResourceBuffer(chunkArgsId, m_chunkArgs);
-		m_entryCount = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(entryCountId).resourceUsage, 16), "Meshlet Cull Entry Count");
+		m_entryCount = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(entryCountId).resourceUsage, CULL_ENTRY_COUNT_SIZE_IN_BYTES), "Meshlet Cull Entry Count");
 		graph->setRenderGraphResourceBuffer(entryCountId, m_entryCount);
 		m_entryArgs = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(entryArgsId).resourceUsage, sizeof(DispatchIndirectArguments)), "Meshlet Cull Entry Args");
 		graph->setRenderGraphResourceBuffer(entryArgsId, m_entryArgs);
@@ -166,12 +173,78 @@ namespace YAPT
 		m_chunks.release();
 		m_entries.release();
 		m_records.release();
+
+		GfxApiHandle gfx = getRenderer()->getGfxHandle();
+		if (m_neededFence != InvalidFenceHandle)
+		{
+			Gfx::freeFence(gfx, m_neededFence);
+			m_neededFence = InvalidFenceHandle;
+		}
+		if (m_neededReadback != YAPT_NULL_HANDLE)
+		{
+			Gfx::destroyBuffer(gfx, m_neededReadback);
+			m_neededReadback = YAPT_NULL_HANDLE;
+		}
 	}
 
 	void MeshletCullEntriesStage::setCapacities(uint32_t meshletCount, uint32_t chunkCount)
 	{
-		m_meshletCapacity = meshletCount;
+		uint32_t budget = (uint32_t)max(m_budgetVar.get(), (int32_t)MIN_CAPACITY);
+		m_entryCapacity = max(min(max(budget, m_grownEntryCapacity), meshletCount), 1u);
 		m_chunkCapacity = chunkCount;
+	}
+
+	uint32_t MeshletCullEntriesStage::getEntryCapacity() const
+	{
+		return m_entryCapacity;
+	}
+
+	void MeshletCullEntriesStage::afterSubmit()
+	{
+		readBackNeededEntries();
+	}
+
+	//one readback in flight at a time, so the needed count is a few frames old
+	void MeshletCullEntriesStage::readBackNeededEntries()
+	{
+		GfxApiHandle gfx = getRenderer()->getGfxHandle();
+		if (m_neededFence != InvalidFenceHandle)
+		{
+			if (Gfx::getFenceState(gfx, m_neededFence) != FenceState::Signaled)
+			{
+				return;
+			}
+			Gfx::freeFence(gfx, m_neededFence);
+			m_neededFence = InvalidFenceHandle;
+
+			uint32_t counts[2];
+			memcpy(counts, Gfx::map(gfx, m_neededReadback, 0, sizeof(counts)), sizeof(counts));
+			Gfx::unmap(gfx, m_neededReadback, 0, 0);
+
+			uint32_t needed = counts[1];
+			if (needed > m_entries.getCapacity())
+			{
+				m_grownEntryCapacity = max(m_grownEntryCapacity, needed + needed / 4);
+				YAPT_LOG_WARNING("Meshlet cull entries: a frame needed %u entries but only %u fit, growing to %u", needed, m_entries.getCapacity(), m_grownEntryCapacity);
+			}
+		}
+
+		if (m_neededReadback == YAPT_NULL_HANDLE)
+		{
+			m_neededReadback = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_COPY_DESTINATION, CULL_ENTRY_COUNT_SIZE_IN_BYTES, MemoryType::CPU_MAPPABLE_READBACK), ResourceStateDescription::defaultInitialResourceState(), "Meshlet Cull Needed Entries Readback");
+		}
+
+		BufferReadbackDefinition copy;
+		copy.src = m_entryCount;
+		copy.dst = m_neededReadback;
+		copy.def = { 0, 0, CULL_ENTRY_COUNT_SIZE_IN_BYTES };
+
+		ReadbackDefinitions defs = {};
+		defs.bufferReadbackDefinitions = &copy;
+		defs.bufferReadbackCount = 1;
+
+		m_neededFence = Gfx::acquireFence(gfx, FenceType::CPU_GPU_SYNC);
+		Gfx::readback(gfx, defs, GpuDownloadStage::AFTER_RENDER, m_neededFence);
 	}
 
 	void MeshletCullEntriesStage::setCameraPosition(const vec3& positionWS)
@@ -195,13 +268,13 @@ namespace YAPT
 	JobHandle MeshletCullEntriesStage::update(const UpdateData& data)
 	{
 		m_chunks.ensureCapacity(m_chunkCapacity);
-		m_entries.ensureCapacity(m_meshletCapacity);
-		m_records.ensureCapacity(m_meshletCapacity);
+		m_entries.ensureCapacity(m_entryCapacity);
+		m_records.ensureCapacity(m_entryCapacity);
 
 		Constants* constants = m_constants.getData();
 		constants->cameraPositionWS = m_cameraPosition;
 		constants->mask = CULL_MASK_VISIBLE | CULL_MASK_CAST_SHADOW | CULL_MASK_RECEIVE_SHADOW;
-		constants->entryCapacity = m_entries.getCapacity();
+		constants->entryCapacity = min(m_entries.getCapacity(), m_records.getCapacity());
 		constants->chunkCapacity = m_chunks.getCapacity();
 		constants->flags = m_coneCullingEnabled ? CULL_MESHLET_FLAG_CONE : 0;
 		m_constants.flush();

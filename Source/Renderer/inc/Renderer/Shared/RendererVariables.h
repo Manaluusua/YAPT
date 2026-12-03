@@ -12,6 +12,8 @@
 #define RVARNAME_CULLING_FREEZE "_DEBUG.Culling.Freeze"
 //every CullingStage periodically logs its visible count and bounds (OutputDebugString)
 #define RVARNAME_CULLING_LOG_STATS "_DEBUG.Culling.LogStats"
+//starting capacity of the meshlet cull entries, grown when a frame needs more (MeshletCullEntriesStage)
+#define RVARNAME_CULLING_MESHLET_ENTRY_BUDGET "Culling.MeshletEntryBudget"
 
 #define RVARNAME_TONEMAP_ENABLE "Tonemap.Enable"
 #define RVARNAME_TONEMAP_TOE "Tonemap.Toe"

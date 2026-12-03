@@ -110,7 +110,7 @@ namespace YAPT
 		m_meshletCullEntriesStage->setCapacities(meshletCount, m_sceneResources->getMeshletChunkCount());
 		m_meshletCullEntriesStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
 		m_meshletCullEntriesStage->setConeCullingEnabled(m_meshletConeCullingVar.get() != 0);
-		m_meshletCullingStage->setEntryCount(meshletCount);
+		m_meshletCullingStage->setEntryCount(m_meshletCullEntriesStage->getEntryCapacity());
 		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
 		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
 		return RenderPipelineBase::update(cntx);
