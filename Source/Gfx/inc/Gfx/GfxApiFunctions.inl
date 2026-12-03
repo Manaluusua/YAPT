@@ -93,7 +93,9 @@ GFX_API_FUNCTION(void, setComputePipelineState, (GfxApiHandle h, CommandBufferHa
 GFX_API_FUNCTION(void, setRaytracePipelineState, (GfxApiHandle h, CommandBufferHandle buff, RaytracePipelineStateHandle pso), (h, buff, pso))
 GFX_API_FUNCTION(void, bindDescriptorSets, (GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, const DescriptorSetHandle* bindings, size_t firstBindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t numberOfDynamicOffsets), (h, buff, bindingPoint, layout, bindings, firstBindingOffset, numberOfBindings, dynamicOffsets, numberOfDynamicOffsets))
 GFX_API_FUNCTION(void, dispatch, (GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z), (h, buff, x, y, z))
-GFX_API_FUNCTION(void, dispatchRays, (GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z, ShaderTableHandle shaderTable), (h, buff, x, y, z, shaderTable))
+//reads one DispatchIndirectArguments at argumentOffsetInBytes (4 byte aligned)
+GFX_API_FUNCTION(void, dispatchIndirect, (GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes), (h, buff, argumentBuffer, argumentOffsetInBytes))
+GFX_API_FUNCTION(void, dispatchRays,(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z, ShaderTableHandle shaderTable), (h, buff, x, y, z, shaderTable))
 GFX_API_FUNCTION(void, draw, (GfxApiHandle h, CommandBufferHandle buff, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance), (h, buff, vertexCount, instanceCount, firstVertex, firstInstance))
 GFX_API_FUNCTION(void, drawIndexed, (GfxApiHandle h, CommandBufferHandle buff, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance), (h, buff, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance))
 //issues maxDrawCount draws, or min(countBuffer value, maxDrawCount) if countBuffer is given

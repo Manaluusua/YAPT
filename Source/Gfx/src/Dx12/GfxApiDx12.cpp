@@ -606,6 +606,13 @@ namespace YAPT
 		{
 			native(buff)->cmdList->Dispatch(x, y, z);
 		}
+		static_assert(sizeof(DispatchIndirectArguments) == sizeof(D3D12_DISPATCH_ARGUMENTS), "DispatchIndirectArguments must match D3D12_DISPATCH_ARGUMENTS");
+		void dispatchIndirect(GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes)
+		{
+			assert(argumentBuffer != YAPT_NULL_HANDLE);
+			assert((argumentOffsetInBytes % 4) == 0);
+			native(buff)->cmdList->ExecuteIndirect(native(h)->getDispatchCommandSignature(), 1, native(argumentBuffer)->resource.get(), argumentOffsetInBytes, nullptr, 0);
+		}
 		void dispatchRays(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z, ShaderTableHandle shaderTable)
 		{
 			D3D12_DISPATCH_RAYS_DESC rayDesc = {};

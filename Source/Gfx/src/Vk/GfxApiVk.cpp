@@ -536,6 +536,13 @@ namespace YAPT
 		{
 			vkCmdDispatch(native(buff), x, y, z);
 		}
+		static_assert(sizeof(DispatchIndirectArguments) == sizeof(VkDispatchIndirectCommand), "DispatchIndirectArguments must match VkDispatchIndirectCommand");
+		void dispatchIndirect(GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes)
+		{
+			assert(argumentBuffer != YAPT_NULL_HANDLE);
+			assert((argumentOffsetInBytes % 4) == 0);
+			vkCmdDispatchIndirect(native(buff), native(argumentBuffer)->buffer, (VkDeviceSize)argumentOffsetInBytes);
+		}
 		void dispatchRays(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z, ShaderTableHandle shaderTable)
 		{
 			VkStridedDeviceAddressRegionKHR raygen = native(shaderTable)->getRayGenShaderTableRange();

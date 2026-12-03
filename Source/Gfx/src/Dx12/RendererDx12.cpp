@@ -115,9 +115,10 @@ namespace YAPT
 		m_copyQueue->SetName(L"Copy Queue");
 #endif
 
-		m_defaultDrawCommandSignature = createDrawCommandSignature(false, sizeof(DrawIndirectArguments));
-		m_defaultDrawIndexedCommandSignature = createDrawCommandSignature(true, sizeof(DrawIndexedIndirectArguments));
-		if (m_defaultDrawCommandSignature.get() == nullptr || m_defaultDrawIndexedCommandSignature.get() == nullptr)
+		m_defaultDrawCommandSignature = createCommandSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW, sizeof(DrawIndirectArguments));
+		m_defaultDrawIndexedCommandSignature = createCommandSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED, sizeof(DrawIndexedIndirectArguments));
+		m_dispatchCommandSignature = createCommandSignature(D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, sizeof(DispatchIndirectArguments));
+		if (m_defaultDrawCommandSignature.get() == nullptr || m_defaultDrawIndexedCommandSignature.get() == nullptr || m_dispatchCommandSignature.get() == nullptr)
 		{
 			return false;
 		}
@@ -166,7 +167,7 @@ namespace YAPT
 			return it->second.get();
 		}
 
-		RCPtr<ID3D12CommandSignature> signature = createDrawCommandSignature(indexed, strideInBytes);
+		RCPtr<ID3D12CommandSignature> signature = createCommandSignature(indexed ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW, strideInBytes);
 		if (signature.get() != nullptr)
 		{
 			m_customStrideCommandSignatures.emplace(key, signature);
@@ -174,10 +175,10 @@ namespace YAPT
 		return signature.get();
 	}
 
-	RCPtr<ID3D12CommandSignature> RendererDx12::createDrawCommandSignature(bool indexed, uint32_t strideInBytes)
+	RCPtr<ID3D12CommandSignature> RendererDx12::createCommandSignature(D3D12_INDIRECT_ARGUMENT_TYPE type, uint32_t strideInBytes)
 	{
 		D3D12_INDIRECT_ARGUMENT_DESC argDesc = {};
-		argDesc.Type = indexed ? D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+		argDesc.Type = type;
 
 		D3D12_COMMAND_SIGNATURE_DESC sigDesc = {};
 		sigDesc.ByteStride = strideInBytes;
@@ -188,7 +189,7 @@ namespace YAPT
 		RCPtr<ID3D12CommandSignature> signature;
 		if (FAILED(m_device->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&signature))))
 		{
-			YAPT_LOG_ERROR("Failed to create draw command signature (indexed: %d, stride: %u)", (int)indexed, strideInBytes);
+			YAPT_LOG_ERROR("Failed to create indirect command signature (argument type: %d, stride: %u)", (int)type, strideInBytes);
 			return RCPtr<ID3D12CommandSignature>();
 		}
 		return signature;
@@ -237,6 +238,7 @@ namespace YAPT
 
 		m_defaultDrawCommandSignature = nullptr;
 		m_defaultDrawIndexedCommandSignature = nullptr;
+		m_dispatchCommandSignature = nullptr;
 		m_customStrideCommandSignatures.clear();
 
 		m_accStructureBuilder.reset();

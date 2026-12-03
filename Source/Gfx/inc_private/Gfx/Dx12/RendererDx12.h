@@ -56,11 +56,12 @@ namespace YAPT
 		AccelerationStructureBuilder& getAccelerationStructureBuilder() const { return *m_accStructureBuilder; }
 
 		ID3D12CommandSignature* getDrawCommandSignature(bool indexed, uint32_t strideInBytes);
+		ID3D12CommandSignature* getDispatchCommandSignature() const { return m_dispatchCommandSignature.get(); }
 	private:
 
 		bool createDevice();
 		bool createCoreResources();
-		RCPtr<ID3D12CommandSignature> createDrawCommandSignature(bool indexed, uint32_t strideInBytes);
+		RCPtr<ID3D12CommandSignature> createCommandSignature(D3D12_INDIRECT_ARGUMENT_TYPE type, uint32_t strideInBytes);
 
 		void deinitialize();
 
@@ -85,6 +86,7 @@ namespace YAPT
 
 		RCPtr<ID3D12CommandSignature> m_defaultDrawCommandSignature;
 		RCPtr<ID3D12CommandSignature> m_defaultDrawIndexedCommandSignature;
+		RCPtr<ID3D12CommandSignature> m_dispatchCommandSignature;
 
 		std::shared_mutex m_customStrideCommandSignatureMutex;
 		std::unordered_map<uint64_t, RCPtr<ID3D12CommandSignature>> m_customStrideCommandSignatures;

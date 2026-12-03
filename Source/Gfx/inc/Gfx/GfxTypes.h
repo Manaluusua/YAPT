@@ -516,6 +516,13 @@ namespace YAPT
 		uint32_t firstInstance;
 	};
 
+	struct DispatchIndirectArguments
+	{
+		uint32_t threadGroupCountX;
+		uint32_t threadGroupCountY;
+		uint32_t threadGroupCountZ;
+	};
+
 	struct ReadbackDefinitions
 	{
 		TextureReadbackDefinition* textureReadbackDefinitions;
