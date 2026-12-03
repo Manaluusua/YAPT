@@ -15,6 +15,13 @@ RWByteAddressBuffer g_visibleList : register(u2, space0);
 RWByteAddressBuffer g_visibleArgs : register(u3, space0);
 RWByteAddressBuffer g_bounds : register(u4, space0);
 
+#ifdef CULL_GPU_ENTRY_COUNT
+ByteAddressBuffer g_entryCount : register(t5, space0);
+uint getEntryCount() { return g_entryCount.Load(0); }
+#else
+uint getEntryCount() { return g_cull.entryCount; }
+#endif
+
 groupshared uint gs_boundsMin[3];
 groupshared uint gs_boundsMax[3];
 
@@ -62,7 +69,7 @@ void cullPhase1(uint3 dispatchThreadId : SV_DispatchThreadID, uint groupIndex : 
 	uint entryIndex = dispatchThreadId.x;
 	bool visible = false;
 	CullEntryGPU entry = (CullEntryGPU)0;
-	if (entryIndex < g_cull.entryCount)
+	if (entryIndex < getEntryCount())
 	{
 		entry = g_entries[entryIndex];
 		visible = (entry.mask & g_cull.view.includeMask) != 0;

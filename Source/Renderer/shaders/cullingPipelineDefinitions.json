@@ -18,11 +18,50 @@
 				}
 			]
 		},
+		"cullPhase1GpuEntryCount": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/cull.comp",
+					"entryPoint": "cullPhase1",
+					"defines": [
+						"CULL_GPU_ENTRY_COUNT"
+					]
+				}
+			]
+		},
 		"buildInstanceCullEntries": {
 			"stages": [
 				{
 					"type": "compute",
 					"sourceFile": "culling/instanceCullEntries.comp"
+				}
+			]
+		},
+		"resetMeshletEntries": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/meshletCullEntries.comp",
+					"entryPoint": "resetMeshletEntries"
+				}
+			]
+		},
+		"buildMeshletChunks": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/meshletCullEntries.comp",
+					"entryPoint": "buildMeshletChunks"
+				}
+			]
+		},
+		"buildMeshletEntries": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/meshletCullEntries.comp",
+					"entryPoint": "buildMeshletEntries"
 				}
 			]
 		}

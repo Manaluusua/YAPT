@@ -1,0 +1,129 @@
+#include "common/sceneInstanceData.hlsl"
+#include "culling/cullingCommon.hlsl"
+
+//keep in sync with MeshletCullEntriesStage::Constants
+struct MeshletCullEntriesConstants
+{
+	float4 cameraPositionWS;
+	uint mask;
+	uint entryCapacity;
+	uint chunkCapacity;
+	uint flags; //CULL_MESHLET_FLAG_*
+};
+
+ConstantBuffer<MeshletCullEntriesConstants> g_constants : register(b0, space0);
+StructuredBuffer<MeshletGPU> g_cullMeshlets : register(t8, space0);
+
+//chunk pass
+ByteAddressBuffer g_visibleInstances : register(t1, space0);
+RWByteAddressBuffer g_chunksOut : register(u2, space0);
+RWByteAddressBuffer g_chunkArgs : register(u5, space0);
+
+//entry pass
+ByteAddressBuffer g_chunksIn : register(t12, space0);
+RWStructuredBuffer<CullEntryGPU> g_entries : register(u6, space0);
+RWByteAddressBuffer g_entryCount : register(u9, space0);
+RWByteAddressBuffer g_entryArgs : register(u10, space0);
+RWByteAddressBuffer g_records : register(u11, space0);
+
+[numthreads(1, 1, 1)]
+void resetMeshletEntries()
+{
+	g_chunksOut.Store(0, 0);
+	g_chunkArgs.Store3(0, uint3(0, 1, 1));
+	g_entryCount.Store(0, 0);
+	g_entryArgs.Store3(0, uint3(0, 1, 1));
+}
+
+//one thread per visible instance, each appends its meshlet range as chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void buildMeshletChunks(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	if (dispatchThreadId.x >= g_visibleInstances.Load(0))
+	{
+		return;
+	}
+
+	uint instanceIndex = g_visibleInstances.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + dispatchThreadId.x * 4);
+	MeshEntryGPU meshEntry = g_meshEntries[getMaterialAndMeshIndicesForInstance(instanceIndex).y];
+	uint chunkCount = (meshEntry.meshletCount + CULL_MESHLET_CHUNK_SIZE - 1) / CULL_MESHLET_CHUNK_SIZE;
+	if (chunkCount == 0)
+	{
+		return;
+	}
+
+	uint firstChunk;
+	g_chunksOut.InterlockedAdd(0, chunkCount, firstChunk);
+	if (firstChunk >= g_constants.chunkCapacity)
+	{
+		return;
+	}
+	chunkCount = min(chunkCount, g_constants.chunkCapacity - firstChunk);
+	g_chunkArgs.InterlockedAdd(0, chunkCount);
+
+	for (uint c = 0; c < chunkCount; ++c)
+	{
+		uint firstMeshlet = c * CULL_MESHLET_CHUNK_SIZE;
+		uint count = min(CULL_MESHLET_CHUNK_SIZE, meshEntry.meshletCount - firstMeshlet);
+		g_chunksOut.Store4(CULL_LIST_HEADER_SIZE_IN_BYTES + (firstChunk + c) * CULL_MESHLET_CHUNK_SIZE_IN_BYTES, uint4(instanceIndex, meshEntry.meshletOffset + firstMeshlet, count, 0));
+	}
+}
+
+//the meshoptimizer cone test, in object space where the meshlet's cone and sphere live. A mirroring transform flips
+//which side the rasterizer culls, those meshlets are kept
+bool isMeshletBackfacing(MeshletGPU meshlet, RenderObjectTransformDataGPU transform)
+{
+	if (meshlet.coneCutoff >= 1.f || determinant((float3x3)transform.getObjToWorld()) <= 0.f)
+	{
+		return false;
+	}
+	float3 cameraPositionOS = mul(transform.getWorldToObj(), float4(g_constants.cameraPositionWS.xyz, 1.f));
+	float3 toCenter = meshlet.sphereCenter - cameraPositionOS;
+	return dot(toCenter, meshlet.coneAxis) >= meshlet.coneCutoff * length(toCenter) + meshlet.sphereRadius;
+}
+
+//one group per chunk, one thread per meshlet: writes a world space CullEntryGPU per front facing meshlet,
+//payload = the entry's slot, the (instance, meshlet) record goes to the same slot
+[numthreads(CULL_MESHLET_CHUNK_SIZE, 1, 1)]
+void buildMeshletEntries(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint4 chunk = g_chunksIn.Load4(CULL_LIST_HEADER_SIZE_IN_BYTES + groupId.x * CULL_MESHLET_CHUNK_SIZE_IN_BYTES);
+	uint instanceIndex = chunk.x;
+	uint meshletIndex = chunk.y + groupIndex;
+
+	bool emit = false;
+	CullEntryGPU entry = (CullEntryGPU)0;
+	if (groupIndex < chunk.z)
+	{
+		MeshletGPU meshlet = g_cullMeshlets[meshletIndex];
+		RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
+		emit = (g_constants.flags & CULL_MESHLET_FLAG_CONE) == 0 || !isMeshletBackfacing(meshlet, transform);
+
+		float3x4 objToWorld = transform.getObjToWorld();
+		float3 localCenter = (meshlet.boundsMin + meshlet.boundsMax) * 0.5f;
+		float3 localExtents = (meshlet.boundsMax - meshlet.boundsMin) * 0.5f;
+		float3 center = mul(objToWorld, float4(localCenter, 1.f));
+		float3 extents = mul(abs((float3x3)objToWorld), localExtents);
+		entry.boundsMin = center - extents;
+		entry.boundsMax = center + extents;
+		entry.mask = g_constants.mask;
+	}
+
+	uint laneOffset = WavePrefixCountBits(emit);
+	uint waveCount = WaveActiveCountBits(emit);
+	uint base = 0;
+	if (WaveIsFirstLane() && waveCount > 0)
+	{
+		g_entryCount.InterlockedAdd(0, waveCount, base);
+		g_entryArgs.InterlockedMax(0, (min(base + waveCount, g_constants.entryCapacity) + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE);
+	}
+	base = WaveReadLaneFirst(base);
+
+	uint slot = base + laneOffset;
+	if (emit && slot < g_constants.entryCapacity)
+	{
+		entry.payload = slot;
+		g_entries[slot] = entry;
+		g_records.Store2(slot * CULL_MESHLET_RECORD_SIZE_IN_BYTES, uint2(instanceIndex, meshletIndex));
+	}
+}

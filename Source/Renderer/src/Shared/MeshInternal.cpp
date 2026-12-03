@@ -95,6 +95,11 @@ namespace YAPT
 		return m_SubmeshRanges[subMeshIndex];
 	}
 
+	size_t MeshInternal::getSubmeshMeshletCount(size_t subMeshIndex) const
+	{
+		return getSubmeshMeshlets(subMeshIndex).size();
+	}
+
 	const AABB& MeshInternal::getBounds() const
 	{
 		return m_bounds;

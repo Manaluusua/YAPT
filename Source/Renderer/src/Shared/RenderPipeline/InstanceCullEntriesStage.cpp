@@ -15,8 +15,6 @@ namespace YAPT
 		:m_instanceData(instanceData),
 		m_meshMngr(meshMngr),
 		m_node(nullptr),
-		m_entries(YAPT_NULL_HANDLE),
-		m_capacity(0),
 		m_instanceCount(0)
 	{
 
@@ -32,6 +30,7 @@ namespace YAPT
 		m_pass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("buildInstanceCullEntries"));
 		m_pass.createPipelineState();
 		m_constants.init(data.pipelineLifetimeResources, "Instance Cull Entries Constants");
+		m_entries.init(getRenderer()->getGfxHandle(), "Instance Cull Entries", 0, CULL_ENTRY_SIZE_IN_BYTES, MIN_CAPACITY);
 	}
 
 	void InstanceCullEntriesStage::createNodes()
@@ -50,49 +49,13 @@ namespace YAPT
 
 	void InstanceCullEntriesStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)
 	{
-		//the usage can change with what the graph connects to the entries, so they are recreated with the new graph
-		if (m_entries != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(getRenderer()->getGfxHandle(), m_entries);
-			m_entries = YAPT_NULL_HANDLE;
-		}
-		ensureCapacity(max(m_instanceCount, MIN_CAPACITY));
-	}
-
-	void InstanceCullEntriesStage::ensureCapacity(uint32_t instanceCount)
-	{
-		if (m_entries != YAPT_NULL_HANDLE && instanceCount <= m_capacity)
-		{
-			return;
-		}
-
-		GfxApiHandle gfx = getRenderer()->getGfxHandle();
-		if (m_entries != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(gfx, m_entries);
-		}
-
-		uint32_t capacity = max(m_capacity, MIN_CAPACITY);
-		while (capacity < instanceCount)
-		{
-			capacity *= 2;
-		}
-
-		RenderGraphResourceId id = m_node->getRenderGraphResourceIdForSlot(0);
-		BufferDesc desc(getGraph()->getRenderGraphResourceDescription(id).resourceUsage, size_t(capacity) * CULL_ENTRY_SIZE_IN_BYTES);
-		m_entries = Gfx::createBuffer(gfx, desc, ResourceStateDescription::defaultInitialResourceState(), "Instance Cull Entries");
-		m_capacity = capacity;
-		getGraph()->setRenderGraphResourceBuffer(id, m_entries);
+		m_entries.onRenderGraphCompiled(getGraph(), m_node->getRenderGraphResourceIdForSlot(0));
 	}
 
 	void InstanceCullEntriesStage::shutdown()
 	{
 		m_pass.deinit();
-		if (m_entries != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(getRenderer()->getGfxHandle(), m_entries);
-			m_entries = YAPT_NULL_HANDLE;
-		}
+		m_entries.release();
 	}
 
 	void InstanceCullEntriesStage::setInstanceCount(uint32_t instanceCount)
@@ -107,7 +70,7 @@ namespace YAPT
 
 	JobHandle InstanceCullEntriesStage::update(const UpdateData& data)
 	{
-		ensureCapacity(m_instanceCount);
+		m_entries.ensureCapacity(m_instanceCount);
 
 		Constants* constants = m_constants.getData();
 		constants->instanceCount = m_instanceCount;
@@ -117,7 +80,7 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		BufferViewDesc entriesDesc;
 		entriesDesc.structureStrideInBytes = CULL_ENTRY_SIZE_IN_BYTES;
-		BufferViewHandle entriesView = Gfx::getBufferView(gfx, m_entries, entriesDesc);
+		BufferViewHandle entriesView = Gfx::getBufferView(gfx, m_entries.getBuffer(), entriesDesc);
 		BufferViewHandle transforms = m_instanceData->getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_instanceData->getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_meshMngr->getBufferViewHandle();

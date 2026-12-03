@@ -81,6 +81,9 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
 		RENDERER_MODULE_INTERFACE void dispatch(CommandBufferHandle commandBuffer, uint32_t x, uint32_t y, uint32_t z);
+		RENDERER_MODULE_INTERFACE void dispatchIndirect(CommandBufferHandle commandBuffer, BufferHandle argumentBuffer, size_t argumentOffsetInBytes);
+		//sets the pso and descriptor sets, for dispatching through Gfx directly
+		RENDERER_MODULE_INTERFACE void bindForDispatch(CommandBufferHandle commandBuffer);
 		RENDERER_MODULE_INTERFACE DescriptorSetHandle getDescriptorSet(size_t index);
 		PipelineLayoutHelper& getPipelineLayoutHelper() { return m_layout; }
 		ComputePipelineStateHandle getPso() { return m_pso; }

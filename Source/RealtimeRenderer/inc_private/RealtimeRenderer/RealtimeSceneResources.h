@@ -50,6 +50,9 @@ namespace YAPT
 		const std::vector<DrawBucket>& getDrawBuckets() const { return m_drawBuckets; }
 		uint32_t getDrawCount() const { return m_drawCount; }
 		uint32_t getInstanceCount() const { return m_instanceCount; }
+		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance
+		uint32_t getMeshletCount() const { return m_meshletCount; }
+		uint32_t getMeshletChunkCount() const { return m_meshletChunkCount; }
 		BufferHandle getDrawArgumentsBuffer() const { return m_drawArgs.getBufferHandle(); }
 		BufferViewHandle getDrawInstanceIndicesView() const { return m_drawInstanceIndices.getBufferViewHandle(); }
 
@@ -72,6 +75,8 @@ namespace YAPT
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
 		uint32_t m_drawCount;
 		uint32_t m_instanceCount;
+		uint32_t m_meshletCount;
+		uint32_t m_meshletChunkCount;
 		int32_t m_debugView;
 		OptionsVarHandle m_debugViewVar;
 		bool m_firstUpdate;

@@ -5,6 +5,7 @@
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
+#include <Renderer/Shared/Utility/GrowableGraphBuffer.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <Math/Math.h>
 #include <cullingTypes.h>
@@ -27,6 +28,9 @@ namespace YAPT
 		const char* name;
 		//visible entries whose mask shares a bit with this grow the bounds output, 0 leaves the bounds empty
 		uint32_t boundsMask;
+		//the entry count is read from the ENTRY_COUNT input (uint at offset 0) and phase 1 is dispatched over the
+		//ENTRY_ARGS input (CULL_THREADGROUP_SIZE entries per group), setEntryCount then only gives the capacity
+		bool gpuEntryCount;
 	};
 
 	//culls generic entries (CullEntryGPU: world AABB, opaque payload, mask) on the GPU, the caller turns the visible
@@ -42,7 +46,9 @@ namespace YAPT
 			CULLING_STAGE_CONNECTION_ENTRIES, //input, CULL_ENTRY_SIZE_IN_BYTES strided storage buffer
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE1,
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS,
-			CULLING_STAGE_CONNECTION_BOUNDS
+			CULLING_STAGE_CONNECTION_BOUNDS,
+			CULLING_STAGE_CONNECTION_ENTRY_COUNT, //input, only with CullingStageDesc::gpuEntryCount
+			CULLING_STAGE_CONNECTION_ENTRY_ARGS //input, only with CullingStageDesc::gpuEntryCount
 		};
 
 		CullingStage(const CullingStageDesc& desc);
@@ -60,7 +66,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE virtual RenderStageConnection getOutputConnection(size_t id) override;
 		RENDERER_MODULE_INTERFACE virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
 
-		//call before the pipeline's update every frame
+		//call before the pipeline's update every frame, an upper bound with CullingStageDesc::gpuEntryCount
 		RENDERER_MODULE_INTERFACE void setEntryCount(uint32_t entryCount);
 		//viewProjEngine gives the frustum planes, viewProjPlatform projects to the depth buffer
 		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask);
@@ -78,11 +84,11 @@ namespace YAPT
 
 		void executeReset(const RenderGraphNodeExecutionContext& execContext);
 		void executePhase1(const RenderGraphNodeExecutionContext& execContext);
-		void ensureListCapacity(uint32_t entryCount);
 		void updateStats();
 
 		char m_name[64];
 		uint32_t m_boundsMask;
+		bool m_gpuEntryCount;
 
 		ComputeNode* m_resetNode;
 		ComputeNode* m_phase1Node;
@@ -90,8 +96,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_phase1Pass;
 		FixedSizeGpuBufferHelper<CullConstants> m_constants;
 
-		BufferHandle m_visibleList;
-		uint32_t m_visibleListCapacity;
+		GrowableGraphBuffer m_visibleList;
 		BufferHandle m_visibleArgs;
 		BufferHandle m_bounds;
 

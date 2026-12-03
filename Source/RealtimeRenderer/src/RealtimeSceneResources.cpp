@@ -5,6 +5,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Math/MathUtility.h>
 #include <algorithm>
+#include <cullingTypes.h>
 
 namespace YAPT
 {
@@ -16,6 +17,8 @@ namespace YAPT
 		m_drawArgs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
 		m_drawCount(0),
 		m_instanceCount(0),
+		m_meshletCount(0),
+		m_meshletChunkCount(0),
 		m_debugView(0),
 		m_firstUpdate(true)
 	{
@@ -42,6 +45,8 @@ namespace YAPT
 		m_drawBuckets.clear();
 		m_drawCount = 0;
 		m_instanceCount = 0;
+		m_meshletCount = 0;
+		m_meshletChunkCount = 0;
 		m_firstUpdate = true;
 	}
 
@@ -101,6 +106,8 @@ namespace YAPT
 		keys.reserve(instanceCount);
 
 		MeshManager& meshMngr = m_renderer->getMeshManager();
+		m_meshletCount = 0;
+		m_meshletChunkCount = 0;
 		for (size_t i = 0; i < sceneData.objectCount; ++i)
 		{
 			MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
@@ -114,6 +121,10 @@ namespace YAPT
 				entry.instanceIndex = (uint32_t)(m_instanceOffsetPerRenderObject[i] + k);
 				entry.indexCount = (uint32_t)mesh->getSubmesh(k).indexCount;
 				keys.push_back(entry);
+
+				uint32_t meshletCount = (uint32_t)mesh->getSubmeshMeshletCount(k);
+				m_meshletCount += meshletCount;
+				m_meshletChunkCount += (meshletCount + CULL_MESHLET_CHUNK_SIZE - 1) / CULL_MESHLET_CHUNK_SIZE;
 			}
 		}
 

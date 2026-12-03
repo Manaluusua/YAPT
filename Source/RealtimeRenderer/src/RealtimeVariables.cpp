@@ -7,5 +7,9 @@ namespace YAPT
 	{
 		const char* const debugViews[] = { "Instances", "Meshlets" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
+
+		const char* const offOn[] = { "OFF", "ON" };
+		config.registerOptions(RVARNAME_REALTIME_CULLING_FRUSTUM, 1, offOn);
+		config.registerOptions(RVARNAME_REALTIME_CULLING_MESHLET_CONE, 1, offOn);
 	}
 }

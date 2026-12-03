@@ -73,6 +73,9 @@ namespace YAPT
 			return m_submeshMeshlets[subMeshIndex];
 		}
 
+		//the submesh's meshlets as uploaded, SubmeshDefinition::meshletCount is not kept
+		RENDERER_MODULE_INTERFACE size_t getSubmeshMeshletCount(size_t subMeshIndex) const;
+
 		void updateBounds();
 		RENDERER_MODULE_INTERFACE const AABB& getBounds() const;
 

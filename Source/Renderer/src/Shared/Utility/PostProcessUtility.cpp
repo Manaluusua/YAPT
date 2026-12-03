@@ -261,12 +261,21 @@ namespace YAPT
 
 	void PostProcessComputePassUtility::dispatch(CommandBufferHandle commandBuffer, uint32_t x, uint32_t y, uint32_t z)
 	{
+		bindForDispatch(commandBuffer);
+		Gfx::dispatch(m_renderer->getGfxHandle(), commandBuffer, x,y,z);
+	}
+
+	void PostProcessComputePassUtility::dispatchIndirect(CommandBufferHandle commandBuffer, BufferHandle argumentBuffer, size_t argumentOffsetInBytes)
+	{
+		bindForDispatch(commandBuffer);
+		Gfx::dispatchIndirect(m_renderer->getGfxHandle(), commandBuffer, argumentBuffer, argumentOffsetInBytes);
+	}
+
+	void PostProcessComputePassUtility::bindForDispatch(CommandBufferHandle commandBuffer)
+	{
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		Gfx::setComputePipelineState(gfx, commandBuffer, m_pso);
-
 		Gfx::bindDescriptorSets(gfx, commandBuffer, BindingPoint::BINDING_POINT_COMPUTE, m_layout.getPipelineLayoutHandle(), m_descSetHandles.data(), 0, m_descSetHandles.size(), nullptr, 0);
-
-		Gfx::dispatch(gfx, commandBuffer, x,y,z);
 	}
 
 	void PostProcessComputePassUtility::freeDescSet(size_t index)

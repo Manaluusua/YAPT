@@ -4,6 +4,7 @@
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
+#include <Renderer/Shared/Utility/GrowableGraphBuffer.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <cullingTypes.h>
 
@@ -50,7 +51,6 @@ namespace YAPT
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
-		void ensureCapacity(uint32_t instanceCount);
 
 		const SceneInstanceData* m_instanceData;
 		BindlessMeshManager* m_meshMngr;
@@ -59,8 +59,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_pass;
 		FixedSizeGpuBufferHelper<Constants> m_constants;
 
-		BufferHandle m_entries;
-		uint32_t m_capacity;
+		GrowableGraphBuffer m_entries;
 		uint32_t m_instanceCount;
 	};
 

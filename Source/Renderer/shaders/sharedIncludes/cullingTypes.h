@@ -20,6 +20,14 @@
 //visible list: uint count, 3 uints padding, then one uint payload per visible entry
 #define CULL_LIST_HEADER_SIZE_IN_BYTES 16
 
+//meshlet expansion (MeshletCullEntriesStage): visible instances are split into chunks of up to
+//CULL_MESHLET_CHUNK_SIZE meshlets, one group per chunk. chunk list: uint count, 3 uints padding, uint4 per chunk
+//(instance index, first meshlet in the meshlet buffer, meshlet count, 0). record: uint2 per entry (instance, meshlet)
+#define CULL_MESHLET_CHUNK_SIZE CULL_THREADGROUP_SIZE
+#define CULL_MESHLET_CHUNK_SIZE_IN_BYTES 16
+#define CULL_MESHLET_RECORD_SIZE_IN_BYTES 8
+#define CULL_MESHLET_FLAG_CONE 0x1u
+
 //bounds: ordered uint min xyz, pad, ordered uint max xyz, pad (see cullOrderedUintToFloat)
 #define CULL_BOUNDS_SIZE_IN_BYTES 32
 

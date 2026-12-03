@@ -24,13 +24,16 @@ namespace YAPT
 			PHASE1_SLOT_ENTRIES,
 			PHASE1_SLOT_VISIBLE_LIST,
 			PHASE1_SLOT_VISIBLE_ARGS,
-			PHASE1_SLOT_BOUNDS
+			PHASE1_SLOT_BOUNDS,
+			PHASE1_SLOT_ENTRY_COUNT,
+			PHASE1_SLOT_ENTRY_ARGS
 		};
 
 		const uint32_t MIN_LIST_CAPACITY = 1024;
 		const uint64_t STATS_INTERVAL_IN_FRAMES = 60;
 		const size_t STATS_BOUNDS_OFFSET = CULL_LIST_HEADER_SIZE_IN_BYTES;
-		const size_t STATS_SIZE = CULL_LIST_HEADER_SIZE_IN_BYTES + CULL_BOUNDS_SIZE_IN_BYTES;
+		const size_t STATS_ENTRY_COUNT_OFFSET = STATS_BOUNDS_OFFSET + CULL_BOUNDS_SIZE_IN_BYTES;
+		const size_t STATS_SIZE = STATS_ENTRY_COUNT_OFFSET + 16;
 
 		float orderedUintToFloat(uint32_t u)
 		{
@@ -50,10 +53,9 @@ namespace YAPT
 
 	CullingStage::CullingStage(const CullingStageDesc& desc)
 		:m_boundsMask(desc.boundsMask),
+		m_gpuEntryCount(desc.gpuEntryCount),
 		m_resetNode(nullptr),
 		m_phase1Node(nullptr),
-		m_visibleList(YAPT_NULL_HANDLE),
-		m_visibleListCapacity(0),
 		m_visibleArgs(YAPT_NULL_HANDLE),
 		m_bounds(YAPT_NULL_HANDLE),
 		m_entryCount(0),
@@ -80,12 +82,14 @@ namespace YAPT
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
 		m_resetPass.init(getRenderer(), shaders->getShaderPipeline("cullReset"));
 		m_resetPass.createPipelineState();
-		m_phase1Pass.init(getRenderer(), shaders->getShaderPipeline("cullPhase1"));
+		m_phase1Pass.init(getRenderer(), shaders->getShaderPipeline(m_gpuEntryCount ? "cullPhase1GpuEntryCount" : "cullPhase1"));
 		m_phase1Pass.createPipelineState();
 
 		char name[96];
 		snprintf(name, sizeof(name), "%s Constants", m_name);
 		m_constants.init(data.pipelineLifetimeResources, name);
+		snprintf(name, sizeof(name), "%s Visible List", m_name);
+		m_visibleList.init(getRenderer()->getGfxHandle(), name, CULL_LIST_HEADER_SIZE_IN_BYTES, sizeof(uint32_t), MIN_LIST_CAPACITY);
 
 		m_mainView.includeMask = ~0u;
 		m_mainView.flags = CULL_VIEW_FLAG_FRUSTUM;
@@ -117,9 +121,12 @@ namespace YAPT
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)},
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)},
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)}
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)},
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)}
 			};
-			m_phase1Node = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+			size_t slotCount = m_gpuEntryCount ? countOf(slotdefs) : PHASE1_SLOT_ENTRY_COUNT;
+			m_phase1Node = getGraph()->createComputeNode(slotCount, slotdefs, []
 			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					static_cast<CullingStage*>(usrData)->executePhase1(execContext);
@@ -154,41 +161,7 @@ namespace YAPT
 		m_bounds = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(boundsId).resourceUsage, CULL_BOUNDS_SIZE_IN_BYTES), name);
 		graph->setRenderGraphResourceBuffer(boundsId, m_bounds);
 
-		//the usage can change with what the graph connects to the list, so it is recreated with the new graph
-		if (m_visibleList != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(getRenderer()->getGfxHandle(), m_visibleList);
-			m_visibleList = YAPT_NULL_HANDLE;
-		}
-		ensureListCapacity(max(m_entryCount, MIN_LIST_CAPACITY));
-	}
-
-	void CullingStage::ensureListCapacity(uint32_t entryCount)
-	{
-		if (m_visibleList != YAPT_NULL_HANDLE && entryCount <= m_visibleListCapacity)
-		{
-			return;
-		}
-
-		GfxApiHandle gfx = getRenderer()->getGfxHandle();
-		if (m_visibleList != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(gfx, m_visibleList);
-		}
-
-		uint32_t capacity = max(m_visibleListCapacity, MIN_LIST_CAPACITY);
-		while (capacity < entryCount)
-		{
-			capacity *= 2;
-		}
-
-		RenderGraphResourceId listId = m_resetNode->getRenderGraphResourceIdForSlot(RESET_SLOT_VISIBLE_LIST);
-		BufferDesc desc(getGraph()->getRenderGraphResourceDescription(listId).resourceUsage, CULL_LIST_HEADER_SIZE_IN_BYTES + size_t(capacity) * sizeof(uint32_t));
-		char name[96];
-		snprintf(name, sizeof(name), "%s Visible List", m_name);
-		m_visibleList = Gfx::createBuffer(gfx, desc, ResourceStateDescription::defaultInitialResourceState(), name);
-		m_visibleListCapacity = capacity;
-		getGraph()->setRenderGraphResourceBuffer(listId, m_visibleList);
+		m_visibleList.onRenderGraphCompiled(graph, listId);
 	}
 
 	void CullingStage::shutdown()
@@ -196,12 +169,8 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		m_resetPass.deinit();
 		m_phase1Pass.deinit();
+		m_visibleList.release();
 
-		if (m_visibleList != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(gfx, m_visibleList);
-			m_visibleList = YAPT_NULL_HANDLE;
-		}
 		if (m_statsFence != InvalidFenceHandle)
 		{
 			Gfx::freeFence(gfx, m_statsFence);
@@ -245,7 +214,7 @@ namespace YAPT
 
 	JobHandle CullingStage::update(const UpdateData& data)
 	{
-		ensureListCapacity(m_entryCount);
+		m_visibleList.ensureCapacity(m_entryCount);
 
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		RenderGraph* graph = getGraph();
@@ -257,7 +226,7 @@ namespace YAPT
 		constants->boundsMask = m_boundsMask;
 		m_constants.flush();
 
-		BufferViewHandle listView = getRawView(gfx, m_visibleList);
+		BufferViewHandle listView = getRawView(gfx, m_visibleList.getBuffer());
 		BufferViewHandle argsView = getRawView(gfx, m_visibleArgs);
 		BufferViewHandle boundsView = getRawView(gfx, m_bounds);
 		{
@@ -269,19 +238,21 @@ namespace YAPT
 			m_resetPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
+			size_t nodeIndex = m_phase1Node->getSortedIndex();
 			BufferViewDesc entriesDesc;
 			entriesDesc.structureStrideInBytes = CULL_ENTRY_SIZE_IN_BYTES;
-			BufferHandle entries = graph->getBufferFromNodeSlot(m_phase1Node->getSortedIndex(), PHASE1_SLOT_ENTRIES);
-			BufferViewHandle entriesView = Gfx::getBufferView(gfx, entries, entriesDesc);
+			BufferViewHandle entriesView = Gfx::getBufferView(gfx, graph->getBufferFromNodeSlot(nodeIndex, PHASE1_SLOT_ENTRIES), entriesDesc);
+			BufferViewHandle entryCountView = m_gpuEntryCount ? getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, PHASE1_SLOT_ENTRY_COUNT)) : YAPT_NULL_HANDLE;
 
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(m_constants.getViewPtr())},
 				{1, 0, 1, DescriptorPtr(&entriesView)},
 				{2, 0, 1, DescriptorPtr(&listView)},
 				{3, 0, 1, DescriptorPtr(&argsView)},
-				{4, 0, 1, DescriptorPtr(&boundsView)}
+				{4, 0, 1, DescriptorPtr(&boundsView)},
+				{5, 0, 1, DescriptorPtr(&entryCountView)}
 			};
-			m_phase1Pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			m_phase1Pass.reserveAndUpdateDescriptorSet(0, updates, m_gpuEntryCount ? countOf(updates) : countOf(updates) - 1);
 		}
 		return {};
 	}
@@ -293,6 +264,13 @@ namespace YAPT
 
 	void CullingStage::executePhase1(const RenderGraphNodeExecutionContext& execContext)
 	{
+		if (m_gpuEntryCount)
+		{
+			BufferHandle args = getGraph()->getBufferFromNodeSlot(m_phase1Node->getSortedIndex(), PHASE1_SLOT_ENTRY_ARGS);
+			m_phase1Pass.dispatchIndirect(execContext.cmdBuffer, args, 0);
+			return;
+		}
+
 		uint32_t groups = (m_entryCount + CULL_THREADGROUP_SIZE - 1) / CULL_THREADGROUP_SIZE;
 		if (groups > 0)
 		{
@@ -320,17 +298,22 @@ namespace YAPT
 			const char* data = (const char*)Gfx::map(gfx, m_statsReadback, 0, STATS_SIZE);
 			uint32_t visibleCount;
 			uint32_t bounds[8];
+			uint32_t entryCount = m_entryCount;
 			memcpy(&visibleCount, data, sizeof(uint32_t));
 			memcpy(bounds, data + STATS_BOUNDS_OFFSET, sizeof(bounds));
+			if (m_gpuEntryCount)
+			{
+				memcpy(&entryCount, data + STATS_ENTRY_COUNT_OFFSET, sizeof(uint32_t));
+			}
 			Gfx::unmap(gfx, m_statsReadback, 0, 0);
 
 			if (bounds[4] == 0)
 			{
-				YAPT_LOG_DEBUG("%s: %u / %u entries visible, bounds empty", m_name, visibleCount, m_entryCount);
+				YAPT_LOG_DEBUG("%s: %u / %u entries visible, bounds empty", m_name, visibleCount, entryCount);
 			}
 			else
 			{
-				YAPT_LOG_DEBUG("%s: %u / %u entries visible, bounds (%.3f, %.3f, %.3f) - (%.3f, %.3f, %.3f)", m_name, visibleCount, m_entryCount,
+				YAPT_LOG_DEBUG("%s: %u / %u entries visible, bounds (%.3f, %.3f, %.3f) - (%.3f, %.3f, %.3f)", m_name, visibleCount, entryCount,
 					orderedUintToFloat(bounds[0]), orderedUintToFloat(bounds[1]), orderedUintToFloat(bounds[2]),
 					orderedUintToFloat(bounds[4]), orderedUintToFloat(bounds[5]), orderedUintToFloat(bounds[6]));
 			}
@@ -350,17 +333,24 @@ namespace YAPT
 			m_statsReadback = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_COPY_DESTINATION, STATS_SIZE, MemoryType::CPU_MAPPABLE_READBACK), ResourceStateDescription::defaultInitialResourceState(), name);
 		}
 
-		BufferReadbackDefinition copies[2];
-		copies[0].src = m_visibleList;
+		BufferReadbackDefinition copies[3];
+		copies[0].src = m_visibleList.getBuffer();
 		copies[0].dst = m_statsReadback;
 		copies[0].def = { 0, 0, CULL_LIST_HEADER_SIZE_IN_BYTES };
 		copies[1].src = m_bounds;
 		copies[1].dst = m_statsReadback;
 		copies[1].def = { 0, STATS_BOUNDS_OFFSET, CULL_BOUNDS_SIZE_IN_BYTES };
+		//the entry count buffer's owner gives it COPY_SOURCE usage
+		if (m_gpuEntryCount)
+		{
+			copies[2].src = getGraph()->getBufferFromNodeSlot(m_phase1Node->getSortedIndex(), PHASE1_SLOT_ENTRY_COUNT);
+			copies[2].dst = m_statsReadback;
+			copies[2].def = { 0, STATS_ENTRY_COUNT_OFFSET, sizeof(uint32_t) };
+		}
 
 		ReadbackDefinitions defs = {};
 		defs.bufferReadbackDefinitions = copies;
-		defs.bufferReadbackCount = (uint32_t)countOf(copies);
+		defs.bufferReadbackCount = m_gpuEntryCount ? 3 : 2;
 
 		m_statsFence = Gfx::acquireFence(gfx, FenceType::CPU_GPU_SYNC);
 		Gfx::readback(gfx, defs, GpuDownloadStage::AFTER_RENDER, m_statsFence);
@@ -392,6 +382,14 @@ namespace YAPT
 		{
 		case CULLING_STAGE_CONNECTION_ENTRIES:
 			getGraph()->createEdge(connection.node, connection.slot, m_phase1Node, PHASE1_SLOT_ENTRIES);
+			break;
+		case CULLING_STAGE_CONNECTION_ENTRY_COUNT:
+			assert(m_gpuEntryCount);
+			getGraph()->createEdge(connection.node, connection.slot, m_phase1Node, PHASE1_SLOT_ENTRY_COUNT);
+			break;
+		case CULLING_STAGE_CONNECTION_ENTRY_ARGS:
+			assert(m_gpuEntryCount);
+			getGraph()->createEdge(connection.node, connection.slot, m_phase1Node, PHASE1_SLOT_ENTRY_ARGS);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

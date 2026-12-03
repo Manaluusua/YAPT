@@ -2,6 +2,7 @@
 
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 
 namespace YAPT
 {
@@ -11,6 +12,7 @@ namespace YAPT
 	class SwapChainStage;
 	class InstanceCullEntriesStage;
 	class CullingStage;
+	class MeshletCullEntriesStage;
 
 	class RealtimePipeline : public RenderPipelineBase
 	{
@@ -27,8 +29,13 @@ namespace YAPT
 
 		RealtimeSceneResources* m_sceneResources;
 
-		InstanceCullEntriesStage* m_cullEntriesStage;
-		CullingStage* m_cullingStage;
+		InstanceCullEntriesStage* m_instanceCullEntriesStage;
+		CullingStage* m_instanceCullingStage;
+		MeshletCullEntriesStage* m_meshletCullEntriesStage;
+		CullingStage* m_meshletCullingStage;
+
+		OptionsVarHandle m_frustumCullingVar;
+		OptionsVarHandle m_meshletConeCullingVar;
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};

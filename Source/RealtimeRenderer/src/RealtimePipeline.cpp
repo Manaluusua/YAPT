@@ -5,13 +5,17 @@
 #include <RealtimeRenderer/VisibilityDebugResolveStage.h>
 #include <Renderer/Shared/RenderPipeline/InstanceCullEntriesStage.h>
 #include <Renderer/Shared/RenderPipeline/CullingStage.h>
+#include <Renderer/Shared/RenderPipeline/MeshletCullEntriesStage.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
 
 namespace YAPT
 {
 	RealtimePipeline::RealtimePipeline()
 		:m_sceneResources(nullptr),
-		m_cullEntriesStage(nullptr),
-		m_cullingStage(nullptr),
+		m_instanceCullEntriesStage(nullptr),
+		m_instanceCullingStage(nullptr),
+		m_meshletCullEntriesStage(nullptr),
+		m_meshletCullingStage(nullptr),
 		m_deferredMaterialsStage(nullptr),
 		m_resolveStage(nullptr)
 	{
@@ -42,17 +46,33 @@ namespace YAPT
 		m_sceneResources = new RealtimeSceneResources();
 		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager());
 
-		m_cullEntriesStage = createInstanceCullEntriesStage(&m_sceneResources->getInstanceData(), m_renderer->getSceneGpuData()->getMeshManager());
-		CullingStageDesc cullingDesc;
-		cullingDesc.name = "Realtime Culling";
-		cullingDesc.boundsMask = CULL_MASK_RECEIVE_SHADOW;
-		m_cullingStage = createCullingStage(cullingDesc);
+		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
+		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
+		m_meshletConeCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_MESHLET_CONE);
+
+		//instances are only frustum culled, rejecting every meshlet of an instance outside the view in one test.
+		//the visible instances are expanded to their front facing meshlets, which are culled again
+		const SceneInstanceData* instanceData = &m_sceneResources->getInstanceData();
+		BindlessMeshManager* meshMngr = m_renderer->getSceneGpuData()->getMeshManager();
+		m_instanceCullEntriesStage = createInstanceCullEntriesStage(instanceData, meshMngr);
+		CullingStageDesc instanceCullingDesc = {};
+		instanceCullingDesc.name = "Realtime Instance Culling";
+		m_instanceCullingStage = createCullingStage(instanceCullingDesc);
+
+		m_meshletCullEntriesStage = createMeshletCullEntriesStage(instanceData, meshMngr);
+		CullingStageDesc meshletCullingDesc = {};
+		meshletCullingDesc.name = "Realtime Meshlet Culling";
+		meshletCullingDesc.boundsMask = CULL_MASK_RECEIVE_SHADOW;
+		meshletCullingDesc.gpuEntryCount = true;
+		m_meshletCullingStage = createCullingStage(meshletCullingDesc);
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources);
 
-		addRenderStage(m_cullEntriesStage);
-		addRenderStage(m_cullingStage);
+		addRenderStage(m_instanceCullEntriesStage);
+		addRenderStage(m_instanceCullingStage);
+		addRenderStage(m_meshletCullEntriesStage);
+		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_resolveStage);
 
@@ -61,7 +81,14 @@ namespace YAPT
 
 	void RealtimePipeline::connectStages()
 	{
-		m_cullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_cullEntriesStage->getOutputConnection(InstanceCullEntriesStage::INSTANCECULLENTRIES_STAGE_CONNECTION_ENTRIES));
+		m_instanceCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_instanceCullEntriesStage->getOutputConnection(InstanceCullEntriesStage::INSTANCECULLENTRIES_STAGE_CONNECTION_ENTRIES));
+
+		m_meshletCullEntriesStage->setInputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_VISIBLE_INSTANCES, m_instanceCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_meshletCullEntriesStage->setInputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_VISIBLE_INSTANCES_ARGS, m_instanceCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS));
+
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRIES));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_COUNT, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_COUNT));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_ARGS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_ARGS));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
@@ -71,9 +98,21 @@ namespace YAPT
 		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
-		m_cullEntriesStage->setInstanceCount(m_sceneResources->getInstanceCount());
-		m_cullingStage->setEntryCount(m_sceneResources->getInstanceCount());
-		m_cullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
+		bool frustumCulling = m_frustumCullingVar.get() != 0;
+		uint32_t instanceCount = m_sceneResources->getInstanceCount();
+		uint32_t meshletCount = m_sceneResources->getMeshletCount();
+
+		m_instanceCullEntriesStage->setInstanceCount(instanceCount);
+		m_instanceCullingStage->setEntryCount(instanceCount);
+		m_instanceCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
+		m_instanceCullingStage->setFrustumCullingEnabled(frustumCulling);
+
+		m_meshletCullEntriesStage->setCapacities(meshletCount, m_sceneResources->getMeshletChunkCount());
+		m_meshletCullEntriesStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
+		m_meshletCullEntriesStage->setConeCullingEnabled(m_meshletConeCullingVar.get() != 0);
+		m_meshletCullingStage->setEntryCount(meshletCount);
+		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
+		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
 		return RenderPipelineBase::update(cntx);
 	}
 }
