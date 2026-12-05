@@ -94,6 +94,7 @@ namespace YAPT
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_MESHLET_RECORDS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_RECORDS));
 
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
 

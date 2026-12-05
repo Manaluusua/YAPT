@@ -125,7 +125,7 @@ namespace YAPT
 			},
 			{
 				RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				ResourceFormat::D24_UNORM_S8_UINT,
+				ResourceFormat::D32_SFLOAT,
 				RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE,
 				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_FRAGMENT,

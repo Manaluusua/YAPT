@@ -71,6 +71,8 @@ namespace YAPT
 		constants->worldToClip = m_renderer->getCurrentRenderView().getViewProjectionPlatform();
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
 		constants->debugView = uvec4p(uint32_t(m_debugView), 0, 0, 0);
+		const vec2& nearFar = m_renderer->getCurrentRenderView().getNearFar();
+		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.f, 0.f);
 		m_viewConstants.flush();
 	}
 

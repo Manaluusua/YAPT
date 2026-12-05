@@ -1,6 +1,7 @@
 #include "realtimeCommon.hlsl"
 
 Texture2D<uint4> g_visibility : register(t2, space0);
+Texture2D<float> g_depth : register(t10, space0);
 
 struct Input
 {
@@ -13,8 +14,31 @@ float3 hashToColor(uint h)
 	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f;
 }
 
+//distance along the view direction from a [0, 1] depth buffer value of the GL style perspective projection
+float depthToViewDistance(float depth, float2 nearFar)
+{
+	float n = nearFar.x;
+	float f = nearFar.y;
+	float zNdc = depth * 2.f - 1.f;
+	return 2.f * f * n / ((f + n) - zNdc * (f - n));
+}
+
 float4 main(Input input) : SV_TARGET
 {
+	if (g_realtimeView.debugView.x == REALTIME_DEBUG_VIEW_DEPTH)
+	{
+		float depth = g_depth.Load(int3(input.pos.xy, 0));
+		if (depth >= 1.f)
+		{
+			return float4(0.05f, 0.05f, 0.1f, 1.f);
+		}
+		//log scale: white at the near plane, black at the far plane
+		float2 nearFar = g_realtimeView.nearFar.xy;
+		float distance = depthToViewDistance(depth, nearFar);
+		float t = saturate(log(distance / nearFar.x) / log(nearFar.y / nearFar.x));
+		return float4((1.f - t).xxx, 1.f);
+	}
+
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
 	if (visibility.x == 0)
 	{

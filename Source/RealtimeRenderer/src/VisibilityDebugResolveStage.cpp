@@ -43,10 +43,17 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
 				1)}
 		};
 
-		m_resolveNode = getGraph()->createRenderNode(2, slotdefs, []
+		m_resolveNode = getGraph()->createRenderNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				static_cast<VisibilityDebugResolveStage*>(usrData)->execute(execContext);
@@ -93,6 +100,7 @@ namespace YAPT
 	JobHandle VisibilityDebugResolveStage::update(const UpdateData& data)
 	{
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 1);
+		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 2);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
@@ -103,7 +111,8 @@ namespace YAPT
 			{2, 0, 1, DescriptorPtr(&visibility)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
-			{8, 0, 1, DescriptorPtr(&meshlets)}
+			{8, 0, 1, DescriptorPtr(&meshlets)},
+			{10, 0, 1, DescriptorPtr(&depth)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		return {};
@@ -135,6 +144,9 @@ namespace YAPT
 		{
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 1);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 2);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

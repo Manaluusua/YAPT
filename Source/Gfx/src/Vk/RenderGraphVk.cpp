@@ -744,7 +744,7 @@ namespace YAPT
 							continue;
 						}
 
-						GeneratedBarrierTypeMask generatedBarriersMask = createBarrierIfRequired(usageInThisSlot.resourceDescription.resourceDimensions,
+						GeneratedBarrierTypeMask generatedBarriersMask = createBarrierIfRequired(usageInThisSlot.resourceDescription.resourceDimensions, usageInThisSlot.resourceDescription.resourceFormat,
 							previousUsage.resourceDescription.resourceUsage, previousUsage.resourceDescription.accessFlags, usageInThisSlot.resourceDescription.resourceUsage, usageInThisSlot.resourceDescription.accessFlags,
 							previousUsage.arraySliceOffset, previousUsage.mipOffset, previousUsage.resourceDescription.arraySliceCount, previousUsage.resourceDescription.mipCount, fromQueueFamilyIndex, toQueueFamilyIndex,
 							imgBarrier, bufferBarrier, memoryBarrier);
@@ -889,7 +889,7 @@ namespace YAPT
 									imgBarrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
 									imgBarrier.dstAccessMask = yaptUsageAccessToVkAccess(resourceUsage.resourceDescription.resourceUsage, resourceUsage.resourceDescription.accessFlags);
 
-									imgBarrier.subresourceRange.aspectMask = yaptUsageToAspectFlags(resourceUsage.resourceDescription.resourceUsage);
+									imgBarrier.subresourceRange.aspectMask = yaptFormatToAspectFlags(resourceUsage.resourceDescription.resourceFormat);
 									imgBarrier.subresourceRange.baseArrayLayer = arraySlice;
 									imgBarrier.subresourceRange.baseMipLevel = mip;
 									imgBarrier.subresourceRange.layerCount = subresourcesShareState ? resourceUsage.resourceDescription.arraySliceCount : 1;
@@ -1129,7 +1129,7 @@ namespace YAPT
 		return true;
 	}
 
-	RenderGraphVk::GeneratedBarrierTypeMask RenderGraphVk::createBarrierIfRequired(ResourceDimension resDimension, ResourceUsage usageFrom, AccessFlags accessFlagsFrom, ResourceUsage usageTo, AccessFlags accessFlagsTo,
+	RenderGraphVk::GeneratedBarrierTypeMask RenderGraphVk::createBarrierIfRequired(ResourceDimension resDimension, ResourceFormat format, ResourceUsage usageFrom, AccessFlags accessFlagsFrom, ResourceUsage usageTo, AccessFlags accessFlagsTo,
 		uint32_t arrayOffset, uint32_t mipOffset, uint32_t arrayCount, uint32_t mipCount, uint32_t srcQueueFamilyIndex, uint32_t dstQueueFamilyIndex,
 		VkImageMemoryBarrier& imageBarrierOut, VkBufferMemoryBarrier& bufferBarrierOut, VkMemoryBarrier& memoryBarrier)
 	{
@@ -1188,7 +1188,7 @@ namespace YAPT
 				imageBarrierOut.srcAccessMask = fromAccess;
 				imageBarrierOut.dstAccessMask = toAccess;
 
-				imageBarrierOut.subresourceRange.aspectMask = yaptUsageToAspectFlags(usageFrom | usageTo);
+				imageBarrierOut.subresourceRange.aspectMask = yaptFormatToAspectFlags(format);
 				imageBarrierOut.subresourceRange.baseArrayLayer = arrayOffset;
 				imageBarrierOut.subresourceRange.baseMipLevel = mipOffset;
 				imageBarrierOut.subresourceRange.layerCount = arrayCount;

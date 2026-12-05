@@ -129,7 +129,8 @@ namespace YAPT
 
 				if (desc.useOptimizedClearValue)
 				{
-					textureHandle->clearValue.Format = textureHandle->textureDesc.Format;
+					//the view format, the resource itself may be typeless
+					textureHandle->clearValue.Format = yaptToDx12Format(desc.format);
 					if (desc.optimizedClearValue.type == ClearValue::_ClearValueType::DEPTH_STENCIL)
 					{
 						textureHandle->clearValue.DepthStencil.Depth = desc.optimizedClearValue.value.depthStencil.depth;

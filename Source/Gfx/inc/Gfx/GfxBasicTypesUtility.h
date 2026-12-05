@@ -62,6 +62,16 @@ namespace YAPT
 	/**
 		Returns the size of uncompressed format in bytes.
 	*/
+	inline bool isDepthFormat(ResourceFormat format)
+	{
+		return format == ResourceFormat::D16_UNORM || format == ResourceFormat::D32_SFLOAT || format == ResourceFormat::D24_UNORM_S8_UINT;
+	}
+
+	inline bool hasStencil(ResourceFormat format)
+	{
+		return format == ResourceFormat::D24_UNORM_S8_UINT;
+	}
+
 	inline uint32_t getFormatSizeInBytes(ResourceFormat format)
 	{
 		switch (format)

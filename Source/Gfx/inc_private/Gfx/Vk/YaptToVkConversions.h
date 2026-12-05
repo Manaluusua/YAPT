@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <bitset>
 #include <Common/CommonUtilities.h>
+#include <Gfx/GfxBasicTypesUtility.h>
 #define FLAGS_CONVERT(source, target, from, to) if(((source) & (from)) != 0) { target |= (to); }
 
 namespace YAPT
@@ -527,6 +528,27 @@ namespace YAPT
 		default:
 			return VK_BORDER_COLOR_MAX_ENUM;
 		}
+	}
+
+	//every aspect the format has, for barriers on the whole image
+	inline VkImageAspectFlags yaptFormatToAspectFlags(ResourceFormat format)
+	{
+		if (!isDepthFormat(format))
+		{
+			return VK_IMAGE_ASPECT_COLOR_BIT;
+		}
+		return hasStencil(format) ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) : VK_IMAGE_ASPECT_DEPTH_BIT;
+	}
+
+	//a sampled or storage view of a depth image reads the depth aspect only
+	inline VkImageAspectFlags yaptViewAspectFlags(ResourceFormat format, ResourceUsage viewUsage)
+	{
+		VkImageAspectFlags aspects = yaptFormatToAspectFlags(format);
+		if (isDepthFormat(format) && (viewUsage & RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE) == 0)
+		{
+			aspects = VK_IMAGE_ASPECT_DEPTH_BIT;
+		}
+		return aspects;
 	}
 
 	inline VkImageAspectFlags yaptUsageToAspectFlags(ResourceUsage usage)

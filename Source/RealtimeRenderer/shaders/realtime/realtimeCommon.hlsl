@@ -10,10 +10,12 @@ struct RealtimeViewConstants
 	float4x4 worldToClip;
 	float4 renderResolution;
 	uint4 debugView; //x: Realtime.DebugView option
+	float4 nearFar; //xy: near and far plane distance
 };
 
 #define REALTIME_DEBUG_VIEW_INSTANCES 0
 #define REALTIME_DEBUG_VIEW_MESHLETS 1
+#define REALTIME_DEBUG_VIEW_DEPTH 2
 
 ConstantBuffer<RealtimeViewConstants> g_realtimeView : register(b0, space0);
 StructuredBuffer<MeshletGPU> g_meshlets : register(t8, space0);

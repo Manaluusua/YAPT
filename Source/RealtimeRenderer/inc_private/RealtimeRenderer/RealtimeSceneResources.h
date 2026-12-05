@@ -20,6 +20,7 @@ namespace YAPT
 		mat4p worldToClip;
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
 		uvec4p debugView; //x: Realtime.DebugView option
+		vec4p nearFar; //xy: near and far plane distance
 	};
 
 	class RealtimeSceneResources

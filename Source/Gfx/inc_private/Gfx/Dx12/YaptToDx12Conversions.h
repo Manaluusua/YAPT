@@ -690,6 +690,30 @@ namespace YAPT
 		
 	}
 
+	//a depth format resource can't have a shader resource view, so a depth texture that is also sampled is created typeless:
+	//its depth stencil view uses the depth format, its shader resource view the readable format below
+	inline DXGI_FORMAT dx12DepthToTypelessFormat(DXGI_FORMAT format)
+	{
+		switch (format)
+		{
+		case DXGI_FORMAT_D32_FLOAT: return DXGI_FORMAT_R32_TYPELESS;
+		case DXGI_FORMAT_D24_UNORM_S8_UINT: return DXGI_FORMAT_R24G8_TYPELESS;
+		case DXGI_FORMAT_D16_UNORM: return DXGI_FORMAT_R16_TYPELESS;
+		default: return format;
+		}
+	}
+
+	inline DXGI_FORMAT dx12DepthToShaderReadableFormat(DXGI_FORMAT format)
+	{
+		switch (format)
+		{
+		case DXGI_FORMAT_D32_FLOAT: return DXGI_FORMAT_R32_FLOAT;
+		case DXGI_FORMAT_D24_UNORM_S8_UINT: return DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
+		case DXGI_FORMAT_D16_UNORM: return DXGI_FORMAT_R16_UNORM;
+		default: return format;
+		}
+	}
+
 	inline void textureDescToDx12ResourceDesc(const TextureDesc& textureDesc, D3D12_RESOURCE_DESC& resourceDesc)
 	{
 		resourceDesc.Dimension = yaptToDx12ResourceDimensions(textureDesc.dimension);
@@ -699,6 +723,10 @@ namespace YAPT
 		resourceDesc.DepthOrArraySize = (UINT)textureDesc.depthOrSlices;
 		resourceDesc.MipLevels = (UINT16)textureDesc.mips;
 		resourceDesc.Format = yaptToDx12Format(textureDesc.format);
+		if (isDepthFormat(textureDesc.format) && (textureDesc.resourceUsage & (RESOURCE_USAGE_SAMPLED_TEXTURE | RESOURCE_USAGE_STORAGE_TEXTURE)) != 0)
+		{
+			resourceDesc.Format = dx12DepthToTypelessFormat(resourceDesc.Format);
+		}
 		resourceDesc.SampleDesc.Count = 1;
 		resourceDesc.SampleDesc.Quality = 0;
 		resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -979,7 +1007,7 @@ namespace YAPT
 
 	inline void fillShaderResourceView(const TextureViewDesc& texViewDesc, const DescriptorSetLayoutBinding& bindingDef, D3D12_SHADER_RESOURCE_VIEW_DESC& srvOut)
 	{
-		srvOut.Format = yaptToDx12Format(texViewDesc.format);
+		srvOut.Format = dx12DepthToShaderReadableFormat(yaptToDx12Format(texViewDesc.format));
 		srvOut.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		switch (texViewDesc.dimensions)
 		{
