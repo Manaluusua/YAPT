@@ -14,4 +14,27 @@
 
 #endif
 
+//values from a draw's arguments, as a member of a vertex shader's input struct. Needs shader model 6.8 ("shaderModel": "6_8"
+//in the stage's definition) and on Vulkan the shaderDrawParameters feature (BaseVertex, BaseInstance)
+struct DrawParameters
+{
+	uint vertexId : SV_VertexID;
+	uint startVertex : SV_StartVertexLocation; //the draw's firstVertex
+	uint startInstance : SV_StartInstanceLocation; //the draw's firstInstance
+};
+
+#ifdef DX12
+
+//SV_VertexID starts from 0 in every draw
+uint getDrawVertexIndex(DrawParameters draw) { return draw.startVertex + draw.vertexId; }
+
+#elif VK
+
+//SV_VertexID is VertexIndex, which already includes firstVertex
+uint getDrawVertexIndex(DrawParameters draw) { return draw.vertexId; }
+
+#endif
+
+uint getDrawStartInstance(DrawParameters draw) { return draw.startInstance; }
+
 #endif

@@ -749,6 +749,9 @@ namespace YAPT
 
 
 
+		//Vk 1.1 features: BaseInstance/BaseVertex (SV_StartInstanceLocation/SV_StartVertexLocation)
+		f.physicalDeviceVk11Features.shaderDrawParameters = VK_TRUE;
+
 		//Vk 1.2 features
 		f.physicalDeviceVk12Features.bufferDeviceAddress = VK_TRUE;
 		f.physicalDeviceVk12Features.drawIndirectCount = VK_TRUE;
@@ -798,6 +801,7 @@ namespace YAPT
 			features.baseFeatures.features.shaderStorageImageReadWithoutFormat &&
 			features.baseFeatures.features.multiDrawIndirect &&
 			features.baseFeatures.features.drawIndirectFirstInstance &&
+			features.physicalDeviceVk11Features.shaderDrawParameters &&
 			features.physicalDeviceVk12Features.drawIndirectCount &&
 			features.rayQueryFeatures.rayQuery &&
 			features.rayTracePipelineFeatures.rayTracingPipeline &&

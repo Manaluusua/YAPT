@@ -33,10 +33,11 @@ namespace YAPT
 		}
 	}
 
-	inline void shaderTypeToProfile(ShaderModuleType shdType, std::wstring& profileOut)
+	inline void shaderTypeToProfile(ShaderModuleType shdType, uint32_t shaderModelMinor, std::wstring& profileOut)
 	{
 		profileOut = shaderTypeToProfilePrefix(shdType);
-		profileOut += L"6_5";
+		profileOut += L"6_";
+		profileOut += std::to_wstring(shaderModelMinor);
 	}
 
 	//dxcompiler is loaded at runtime from the backend dll's folder (dxcompiler.dll for DX12, dxcompiler_vk.dll for Vulkan), one load per created api

@@ -5,7 +5,8 @@
 			[
 				{
 					"type": "vertex",
-					"sourceFile": "realtime/deferredMaterials.vertex"
+					"sourceFile": "realtime/deferredMaterials.vertex",
+					"shaderModel": "6_8"
 				},
 				{
 					"type": "fragment",

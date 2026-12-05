@@ -92,6 +92,8 @@ namespace YAPT
 		//searched in order after the including file's own folder
 		const char* const* includeDirectories = nullptr;
 		size_t includeDirectoryCount = 0;
+		//compiled as shader model 6.<shaderModelMinor>, e.g. 8 for SV_StartInstanceLocation
+		uint32_t shaderModelMinor = 5;
 	};
 
 	struct ShaderStageCreateInfo 

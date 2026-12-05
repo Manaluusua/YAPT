@@ -21,8 +21,7 @@ namespace YAPT
 			BUILD_SLOT_VISIBLE_MESHLETS,
 			BUILD_SLOT_VISIBLE_MESHLETS_ARGS,
 			BUILD_SLOT_MESHLET_RECORDS,
-			BUILD_SLOT_DRAW_ARGS,
-			BUILD_SLOT_DRAW_INSTANCES
+			BUILD_SLOT_DRAW_ARGS
 		};
 
 		enum RenderSlots
@@ -30,13 +29,10 @@ namespace YAPT
 			RENDER_SLOT_VISIBILITY,
 			RENDER_SLOT_DEPTH,
 			RENDER_SLOT_DRAW_ARGS,
-			RENDER_SLOT_DRAW_INSTANCES,
 			RENDER_SLOT_DRAW_COUNT
 		};
 
 		const uint32_t MIN_DRAW_CAPACITY = 1024;
-		//per draw, read through the instance rate attribute: instance index, first index of the meshlet
-		const uint32_t DRAW_DATA_SIZE = 2 * sizeof(uint32_t);
 
 		BufferViewHandle getRawView(GfxApiHandle gfx, BufferHandle buffer)
 		{
@@ -51,7 +47,6 @@ namespace YAPT
 		m_buildDrawsNode(nullptr),
 		m_renderNode(nullptr),
 		m_drawCapacity(0),
-		m_drawInstancesView(YAPT_NULL_HANDLE),
 		m_drawCountBuffer(YAPT_NULL_HANDLE),
 		m_visibilityTarget(YAPT_NULL_HANDLE),
 		m_depthTarget(YAPT_NULL_HANDLE),
@@ -86,15 +81,6 @@ namespace YAPT
 		m_psoDescHelper.setupShaderStages(pipelineInfo);
 		m_psoDescHelper.pipelineDesc.pipelineLayout = m_layout.getPipelineLayoutHandle();
 
-		m_instanceAttribute.shaderInputSlot = AttributeSemantic(AttributeSemanticName::TEXCOORD, 0);
-		m_instanceAttribute.format = ResourceFormat::RG32_UINT;
-		m_instanceAttribute.perVertexOffset = 0;
-
-		m_instanceBufferDefinition.attributes = &m_instanceAttribute;
-		m_instanceBufferDefinition.numberOfVertexAttributes = 1;
-		m_instanceBufferDefinition.stride = DRAW_DATA_SIZE;
-		m_instanceBufferDefinition.vertexInputRate = 1;
-
 		m_descSet = YAPT_NULL_HANDLE;
 		m_pso = YAPT_NULL_HANDLE;
 		m_psoRenderPassSignature = 0;
@@ -104,7 +90,6 @@ namespace YAPT
 		m_buildDrawsConstants.init(data.pipelineLifetimeResources, "Realtime Build Draws Constants");
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		m_drawArgs.init(gfx, "Realtime Meshlet Draw Args", 0, sizeof(DrawIndirectArguments), MIN_DRAW_CAPACITY);
-		m_drawInstances.init(gfx, "Realtime Meshlet Draw Data", 0, DRAW_DATA_SIZE, MIN_DRAW_CAPACITY);
 	}
 
 	void DeferredMaterialsStage::createNodes()
@@ -115,7 +100,6 @@ namespace YAPT
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE)},
 				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE)}
 			};
 			m_buildDrawsNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
@@ -151,7 +135,6 @@ namespace YAPT
 				s_DepthClear)
 			},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)},
-			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_VERTEX_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)}
 		};
 
@@ -163,13 +146,11 @@ namespace YAPT
 			this, "deferredMaterialsNode");
 
 		getGraph()->createEdge(m_buildDrawsNode, BUILD_SLOT_DRAW_ARGS, m_renderNode, RENDER_SLOT_DRAW_ARGS);
-		getGraph()->createEdge(m_buildDrawsNode, BUILD_SLOT_DRAW_INSTANCES, m_renderNode, RENDER_SLOT_DRAW_INSTANCES);
 	}
 
 	void DeferredMaterialsStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)
 	{
 		m_drawArgs.onRenderGraphCompiled(getGraph(), m_buildDrawsNode->getRenderGraphResourceIdForSlot(BUILD_SLOT_DRAW_ARGS));
-		m_drawInstances.onRenderGraphCompiled(getGraph(), m_buildDrawsNode->getRenderGraphResourceIdForSlot(BUILD_SLOT_DRAW_INSTANCES));
 
 		m_psoDescHelper.pipelineDesc.renderPass = m_renderNode->getRenderPassHandle();
 
@@ -186,7 +167,6 @@ namespace YAPT
 		destroyPso();
 		m_buildDrawsPass.deinit();
 		m_drawArgs.release();
-		m_drawInstances.release();
 		if (m_descSet != YAPT_NULL_HANDLE)
 		{
 			m_layout.getDescriptorSetUtility(0).freeDescriptorSet(m_descSet);
@@ -206,9 +186,7 @@ namespace YAPT
 	void DeferredMaterialsStage::recreatePso()
 	{
 		destroyPso();
-		m_psoDescHelper.setVertexBufferDefinitions(&m_instanceBufferDefinition, 1);
 		m_pso = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), m_psoDescHelper.pipelineDesc);
-		m_psoDescHelper.setVertexBufferDefinitions(nullptr, 0);
 	}
 
 	void DeferredMaterialsStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
@@ -257,33 +235,25 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		RenderGraph* graph = getGraph();
 		m_drawArgs.ensureCapacity(m_drawCapacity);
-		m_drawInstances.ensureCapacity(m_drawCapacity);
 		{
-			m_buildDrawsConstants.getData()->drawCapacity = min(m_drawArgs.getCapacity(), m_drawInstances.getCapacity());
+			m_buildDrawsConstants.getData()->drawCapacity = m_drawArgs.getCapacity();
 			m_buildDrawsConstants.flush();
 
 			size_t nodeIndex = m_buildDrawsNode->getSortedIndex();
 			BufferViewHandle visibleMeshlets = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, BUILD_SLOT_VISIBLE_MESHLETS));
 			BufferViewHandle records = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, BUILD_SLOT_MESHLET_RECORDS));
 			BufferViewHandle drawArgs = getRawView(gfx, m_drawArgs.getBuffer());
-			BufferViewHandle drawInstances = getRawView(gfx, m_drawInstances.getBuffer());
 			BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(m_buildDrawsConstants.getViewPtr())},
 				{1, 0, 1, DescriptorPtr(&visibleMeshlets)},
 				{2, 0, 1, DescriptorPtr(&records)},
 				{3, 0, 1, DescriptorPtr(&drawArgs)},
-				{4, 0, 1, DescriptorPtr(&drawInstances)},
 				{8, 0, 1, DescriptorPtr(&meshlets)}
 			};
 			m_buildDrawsPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
-		{
-			BufferViewDesc instancesDesc;
-			instancesDesc.structureStrideInBytes = DRAW_DATA_SIZE;
-			m_drawInstancesView = Gfx::getBufferView(gfx, m_drawInstances.getBuffer(), instancesDesc);
-			m_drawCountBuffer = graph->getBufferFromNodeSlot(m_renderNode->getSortedIndex(), RENDER_SLOT_DRAW_COUNT);
-		}
+		m_drawCountBuffer = graph->getBufferFromNodeSlot(m_renderNode->getSortedIndex(), RENDER_SLOT_DRAW_COUNT);
 
 		DescriptorSetUtility& descSetUtility = m_layout.getDescriptorSetUtility(0);
 		if (m_descSet != YAPT_NULL_HANDLE)
@@ -331,10 +301,7 @@ namespace YAPT
 		};
 		Gfx::bindDescriptorSets(gfx, execContext.cmdBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), bindings, 0, countOf(bindings), nullptr, 0);
 
-		Gfx::setVertexBuffers(gfx, execContext.cmdBuffer, &m_drawInstancesView, 1, 0);
-
-		uint32_t maxDrawCount = min(m_drawArgs.getCapacity(), m_drawInstances.getCapacity());
-		Gfx::drawIndirect(gfx, execContext.cmdBuffer, m_drawArgs.getBuffer(), 0, maxDrawCount, sizeof(DrawIndirectArguments), m_drawCountBuffer, 0);
+		Gfx::drawIndirect(gfx, execContext.cmdBuffer, m_drawArgs.getBuffer(), 0, m_drawArgs.getCapacity(), sizeof(DrawIndirectArguments), m_drawCountBuffer, 0);
 	}
 
 	RenderStageConnection DeferredMaterialsStage::getOutputConnection(size_t id)

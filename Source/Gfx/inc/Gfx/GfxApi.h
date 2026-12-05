@@ -8,7 +8,7 @@
 namespace YAPT
 {
 	//bump when GfxApiTable or a type it passes changes, a backend built against another version refuses to start
-	constexpr uint32_t GFX_API_VERSION = 2;
+	constexpr uint32_t GFX_API_VERSION = 3;
 
 	struct GfxApiTable
 	{

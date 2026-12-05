@@ -33,7 +33,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setVertexBufferDefinitions(const VertexBufferDefinition* vertexBufferDefinitions, size_t numberOfDefinitions);
 
 
-		GraphicsPipelineStateDesc pipelineDesc;
+		GraphicsPipelineStateDesc pipelineDesc = {};
 
 		Vector<ShaderStageCreateInfo, 5> shaderStages;
 		Vector<BlendTargetDescription, 8> blendTargetDescriptions;

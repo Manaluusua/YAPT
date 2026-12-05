@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <Common/CommonUtilities.h>
 #include <Common/Logger.h>
+#include <stdio.h>
 
 namespace YAPT
 {
@@ -163,6 +164,7 @@ namespace YAPT
 				definesTemp.push_back({ stageDef.definitions[i].name.c_str(), stageDef.definitions[i].value.c_str() });
 			}
 
+			options.shaderModelMinor = stageDef.shaderModelMinor;
 			ShaderModuleHandle shdMod = Gfx::createShaderModuleFromFile(m_gfx, stageDef.filePath.c_str(), stageDef.moduletype, stageDef.entryPoint.c_str(), definesTemp.data(), definesTemp.size(), options);
 			assert(shdMod != YAPT_NULL_HANDLE);
 			shaderPipelineDef.moduleStorage[stageIndex].handle = shdMod;
@@ -218,6 +220,22 @@ namespace YAPT
 				const std::string& sourceFile = stagesIter->at("sourceFile");
 				stageDef.filePath = resolveSourceFile(sourceFile, sourceRoot);
 				stageDef.entryPoint = stagesIter->contains("entryPoint") ? stagesIter->at("entryPoint") : "main";
+
+				//optional "6_<minor>", 6_5 when left out
+				stageDef.shaderModelMinor = 5;
+				if (stagesIter->contains("shaderModel"))
+				{
+					const std::string& shaderModel = stagesIter->at("shaderModel");
+					unsigned int minor = 0;
+					if (sscanf(shaderModel.c_str(), "6_%u", &minor) == 1)
+					{
+						stageDef.shaderModelMinor = minor;
+					}
+					else
+					{
+						YAPT_LOG_ERROR("Error in loading shaderpipeline definition %s: shaderModel %s is not of the form 6_<minor>", name.c_str(), shaderModel.c_str());
+					}
+				}
 
 
 				if (stagesIter->contains("defines"))

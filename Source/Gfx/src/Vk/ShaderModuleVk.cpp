@@ -108,7 +108,7 @@ namespace YAPT
 
 		m_moduleType = moduleType;
 
-		shaderTypeToProfile(moduleType, profileWStr);
+		shaderTypeToProfile(moduleType, options.shaderModelMinor, profileWStr);
 		stringToWString(filepath, filePathWStr);
 		stringToWString(entryPoint, entryPointWStr);
 

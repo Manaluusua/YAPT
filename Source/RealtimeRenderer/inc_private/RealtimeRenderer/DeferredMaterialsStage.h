@@ -67,9 +67,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_buildDrawsPass;
 		FixedSizeGpuBufferHelper<BuildDrawsConstants> m_buildDrawsConstants;
 		GrowableGraphBuffer m_drawArgs;
-		GrowableGraphBuffer m_drawInstances;
 		uint32_t m_drawCapacity;
-		BufferViewHandle m_drawInstancesView;
 		BufferHandle m_drawCountBuffer;
 
 		TextureHandle m_visibilityTarget;
@@ -79,9 +77,6 @@ namespace YAPT
 		GraphicsPipelineStateDescHelper m_psoDescHelper;
 		GraphicsPipelineStateHandle m_pso;
 		DescriptorSetHandle m_descSet;
-
-		VertexInputAttribute m_instanceAttribute;
-		VertexBufferDefinition m_instanceBufferDefinition;
 
 		uint64_t m_psoRenderPassSignature;
 	};

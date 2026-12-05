@@ -27,6 +27,7 @@ namespace YAPT
 				:baseFeatures{},
 				rayTracePipelineFeatures{},
 				rayQueryFeatures{},
+				physicalDeviceVk11Features{},
 				physicalDeviceVk12Features{},
 				accelerationStructureFeatures{},
 				deviceProperties2{},
@@ -36,6 +37,7 @@ namespace YAPT
 				baseFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 				rayTracePipelineFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
 				rayQueryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+				physicalDeviceVk11Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
 				physicalDeviceVk12Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
 				accelerationStructureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
 
@@ -45,7 +47,8 @@ namespace YAPT
 				//features
 				baseFeatures.pNext = &rayTracePipelineFeatures;
 				rayTracePipelineFeatures.pNext = &rayQueryFeatures;
-				rayQueryFeatures.pNext = &physicalDeviceVk12Features;
+				rayQueryFeatures.pNext = &physicalDeviceVk11Features;
+				physicalDeviceVk11Features.pNext = &physicalDeviceVk12Features;
 				physicalDeviceVk12Features.pNext = &accelerationStructureFeatures;
 
 				//properties
@@ -54,6 +57,7 @@ namespace YAPT
 			}
 
 			VkPhysicalDeviceFeatures2 baseFeatures;
+			VkPhysicalDeviceVulkan11Features physicalDeviceVk11Features;
 			VkPhysicalDeviceVulkan12Features  physicalDeviceVk12Features;
 			VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracePipelineFeatures;
 			VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures;

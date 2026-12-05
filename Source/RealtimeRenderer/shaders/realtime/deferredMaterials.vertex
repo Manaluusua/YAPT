@@ -2,8 +2,7 @@
 
 struct VertexInput
 {
-	uint2 drawData : TEXCOORD0; //instance index, first index of the drawn meshlet (submesh relative)
-	uint vertexId : SV_VertexID; //from 0 in every draw
+	DrawParameters draw; //firstInstance = instance index, firstVertex = first index of the drawn meshlet (submesh relative)
 };
 
 struct VertexOutput
@@ -16,11 +15,11 @@ struct VertexOutput
 
 VertexOutput main(VertexInput input)
 {
-	uint instanceIndex = input.drawData.x;
+	uint instanceIndex = getDrawStartInstance(input.draw);
 	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
 	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
 
-	uint submeshVertexId = input.drawData.y + input.vertexId;
+	uint submeshVertexId = getDrawVertexIndex(input.draw);
 	uint primitiveIndex = submeshVertexId / 3;
 	uint3 triangleIndices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
 	uint vertexIndex = triangleIndices[submeshVertexId % 3];

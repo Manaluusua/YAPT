@@ -54,6 +54,7 @@ namespace YAPT
 			std::string filePath;
 			std::string entryPoint;
 			std::vector<ShaderStageDefine> definitions;
+			uint32_t shaderModelMinor;
 		};
 
 		struct ShaderPipelineInternal
