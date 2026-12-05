@@ -29,6 +29,13 @@ namespace YAPT
 			PHASE1_SLOT_ENTRY_ARGS
 		};
 
+		enum BuildPyramidSlots
+		{
+			PYRAMID_SLOT_DEPTH,
+			PYRAMID_SLOT_PYRAMID,
+			PYRAMID_SLOT_COUNTER
+		};
+
 		const uint32_t MIN_LIST_CAPACITY = 1024;
 		const uint64_t STATS_INTERVAL_IN_FRAMES = 60;
 		const size_t STATS_BOUNDS_OFFSET = CULL_LIST_HEADER_SIZE_IN_BYTES;
@@ -54,6 +61,7 @@ namespace YAPT
 	CullingStage::CullingStage(const CullingStageDesc& desc)
 		:m_boundsMask(desc.boundsMask),
 		m_gpuEntryCount(desc.gpuEntryCount),
+		m_occlusion(desc.occlusion),
 		m_resetNode(nullptr),
 		m_phase1Node(nullptr),
 		m_visibleArgs(YAPT_NULL_HANDLE),
@@ -61,6 +69,11 @@ namespace YAPT
 		m_entryCount(0),
 		m_mainView{},
 		m_frustumEnabled(true),
+		m_buildPyramidNode(nullptr),
+		m_pyramid(YAPT_NULL_HANDLE),
+		m_pyramidCounter(YAPT_NULL_HANDLE),
+		m_pyramidMipCount(1),
+		m_depthSize(1, 1),
 		m_statsReadback(YAPT_NULL_HANDLE),
 		m_statsFence(InvalidFenceHandle),
 		m_lastStatsFrame(0)
@@ -90,6 +103,20 @@ namespace YAPT
 		m_constants.init(data.pipelineLifetimeResources, name);
 		snprintf(name, sizeof(name), "%s Visible List", m_name);
 		m_visibleList.init(getRenderer()->getGfxHandle(), name, CULL_LIST_HEADER_SIZE_IN_BYTES, sizeof(uint32_t), MIN_LIST_CAPACITY);
+
+		if (m_occlusion)
+		{
+			m_renderResolutionVar = config.getIntVariable(RVARNAME_RENDER_RESOLUTION);
+			m_pyramidBuilder.init(getRenderer(), data.pipelineLifetimeResources);
+
+			//the builds count finished groups in it and leave it at zero
+			GfxApiHandle gfx = getRenderer()->getGfxHandle();
+			snprintf(name, sizeof(name), "%s Depth Pyramid Counter", m_name);
+			m_pyramidCounter = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_STORAGE_BUFFER | RESOURCE_USAGE_COPY_DESTINATION, CULL_ENTRY_COUNT_SIZE_IN_BYTES),
+				{ RESOURCE_USAGE_COPY_DESTINATION, ACCESS_FLAGS_WRITE, SHADERSTAGE_NONE }, name);
+			const uint32_t zeros[CULL_ENTRY_COUNT_SIZE_IN_BYTES / sizeof(uint32_t)] = {};
+			Gfx::uploadBuffer(gfx, m_pyramidCounter, 0, sizeof(zeros), zeros, GpuUploadStage::DURING_RENDER);
+		}
 
 		m_mainView.includeMask = ~0u;
 		m_mainView.flags = CULL_VIEW_FLAG_FRUSTUM;
@@ -141,6 +168,66 @@ namespace YAPT
 		//read back for the stats
 		getGraph()->markSlotUsedAfterGraph(m_phase1Node, PHASE1_SLOT_VISIBLE_LIST);
 		getGraph()->markSlotUsedAfterGraph(m_phase1Node, PHASE1_SLOT_BOUNDS);
+
+		if (m_occlusion)
+		{
+			//the slots declare the mip count, a resolution that changes it recompiles the graph (needsRecompile)
+			m_pyramidMipCount = DepthPyramidBuilder::getMipCount(getRenderResolution());
+			RenderGraphNodeSlotDefinition slotdefs[] =
+			{
+				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
+				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE, m_pyramidMipCount, 1)},
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)}
+			};
+			m_buildPyramidNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					static_cast<CullingStage*>(usrData)->executeBuildPyramid(execContext);
+				},
+				this, "buildDepthPyramidNode");
+
+			//read by the next frame's culling
+			getGraph()->markSlotUsedAfterGraph(m_buildPyramidNode, PYRAMID_SLOT_PYRAMID);
+		}
+	}
+
+	bool CullingStage::needsRecompile()
+	{
+		return m_occlusion && DepthPyramidBuilder::getMipCount(getRenderResolution()) != m_pyramidMipCount;
+	}
+
+	uvec2 CullingStage::getRenderResolution()
+	{
+		ivec2 resolution = m_renderResolutionVar.getVec<ivec2p>();
+		return uvec2((uint32_t)max(resolution.x, 1), (uint32_t)max(resolution.y, 1));
+	}
+
+	uint32_t CullingStage::getDepthPyramidMipCount() const
+	{
+		return m_pyramidMipCount;
+	}
+
+	void CullingStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
+	{
+		if (!m_occlusion)
+		{
+			return;
+		}
+
+		m_depthSize = uvec2(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
+		uvec2 pyramidSize = DepthPyramidBuilder::getPyramidSize(m_depthSize);
+		if (DepthPyramidBuilder::getMipCount(m_depthSize) != m_pyramidMipCount)
+		{
+			YAPT_LOG_ERROR("%s: the depth pyramid of a %ux%u view needs %u mips, the graph was compiled for %u", m_name, m_depthSize.x, m_depthSize.y, DepthPyramidBuilder::getMipCount(m_depthSize), m_pyramidMipCount);
+		}
+
+		RenderGraphResourceId pyramidId = m_buildPyramidNode->getRenderGraphResourceIdForSlot(PYRAMID_SLOT_PYRAMID);
+		const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(pyramidId);
+		char name[96];
+		snprintf(name, sizeof(name), "%s Depth Pyramid", m_name);
+		TextureDesc pyramidDesc(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_SFLOAT, desc.resourceUsage, pyramidSize.x, pyramidSize.y, m_pyramidMipCount, 1);
+		m_pyramid = data.resolutionDependantResourcesPool->requestTexture(pyramidDesc, name);
+		getGraph()->setRenderGraphResourceTexture(pyramidId, m_pyramid);
 	}
 
 	void CullingStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)
@@ -162,6 +249,11 @@ namespace YAPT
 		graph->setRenderGraphResourceBuffer(boundsId, m_bounds);
 
 		m_visibleList.onRenderGraphCompiled(graph, listId);
+
+		if (m_occlusion)
+		{
+			graph->setRenderGraphResourceBuffer(m_buildPyramidNode->getRenderGraphResourceIdForSlot(PYRAMID_SLOT_COUNTER), m_pyramidCounter);
+		}
 	}
 
 	void CullingStage::shutdown()
@@ -169,6 +261,12 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		m_resetPass.deinit();
 		m_phase1Pass.deinit();
+		m_pyramidBuilder.deinit();
+		if (m_pyramidCounter != YAPT_NULL_HANDLE)
+		{
+			Gfx::destroyBuffer(gfx, m_pyramidCounter);
+			m_pyramidCounter = YAPT_NULL_HANDLE;
+		}
 		m_visibleList.release();
 
 		if (m_statsFence != InvalidFenceHandle)
@@ -255,6 +353,11 @@ namespace YAPT
 			};
 			m_phase1Pass.reserveAndUpdateDescriptorSet(0, updates, m_gpuEntryCount ? countOf(updates) : countOf(updates) - 1);
 		}
+		if (m_occlusion)
+		{
+			TextureViewHandle depth = graph->getTextureViewFromNodeSlot(m_buildPyramidNode->getSortedIndex(), PYRAMID_SLOT_DEPTH);
+			m_pyramidBuilder.update(depth, m_depthSize, m_pyramid, m_pyramidCounter);
+		}
 		return {};
 	}
 
@@ -277,6 +380,11 @@ namespace YAPT
 		{
 			m_phase1Pass.dispatch(execContext.cmdBuffer, groups, 1, 1);
 		}
+	}
+
+	void CullingStage::executeBuildPyramid(const RenderGraphNodeExecutionContext& execContext)
+	{
+		m_pyramidBuilder.dispatch(execContext.cmdBuffer);
 	}
 
 	void CullingStage::afterSubmit()
@@ -371,6 +479,10 @@ namespace YAPT
 		case CULLING_STAGE_CONNECTION_BOUNDS:
 			conn = { m_phase1Node, PHASE1_SLOT_BOUNDS };
 			break;
+		case CULLING_STAGE_CONNECTION_DEPTH_PYRAMID:
+			assert(m_occlusion);
+			conn = { m_buildPyramidNode, PYRAMID_SLOT_PYRAMID };
+			break;
 		default:
 			assert(false && "Stage connection id not recognized");
 		}
@@ -391,6 +503,10 @@ namespace YAPT
 		case CULLING_STAGE_CONNECTION_ENTRY_ARGS:
 			assert(m_gpuEntryCount);
 			getGraph()->createEdge(connection.node, connection.slot, m_phase1Node, PHASE1_SLOT_ENTRY_ARGS);
+			break;
+		case CULLING_STAGE_CONNECTION_DEPTH_FINAL:
+			assert(m_occlusion);
+			getGraph()->createEdge(connection.node, connection.slot, m_buildPyramidNode, PYRAMID_SLOT_DEPTH);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

@@ -1,4 +1,5 @@
 #include <Renderer/Shared/CRenderer.h>
+#include <cullingTypes.h>
 #include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/MeshProxy.h>
 #include <Renderer/Shared/MaterialProxy.h>
@@ -741,6 +742,7 @@ namespace YAPT
 
 		config.registerOptions(RVARNAME_CULLING_FREEZE, 0, offOn);
 		config.registerOptions(RVARNAME_CULLING_LOG_STATS, 0, offOn);
+		config.registerInt(RVARNAME_CULLING_PYRAMID_MIP, 0, 0, DEPTH_PYRAMID_MAX_MIPS - 1);
 		config.registerInt(RVARNAME_CULLING_MESHLET_ENTRY_BUDGET, 262144, 1024, 1 << 28);
 
 		config.registerOptions(RVARNAME_TONEMAP_ENABLE, 1, offOn);

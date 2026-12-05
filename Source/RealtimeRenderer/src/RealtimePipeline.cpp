@@ -64,10 +64,11 @@ namespace YAPT
 		meshletCullingDesc.name = "Realtime Meshlet Culling";
 		meshletCullingDesc.boundsMask = CULL_MASK_RECEIVE_SHADOW;
 		meshletCullingDesc.gpuEntryCount = true;
+		meshletCullingDesc.occlusion = true;
 		m_meshletCullingStage = createCullingStage(meshletCullingDesc);
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
-		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources);
+		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
 
 		addRenderStage(m_instanceCullEntriesStage);
 		addRenderStage(m_instanceCullingStage);
@@ -95,6 +96,8 @@ namespace YAPT
 
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_FINAL, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
 

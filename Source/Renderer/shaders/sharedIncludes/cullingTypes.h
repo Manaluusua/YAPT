@@ -35,6 +35,11 @@
 #define CULL_MESHLET_RECORD_SIZE_IN_BYTES 8
 #define CULL_MESHLET_FLAG_CONE 0x1u
 
+//depth pyramid (DepthPyramidBuilder): R32 float, farthest depth per texel, mip 0 the largest power of two at most the depth
+//size. One dispatch, DEPTH_PYRAMID_TILE_SIZE^2 mip 0 texels per group
+#define DEPTH_PYRAMID_MAX_MIPS 16
+#define DEPTH_PYRAMID_TILE_SIZE 32
+
 //bounds: ordered uint min xyz, pad, ordered uint max xyz, pad (see cullOrderedUintToFloat)
 #define CULL_BOUNDS_SIZE_IN_BYTES 32
 

@@ -6,6 +6,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/Utility/GrowableGraphBuffer.h>
+#include <Renderer/Shared/Utility/DepthPyramidBuilder.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <Math/Math.h>
 #include <cullingTypes.h>
@@ -31,6 +32,8 @@ namespace YAPT
 		//the entry count is read from the ENTRY_COUNT input (uint at offset 0) and phase 1 is dispatched over the
 		//ENTRY_ARGS input (CULL_THREADGROUP_SIZE entries per group), setEntryCount then only gives the capacity
 		bool gpuEntryCount;
+		//builds a depth pyramid of the view from the DEPTH_FINAL input, kept as the DEPTH_PYRAMID output for the next frame
+		bool occlusion;
 	};
 
 	//culls generic entries (CullEntryGPU: world AABB, opaque payload, mask) on the GPU, the caller turns the visible
@@ -48,7 +51,9 @@ namespace YAPT
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS,
 			CULLING_STAGE_CONNECTION_BOUNDS,
 			CULLING_STAGE_CONNECTION_ENTRY_COUNT, //input, only with CullingStageDesc::gpuEntryCount
-			CULLING_STAGE_CONNECTION_ENTRY_ARGS //input, only with CullingStageDesc::gpuEntryCount
+			CULLING_STAGE_CONNECTION_ENTRY_ARGS, //input, only with CullingStageDesc::gpuEntryCount
+			CULLING_STAGE_CONNECTION_DEPTH_FINAL, //input, only with CullingStageDesc::occlusion: the view's depth once everything is drawn
+			CULLING_STAGE_CONNECTION_DEPTH_PYRAMID //only with CullingStageDesc::occlusion, R32 float with getDepthPyramidMipCount() mips
 		};
 
 		CullingStage(const CullingStageDesc& desc);
@@ -57,7 +62,9 @@ namespace YAPT
 		virtual void initialize(const InitializeData& data) override;
 		virtual void createNodes() override;
 		virtual void shutdown() override;
+		virtual bool needsRecompile() override;
 		virtual void onRenderGraphCompiled(const RenderGraphLifetimeData& data) override;
+		virtual void onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data) override;
 		virtual JobHandle prepare(const PrepareData& data) override;
 		virtual JobHandle update(const UpdateData& data) override;
 		virtual void beforeExecute(const ExecuteData& data) override {};
@@ -71,6 +78,8 @@ namespace YAPT
 		//viewProjEngine gives the frustum planes, viewProjPlatform projects to the depth buffer
 		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask);
 		RENDERER_MODULE_INTERFACE void setFrustumCullingEnabled(bool enabled);
+		//for slots reading the DEPTH_PYRAMID output, fixed until the graph recompiles
+		RENDERER_MODULE_INTERFACE uint32_t getDepthPyramidMipCount() const;
 
 	private:
 
@@ -85,11 +94,14 @@ namespace YAPT
 
 		void executeReset(const RenderGraphNodeExecutionContext& execContext);
 		void executePhase1(const RenderGraphNodeExecutionContext& execContext);
+		void executeBuildPyramid(const RenderGraphNodeExecutionContext& execContext);
 		void updateStats();
+		uvec2 getRenderResolution();
 
 		char m_name[64];
 		uint32_t m_boundsMask;
 		bool m_gpuEntryCount;
+		bool m_occlusion;
 
 		ComputeNode* m_resetNode;
 		ComputeNode* m_phase1Node;
@@ -100,6 +112,14 @@ namespace YAPT
 		GrowableGraphBuffer m_visibleList;
 		BufferHandle m_visibleArgs;
 		BufferHandle m_bounds;
+
+		ComputeNode* m_buildPyramidNode;
+		DepthPyramidBuilder m_pyramidBuilder;
+		TextureHandle m_pyramid;
+		BufferHandle m_pyramidCounter;
+		uint32_t m_pyramidMipCount;
+		uvec2 m_depthSize;
+		IntVarHandle m_renderResolutionVar;
 
 		uint32_t m_entryCount;
 		CullViewGPU m_mainView;

@@ -2,6 +2,7 @@
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
+Texture2D<float> g_depthPyramid : register(t11, space0); //farthest depth, mip 0 the largest power of two at most the render resolution
 
 struct Input
 {
@@ -23,20 +24,33 @@ float depthToViewDistance(float depth, float2 nearFar)
 	return 2.f * f * n / ((f + n) - zNdc * (f - n));
 }
 
+//log scale: white at the near plane, black at the far plane
+float4 depthToDebugColor(float depth)
+{
+	if (depth >= 1.f)
+	{
+		return float4(0.05f, 0.05f, 0.1f, 1.f);
+	}
+	float2 nearFar = g_realtimeView.nearFar.xy;
+	float distance = depthToViewDistance(depth, nearFar);
+	float t = saturate(log(distance / nearFar.x) / log(nearFar.y / nearFar.x));
+	return float4((1.f - t).xxx, 1.f);
+}
+
 float4 main(Input input) : SV_TARGET
 {
 	if (g_realtimeView.debugView.x == REALTIME_DEBUG_VIEW_DEPTH)
 	{
-		float depth = g_depth.Load(int3(input.pos.xy, 0));
-		if (depth >= 1.f)
-		{
-			return float4(0.05f, 0.05f, 0.1f, 1.f);
-		}
-		//log scale: white at the near plane, black at the far plane
-		float2 nearFar = g_realtimeView.nearFar.xy;
-		float distance = depthToViewDistance(depth, nearFar);
-		float t = saturate(log(distance / nearFar.x) / log(nearFar.y / nearFar.x));
-		return float4((1.f - t).xxx, 1.f);
+		return depthToDebugColor(g_depth.Load(int3(input.pos.xy, 0)));
+	}
+	if (g_realtimeView.debugView.x == REALTIME_DEBUG_VIEW_DEPTH_PYRAMID)
+	{
+		uint width, height, mipCount;
+		g_depthPyramid.GetDimensions(0, width, height, mipCount);
+		uint mip = min(g_realtimeView.debugView.y, mipCount - 1);
+		uint2 mipSize = max(uint2(width, height) >> mip, uint2(1, 1));
+		uint2 coord = min(uint2(input.pos.xy * g_realtimeView.renderResolution.zw * float2(mipSize)), mipSize - 1);
+		return depthToDebugColor(g_depthPyramid.Load(int3(coord, mip)));
 	}
 
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));

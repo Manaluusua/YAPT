@@ -19,7 +19,7 @@ namespace YAPT
 	{
 		mat4p worldToClip;
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
-		uvec4p debugView; //x: Realtime.DebugView option
+		uvec4p debugView; //x: Realtime.DebugView option, y: _DEBUG.Culling.PyramidMip
 		vec4p nearFar; //xy: near and far plane distance
 	};
 
@@ -63,6 +63,7 @@ namespace YAPT
 		uint32_t m_meshletChunkCount;
 		int32_t m_debugView;
 		OptionsVarHandle m_debugViewVar;
+		IntVarHandle m_pyramidMipVar;
 		bool m_firstUpdate;
 		uint64_t m_lastMeshVersion = 0;
 		uint64_t m_lastMaterialVersion = 0;

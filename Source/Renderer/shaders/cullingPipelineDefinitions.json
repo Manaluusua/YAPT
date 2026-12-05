@@ -64,6 +64,14 @@
 					"entryPoint": "buildMeshletEntries"
 				}
 			]
+		},
+		"buildDepthPyramid": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/depthPyramid.comp"
+				}
+			]
 		}
 	}
 }

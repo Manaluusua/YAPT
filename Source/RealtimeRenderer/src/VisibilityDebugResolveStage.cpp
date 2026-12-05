@@ -4,11 +4,13 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <Renderer/Shared/RenderPipeline/CullingStage.h>
 
 namespace YAPT
 {
-	VisibilityDebugResolveStage::VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources)
+	VisibilityDebugResolveStage::VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource)
 		:m_sceneResources(sceneResources),
+		m_depthPyramidSource(depthPyramidSource),
 		m_resolveNode(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE)
 	{
@@ -50,6 +52,13 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				m_depthPyramidSource->getDepthPyramidMipCount(),
 				1)}
 		};
 
@@ -101,6 +110,7 @@ namespace YAPT
 	{
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 1);
 		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 2);
+		TextureViewHandle depthPyramid = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 3);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
@@ -112,7 +122,8 @@ namespace YAPT
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
 			{8, 0, 1, DescriptorPtr(&meshlets)},
-			{10, 0, 1, DescriptorPtr(&depth)}
+			{10, 0, 1, DescriptorPtr(&depth)},
+			{11, 0, 1, DescriptorPtr(&depthPyramid)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		return {};
@@ -147,6 +158,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 2);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 3);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

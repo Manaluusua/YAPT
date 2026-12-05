@@ -5,7 +5,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Instances", "Meshlets", "Depth" };
+		const char* const debugViews[] = { "Instances", "Meshlets", "Depth", "DepthPyramid" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };

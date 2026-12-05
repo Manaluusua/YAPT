@@ -1,6 +1,7 @@
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Math/MathUtility.h>
@@ -32,6 +33,7 @@ namespace YAPT
 		m_matMngr = matMngr;
 		m_meshMngr = meshMngr;
 		m_debugViewVar = m_renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
+		m_pyramidMipVar = m_renderer->getConcreteRendererConfiguration().getIntVariable(RVARNAME_CULLING_PYRAMID_MIP);
 
 		m_instanceData.init(rend, matMngr, meshMngr);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
@@ -70,7 +72,7 @@ namespace YAPT
 		RealtimeViewConstants* constants = m_viewConstants.getData();
 		constants->worldToClip = m_renderer->getCurrentRenderView().getViewProjectionPlatform();
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
-		constants->debugView = uvec4p(uint32_t(m_debugView), 0, 0, 0);
+		constants->debugView = uvec4p(uint32_t(m_debugView), uint32_t(m_pyramidMipVar.get()), 0, 0);
 		const vec2& nearFar = m_renderer->getCurrentRenderView().getNearFar();
 		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.f, 0.f);
 		m_viewConstants.flush();

@@ -1,0 +1,160 @@
+#include "sharedIncludes/cullingTypes.h"
+
+//builds a farthest depth pyramid (standard depth: 1 = far, so max) in one dispatch. Mip 0 is the largest power of two
+//at most the depth size, each texel covering a 1-2 texel span of depth per axis. A group reduces a
+//DEPTH_PYRAMID_TILE_SIZE^2 tile of mip 0 down to one texel through groupshared memory, the last group to finish reduces
+//the remaining mips from the per group results.
+
+//keep in sync with DepthPyramidBuilder::Constants
+struct DepthPyramidConstants
+{
+	uint2 depthSize;
+	uint2 pyramidSize; //mip 0
+	float2 depthTexelsPerPyramidTexel;
+	uint mipCount;
+	uint groupCount;
+};
+
+ConstantBuffer<DepthPyramidConstants> g_constants : register(b0, space0);
+Texture2D<float> g_depth : register(t1, space0);
+globallycoherent RWByteAddressBuffer g_counter : register(u3, space0);
+globallycoherent RWTexture2D<float> g_mips[DEPTH_PYRAMID_MAX_MIPS] : register(u4, space0); //u4 to u4 + DEPTH_PYRAMID_MAX_MIPS - 1 on D3D12
+
+groupshared float gs_reduce[DEPTH_PYRAMID_TILE_SIZE / 2][DEPTH_PYRAMID_TILE_SIZE / 2];
+groupshared uint gs_isLastGroup;
+
+uint2 mipSize(uint mip)
+{
+	return max(g_constants.pyramidSize >> mip, uint2(1, 1));
+}
+
+//texels outside the mip read as the nearest depth, which leaves the max unchanged
+float loadMip(uint mip, uint2 coord)
+{
+	return all(coord < mipSize(mip)) ? g_mips[mip][coord] : 0.f;
+}
+
+void storeMip(uint mip, uint2 coord, float value)
+{
+	if (all(coord < mipSize(mip)))
+	{
+		g_mips[mip][coord] = value;
+	}
+}
+
+//farthest depth under a mip 0 texel: the depth texels its footprint touches, at most 3 per axis
+float reduceDepthFootprint(uint2 coord)
+{
+	if (any(coord >= g_constants.pyramidSize))
+	{
+		return 0.f;
+	}
+	float2 scale = g_constants.depthTexelsPerPyramidTexel;
+	uint2 first = uint2(floor(float2(coord) * scale));
+	uint2 last = min(uint2(ceil(float2(coord + 1) * scale)), g_constants.depthSize) - 1;
+
+	float result = 0.f;
+	[unroll]
+	for (uint y = 0; y < 3; ++y)
+	{
+		[unroll]
+		for (uint x = 0; x < 3; ++x)
+		{
+			uint2 p = first + uint2(x, y);
+			if (p.x <= last.x && p.y <= last.y)
+			{
+				result = max(result, g_depth.Load(int3(p, 0)));
+			}
+		}
+	}
+	return result;
+}
+
+float reduce4(float a, float b, float c, float d)
+{
+	return max(max(a, b), max(c, d));
+}
+
+[numthreads(DEPTH_PYRAMID_TILE_SIZE / 2, DEPTH_PYRAMID_TILE_SIZE / 2, 1)]
+void main(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex)
+{
+	//mips 0 and 1: every thread reduces a 2x2 quad of mip 0
+	uint2 tileOrigin = groupId.xy * DEPTH_PYRAMID_TILE_SIZE;
+	uint2 mip0Coord = tileOrigin + groupThreadId.xy * 2;
+	float d00 = reduceDepthFootprint(mip0Coord);
+	float d10 = reduceDepthFootprint(mip0Coord + uint2(1, 0));
+	float d01 = reduceDepthFootprint(mip0Coord + uint2(0, 1));
+	float d11 = reduceDepthFootprint(mip0Coord + uint2(1, 1));
+	storeMip(0, mip0Coord, d00);
+	storeMip(0, mip0Coord + uint2(1, 0), d10);
+	storeMip(0, mip0Coord + uint2(0, 1), d01);
+	storeMip(0, mip0Coord + uint2(1, 1), d11);
+
+	float value = reduce4(d00, d10, d01, d11);
+	if (g_constants.mipCount > 1)
+	{
+		storeMip(1, (tileOrigin >> 1) + groupThreadId.xy, value);
+	}
+	gs_reduce[groupThreadId.y][groupThreadId.x] = value;
+
+	//mips 2 to log2(DEPTH_PYRAMID_TILE_SIZE) of the tile, through groupshared memory
+	uint tileMips = firstbithigh(DEPTH_PYRAMID_TILE_SIZE);
+	for (uint mip = 2; mip <= tileMips; ++mip)
+	{
+		GroupMemoryBarrierWithGroupSync();
+		uint size = uint(DEPTH_PYRAMID_TILE_SIZE) >> mip;
+		float reduced = 0.f;
+		if (all(groupThreadId.xy < size))
+		{
+			uint2 src = groupThreadId.xy * 2;
+			reduced = reduce4(gs_reduce[src.y][src.x], gs_reduce[src.y][src.x + 1], gs_reduce[src.y + 1][src.x], gs_reduce[src.y + 1][src.x + 1]);
+			if (mip < g_constants.mipCount)
+			{
+				storeMip(mip, (tileOrigin >> mip) + groupThreadId.xy, reduced);
+			}
+		}
+		GroupMemoryBarrierWithGroupSync();
+		if (all(groupThreadId.xy < size))
+		{
+			gs_reduce[groupThreadId.y][groupThreadId.x] = reduced;
+		}
+	}
+
+	if (g_constants.mipCount <= tileMips + 1)
+	{
+		return;
+	}
+
+	//the tile results have to be visible to the last group before it counts this one as done
+	DeviceMemoryBarrierWithGroupSync();
+	if (groupIndex == 0)
+	{
+		uint finished;
+		g_counter.InterlockedAdd(0, 1, finished);
+		gs_isLastGroup = finished == g_constants.groupCount - 1 ? 1 : 0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (gs_isLastGroup == 0)
+	{
+		return;
+	}
+
+	uint threadCount = (DEPTH_PYRAMID_TILE_SIZE / 2) * (DEPTH_PYRAMID_TILE_SIZE / 2);
+	for (uint mip = tileMips + 1; mip < g_constants.mipCount; ++mip)
+	{
+		uint2 size = mipSize(mip);
+		for (uint i = groupIndex; i < size.x * size.y; i += threadCount)
+		{
+			uint2 coord = uint2(i % size.x, i / size.x);
+			uint2 src = coord * 2;
+			storeMip(mip, coord, reduce4(loadMip(mip - 1, src), loadMip(mip - 1, src + uint2(1, 0)), loadMip(mip - 1, src + uint2(0, 1)), loadMip(mip - 1, src + uint2(1, 1))));
+		}
+		DeviceMemoryBarrierWithGroupSync();
+	}
+
+	//ready for the next build
+	if (groupIndex == 0)
+	{
+		g_counter.Store(0, 0);
+	}
+}

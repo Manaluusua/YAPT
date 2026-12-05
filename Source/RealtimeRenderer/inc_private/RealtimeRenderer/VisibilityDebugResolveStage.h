@@ -7,6 +7,7 @@
 namespace YAPT
 {
 	class RealtimeSceneResources;
+	class CullingStage;
 
 	//colors the visibility target entries based on instance id, primitive id and uv
 	class VisibilityDebugResolveStage final : public RenderStage
@@ -17,10 +18,12 @@ namespace YAPT
 		{
 			VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR,
 			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY,
-			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH
+			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH,
+			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID
 		};
 
-		VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources);
+		//depthPyramidSource gives the mip count of the DEPTH_PYRAMID input
+		VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource);
 		~VisibilityDebugResolveStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -40,6 +43,7 @@ namespace YAPT
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
+		CullingStage* m_depthPyramidSource;
 		PostProcessGraphicsPassUtility m_resolvePass;
 		RenderNode* m_resolveNode;
 		TextureHandle m_colorTarget;

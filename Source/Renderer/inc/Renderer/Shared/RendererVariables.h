@@ -12,6 +12,8 @@
 #define RVARNAME_CULLING_FREEZE "_DEBUG.Culling.Freeze"
 //every CullingStage periodically logs its visible count and bounds (OutputDebugString)
 #define RVARNAME_CULLING_LOG_STATS "_DEBUG.Culling.LogStats"
+//the depth pyramid mip debug views show
+#define RVARNAME_CULLING_PYRAMID_MIP "_DEBUG.Culling.PyramidMip"
 //starting capacity of the meshlet cull entries, grown when a frame needs more (MeshletCullEntriesStage)
 #define RVARNAME_CULLING_MESHLET_ENTRY_BUDGET "Culling.MeshletEntryBudget"
 
