@@ -536,7 +536,7 @@ namespace YAPT
 					accessAfterSubpass |= accessAfter;
 				}
 
-				for (size_t outputIndex = 1; outputIndex < numberOfOutputEdges; ++numberOfOutputEdges)
+				for (size_t outputIndex = 1; outputIndex < numberOfOutputEdges; ++outputIndex)
 				{
 					const RenderGraphNodeEdge* edge = node->getOutputEdge(slotIndex, outputIndex);
 					RenderGraphNode* nextNode = edge->toNode;
