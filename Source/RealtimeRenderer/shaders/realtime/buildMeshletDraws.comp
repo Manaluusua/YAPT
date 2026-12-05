@@ -1,0 +1,39 @@
+#include "materials/materialsCommonResources.hlsl"
+#include "culling/cullingCommon.hlsl"
+
+//keep in sync with DeferredMaterialsStage::BuildDrawsConstants
+struct BuildDrawsConstants
+{
+	uint drawCapacity;
+	uint3 pad;
+};
+
+ConstantBuffer<BuildDrawsConstants> g_constants : register(b0, space0);
+ByteAddressBuffer g_visibleMeshlets : register(t1, space0); //CullingStage visible list, payload = meshlet cull entry slot
+ByteAddressBuffer g_meshletRecords : register(t2, space0); //slot -> (instance index, meshlet buffer index)
+RWByteAddressBuffer g_drawArgs : register(u3, space0); //DrawIndirectArguments per visible meshlet
+RWByteAddressBuffer g_drawInstances : register(u4, space0); //(instance index, meshlet first index) per draw, read through the instance rate vertex attribute
+StructuredBuffer<MeshletGPU> g_drawMeshlets : register(t8, space0);
+
+//draw i covers visible meshlet i: its triangles, with firstInstance = i picking the draw's data. The draws start at vertex 0,
+//the meshlet's first index (relative to the submesh) comes with the draw data: SV_VertexID includes the draw's first vertex
+//on Vulkan but not on D3D12. The draw count comes from the visible list's count.
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint visibleCount = min(g_visibleMeshlets.Load(0), g_constants.drawCapacity);
+	uint groupCount = cullGroupCount(visibleCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint drawIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
+		if (drawIndex < visibleCount)
+		{
+			uint slot = g_visibleMeshlets.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + drawIndex * 4);
+			uint2 record = g_meshletRecords.Load2(slot * CULL_MESHLET_RECORD_SIZE_IN_BYTES);
+			MeshletGPU meshlet = g_drawMeshlets[record.y];
+
+			g_drawArgs.Store4(drawIndex * 16, uint4(meshlet.triangleCount * 3, 1, 0, drawIndex));
+			g_drawInstances.Store2(drawIndex * 8, uint2(record.x, meshlet.firstIndex));
+		}
+	}
+}

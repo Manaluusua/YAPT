@@ -89,6 +89,10 @@ namespace YAPT
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRIES));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_COUNT, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_COUNT));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_ARGS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_ARGS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_MESHLET_RECORDS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_RECORDS));
+
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
@@ -111,6 +115,7 @@ namespace YAPT
 		m_meshletCullEntriesStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
 		m_meshletCullEntriesStage->setConeCullingEnabled(m_meshletConeCullingVar.get() != 0);
 		m_meshletCullingStage->setEntryCount(m_meshletCullEntriesStage->getEntryCapacity());
+		m_deferredMaterialsStage->setDrawCapacity(m_meshletCullEntriesStage->getEntryCapacity());
 		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
 		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
 		return RenderPipelineBase::update(cntx);

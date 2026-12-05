@@ -26,14 +26,6 @@ namespace YAPT
 	{
 	public:
 
-		struct DrawBucket
-		{
-			uint32_t meshEntryIndex;
-			uint32_t materialEntryIndex;
-			uint32_t firstInstance;
-			uint32_t instanceCount;
-		};
-
 		RealtimeSceneResources();
 		~RealtimeSceneResources();
 
@@ -47,19 +39,15 @@ namespace YAPT
 
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
 
-		const std::vector<DrawBucket>& getDrawBuckets() const { return m_drawBuckets; }
-		uint32_t getDrawCount() const { return m_drawCount; }
 		uint32_t getInstanceCount() const { return m_instanceCount; }
 		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance
 		uint32_t getMeshletCount() const { return m_meshletCount; }
 		uint32_t getMeshletChunkCount() const { return m_meshletChunkCount; }
-		BufferHandle getDrawArgumentsBuffer() const { return m_drawArgs.getBufferHandle(); }
-		BufferViewHandle getDrawInstanceIndicesView() const { return m_drawInstanceIndices.getBufferViewHandle(); }
 
 	private:
 
 		bool hasSceneChanged();
-		void rebuildDraws();
+		void rebuildInstances();
 
 		CRenderer* m_renderer;
 		BindlessMaterialManager* m_matMngr;
@@ -68,12 +56,7 @@ namespace YAPT
 		SceneInstanceData m_instanceData;
 		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
 
-		DynamicSizeGpuBufferHelper<uint32_t> m_drawInstanceIndices;
-		DynamicSizeGpuBufferHelper<DrawIndirectArguments> m_drawArgs;
-
-		std::vector<DrawBucket> m_drawBuckets;
 		std::vector<size_t> m_instanceOffsetPerRenderObject;
-		uint32_t m_drawCount;
 		uint32_t m_instanceCount;
 		uint32_t m_meshletCount;
 		uint32_t m_meshletChunkCount;

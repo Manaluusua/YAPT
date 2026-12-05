@@ -13,6 +13,15 @@
 				}
 			]
 		},
+		"realtimeBuildMeshletDraws": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/buildMeshletDraws.comp"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[
