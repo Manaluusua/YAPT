@@ -59,6 +59,17 @@ float4 main(Input input) : SV_TARGET
 		return float4(0.05f, 0.05f, 0.05f, 1.f);
 	}
 
+	//phase 1 (visible against the previous frame's depth) in gray, phase 2 (found visible against phase 1's depth) in orange.
+	//Only this view's shader variant marks the phase in the visibility target
+	if (g_realtimeView.debugView.x == REALTIME_DEBUG_VIEW_CULL_PHASE)
+	{
+		bool drawnInPhase2 = (visibility.x & REALTIME_CULL_PHASE2_BIT) != 0;
+		uint phaseInstanceIndex = (visibility.x & ~REALTIME_CULL_PHASE2_BIT) - 1;
+		float phaseShade = 0.85f + 0.15f * ((hash(visibility.y, phaseInstanceIndex) & 0xFF) / 255.f);
+		float3 phaseColor = drawnInPhase2 ? float3(1.f, 0.45f, 0.1f) : float3(0.55f, 0.55f, 0.6f);
+		return float4(phaseColor * phaseShade, 1.f);
+	}
+
 	uint instanceIndex = visibility.x - 1;
 	uint primitiveId = visibility.y;
 	float2 uv = asfloat(visibility.zw);

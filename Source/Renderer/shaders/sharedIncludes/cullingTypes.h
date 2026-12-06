@@ -16,6 +16,9 @@
 
 //CullViewGPU::flags
 #define CULL_VIEW_FLAG_FRUSTUM 0x1u
+//phase 1 tests against the previous frame's depth pyramid (seen through prevWorldToClip), the occluded entries are retested
+//in phase 2 against the pyramid of what phase 1 drew
+#define CULL_VIEW_FLAG_OCCLUSION 0x2u
 
 //CullEntryGPU: float3 boundsMin, uint payload, float3 boundsMax, uint mask (world space AABB)
 #define CULL_ENTRY_SIZE_IN_BYTES 32

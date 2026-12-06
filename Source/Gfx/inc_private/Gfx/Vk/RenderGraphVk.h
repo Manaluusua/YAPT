@@ -108,6 +108,8 @@ namespace YAPT
 
 		VkFramebuffer createFrameBuffer(RenderNodeVk* node) const;
 		VkRenderPass createRenderPass(RenderNode* node) const;
+		//the usage of the slot's resource in the closest node before (or after) it in sorted order, nullptr if there is none
+		const RenderGraphResourceUsage* findNeighbourUsage(size_t nodeIndex, size_t slotIndex, bool previous) const;
 		void fillAttachmentDescription(RenderNode* node, size_t slot, VkImageLayout initialLayout, VkImageLayout finalLayout, VkAttachmentDescription& descOut) const;
 
 		void generateBarriersAndRenderPasses();

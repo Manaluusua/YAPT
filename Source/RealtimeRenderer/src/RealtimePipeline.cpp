@@ -49,6 +49,7 @@ namespace YAPT
 		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
 		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
 		m_meshletConeCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_MESHLET_CONE);
+		m_occlusionCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_OCCLUSION);
 
 		//instances are only frustum culled, rejecting every meshlet of an instance outside the view in one test.
 		//the visible instances are expanded to their front facing meshlets, which are culled again
@@ -93,6 +94,9 @@ namespace YAPT
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS));
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_MESHLET_RECORDS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_RECORDS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH_PHASE1));
 
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
@@ -122,6 +126,7 @@ namespace YAPT
 		m_deferredMaterialsStage->setDrawCapacity(m_meshletCullEntriesStage->getEntryCapacity());
 		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
 		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
+		m_meshletCullingStage->setOcclusionEnabled(m_occlusionCullingVar.get() != 0);
 		return RenderPipelineBase::update(cntx);
 	}
 }

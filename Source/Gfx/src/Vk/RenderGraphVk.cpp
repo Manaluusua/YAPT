@@ -425,6 +425,27 @@ namespace YAPT
 
 	}
 
+	const RenderGraphResourceUsage* RenderGraphVk::findNeighbourUsage(size_t nodeIndex, size_t slotIndex, bool previous) const
+	{
+		RenderGraphResourceRequirements& requirements = const_cast<RenderGraphResourceRequirements&>(m_resourceRequirements);
+		const NodeSlotIdentifier* nodeSlots = nullptr;
+		size_t nodeSlotCount = 0;
+		requirements.getNodeSlotsUsingResource(getRenderGraphResourceIdUsedInSlot(nodeIndex, slotIndex), nodeSlots, nodeSlotCount);
+
+		const NodeSlotIdentifier* found = nullptr;
+		for (size_t i = 0; i < nodeSlotCount; ++i)
+		{
+			size_t candidate = nodeSlots[i].sortedNodeIndex;
+			bool onSide = previous ? candidate < nodeIndex : candidate > nodeIndex;
+			bool closer = found == nullptr || (previous ? candidate > found->sortedNodeIndex : candidate < found->sortedNodeIndex);
+			if (onSide && closer)
+			{
+				found = &nodeSlots[i];
+			}
+		}
+		return found != nullptr ? &requirements.getRenderGraphResourceUsage(found->sortedNodeIndex, found->slotIndex) : nullptr;
+	}
+
 	VkRenderPass RenderGraphVk::createRenderPass(RenderNode* node) const
 	{
 		VkRenderPass renderPass;
@@ -470,13 +491,10 @@ namespace YAPT
 			VkAttachmentDescription& attachDesc = attachments[attInd];
 			VkAttachmentReference& attachRef = attachmentReferences[attInd];
 
-			size_t numberOfInputEdges = node->getNumberOfInputEdges(slotIndex);
-			size_t numberOfOutputEdges = node->getNumberOfOutputEdges(slotIndex);
-			bool isFirstUsage = numberOfInputEdges == 0;
-			bool isLastUsage = numberOfOutputEdges == 0;
-
-			//for now only one input edge per attachment 
-			assert(numberOfInputEdges < 2);
+			//the layouts and dependencies around the pass come from the usages right before and after it in the sorted graph:
+			//following the edges misses a reader in between, e.g. a pass sampling this attachment before another pass draws into it
+			const RenderGraphResourceUsage* previousUsage = findNeighbourUsage(nodeIndex, slotIndex, true);
+			const RenderGraphResourceUsage* nextUsage = findNeighbourUsage(nodeIndex, slotIndex, false);
 
 			VkAccessFlags accessCurrent;
 			VkImageLayout currentLayout;
@@ -493,65 +511,34 @@ namespace YAPT
 				stagesDuringSubpass |= getPipelineStageFlags(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags, slotDef.resourceDescription.shaderStages);
 				accessDuringSubpass |= accessCurrent;
 			}
-			
 
-			if (isFirstUsage)
+			if (previousUsage == nullptr)
 			{
+				//the frame start barriers bring it here
 				accessBefore = accessCurrent;
 				initialLayout = currentLayout;
-				//stagesBeforeSubpass |= VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT; //we use barrier to handle this so no need for this
-
 			}
 			else
 			{
-				const RenderGraphNodeEdge* edge = node->getInputEdge(slotIndex, 0);
-				RenderGraphNode* prevNode = edge->fromNode;
-				size_t prevSlot = edge->fromSlot;
-
-				const RenderGraphNodeSlotDefinition& slotDef = prevNode->getNodeSlotResourceDefinition(prevSlot);
-				initialLayout = yaptUsageToVkImageLayout(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-				accessBefore = yaptUsageAccessToVkAccess(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-				stagesBeforeSubpass |= getPipelineStageFlags(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags, slotDef.resourceDescription.shaderStages);
+				const RenderGraphResourceDescription& desc = previousUsage->resourceDescription;
+				initialLayout = yaptUsageToVkImageLayout(desc.resourceUsage, desc.accessFlags);
+				accessBefore = yaptUsageAccessToVkAccess(desc.resourceUsage, desc.accessFlags);
+				stagesBeforeSubpass |= getPipelineStageFlags(desc.resourceUsage, desc.accessFlags, desc.shaderStages);
 				accessBeforeSubpass |= accessBefore;
 			}
 
-			if (isLastUsage)
+			if (nextUsage == nullptr)
 			{
 				finalLayout = currentLayout;
 				accessAfter = accessCurrent;
-				//stagesAfterSubpass |= VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT; //we use barrier to handle this so no need for this
 			}
 			else
 			{
-				{
-					const RenderGraphNodeEdge* edge = node->getOutputEdge(slotIndex, 0);
-					RenderGraphNode* nextNode = edge->toNode;
-					size_t nextSlot = edge->toSlot;
-
-					const RenderGraphNodeSlotDefinition& slotDef = nextNode->getNodeSlotResourceDefinition(nextSlot);
-					finalLayout = yaptUsageToVkImageLayout(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-					accessAfter = yaptUsageAccessToVkAccess(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-
-					stagesAfterSubpass |= getPipelineStageFlags(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags, slotDef.resourceDescription.shaderStages);
-					accessAfterSubpass |= accessAfter;
-				}
-
-				for (size_t outputIndex = 1; outputIndex < numberOfOutputEdges; ++outputIndex)
-				{
-					const RenderGraphNodeEdge* edge = node->getOutputEdge(slotIndex, outputIndex);
-					RenderGraphNode* nextNode = edge->toNode;
-					size_t nextSlot = edge->toSlot;
-
-					const RenderGraphNodeSlotDefinition& slotDef = nextNode->getNodeSlotResourceDefinition(nextSlot);
-					VkAccessFlags access = yaptUsageAccessToVkAccess(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-					VkImageLayout layout = yaptUsageToVkImageLayout(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags);
-
-					stagesAfterSubpass |= getPipelineStageFlags(slotDef.resourceDescription.resourceUsage, slotDef.resourceDescription.accessFlags, slotDef.resourceDescription.shaderStages);
-					accessAfterSubpass |= access;
-
-					assert(layout == finalLayout);
-				}
-
+				const RenderGraphResourceDescription& desc = nextUsage->resourceDescription;
+				finalLayout = yaptUsageToVkImageLayout(desc.resourceUsage, desc.accessFlags);
+				accessAfter = yaptUsageAccessToVkAccess(desc.resourceUsage, desc.accessFlags);
+				stagesAfterSubpass |= getPipelineStageFlags(desc.resourceUsage, desc.accessFlags, desc.shaderStages);
+				accessAfterSubpass |= accessAfter;
 			}
 
 			fillAttachmentDescription(node, slotIndex, initialLayout, finalLayout, attachDesc);

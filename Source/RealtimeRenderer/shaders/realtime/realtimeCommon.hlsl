@@ -17,6 +17,11 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_MESHLETS 1
 #define REALTIME_DEBUG_VIEW_DEPTH 2
 #define REALTIME_DEBUG_VIEW_DEPTH_PYRAMID 3
+#define REALTIME_DEBUG_VIEW_CULL_PHASE 4
+
+//only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
+//meshlets drawn in the second culling phase
+#define REALTIME_CULL_PHASE2_BIT 0x80000000u
 
 ConstantBuffer<RealtimeViewConstants> g_realtimeView : register(b0, space0);
 StructuredBuffer<MeshletGPU> g_meshlets : register(t8, space0);

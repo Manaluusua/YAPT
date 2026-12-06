@@ -1,5 +1,6 @@
 #include <RealtimeRenderer/DeferredMaterialsStage.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
@@ -8,6 +9,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <cullingTypes.h>
+#include <stdio.h>
 
 namespace YAPT
 {
@@ -44,15 +46,10 @@ namespace YAPT
 
 	DeferredMaterialsStage::DeferredMaterialsStage(RealtimeSceneResources* sceneResources)
 		:m_sceneResources(sceneResources),
-		m_buildDrawsNode(nullptr),
-		m_renderNode(nullptr),
 		m_drawCapacity(0),
-		m_drawCountBuffer(YAPT_NULL_HANDLE),
 		m_visibilityTarget(YAPT_NULL_HANDLE),
 		m_depthTarget(YAPT_NULL_HANDLE),
-		m_pso(YAPT_NULL_HANDLE),
-		m_descSet(YAPT_NULL_HANDLE),
-		m_psoRenderPassSignature(0)
+		m_activeVariant(SHADER_VARIANT_DEFAULT)
 	{
 
 	}
@@ -65,134 +62,183 @@ namespace YAPT
 	void DeferredMaterialsStage::initialize(const InitializeData& data)
 	{
 		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
-		const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = loader->getShaderPipeline("realtimeDeferredMaterials");
-
-		m_layout.initFromShaderReflection(getRenderer()->getGfxHandle(), pipelineInfo->reflection);
+		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
+		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
+		const DescriptorSetLayoutBinding& bindingTex = texMngr->getBindingDefinition();
+		const DescriptorSetLayoutBinding& bindingBuff = buffMngr->getBindingDefinition();
+		const char* const pipelineNames[SHADER_VARIANT_COUNT] = { "realtimeDeferredMaterials", "realtimeDeferredMaterialsCullPhase" };
+		for (size_t v = 0; v < SHADER_VARIANT_COUNT; ++v)
 		{
-			BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
-			BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
-			const DescriptorSetLayoutBinding& bindingTex = texMngr->getBindingDefinition();
-			const DescriptorSetLayoutBinding& bindingBuff = buffMngr->getBindingDefinition();
-			m_layout.setExplicitDescriptorSetLayout(1, &bindingTex, 1, texMngr->getLayout());
-			m_layout.setExplicitDescriptorSetLayout(2, &bindingBuff, 1, buffMngr->getLayout());
+			Variant& variant = m_variants[v];
+			const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = loader->getShaderPipeline(pipelineNames[v]);
+			variant.layout.initFromShaderReflection(getRenderer()->getGfxHandle(), pipelineInfo->reflection);
+			variant.layout.setExplicitDescriptorSetLayout(1, &bindingTex, 1, texMngr->getLayout());
+			variant.layout.setExplicitDescriptorSetLayout(2, &bindingBuff, 1, buffMngr->getLayout());
+			variant.layout.compile();
+
+			variant.psoDescHelper.setupShaderStages(pipelineInfo);
+			variant.psoDescHelper.pipelineDesc.pipelineLayout = variant.layout.getPipelineLayoutHandle();
+			for (size_t i = 0; i < PhaseCount; ++i)
+			{
+				variant.psos[i] = YAPT_NULL_HANDLE;
+				variant.descSets[i] = YAPT_NULL_HANDLE;
+			}
 		}
-		m_layout.compile();
+		m_activeVariant = SHADER_VARIANT_DEFAULT;
 
-		m_psoDescHelper.setupShaderStages(pipelineInfo);
-		m_psoDescHelper.pipelineDesc.pipelineLayout = m_layout.getPipelineLayoutHandle();
-
-		m_descSet = YAPT_NULL_HANDLE;
-		m_pso = YAPT_NULL_HANDLE;
-		m_psoRenderPassSignature = 0;
-
-		m_buildDrawsPass.init(getRenderer(), loader->getShaderPipeline("realtimeBuildMeshletDraws"));
-		m_buildDrawsPass.createPipelineState();
-		m_buildDrawsConstants.init(data.pipelineLifetimeResources, "Realtime Build Draws Constants");
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
-		m_drawArgs.init(gfx, "Realtime Meshlet Draw Args", 0, sizeof(DrawIndirectArguments), MIN_DRAW_CAPACITY);
+		for (size_t i = 0; i < PhaseCount; ++i)
+		{
+			Phase& phase = m_phases[i];
+			char name[64];
+			phase.buildDrawsPass.init(getRenderer(), loader->getShaderPipeline("realtimeBuildMeshletDraws"));
+			phase.buildDrawsPass.createPipelineState();
+			snprintf(name, sizeof(name), "Realtime Build Draws Constants Phase %zu", i + 1);
+			phase.buildDrawsConstants.init(data.pipelineLifetimeResources, name);
+			snprintf(name, sizeof(name), "Realtime Meshlet Draw Args Phase %zu", i + 1);
+			phase.drawArgs.init(gfx, name, 0, sizeof(DrawIndirectArguments), MIN_DRAW_CAPACITY);
+			snprintf(name, sizeof(name), "Realtime Draw Phase Constants Phase %zu", i + 1);
+			phase.drawPhaseConstants.init(data.pipelineLifetimeResources, name);
+			phase.drawPhaseConstants.getData()->phase = (uint32_t)i + 1;
+			phase.drawPhaseConstants.flush();
+			phase.psoRenderPassSignature = 0;
+		}
 	}
 
 	void DeferredMaterialsStage::createNodes()
 	{
+		RenderGraph* graph = getGraph();
+		const RenderGraphNodeExecutionCallback buildDrawsCallbacks[PhaseCount] =
 		{
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<DeferredMaterialsStage*>(usrData)->executeBuildDraws(0, execContext); },
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<DeferredMaterialsStage*>(usrData)->executeBuildDraws(1, execContext); }
+		};
+		const RenderGraphNodeExecutionCallback drawCallbacks[PhaseCount] =
+		{
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<DeferredMaterialsStage*>(usrData)->execute(0, execContext); },
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<DeferredMaterialsStage*>(usrData)->execute(1, execContext); }
+		};
+		for (size_t i = 0; i < PhaseCount; ++i)
+		{
+			Phase& phase = m_phases[i];
+			{
+				RenderGraphNodeSlotDefinition slotdefs[] =
+				{
+					{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
+					{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
+					{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
+					{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE)}
+				};
+				phase.buildDrawsNode = graph->createComputeNode(countOf(slotdefs), slotdefs, buildDrawsCallbacks[i], this, i == 0 ? "buildMeshletDrawsPhase1Node" : "buildMeshletDrawsPhase2Node");
+			}
+
+			//phase 1 clears, phase 2 adds to what phase 1 drew
+			RenderNodeClearFrequency clear = i == 0 ? RenderNodeClearFrequency::ALWAYS : RenderNodeClearFrequency::NONE;
 			RenderGraphNodeSlotDefinition slotdefs[] =
 			{
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
-				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE)}
+				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, VisibilityFormat, RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
+					ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_FRAGMENT, 1, 1, clear, s_VisibilityClear)},
+				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::D32_SFLOAT, RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE,
+					ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_FRAGMENT, 1, 1, clear, s_DepthClear)},
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)},
+				{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)}
 			};
-			m_buildDrawsNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
-			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
-				{
-					static_cast<DeferredMaterialsStage*>(usrData)->executeBuildDraws(execContext);
-				},
-				this, "buildMeshletDrawsNode");
+			phase.renderNode = graph->createRenderNode(countOf(slotdefs), slotdefs, drawCallbacks[i], this, i == 0 ? "deferredMaterialsPhase1Node" : "deferredMaterialsPhase2Node");
+
+			graph->createEdge(phase.buildDrawsNode, BUILD_SLOT_DRAW_ARGS, phase.renderNode, RENDER_SLOT_DRAW_ARGS);
 		}
 
-		RenderGraphNodeSlotDefinition slotdefs[] =
-		{
-			{
-				RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				VisibilityFormat,
-				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
-				ACCESS_FLAGS_READ_WRITE,
-				SHADERSTAGE_FRAGMENT,
-				1,
-				1,
-				RenderNodeClearFrequency::ALWAYS,
-				s_VisibilityClear)
-			},
-			{
-				RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				ResourceFormat::D32_SFLOAT,
-				RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE,
-				ACCESS_FLAGS_READ_WRITE,
-				SHADERSTAGE_FRAGMENT,
-				1,
-				1,
-				RenderNodeClearFrequency::ALWAYS,
-				s_DepthClear)
-			},
-			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)},
-			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)}
-		};
-
-		m_renderNode = getGraph()->createRenderNode(countOf(slotdefs), slotdefs, []
-		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
-			{
-				static_cast<DeferredMaterialsStage*>(usrData)->execute(execContext);
-			},
-			this, "deferredMaterialsNode");
-
-		getGraph()->createEdge(m_buildDrawsNode, BUILD_SLOT_DRAW_ARGS, m_renderNode, RENDER_SLOT_DRAW_ARGS);
+		graph->createEdge(m_phases[0].renderNode, RENDER_SLOT_VISIBILITY, m_phases[1].renderNode, RENDER_SLOT_VISIBILITY);
+		graph->createEdge(m_phases[0].renderNode, RENDER_SLOT_DEPTH, m_phases[1].renderNode, RENDER_SLOT_DEPTH);
 	}
 
 	void DeferredMaterialsStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)
 	{
-		m_drawArgs.onRenderGraphCompiled(getGraph(), m_buildDrawsNode->getRenderGraphResourceIdForSlot(BUILD_SLOT_DRAW_ARGS));
-
-		m_psoDescHelper.pipelineDesc.renderPass = m_renderNode->getRenderPassHandle();
-
-		uint64_t signature = m_renderNode->getAttachmentSignature();
-		if (signature != m_psoRenderPassSignature)
+		bool renderPassesChanged = false;
+		for (Phase& phase : m_phases)
 		{
-			destroyPso();
-			m_psoRenderPassSignature = signature;
+			phase.drawArgs.onRenderGraphCompiled(getGraph(), phase.buildDrawsNode->getRenderGraphResourceIdForSlot(BUILD_SLOT_DRAW_ARGS));
+
+			uint64_t signature = phase.renderNode->getAttachmentSignature();
+			renderPassesChanged = renderPassesChanged || signature != phase.psoRenderPassSignature;
+			phase.psoRenderPassSignature = signature;
+		}
+		if (renderPassesChanged)
+		{
+			destroyPsos();
 		}
 	}
 
 	void DeferredMaterialsStage::shutdown()
 	{
-		destroyPso();
-		m_buildDrawsPass.deinit();
-		m_drawArgs.release();
-		if (m_descSet != YAPT_NULL_HANDLE)
+		destroyPsos();
+		for (Phase& phase : m_phases)
 		{
-			m_layout.getDescriptorSetUtility(0).freeDescriptorSet(m_descSet);
-			m_descSet = YAPT_NULL_HANDLE;
+			phase.buildDrawsPass.deinit();
+			phase.drawArgs.release();
+		}
+		for (Variant& variant : m_variants)
+		{
+			for (DescriptorSetHandle& descSet : variant.descSets)
+			{
+				if (descSet != YAPT_NULL_HANDLE)
+				{
+					variant.layout.getDescriptorSetUtility(0).freeDescriptorSet(descSet);
+					descSet = YAPT_NULL_HANDLE;
+				}
+			}
 		}
 	}
 
-	void DeferredMaterialsStage::destroyPso()
+	void DeferredMaterialsStage::destroyPsos()
 	{
-		if (m_pso != YAPT_NULL_HANDLE)
+		for (Variant& variant : m_variants)
 		{
-			Gfx::destroyGraphicsPipelineState(getRenderer()->getGfxHandle(), m_pso);
-			m_pso = YAPT_NULL_HANDLE;
+			for (GraphicsPipelineStateHandle& pso : variant.psos)
+			{
+				if (pso != YAPT_NULL_HANDLE)
+				{
+					Gfx::destroyGraphicsPipelineState(getRenderer()->getGfxHandle(), pso);
+					pso = YAPT_NULL_HANDLE;
+				}
+			}
 		}
 	}
 
-	void DeferredMaterialsStage::recreatePso()
+	bool DeferredMaterialsStage::havePsos() const
 	{
-		destroyPso();
-		m_pso = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), m_psoDescHelper.pipelineDesc);
+		for (const Variant& variant : m_variants)
+		{
+			for (GraphicsPipelineStateHandle pso : variant.psos)
+			{
+				if (pso == YAPT_NULL_HANDLE)
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	//the phases' render passes differ in their load operations, each gets its own pso per shader variant
+	void DeferredMaterialsStage::recreatePsos()
+	{
+		destroyPsos();
+		for (Variant& variant : m_variants)
+		{
+			for (size_t i = 0; i < PhaseCount; ++i)
+			{
+				variant.psoDescHelper.pipelineDesc.renderPass = m_phases[i].renderNode->getRenderPassHandle();
+				variant.psos[i] = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), variant.psoDescHelper.pipelineDesc);
+			}
+		}
 	}
 
 	void DeferredMaterialsStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
 	{
+		RenderNode* owner = m_phases[0].renderNode;
 		{
-			RenderGraphResourceId resId = m_renderNode->getRenderGraphResourceIdForSlot(0);
+			RenderGraphResourceId resId = owner->getRenderGraphResourceIdForSlot(RENDER_SLOT_VISIBILITY);
 			const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(resId);
 			TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, data.newRenderResolutionWidth, data.newRenderResolutionHeight, 1, 1, MemoryType::DEFAULT, s_VisibilityClear, true);
 			m_visibilityTarget = data.resolutionDependantResourcesPool->requestTexture(textureDesc, "Deferred Materials Visibility Target");
@@ -200,7 +246,7 @@ namespace YAPT
 		}
 
 		{
-			RenderGraphResourceId resId = m_renderNode->getRenderGraphResourceIdForSlot(1);
+			RenderGraphResourceId resId = owner->getRenderGraphResourceIdForSlot(RENDER_SLOT_DEPTH);
 			const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(resId);
 			TextureDesc depthDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, data.newRenderResolutionWidth, data.newRenderResolutionHeight, 1, 1, MemoryType::DEFAULT, s_DepthClear, true);
 			m_depthTarget = data.resolutionDependantResourcesPool->requestTexture(depthDesc, "Deferred Materials Depth Target");
@@ -209,14 +255,17 @@ namespace YAPT
 
 		if (data.resolutionChanged)
 		{
-			m_psoDescHelper.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-			m_psoDescHelper.depthStencilState.depthTestEnable = true;
-			m_psoDescHelper.depthStencilState.depthWriteEnable = true;
-			recreatePso();
+			for (Variant& variant : m_variants)
+			{
+				variant.psoDescHelper.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
+				variant.psoDescHelper.depthStencilState.depthTestEnable = true;
+				variant.psoDescHelper.depthStencilState.depthWriteEnable = true;
+			}
+			recreatePsos();
 		}
-		else if (m_pso == YAPT_NULL_HANDLE)
+		else if (!havePsos())
 		{
-			recreatePso();
+			recreatePsos();
 		}
 	}
 
@@ -234,33 +283,33 @@ namespace YAPT
 	{
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		RenderGraph* graph = getGraph();
-		m_drawArgs.ensureCapacity(m_drawCapacity);
+		BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
+		for (size_t i = 0; i < PhaseCount; ++i)
 		{
-			m_buildDrawsConstants.getData()->drawCapacity = m_drawArgs.getCapacity();
-			m_buildDrawsConstants.flush();
+			Phase& phase = m_phases[i];
+			phase.drawArgs.ensureCapacity(m_drawCapacity);
+			phase.buildDrawsConstants.getData()->drawCapacity = phase.drawArgs.getCapacity();
+			phase.buildDrawsConstants.flush();
 
-			size_t nodeIndex = m_buildDrawsNode->getSortedIndex();
+			size_t nodeIndex = phase.buildDrawsNode->getSortedIndex();
 			BufferViewHandle visibleMeshlets = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, BUILD_SLOT_VISIBLE_MESHLETS));
 			BufferViewHandle records = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, BUILD_SLOT_MESHLET_RECORDS));
-			BufferViewHandle drawArgs = getRawView(gfx, m_drawArgs.getBuffer());
-			BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
+			BufferViewHandle drawArgs = getRawView(gfx, phase.drawArgs.getBuffer());
 			DescriptorSetUpdate updates[] = {
-				{0, 0, 1, DescriptorPtr(m_buildDrawsConstants.getViewPtr())},
+				{0, 0, 1, DescriptorPtr(phase.buildDrawsConstants.getViewPtr())},
 				{1, 0, 1, DescriptorPtr(&visibleMeshlets)},
 				{2, 0, 1, DescriptorPtr(&records)},
 				{3, 0, 1, DescriptorPtr(&drawArgs)},
 				{8, 0, 1, DescriptorPtr(&meshlets)}
 			};
-			m_buildDrawsPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			phase.buildDrawsPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			phase.drawCountBuffer = graph->getBufferFromNodeSlot(phase.renderNode->getSortedIndex(), RENDER_SLOT_DRAW_COUNT);
 		}
-		m_drawCountBuffer = graph->getBufferFromNodeSlot(m_renderNode->getSortedIndex(), RENDER_SLOT_DRAW_COUNT);
 
-		DescriptorSetUtility& descSetUtility = m_layout.getDescriptorSetUtility(0);
-		if (m_descSet != YAPT_NULL_HANDLE)
-		{
-			descSetUtility.freeDescriptorSet(m_descSet);
-		}
-		m_descSet = descSetUtility.getNewDescriptorSet();
+		//the debug variant (and its phase constants) only while its view is shown, the default one has nothing extra
+		m_activeVariant = m_sceneResources->getDebugView() == REALTIME_DEBUG_VIEW_OPTION_CULL_PHASE ? SHADER_VARIANT_CULL_PHASE : SHADER_VARIANT_DEFAULT;
+		Variant& variant = m_variants[m_activeVariant];
+		DescriptorSetUtility& descSetUtility = variant.layout.getDescriptorSetUtility(0);
 
 		const SceneInstanceData& instanceData = m_sceneResources->getInstanceData();
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
@@ -268,54 +317,70 @@ namespace YAPT
 		BufferViewHandle matMeshIndices = instanceData.getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 
-		DescriptorSetUpdate updates[] = {
-			{0, 0, 1, DescriptorPtr(&viewConstants)},
-			{3, 0, 1, DescriptorPtr(&transforms)},
-			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
-			{7, 0, 1, DescriptorPtr(&meshEntries)},
-		};
-		Gfx::updateDescriptorSet(getRenderer()->getGfxHandle(), m_descSet, updates, countOf(updates));
+		for (size_t i = 0; i < PhaseCount; ++i)
+		{
+			DescriptorSetHandle& descSet = variant.descSets[i];
+			if (descSet != YAPT_NULL_HANDLE)
+			{
+				descSetUtility.freeDescriptorSet(descSet);
+			}
+			descSet = descSetUtility.getNewDescriptorSet();
+
+			DescriptorSetUpdate updates[] = {
+				{0, 0, 1, DescriptorPtr(&viewConstants)},
+				{3, 0, 1, DescriptorPtr(&transforms)},
+				{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+				{7, 0, 1, DescriptorPtr(&meshEntries)},
+				{1, 0, 1, DescriptorPtr(m_phases[i].drawPhaseConstants.getViewPtr())}
+			};
+			Gfx::updateDescriptorSet(gfx, descSet, updates, m_activeVariant == SHADER_VARIANT_CULL_PHASE ? countOf(updates) : countOf(updates) - 1);
+		}
 		return {};
 	}
 
-	void DeferredMaterialsStage::executeBuildDraws(const RenderGraphNodeExecutionContext& execContext)
+	void DeferredMaterialsStage::executeBuildDraws(size_t phaseIndex, const RenderGraphNodeExecutionContext& execContext)
 	{
-		BufferHandle args = getGraph()->getBufferFromNodeSlot(m_buildDrawsNode->getSortedIndex(), BUILD_SLOT_VISIBLE_MESHLETS_ARGS);
-		m_buildDrawsPass.dispatchIndirect(execContext.cmdBuffer, args, 0);
+		Phase& phase = m_phases[phaseIndex];
+		BufferHandle args = getGraph()->getBufferFromNodeSlot(phase.buildDrawsNode->getSortedIndex(), BUILD_SLOT_VISIBLE_MESHLETS_ARGS);
+		phase.buildDrawsPass.dispatchIndirect(execContext.cmdBuffer, args, 0);
 	}
 
-	void DeferredMaterialsStage::execute(const RenderGraphNodeExecutionContext& execContext)
+	void DeferredMaterialsStage::execute(size_t phaseIndex, const RenderGraphNodeExecutionContext& execContext)
 	{
-		if (m_pso == YAPT_NULL_HANDLE) return;
+		Phase& phase = m_phases[phaseIndex];
+		Variant& variant = m_variants[m_activeVariant];
+		GraphicsPipelineStateHandle pso = variant.psos[phaseIndex];
+		if (pso == YAPT_NULL_HANDLE) return;
 
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
 		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
 
-		Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, m_pso);
+		Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, pso);
 
 		DescriptorSetHandle bindings[] = {
-			m_descSet,
+			variant.descSets[phaseIndex],
 			texMngr->getTextureArrayDescSet(),
 			buffMngr->getBufferArrayDescSet()
 		};
-		Gfx::bindDescriptorSets(gfx, execContext.cmdBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), bindings, 0, countOf(bindings), nullptr, 0);
+		Gfx::bindDescriptorSets(gfx, execContext.cmdBuffer, BindingPoint::BINDING_POINT_GRAPHICS, variant.layout.getPipelineLayoutHandle(), bindings, 0, countOf(bindings), nullptr, 0);
 
-		Gfx::drawIndirect(gfx, execContext.cmdBuffer, m_drawArgs.getBuffer(), 0, m_drawArgs.getCapacity(), sizeof(DrawIndirectArguments), m_drawCountBuffer, 0);
+		Gfx::drawIndirect(gfx, execContext.cmdBuffer, phase.drawArgs.getBuffer(), 0, phase.drawArgs.getCapacity(), sizeof(DrawIndirectArguments), phase.drawCountBuffer, 0);
 	}
 
 	RenderStageConnection DeferredMaterialsStage::getOutputConnection(size_t id)
 	{
-		RenderStageConnection conn;
+		RenderStageConnection conn = {};
 		switch (id)
 		{
 		case DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY:
-			conn.node = m_renderNode;
-			conn.slot = 0;
+			conn = { m_phases[1].renderNode, RENDER_SLOT_VISIBILITY };
 			break;
 		case DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH:
-			conn.node = m_renderNode;
-			conn.slot = 1;
+			conn = { m_phases[1].renderNode, RENDER_SLOT_DEPTH };
+			break;
+		case DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH_PHASE1:
+			conn = { m_phases[0].renderNode, RENDER_SLOT_DEPTH };
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
@@ -325,18 +390,30 @@ namespace YAPT
 
 	void DeferredMaterialsStage::setInputConnection(size_t id, const RenderStageConnection& connection)
 	{
+		RenderGraph* graph = getGraph();
 		switch (id)
 		{
 		case DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS:
+		case DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2:
+		{
 			//the build node reads the payloads, the draw takes its count from the list header
-			getGraph()->createEdge(connection.node, connection.slot, m_buildDrawsNode, BUILD_SLOT_VISIBLE_MESHLETS);
-			getGraph()->createEdge(connection.node, connection.slot, m_renderNode, RENDER_SLOT_DRAW_COUNT);
+			Phase& phase = m_phases[id == DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS ? 0 : 1];
+			graph->createEdge(connection.node, connection.slot, phase.buildDrawsNode, BUILD_SLOT_VISIBLE_MESHLETS);
+			graph->createEdge(connection.node, connection.slot, phase.renderNode, RENDER_SLOT_DRAW_COUNT);
 			break;
+		}
 		case DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_ARGS:
-			getGraph()->createEdge(connection.node, connection.slot, m_buildDrawsNode, BUILD_SLOT_VISIBLE_MESHLETS_ARGS);
+		case DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2_ARGS:
+		{
+			Phase& phase = m_phases[id == DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_ARGS ? 0 : 1];
+			graph->createEdge(connection.node, connection.slot, phase.buildDrawsNode, BUILD_SLOT_VISIBLE_MESHLETS_ARGS);
 			break;
+		}
 		case DEFERREDMATERIALS_STAGE_CONNECTION_MESHLET_RECORDS:
-			getGraph()->createEdge(connection.node, connection.slot, m_buildDrawsNode, BUILD_SLOT_MESHLET_RECORDS);
+			for (Phase& phase : m_phases)
+			{
+				graph->createEdge(connection.node, connection.slot, phase.buildDrawsNode, BUILD_SLOT_MESHLET_RECORDS);
+			}
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

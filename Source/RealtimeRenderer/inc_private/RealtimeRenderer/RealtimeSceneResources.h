@@ -39,6 +39,8 @@ namespace YAPT
 		const SceneInstanceData& getInstanceData() const { return m_instanceData; }
 
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
+		//this frame's Realtime.DebugView option
+		int32_t getDebugView() const { return m_debugView; }
 
 		uint32_t getInstanceCount() const { return m_instanceCount; }
 		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance

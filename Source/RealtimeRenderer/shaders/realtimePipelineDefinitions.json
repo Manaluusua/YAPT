@@ -14,6 +14,21 @@
 				}
 			]
 		},
+		"realtimeDeferredMaterialsCullPhase": {
+			"stages": 
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/deferredMaterials.vertex",
+					"shaderModel": "6_8"
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/deferredMaterials.frag",
+					"defines": ["REALTIME_DEBUG_CULL_PHASE"]
+				}
+			]
+		},
 		"realtimeBuildMeshletDraws": {
 			"stages": 
 			[

@@ -36,6 +36,7 @@ namespace YAPT
 
 		OptionsVarHandle m_frustumCullingVar;
 		OptionsVarHandle m_meshletConeCullingVar;
+		OptionsVarHandle m_occlusionCullingVar;
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};

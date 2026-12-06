@@ -28,10 +28,16 @@ struct DrawParameters
 //SV_VertexID starts from 0 in every draw
 uint getDrawVertexIndex(DrawParameters draw) { return draw.startVertex + draw.vertexId; }
 
+//platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points up
+float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f); }
+
 #elif VK
 
 //SV_VertexID is VertexIndex, which already includes firstVertex
 uint getDrawVertexIndex(DrawParameters draw) { return draw.vertexId; }
+
+//platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points down
+float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, ndc.y * 0.5f + 0.5f); }
 
 #endif
 

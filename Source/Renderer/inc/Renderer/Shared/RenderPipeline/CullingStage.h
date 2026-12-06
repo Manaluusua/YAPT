@@ -32,14 +32,17 @@ namespace YAPT
 		//the entry count is read from the ENTRY_COUNT input (uint at offset 0) and phase 1 is dispatched over the
 		//ENTRY_ARGS input (CULL_THREADGROUP_SIZE entries per group), setEntryCount then only gives the capacity
 		bool gpuEntryCount;
-		//builds a depth pyramid of the view from the DEPTH_FINAL input, kept as the DEPTH_PYRAMID output for the next frame
+		//two phase occlusion culling against a depth pyramid of the view:
+		//phase 1 tests the frustum survivors against the previous frame's pyramid, the caller draws its visible list,
+		//the pyramid is rebuilt from that depth (DEPTH_AFTER_PHASE1), phase 2 retests the occluded ones against it, the
+		//caller draws its visible list and the pyramid is rebuilt from the final depth (DEPTH_FINAL) for the next frame
 		bool occlusion;
 	};
 
 	//culls generic entries (CullEntryGPU: world AABB, opaque payload, mask) on the GPU, the caller turns the visible
 	//payloads into whatever work it needs. One stage per entry source.
-	//visible list layout: uint count, 3 uints padding, uint payload[count]. The args output dispatches
-	//CULL_THREADGROUP_SIZE threads per group over the list.
+	//visible list layout: uint count, 3 uints padding, uint payload[count]. The args outputs dispatch
+	//CULL_THREADGROUP_SIZE threads per group over their list.
 	class CullingStage final : public RenderStage
 	{
 	public:
@@ -49,11 +52,14 @@ namespace YAPT
 			CULLING_STAGE_CONNECTION_ENTRIES, //input, CULL_ENTRY_SIZE_IN_BYTES strided storage buffer
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE1,
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS,
-			CULLING_STAGE_CONNECTION_BOUNDS,
+			CULLING_STAGE_CONNECTION_BOUNDS, //of everything visible after the last phase
 			CULLING_STAGE_CONNECTION_ENTRY_COUNT, //input, only with CullingStageDesc::gpuEntryCount
 			CULLING_STAGE_CONNECTION_ENTRY_ARGS, //input, only with CullingStageDesc::gpuEntryCount
 			CULLING_STAGE_CONNECTION_DEPTH_FINAL, //input, only with CullingStageDesc::occlusion: the view's depth once everything is drawn
-			CULLING_STAGE_CONNECTION_DEPTH_PYRAMID //only with CullingStageDesc::occlusion, R32 float with getDepthPyramidMipCount() mips
+			CULLING_STAGE_CONNECTION_DEPTH_PYRAMID, //only with CullingStageDesc::occlusion, R32 float with getDepthPyramidMipCount() mips
+			CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, //input, only with CullingStageDesc::occlusion: the depth with phase 1 drawn
+			CULLING_STAGE_CONNECTION_VISIBLE_PHASE2, //only with CullingStageDesc::occlusion
+			CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS //only with CullingStageDesc::occlusion
 		};
 
 		CullingStage(const CullingStageDesc& desc);
@@ -78,6 +84,10 @@ namespace YAPT
 		//viewProjEngine gives the frustum planes, viewProjPlatform projects to the depth buffer
 		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask);
 		RENDERER_MODULE_INTERFACE void setFrustumCullingEnabled(bool enabled);
+		//with CullingStageDesc::occlusion, off sends every frustum survivor through phase 1 (the pyramid is still built)
+		RENDERER_MODULE_INTERFACE void setOcclusionEnabled(bool enabled);
+		//the previous frame's pyramid no longer matches the view, e.g. after a camera cut: phase 1 skips the occlusion test once
+		RENDERER_MODULE_INTERFACE void invalidateHistory();
 		//for slots reading the DEPTH_PYRAMID output, fixed until the graph recompiles
 		RENDERER_MODULE_INTERFACE uint32_t getDepthPyramidMipCount() const;
 
@@ -92,11 +102,22 @@ namespace YAPT
 			uint32_t pad;
 		};
 
+		struct Phase1Slots
+		{
+			size_t entryCount;
+			size_t entryArgs;
+			size_t pyramid;
+			size_t occluded;
+			size_t occludedArgs;
+		};
+
 		void executeReset(const RenderGraphNodeExecutionContext& execContext);
 		void executePhase1(const RenderGraphNodeExecutionContext& execContext);
-		void executeBuildPyramid(const RenderGraphNodeExecutionContext& execContext);
+		void executePhase2(const RenderGraphNodeExecutionContext& execContext);
+		void executeBuildPyramid(size_t index, const RenderGraphNodeExecutionContext& execContext);
 		void updateStats();
 		uvec2 getRenderResolution();
+		RenderGraphNode* getBoundsNode();
 
 		char m_name[64];
 		uint32_t m_boundsMask;
@@ -105,25 +126,34 @@ namespace YAPT
 
 		ComputeNode* m_resetNode;
 		ComputeNode* m_phase1Node;
+		ComputeNode* m_phase2Node;
+		ComputeNode* m_buildPyramidNodes[2];
+		Phase1Slots m_phase1Slots;
 		PostProcessComputePassUtility m_resetPass;
 		PostProcessComputePassUtility m_phase1Pass;
+		PostProcessComputePassUtility m_phase2Pass;
 		FixedSizeGpuBufferHelper<CullConstants> m_constants;
 
 		GrowableGraphBuffer m_visibleList;
+		GrowableGraphBuffer m_visibleList2;
+		GrowableGraphBuffer m_occludedList;
 		BufferHandle m_visibleArgs;
+		BufferHandle m_visibleArgs2;
+		BufferHandle m_occludedArgs;
 		BufferHandle m_bounds;
 
-		ComputeNode* m_buildPyramidNode;
-		DepthPyramidBuilder m_pyramidBuilder;
+		uint32_t m_entryCount;
+		CullViewGPU m_mainView;
+		bool m_frustumEnabled;
+		bool m_occlusionEnabled;
+		bool m_historyValid;
+
+		DepthPyramidBuilder m_pyramidBuilders[2];
 		TextureHandle m_pyramid;
 		BufferHandle m_pyramidCounter;
 		uint32_t m_pyramidMipCount;
 		uvec2 m_depthSize;
 		IntVarHandle m_renderResolutionVar;
-
-		uint32_t m_entryCount;
-		CullViewGPU m_mainView;
-		bool m_frustumEnabled;
 
 		OptionsVarHandle m_freezeVar;
 		OptionsVarHandle m_logStatsVar;

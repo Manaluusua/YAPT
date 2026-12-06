@@ -6,15 +6,25 @@ struct CullConstants
 	CullViewGPU view;
 	uint entryCount;
 	uint boundsMask;
-	uint listCapacity;
+	uint listCapacity; //of every list below
 	uint pad;
 };
 
 ConstantBuffer<CullConstants> g_cull : register(b0, space0);
 StructuredBuffer<CullEntryGPU> g_entries : register(t1, space0);
+//phase 1: its visible list, phase 2: its visible list
 RWByteAddressBuffer g_visibleList : register(u2, space0);
 RWByteAddressBuffer g_visibleArgs : register(u3, space0);
 RWByteAddressBuffer g_bounds : register(u4, space0);
+//phase 1: the previous frame's pyramid, phase 2: the pyramid of what phase 1 drew
+Texture2D<float> g_depthPyramid : register(t6, space0);
+//entry indices phase 1 found behind the previous frame's depth
+RWByteAddressBuffer g_occludedList : register(u7, space0);
+RWByteAddressBuffer g_occludedArgs : register(u8, space0);
+ByteAddressBuffer g_occludedListIn : register(t9, space0);
+//reset only, the phase 2 lists
+RWByteAddressBuffer g_visibleList2 : register(u10, space0);
+RWByteAddressBuffer g_visibleArgs2 : register(u11, space0);
 
 #ifdef CULL_GPU_ENTRY_COUNT
 ByteAddressBuffer g_entryCount : register(t5, space0);
@@ -26,35 +36,43 @@ uint getEntryCount() { return g_cull.entryCount; }
 groupshared uint gs_boundsMin[3];
 groupshared uint gs_boundsMax[3];
 
+void resetList(RWByteAddressBuffer list, RWByteAddressBuffer args)
+{
+	list.Store(0, 0);
+	args.Store3(0, uint3(0, 1, 1));
+}
+
 [numthreads(1, 1, 1)]
 void resetCull()
 {
-	g_visibleList.Store(0, 0);
-	g_visibleArgs.Store3(0, uint3(0, 1, 1));
+	resetList(g_visibleList, g_visibleArgs);
 	g_bounds.Store4(0, uint4(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0));
 	g_bounds.Store4(16, uint4(0, 0, 0, 0));
+#ifdef CULL_OCCLUSION
+	resetList(g_occludedList, g_occludedArgs);
+	resetList(g_visibleList2, g_visibleArgs2);
+#endif
 }
 
 //called by every lane of the wave
-void appendVisible(uint payload, bool visible)
+void appendToList(RWByteAddressBuffer list, RWByteAddressBuffer args, uint value, bool append)
 {
-	uint laneOffset = WavePrefixCountBits(visible);
-	uint waveCount = WaveActiveCountBits(visible);
+	uint laneOffset = WavePrefixCountBits(append);
+	uint waveCount = WaveActiveCountBits(append);
 	uint base = 0;
 	if (WaveIsFirstLane() && waveCount > 0)
 	{
-		g_visibleList.InterlockedAdd(0, waveCount, base);
-		g_visibleArgs.InterlockedMax(0, cullDispatchGroupCount(base + waveCount));
+		list.InterlockedAdd(0, waveCount, base);
+		args.InterlockedMax(0, cullDispatchGroupCount(base + waveCount));
 	}
 	base = WaveReadLaneFirst(base);
-	if (visible && base + laneOffset < g_cull.listCapacity)
+	if (append && base + laneOffset < g_cull.listCapacity)
 	{
-		g_visibleList.Store(CULL_LIST_HEADER_SIZE_IN_BYTES + (base + laneOffset) * 4, payload);
+		list.Store(CULL_LIST_HEADER_SIZE_IN_BYTES + (base + laneOffset) * 4, value);
 	}
 }
 
-[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
-void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+void initBounds(uint groupIndex)
 {
 	if (groupIndex == 0)
 	{
@@ -66,39 +84,23 @@ void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 		gs_boundsMax[2] = 0;
 	}
 	GroupMemoryBarrierWithGroupSync();
+}
 
-	uint entryCount = getEntryCount();
-	uint groupCount = cullGroupCount(entryCount);
-	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+void addBounds(CullEntryGPU entry, bool visible)
+{
+	if (visible && (entry.mask & g_cull.boundsMask) != 0)
 	{
-		uint entryIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
-		bool visible = false;
-		CullEntryGPU entry = (CullEntryGPU)0;
-		if (entryIndex < entryCount)
-		{
-			entry = g_entries[entryIndex];
-			visible = (entry.mask & g_cull.view.includeMask) != 0;
-			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_FRUSTUM) != 0)
-			{
-				float3 center = (entry.boundsMin + entry.boundsMax) * 0.5f;
-				float3 extents = (entry.boundsMax - entry.boundsMin) * 0.5f;
-				visible = cullIsAabbInFrustum(g_cull.view, center, extents);
-			}
-		}
-
-		if (visible && (entry.mask & g_cull.boundsMask) != 0)
-		{
-			InterlockedMin(gs_boundsMin[0], cullFloatToOrderedUint(entry.boundsMin.x));
-			InterlockedMin(gs_boundsMin[1], cullFloatToOrderedUint(entry.boundsMin.y));
-			InterlockedMin(gs_boundsMin[2], cullFloatToOrderedUint(entry.boundsMin.z));
-			InterlockedMax(gs_boundsMax[0], cullFloatToOrderedUint(entry.boundsMax.x));
-			InterlockedMax(gs_boundsMax[1], cullFloatToOrderedUint(entry.boundsMax.y));
-			InterlockedMax(gs_boundsMax[2], cullFloatToOrderedUint(entry.boundsMax.z));
-		}
-
-		appendVisible(entry.payload, visible);
+		InterlockedMin(gs_boundsMin[0], cullFloatToOrderedUint(entry.boundsMin.x));
+		InterlockedMin(gs_boundsMin[1], cullFloatToOrderedUint(entry.boundsMin.y));
+		InterlockedMin(gs_boundsMin[2], cullFloatToOrderedUint(entry.boundsMin.z));
+		InterlockedMax(gs_boundsMax[0], cullFloatToOrderedUint(entry.boundsMax.x));
+		InterlockedMax(gs_boundsMax[1], cullFloatToOrderedUint(entry.boundsMax.y));
+		InterlockedMax(gs_boundsMax[2], cullFloatToOrderedUint(entry.boundsMax.z));
 	}
+}
 
+void flushBounds(uint groupIndex)
+{
 	GroupMemoryBarrierWithGroupSync();
 	if (groupIndex == 0 && gs_boundsMax[0] != 0)
 	{
@@ -110,3 +112,74 @@ void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 		g_bounds.InterlockedMax(24, gs_boundsMax[2]);
 	}
 }
+
+//mask and frustum, then with CULL_VIEW_FLAG_OCCLUSION the previous frame's depth splits the survivors into visible and
+//potentially occluded
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	initBounds(groupIndex);
+
+	uint entryCount = getEntryCount();
+	uint groupCount = cullGroupCount(entryCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint entryIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
+		bool visible = false;
+		bool occluded = false;
+		CullEntryGPU entry = (CullEntryGPU)0;
+		if (entryIndex < entryCount)
+		{
+			entry = g_entries[entryIndex];
+			visible = (entry.mask & g_cull.view.includeMask) != 0;
+			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_FRUSTUM) != 0)
+			{
+				float3 center = (entry.boundsMin + entry.boundsMax) * 0.5f;
+				float3 extents = (entry.boundsMax - entry.boundsMin) * 0.5f;
+				visible = cullIsAabbInFrustum(g_cull.view, center, extents);
+			}
+#ifdef CULL_OCCLUSION
+			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_OCCLUSION) != 0)
+			{
+				occluded = cullIsAabbOccluded(g_cull.view.prevWorldToClip, entry.boundsMin, entry.boundsMax, g_depthPyramid);
+			}
+#endif
+		}
+
+		addBounds(entry, visible && !occluded);
+		appendToList(g_visibleList, g_visibleArgs, entry.payload, visible && !occluded);
+#ifdef CULL_OCCLUSION
+		appendToList(g_occludedList, g_occludedArgs, entryIndex, visible && occluded);
+#endif
+	}
+
+	flushBounds(groupIndex);
+}
+
+#ifdef CULL_OCCLUSION
+//the entries phase 1 found behind the previous frame's depth, against the depth of what phase 1 drew
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void cullPhase2(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	initBounds(groupIndex);
+
+	uint occludedCount = min(g_occludedListIn.Load(0), g_cull.listCapacity);
+	uint groupCount = cullGroupCount(occludedCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint index = group * CULL_THREADGROUP_SIZE + groupIndex;
+		bool visible = false;
+		CullEntryGPU entry = (CullEntryGPU)0;
+		if (index < occludedCount)
+		{
+			entry = g_entries[g_occludedListIn.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + index * 4)];
+			visible = !cullIsAabbOccluded(g_cull.view.worldToClip, entry.boundsMin, entry.boundsMax, g_depthPyramid);
+		}
+
+		addBounds(entry, visible);
+		appendToList(g_visibleList, g_visibleArgs, entry.payload, visible);
+	}
+
+	flushBounds(groupIndex);
+}
+#endif
