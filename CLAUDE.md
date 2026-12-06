@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Git
+
+Only read-only git commands (`status`, `diff`, `log`, `show`, `branch --list`, ...) are allowed unless the user explicitly says otherwise. In particular:
+
+- Never create branches, git worktrees or other workspaces (including starting sessions in their own worktree) without asking first and getting an explicit yes.
+- Never commit, amend, merge, rebase, reset, stash, push or delete branches without the user's explicit permission. Leave changes uncommitted in the working tree for the user to review and commit.
+
 ## Project overview
 
 YAPT ("Yet Another Path Tracer") is a C++17 real-time/offline GPU path tracer with a bidirectional path tracing (BDPT) integrator, supporting both DirectX 12 and Vulkan backends behind a common abstraction layer. The C++ core is driven and inspected through a Python/Qt front-end via pybind11 bindings — `main.cpp` itself does almost nothing except boot an embedded Python interpreter and hand off to a bootstrap script.
