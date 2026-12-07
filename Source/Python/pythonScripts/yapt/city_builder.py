@@ -1,5 +1,5 @@
 """
-Builds the city scene (examples/load_city_scene.py) in the renderer: generates the building variants
+Builds the city scene (examples/load_city_*_scene.py) in the renderer: generates the building variants
 (yapt/city_geometry.py) and the layout (yapt/city_layout.py), uploads every variant once and creates one render object
 per placement, plus materials, a generated sky, the sun and the camera.
 
@@ -22,7 +22,8 @@ from pygltflib import Mesh as GltfMesh, FLOAT, UNSIGNED_INT, SCALAR, VEC2, VEC3,
 
 from py_yapt import Light, Material, ResourceDimension, ResourceFormat, ResourceUsageBits, vec2, vec3, vec4
 from yapt import city_geometry, city_layout
-from yapt.random_shapes import q_axis_angle, q_mul, q_rotate, to_linear, v3l
+from yapt.city_presets import city_config
+from yapt.random_shapes import q_axis_angle, q_mul, q_rotate, resolve_seed, to_linear, v3l
 from yapt.settings import resolve_asset_path
 
 # ---------------------------------------------------------------------------
@@ -417,3 +418,11 @@ class CitySceneBuilder:
         for key in sorted(layout.stats):
             print(f"[{tag}]   {key}: {layout.stats[key]}")
         return layout
+
+
+def build_city(app, size, seed=None, overrides=None):
+    """Builds the city preset `size` (see yapt/city_presets.py) into app's scene and returns the layout.
+
+    seed None makes a new city every run (the seed is printed), env var YAPT_SCENE_SEED overrides it; overrides are
+    top-level config keys merged over the preset."""
+    return CitySceneBuilder(app, city_config(size, overrides), resolve_seed(seed), f"city_{size}").build()

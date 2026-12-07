@@ -147,6 +147,10 @@ namespace YAPT
 		bool m_frustumEnabled;
 		bool m_occlusionEnabled;
 		bool m_historyValid;
+		//_DEBUG.Culling.Freeze as setMainView saw it this frame
+		bool m_viewFrozen;
+		//frozen with a valid pyramid: it keeps the frozen view's depth, see update()
+		bool m_skipPyramidBuilds;
 
 		DepthPyramidBuilder m_pyramidBuilders[2];
 		TextureHandle m_pyramid;

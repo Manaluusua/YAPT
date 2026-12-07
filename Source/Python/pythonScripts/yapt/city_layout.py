@@ -490,11 +490,16 @@ class CityLayoutBuilder:
                 self._build_lots(block, inner, block.zone, weights, curb)
             self._street_props(block, sidewalk, t)
 
-        # asphalt under the city, a wider ground plane around it
+        # asphalt under the city, a ring of ground around it. The ground doesn't reach under the asphalt: two planes a
+        # few cm apart z-fight from a few hundred metres away, and which one wins then depends on the draw order
         span = 2.0 * half
         self._asset("asphalt", "plane", "asphalt", 0.0, 0.0, 0.0, (span, 0.0, span))
         outer = span * (1.0 + 2.0 * cfg["ground_margin"])
-        self._asset("ground", "plane", "ground", 0.0, -0.05, 0.0, (outer, 0.0, outer))
+        ring = 0.5 * (outer - span)
+        mid = 0.5 * (span + ring)
+        ground = self._mat("ground")
+        for x, z, sx, sz in ((0.0, -mid, outer, ring), (0.0, mid, outer, ring), (-mid, 0.0, ring, span), (mid, 0.0, ring, span)):
+            self._asset("ground", "plane", "ground", x, -0.05, z, (sx, 0.0, sz), mat=ground)
 
         cam = cfg["camera"]
         distance = cam["distance"] * span

@@ -107,6 +107,8 @@ namespace YAPT
 		m_frustumEnabled(true),
 		m_occlusionEnabled(true),
 		m_historyValid(false),
+		m_viewFrozen(false),
+		m_skipPyramidBuilds(false),
 		m_pyramid(YAPT_NULL_HANDLE),
 		m_pyramidCounter(YAPT_NULL_HANDLE),
 		m_pyramidMipCount(1),
@@ -401,7 +403,9 @@ namespace YAPT
 
 	void CullingStage::setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask)
 	{
-		if (m_freezeVar.get() != 0)
+		//latched here so the view and the pyramid builds update() skips always agree on the frame that was frozen
+		m_viewFrozen = m_freezeVar.get() != 0;
+		if (m_viewFrozen)
 		{
 			return;
 		}
@@ -447,13 +451,26 @@ namespace YAPT
 			listCapacity = min(listCapacity, min(m_visibleList2.getCapacity(), m_occludedList.getCapacity()));
 		}
 
-		//a frozen view doesn't match the depth the camera renders, its pyramid doesn't match the next frame's view either
-		bool frozen = m_freezeVar.get() != 0;
-		bool testOcclusion = m_occlusion && m_occlusionEnabled && m_historyValid && !frozen;
-		m_historyValid = m_occlusion && !frozen;
+		//frozen, the pyramid keeps the depth of the last frame before the freeze, which was rendered with the frozen view:
+		//both builds are skipped (the camera's depth no longer matches the frozen view) and phase 1 tests the frozen view
+		//against it with its own worldToClip. Phase 2 retests against the same pyramid and finds nothing new. After
+		//unfreezing, the frozen view becomes the previous view, which matches the pyramid again.
+		//Without a valid pyramid (e.g. resized while frozen) the frozen view is only frustum culled and the pyramid is
+		//built from the camera's depth so the debug views show something, it is valid again from the first frame unfrozen
+		bool frozen = m_viewFrozen;
+		m_skipPyramidBuilds = m_occlusion && frozen && m_historyValid;
+		bool testOcclusion = m_occlusion && m_occlusionEnabled && m_historyValid;
+		if (!frozen)
+		{
+			m_historyValid = m_occlusion;
+		}
 
 		CullConstants* constants = m_constants.getData();
 		constants->view = m_mainView;
+		if (frozen)
+		{
+			constants->view.prevWorldToClip = m_mainView.worldToClip;
+		}
 		constants->view.flags = (m_frustumEnabled ? CULL_VIEW_FLAG_FRUSTUM : 0) | (testOcclusion ? CULL_VIEW_FLAG_OCCLUSION : 0);
 		constants->entryCount = m_entryCount;
 		constants->boundsMask = m_boundsMask;
@@ -559,6 +576,10 @@ namespace YAPT
 
 	void CullingStage::executeBuildPyramid(size_t index, const RenderGraphNodeExecutionContext& execContext)
 	{
+		if (m_skipPyramidBuilds)
+		{
+			return;
+		}
 		m_pyramidBuilders[index].dispatch(execContext.cmdBuffer);
 	}
 

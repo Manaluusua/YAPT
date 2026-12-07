@@ -8,7 +8,8 @@
 #define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
 #define RVARNAME_ACCUMULATION_MAX_FRAMES "_DEBUG.Accumulation.MaxFrames"
 
-//every CullingStage keeps culling with the view it had when this was turned on
+//every CullingStage keeps culling with the view it had when this was turned on, occlusion culling stages also keep
+//that view's depth pyramid and test the frozen view against it
 #define RVARNAME_CULLING_FREEZE "_DEBUG.Culling.Freeze"
 //every CullingStage periodically logs its visible count and bounds (OutputDebugString)
 #define RVARNAME_CULLING_LOG_STATS "_DEBUG.Culling.LogStats"
