@@ -163,7 +163,7 @@ namespace YAPT
 		{
 			if (newSize > m_size)
 			{
-				reserve(newSize);
+				growForResize(newSize);
 				for (size_t i = m_size; i < newSize; ++i)
 				{
 					new (m_data + i) T();
@@ -182,7 +182,7 @@ namespace YAPT
 			{
 				//value may live in this vector
 				T copy(value);
-				reserve(newSize);
+				growForResize(newSize);
 				for (size_t i = m_size; i < newSize; ++i)
 				{
 					new (m_data + i) T(copy);
@@ -317,6 +317,15 @@ namespace YAPT
 			size_t doubled = m_capacity * 2;
 			size_t newCapacity = doubled > required ? doubled : required;
 			return newCapacity < 4 ? 4 : newCapacity;
+		}
+
+		//resize grows geometrically like std::vector, so growing with resize(size() + n) stays amortized O(1). reserve() stays exact
+		void growForResize(size_t newSize)
+		{
+			if (newSize > m_capacity)
+			{
+				reallocate(grownCapacity(newSize));
+			}
 		}
 
 		void reallocate(size_t newCapacity)

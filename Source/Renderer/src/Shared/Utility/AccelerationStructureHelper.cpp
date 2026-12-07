@@ -264,11 +264,18 @@ namespace YAPT
 
 			auto& instanceDefs = m_temporaryContainers.instanceDefs;
 			size_t numberOfRenderObjects = mngr.getNumberOfObjects();
-			instanceDefs.reserve(numberOfRenderObjects);
 
 			MeshIndex* meshes = mngr.getAllMeshes();
 			mat4* transforms = mngr.getAllWorldMatrices();
 			const RenderObjectId* ids = mngr.getAllIds();
+
+			//one instance per submesh: reserve them all up front, the resizes below would otherwise reallocate for every render object
+			size_t numberOfInstances = 0;
+			for (size_t i = 0; i < numberOfRenderObjects; ++i)
+			{
+				numberOfInstances += m_blasArrayPerMesh[meshes[i]].blasPerSubMesh.size();
+			}
+			instanceDefs.reserve(instanceDefs.size() + numberOfInstances);
 
 			for (size_t i = 0; i < numberOfRenderObjects; ++i)
 			{
