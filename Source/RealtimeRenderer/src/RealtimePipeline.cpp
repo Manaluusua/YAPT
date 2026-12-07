@@ -116,7 +116,7 @@ namespace YAPT
 
 		m_instanceCullEntriesStage->setInstanceCount(instanceCount);
 		m_instanceCullingStage->setEntryCount(instanceCount);
-		m_instanceCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
+		m_instanceCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
 		m_instanceCullingStage->setFrustumCullingEnabled(frustumCulling);
 
 		m_meshletCullEntriesStage->setCapacities(meshletCount, m_sceneResources->getMeshletChunkCount());
@@ -124,7 +124,7 @@ namespace YAPT
 		m_meshletCullEntriesStage->setConeCullingEnabled(m_meshletConeCullingVar.get() != 0);
 		m_meshletCullingStage->setEntryCount(m_meshletCullEntriesStage->getEntryCapacity());
 		m_deferredMaterialsStage->setDrawCapacity(m_meshletCullEntriesStage->getEntryCapacity());
-		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionPlatform(), CULL_MASK_VISIBLE);
+		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
 		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
 		m_meshletCullingStage->setOcclusionEnabled(m_occlusionCullingVar.get() != 0);
 		return RenderPipelineBase::update(cntx);

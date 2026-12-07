@@ -5,11 +5,12 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 
 namespace YAPT
 {
 	static const ClearValue s_ColorClear = ClearValue::ClearValue(0.05f, 0.05f, 0.05f, 1.f);
-	static const ClearValue s_DepthClear = ClearValue::ClearValue(1.0f, 0);
+	static const ClearValue s_DepthClear = depthClearValue();
 
 
 	MeshDebugStage::MeshDebugStage(bool outputDirectlyToSwapchain)

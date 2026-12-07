@@ -1,8 +1,9 @@
 #include "realtimeCommon.hlsl"
+#include "sharedIncludes/depthConventions.h"
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
-Texture2D<float> g_depthPyramid : register(t11, space0); //farthest depth, mip 0 the largest power of two at most the render resolution
+Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z) depth, mip 0 the largest power of two at most the render resolution
 
 struct Input
 {
@@ -15,19 +16,20 @@ float3 hashToColor(uint h)
 	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f;
 }
 
-//distance along the view direction from a [0, 1] depth buffer value of the GL style perspective projection
+//distance along the view direction from a reversed-Z depth buffer value (1 at the near plane, 0 at the far plane) of
+//the GL style perspective projection
 float depthToViewDistance(float depth, float2 nearFar)
 {
 	float n = nearFar.x;
 	float f = nearFar.y;
-	float zNdc = depth * 2.f - 1.f;
+	float zNdc = 1.f - depth * 2.f;
 	return 2.f * f * n / ((f + n) - zNdc * (f - n));
 }
 
 //log scale: white at the near plane, black at the far plane
 float4 depthToDebugColor(float depth)
 {
-	if (depth >= 1.f)
+	if (depth <= DEPTH_FAR)
 	{
 		return float4(0.05f, 0.05f, 0.1f, 1.f);
 	}

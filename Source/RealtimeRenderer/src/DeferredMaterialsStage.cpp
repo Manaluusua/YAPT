@@ -8,13 +8,14 @@
 #include <Renderer/Shared/BindlessBufferManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <cullingTypes.h>
 #include <stdio.h>
 
 namespace YAPT
 {
 	static const ClearValue s_VisibilityClear = ClearValue(0.f, 0.f, 0.f, 0.f);
-	static const ClearValue s_DepthClear = ClearValue(1.0f, 0);
+	static const ClearValue s_DepthClear = depthClearValue();
 
 	namespace
 	{

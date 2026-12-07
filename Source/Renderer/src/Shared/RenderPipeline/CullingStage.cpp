@@ -401,7 +401,7 @@ namespace YAPT
 		m_entryCount = entryCount;
 	}
 
-	void CullingStage::setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask)
+	void CullingStage::setMainView(const mat4& viewProjEngine, const mat4& viewProjRaster, uint32_t includeMask)
 	{
 		//latched here so the view and the pyramid builds update() skips always agree on the frame that was frozen
 		m_viewFrozen = m_freezeVar.get() != 0;
@@ -413,7 +413,7 @@ namespace YAPT
 		vec4p* p = m_mainView.planes;
 		MathUtils::extractFrustumPlanes(viewProjEngine, p[0], p[1], p[2], p[3], p[4], p[5]);
 		m_mainView.prevWorldToClip = m_mainView.worldToClip;
-		m_mainView.worldToClip = viewProjPlatform;
+		m_mainView.worldToClip = viewProjRaster;
 		m_mainView.includeMask = includeMask;
 	}
 

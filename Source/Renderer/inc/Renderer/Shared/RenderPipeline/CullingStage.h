@@ -81,8 +81,9 @@ namespace YAPT
 
 		//call before the pipeline's update every frame, an upper bound with CullingStageDesc::gpuEntryCount
 		RENDERER_MODULE_INTERFACE void setEntryCount(uint32_t entryCount);
-		//viewProjEngine gives the frustum planes, viewProjPlatform projects to the depth buffer
-		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask);
+		//viewProjEngine gives the frustum planes, viewProjRaster (RenderView::getViewProjectionRaster, reversed-Z) projects
+		//to the depth buffer the pyramid is built from
+		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjRaster, uint32_t includeMask);
 		RENDERER_MODULE_INTERFACE void setFrustumCullingEnabled(bool enabled);
 		//with CullingStageDesc::occlusion, off sends every frustum survivor through phase 1 (the pyramid is still built)
 		RENDERER_MODULE_INTERFACE void setOcclusionEnabled(bool enabled);

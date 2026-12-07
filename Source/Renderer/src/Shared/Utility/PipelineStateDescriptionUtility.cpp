@@ -1,5 +1,6 @@
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <limits>
 #include <assert.h>
 namespace YAPT
@@ -59,7 +60,7 @@ namespace YAPT
 	}
 	void fillDefaults(DepthStencilStateDescription& desc)
 	{
-		desc.depthCompareOp = CompareOp::LESS_OR_EQUAL;
+		desc.depthCompareOp = DEPTH_COMPARE_NEARER_OR_EQUAL;
 		
 		desc.stencilFront.failOp = StencilOp::KEEP;
 		desc.stencilFront.passOp = StencilOp::KEEP;
