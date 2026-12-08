@@ -608,6 +608,35 @@ namespace YAPT
 			native(layout)->pushConstants(native(buff)->cmdList, offsetInBytes, sizeInBytes, data, bindingPoint != BindingPoint::BINDING_POINT_GRAPHICS);
 		}
 
+		void setViewports(GfxApiHandle h, CommandBufferHandle buff, const ViewPort* viewports, uint32_t count)
+		{
+			assert(count <= D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
+			D3D12_VIEWPORT dx12Viewports[D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptViewportToDx12(viewports[i], dx12Viewports[i]);
+			}
+			native(buff)->cmdList->RSSetViewports(count, dx12Viewports);
+		}
+		void setScissors(GfxApiHandle h, CommandBufferHandle buff, const ScissorRect* scissors, uint32_t count)
+		{
+			assert(count <= D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
+			D3D12_RECT dx12Scissors[D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptScissorToDx12(scissors[i], dx12Scissors[i]);
+			}
+			native(buff)->cmdList->RSSetScissorRects(count, dx12Scissors);
+		}
+		void setBlendConstants(GfxApiHandle h, CommandBufferHandle buff, const float* blendConstants)
+		{
+			native(buff)->cmdList->OMSetBlendFactor(blendConstants);
+		}
+		void setStencilReference(GfxApiHandle h, CommandBufferHandle buff, uint32_t reference)
+		{
+			native(buff)->cmdList->OMSetStencilRef(reference);
+		}
+
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)
 		{
 			native(buff)->cmdList->Dispatch(x, y, z);

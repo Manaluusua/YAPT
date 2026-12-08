@@ -1,6 +1,7 @@
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
+#include <Gfx/GfxApi.h>
 #include <limits>
 #include <assert.h>
 namespace YAPT
@@ -153,6 +154,15 @@ namespace YAPT
 	}
 
 
+	void setViewportAndScissor(GfxApiHandle gfx, CommandBufferHandle commandBuffer, uint32_t width, uint32_t height)
+	{
+		ViewPort viewport;
+		ScissorRect scissor;
+		fillDefaults(&viewport, &scissor, 1, (float)width, (float)height);
+		Gfx::setViewports(gfx, commandBuffer, &viewport, 1);
+		Gfx::setScissors(gfx, commandBuffer, &scissor, 1);
+	}
+
 	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLibrary::ShaderPipelineInfo* info)
 	{
 		size_t stageCount = info->shaderModuleCount;
@@ -175,13 +185,10 @@ namespace YAPT
 		return *this;
 	}
 
-	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(float width, float height, uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
+	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
 	{
 		blendTargetDescriptions.resize(blendTargetsCount);
-		viewports.resize(viewPortCount);
-		scissors.resize(viewPortCount);
 
-		fillDefaults(viewports.data(), scissors.data(), viewPortCount, width, height);
 		fillDefaults(blendTargetDescriptions.data(), blendTargetsCount, blendEnable);
 
 		fillDefaults(blendStateDescription);
@@ -197,13 +204,13 @@ namespace YAPT
 		pipelineDesc.rasterizerStateDescription = &rasterizerStateDescription;
 		pipelineDesc.multisampleState = &multisampleState;
 
-		pipelineDesc.viewports = viewports.data();
-		pipelineDesc.scissors = scissors.data();
+		pipelineDesc.viewports = nullptr;
+		pipelineDesc.scissors = nullptr;
 		pipelineDesc.numberOfViewportsAndScissors = viewPortCount;
 
 		pipelineDesc.primitivetopology = PrimitiveTopology::TRIANGLELIST;
 		pipelineDesc.tesselationPatchControlPointCount = 0;
-		pipelineDesc.dynamicPipelineStates = DYNAMIC_PIPELINESTATE_NONE;
+		pipelineDesc.dynamicPipelineStates = DYNAMIC_PIPELINESTATE_VIEWPORT | DYNAMIC_PIPELINESTATE_SCISSOR;
 		
 		return *this;
 	}

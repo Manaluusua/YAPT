@@ -77,6 +77,9 @@ namespace YAPT
 			variant.layout.setExplicitDescriptorSetLayout(2, &bindingBuff, 1, buffMngr->getLayout());
 			variant.layout.compile();
 
+			variant.psoDescHelper.setDefaults();
+			variant.psoDescHelper.depthStencilState.depthTestEnable = true;
+			variant.psoDescHelper.depthStencilState.depthWriteEnable = true;
 			variant.psoDescHelper.setupShaderStages(pipelineInfo);
 			variant.psoDescHelper.pipelineDesc.pipelineLayout = variant.layout.getPipelineLayoutHandle();
 			for (size_t i = 0; i < PhaseCount; ++i)
@@ -86,6 +89,8 @@ namespace YAPT
 			}
 		}
 		m_activeVariant = SHADER_VARIANT_DEFAULT;
+		m_renderWidth = 0;
+		m_renderHeight = 0;
 
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		for (size_t i = 0; i < PhaseCount; ++i)
@@ -254,17 +259,9 @@ namespace YAPT
 			getGraph()->setRenderGraphResourceTexture(resId, m_depthTarget);
 		}
 
-		if (data.resolutionChanged)
-		{
-			for (Variant& variant : m_variants)
-			{
-				variant.psoDescHelper.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-				variant.psoDescHelper.depthStencilState.depthTestEnable = true;
-				variant.psoDescHelper.depthStencilState.depthWriteEnable = true;
-			}
-			recreatePsos();
-		}
-		else if (!havePsos())
+		m_renderWidth = data.newRenderResolutionWidth;
+		m_renderHeight = data.newRenderResolutionHeight;
+		if (!havePsos())
 		{
 			recreatePsos();
 		}
@@ -358,6 +355,7 @@ namespace YAPT
 		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
 
 		Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, pso);
+		setViewportAndScissor(gfx, execContext.cmdBuffer, m_renderWidth, m_renderHeight);
 
 		DescriptorSetHandle bindings[] = {
 			variant.descSets[phaseIndex],

@@ -542,6 +542,37 @@ namespace YAPT
 			vkCmdPushConstants(native(buff), native(layout), VK_SHADER_STAGE_ALL, offsetInBytes, sizeInBytes, data);
 		}
 
+		void setViewports(GfxApiHandle h, CommandBufferHandle buff, const ViewPort* viewports, uint32_t count)
+		{
+			const uint32_t MAX_VIEWPORTS = 16;
+			assert(count <= MAX_VIEWPORTS);
+			VkViewport vkViewports[MAX_VIEWPORTS];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptViewportToVk(viewports[i], vkViewports[i]);
+			}
+			vkCmdSetViewport(native(buff), 0, count, vkViewports);
+		}
+		void setScissors(GfxApiHandle h, CommandBufferHandle buff, const ScissorRect* scissors, uint32_t count)
+		{
+			const uint32_t MAX_SCISSORS = 16;
+			assert(count <= MAX_SCISSORS);
+			VkRect2D vkScissors[MAX_SCISSORS];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptScissorsToVk(scissors[i], vkScissors[i]);
+			}
+			vkCmdSetScissor(native(buff), 0, count, vkScissors);
+		}
+		void setBlendConstants(GfxApiHandle h, CommandBufferHandle buff, const float* blendConstants)
+		{
+			vkCmdSetBlendConstants(native(buff), blendConstants);
+		}
+		void setStencilReference(GfxApiHandle h, CommandBufferHandle buff, uint32_t reference)
+		{
+			vkCmdSetStencilReference(native(buff), VK_STENCIL_FACE_FRONT_AND_BACK, reference);
+		}
+
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)
 		{
 			vkCmdDispatch(native(buff), x, y, z);

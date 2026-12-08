@@ -138,16 +138,28 @@ namespace YAPT
 			viewPorts.resize(desc.numberOfViewportsAndScissors);
 			scissors.resize(desc.numberOfViewportsAndScissors);
 
+			bool dynamicViewports = (desc.dynamicPipelineStates & DYNAMIC_PIPELINESTATE_VIEWPORT) != 0;
+			bool dynamicScissors = (desc.dynamicPipelineStates & DYNAMIC_PIPELINESTATE_SCISSOR) != 0;
+			assert(desc.numberOfViewportsAndScissors > 0);
+			assert(dynamicViewports || desc.viewports != nullptr);
+			assert(dynamicScissors || desc.scissors != nullptr);
+
 			for (size_t i = 0; i < desc.numberOfViewportsAndScissors; ++i)
 			{
-				yaptViewportToVk(desc.viewports[i], viewPorts[i]);
-				yaptScissorsToVk(desc.scissors[i], scissors[i]);
+				if (!dynamicViewports)
+				{
+					yaptViewportToVk(desc.viewports[i], viewPorts[i]);
+				}
+				if (!dynamicScissors)
+				{
+					yaptScissorsToVk(desc.scissors[i], scissors[i]);
+				}
 			}
 
 			viewPortInfo = {};
 			viewPortInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-			viewPortInfo.pScissors = scissors.data();
-			viewPortInfo.pViewports = viewPorts.data();
+			viewPortInfo.pScissors = dynamicScissors ? nullptr : scissors.data();
+			viewPortInfo.pViewports = dynamicViewports ? nullptr : viewPorts.data();
 			viewPortInfo.scissorCount = (uint32_t)scissors.size();
 			viewPortInfo.viewportCount = (uint32_t)viewPorts.size();
 		}

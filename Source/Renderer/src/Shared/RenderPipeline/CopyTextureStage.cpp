@@ -29,6 +29,7 @@ namespace YAPT
 		const ShaderLibrary::ShaderPipelineInfo* copy = loader->getShaderPipeline("copyTexture");
 		StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 		m_copyPass.init(getRenderer(), copy, samplers, countOf(samplers));
+		m_copyPass.getPipelineStateHelper().setDefaults();
 	}
 
 	void CopyTextureStage::createNodes()
@@ -86,16 +87,8 @@ namespace YAPT
 			getGraph()->setRenderGraphResourceTexture(destinationResId, m_destinationTexture);
 		}
 
-		if (data.resolutionChanged)
-		{
-			GraphicsPipelineStateDescHelper& psoState = m_copyPass.getPipelineStateHelper();
-			psoState.setDefaults((float)m_renderWidth, (float)m_renderHeight);
-			m_copyPass.createPso();
-		}
-		else
-		{
-			m_copyPass.createPsoIfRenderPassChanged();
-		}
+		m_copyPass.setViewportSize(m_renderWidth, m_renderHeight);
+		m_copyPass.createPsoIfRenderPassChanged();
 	}
 
 	JobHandle CopyTextureStage::prepare(const PrepareData& cntx)

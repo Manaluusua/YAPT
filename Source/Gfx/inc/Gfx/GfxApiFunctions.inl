@@ -95,6 +95,14 @@ GFX_API_FUNCTION(void, bindDescriptorSets, (GfxApiHandle h, CommandBufferHandle 
 //writes bytes [offsetInBytes, offsetInBytes + sizeInBytes) of the layout's push constant block (multiples of 4). Call it after
 //binding the pso: DX12 drops them when the root signature changes and every DX12 pso has its own root signature
 GFX_API_FUNCTION(void, pushConstants, (GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data), (h, buff, bindingPoint, layout, offsetInBytes, sizeInBytes, data))
+//dynamic pso state (DynamicPipelineStateBits): a state the bound pso declares dynamic has to be set after binding it and before drawing,
+//a static one comes from the pso when it's bound. Viewports and scissors are set starting from index 0
+GFX_API_FUNCTION(void, setViewports, (GfxApiHandle h, CommandBufferHandle buff, const ViewPort* viewports, uint32_t count), (h, buff, viewports, count))
+GFX_API_FUNCTION(void, setScissors, (GfxApiHandle h, CommandBufferHandle buff, const ScissorRect* scissors, uint32_t count), (h, buff, scissors, count))
+//4 floats, rgba
+GFX_API_FUNCTION(void, setBlendConstants, (GfxApiHandle h, CommandBufferHandle buff, const float* blendConstants), (h, buff, blendConstants))
+//for both front and back faces
+GFX_API_FUNCTION(void, setStencilReference, (GfxApiHandle h, CommandBufferHandle buff, uint32_t reference), (h, buff, reference))
 GFX_API_FUNCTION(void, dispatch, (GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z), (h, buff, x, y, z))
 //reads one DispatchIndirectArguments at argumentOffsetInBytes (4 byte aligned)
 GFX_API_FUNCTION(void, dispatchIndirect, (GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes), (h, buff, argumentBuffer, argumentOffsetInBytes))

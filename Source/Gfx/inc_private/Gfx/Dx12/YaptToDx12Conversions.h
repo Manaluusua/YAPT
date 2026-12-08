@@ -1269,6 +1269,24 @@ namespace YAPT
 
 	}
 
+
+	inline void yaptViewportToDx12(const ViewPort& src, D3D12_VIEWPORT& dst)
+	{
+		dst.TopLeftX = src.x;
+		dst.TopLeftY = src.y;
+		dst.Width = src.width;
+		dst.Height = src.height;
+		dst.MinDepth = src.minDepth;
+		dst.MaxDepth = src.maxDepth;
+	}
+
+	inline void yaptScissorToDx12(const ScissorRect& src, D3D12_RECT& dst)
+	{
+		dst.left = src.x;
+		dst.right = src.x + src.width;
+		dst.top = src.y;
+		dst.bottom = src.y + src.height;
+	}
 }
 
 #endif

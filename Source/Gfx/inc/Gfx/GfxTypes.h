@@ -393,6 +393,7 @@ namespace YAPT
 		RasterizerStateDescription* rasterizerStateDescription;
 		MultisampleStateDescription* multisampleState;
 		
+		//either may be null when its state is dynamic, the count still applies
 		ViewPort* viewports;
 		ScissorRect* scissors;
 		size_t numberOfViewportsAndScissors;

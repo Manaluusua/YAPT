@@ -9,7 +9,9 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_pso(YAPT_NULL_HANDLE),
 		m_renderPassSignature(0),
-		m_psoRenderPassSignature(0)
+		m_psoRenderPassSignature(0),
+		m_viewportWidth(0),
+		m_viewportHeight(0)
 
 	{
 
@@ -111,10 +113,17 @@ namespace YAPT
 		m_externallyOwnedDescSets |= 1ull << index;
 	}
 
+	void PostProcessGraphicsPassUtility::setViewportSize(uint32_t width, uint32_t height)
+	{
+		m_viewportWidth = width;
+		m_viewportHeight = height;
+	}
+
 	void PostProcessGraphicsPassUtility::drawFullscreenPass(CommandBufferHandle commandBuffer)
 	{
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		Gfx::setGraphicsPipelineState(gfx, commandBuffer, m_pso);
+		setViewportAndScissor(gfx, commandBuffer, m_viewportWidth, m_viewportHeight);
 
 		
 		Gfx::bindDescriptorSets(gfx, commandBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), m_descSetHandles.data(), 0, m_descSetHandles.size(), nullptr, 0);

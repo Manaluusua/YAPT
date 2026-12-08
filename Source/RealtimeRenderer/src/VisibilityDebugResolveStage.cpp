@@ -26,6 +26,7 @@ namespace YAPT
 	{
 		const ShaderLibrary::ShaderPipelineInfo* resolve = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeVisibilityDebugResolve");
 		m_resolvePass.init(getRenderer(), resolve, nullptr, 0);
+		m_resolvePass.getPipelineStateHelper().setDefaults();
 	}
 
 	void VisibilityDebugResolveStage::createNodes()
@@ -89,16 +90,8 @@ namespace YAPT
 		m_colorTarget = data.resolutionDependantResourcesPool->requestTexture(textureDesc, "Visibility Debug Resolve Target");
 		getGraph()->setRenderGraphResourceTexture(renderTargetResId, m_colorTarget);
 
-		if (data.resolutionChanged)
-		{
-			GraphicsPipelineStateDescHelper& psoState = m_resolvePass.getPipelineStateHelper();
-			psoState.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-			m_resolvePass.createPso();
-		}
-		else
-		{
-			m_resolvePass.createPsoIfRenderPassChanged();
-		}
+		m_resolvePass.setViewportSize(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
+		m_resolvePass.createPsoIfRenderPassChanged();
 	}
 
 	JobHandle VisibilityDebugResolveStage::prepare(const PrepareData& data)

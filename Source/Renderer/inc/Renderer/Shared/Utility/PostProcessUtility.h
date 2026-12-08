@@ -42,6 +42,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
 		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
+		RENDERER_MODULE_INTERFACE void setViewportSize(uint32_t width, uint32_t height);
 		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer);
 		//after the pso is bound
 		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
@@ -60,6 +61,8 @@ namespace YAPT
 		GraphicsPipelineStateHandle m_pso;
 		uint64_t m_renderPassSignature;
 		uint64_t m_psoRenderPassSignature;
+		uint32_t m_viewportWidth;
+		uint32_t m_viewportHeight;
 		Vector<DescriptorSetHandle> m_descSetHandles;
 		uint64_t m_externallyOwnedDescSets;
 	};
