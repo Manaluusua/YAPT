@@ -4,12 +4,16 @@
 
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
+#include <assert.h>
 
 namespace YAPT
 {
-	PipelineLayoutDx12::PipelineLayoutDx12(RendererDx12* h, DescriptorSetLayoutDx12* const* descSetLayout, size_t descSetLayoutCount)
-		:m_renderer(h)
+	PipelineLayoutDx12::PipelineLayoutDx12(RendererDx12* h, DescriptorSetLayoutDx12* const* descSetLayout, size_t descSetLayoutCount, uint32_t pushConstantSizeInBytes)
+		:m_renderer(h),
+		m_pushConstantSizeInBytes(pushConstantSizeInBytes),
+		m_pushConstantRootParameterIndex(UINT(-1))
 	{
+		assert(pushConstantSizeInBytes <= MAX_PUSH_CONSTANT_SIZE_IN_BYTES && (pushConstantSizeInBytes % 4) == 0);
 		m_descSetLayouts.assign(descSetLayout, descSetLayout + descSetLayoutCount);
 		createRootSignatureParameters();
 	}
@@ -103,7 +107,8 @@ namespace YAPT
 			}
 
 		}
-		m_rootParameters.resize(totalNumberOfRootDescriptors + totalNumberOfRootTables + totalNumberOfSamplerRootTables);
+		size_t numberOfPushConstantRootParameters = m_pushConstantSizeInBytes > 0 ? 1 : 0;
+		m_rootParameters.resize(totalNumberOfRootDescriptors + totalNumberOfRootTables + totalNumberOfSamplerRootTables + numberOfPushConstantRootParameters);
 		m_descriptorTableRangesNonSampler.resize(numberOfTableRangesNonSampler);
 		m_descriptorTableRangesSampler.resize(numberOfTableRangesSampler);
 		m_rootParameterToDescSetMapping.resize(m_rootParameters.size());
@@ -247,6 +252,39 @@ namespace YAPT
 			}
 		}
 
+		if (m_pushConstantSizeInBytes > 0)
+		{
+			m_pushConstantRootParameterIndex = (UINT)(m_rootParameters.size() - 1);
+			D3D12_ROOT_PARAMETER& rootParam = m_rootParameters[m_pushConstantRootParameterIndex];
+			rootParam.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+			rootParam.Constants.ShaderRegister = 0;
+			rootParam.Constants.RegisterSpace = PUSH_CONSTANT_REGISTER_SPACE;
+			rootParam.Constants.Num32BitValues = m_pushConstantSizeInBytes / 4;
+			rootParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+		}
+
+		const size_t MAX_ROOT_SIGNATURE_DWORDS = 64;
+		size_t rootSignatureDwords = totalNumberOfRootDescriptors * 2 + totalNumberOfRootTables + totalNumberOfSamplerRootTables + m_pushConstantSizeInBytes / 4;
+		if (rootSignatureDwords > MAX_ROOT_SIGNATURE_DWORDS)
+		{
+			YAPT_LOG_ERROR("Root signature needs %zu DWORDs, more than the %zu allowed (%zu root descriptors, %zu tables, %u bytes of push constants)",
+				rootSignatureDwords, MAX_ROOT_SIGNATURE_DWORDS, totalNumberOfRootDescriptors, totalNumberOfRootTables + totalNumberOfSamplerRootTables, m_pushConstantSizeInBytes);
+		}
+	}
+
+	void PipelineLayoutDx12::pushConstants(GraphicsCommandListDx12* cmdList, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data, bool isCompute) const
+	{
+		assert(m_pushConstantSizeInBytes > 0);
+		assert((offsetInBytes % 4) == 0 && (sizeInBytes % 4) == 0);
+		assert(offsetInBytes + sizeInBytes <= m_pushConstantSizeInBytes);
+		if (isCompute)
+		{
+			cmdList->SetComputeRoot32BitConstants(m_pushConstantRootParameterIndex, sizeInBytes / 4, data, offsetInBytes / 4);
+		}
+		else
+		{
+			cmdList->SetGraphicsRoot32BitConstants(m_pushConstantRootParameterIndex, sizeInBytes / 4, data, offsetInBytes / 4);
+		}
 	}
 
 

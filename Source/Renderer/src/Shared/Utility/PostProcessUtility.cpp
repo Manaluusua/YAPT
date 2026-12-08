@@ -127,6 +127,11 @@ namespace YAPT
 		Gfx::drawIndexed(gfx, commandBuffer, 3, 1, 0, 0, 0);
 	}
 
+	void PostProcessGraphicsPassUtility::pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes)
+	{
+		Gfx::pushConstants(m_renderer->getGfxHandle(), commandBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), offsetInBytes, sizeInBytes, data);
+	}
+
 	void PostProcessGraphicsPassUtility::freeDescSet(size_t index)
 	{
 		if (m_descSetHandles[index] == YAPT_NULL_HANDLE) return;
@@ -276,6 +281,11 @@ namespace YAPT
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		Gfx::setComputePipelineState(gfx, commandBuffer, m_pso);
 		Gfx::bindDescriptorSets(gfx, commandBuffer, BindingPoint::BINDING_POINT_COMPUTE, m_layout.getPipelineLayoutHandle(), m_descSetHandles.data(), 0, m_descSetHandles.size(), nullptr, 0);
+	}
+
+	void PostProcessComputePassUtility::pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes)
+	{
+		Gfx::pushConstants(m_renderer->getGfxHandle(), commandBuffer, BindingPoint::BINDING_POINT_COMPUTE, m_layout.getPipelineLayoutHandle(), offsetInBytes, sizeInBytes, data);
 	}
 
 	void PostProcessComputePassUtility::freeDescSet(size_t index)

@@ -13,10 +13,15 @@ struct DenoiseParams
     float4x4 viewToWorld;
     float4 cameraPosition;
     float4 textureDimensions;
-    uint4 modePassIndex;
+    uint4 mode;
     float4 bilaterWeightParams;
-    uint4 miscParams;
     float4 featureParams; //x: feature variance scale
+};
+
+struct DenoisePassConstants
+{
+    uint passIndex;
+    uint convertToRGB;
 };
 
 
@@ -29,6 +34,7 @@ struct DenoiseParams
 #define DENOISE_MODE_FEATURE_VARIANCE_DEBUG 5
 
 ConstantBuffer<DenoiseParams> g_denoiseParams : register(b0, space0);
+PUSH_CONSTANTS_DECLARE(DenoisePassConstants, g_denoisePass);
 Texture2D g_sourceTex : register(t1, space0);
 Texture2D<uint4> g_denoiseFeatures0 : register(t2, space0);
 Texture2D<uint4> g_denoiseFeatures1 : register(t3, space0);
@@ -37,15 +43,15 @@ Texture2D g_lastSamples : register(t5, space0);
 RWTexture2D<float4> g_denoiseColor : register(u6, space0);
 RWTexture2D<float> g_denoiseVariance : register(u7, space0);
 
-#define g_denoiseMode (g_denoiseParams.modePassIndex.x)
-#define g_denoisePassIndex (g_denoiseParams.modePassIndex.y)
+#define g_denoiseMode (g_denoiseParams.mode.x)
+#define g_denoisePassIndex (g_denoisePass.passIndex)
 #define g_denoiseTextureSize (g_denoiseParams.textureDimensions.xy)
 #define g_denoiseTextureSizeInv (g_denoiseParams.textureDimensions.zw)
 #define g_denoiseDepthSigmaScale (g_denoiseParams.bilaterWeightParams.x)
 #define g_denoiseNormalSigma (g_denoiseParams.bilaterWeightParams.y)
 #define g_denoiseMaterialSigma (g_denoiseParams.bilaterWeightParams.z)
 #define g_denoiseColorSigma (g_denoiseParams.bilaterWeightParams.w)
-#define g_convert2RGB (g_denoiseParams.miscParams.x)
+#define g_convert2RGB (g_denoisePass.convertToRGB)
 #define g_denoiseFeatureVarianceScale (g_denoiseParams.featureParams.x)
 
 float4 calculateDebugFeatures(uint2 loc, bool showVariances)

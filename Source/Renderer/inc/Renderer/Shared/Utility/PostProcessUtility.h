@@ -43,6 +43,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
 		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer);
+		//after the pso is bound
+		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
 
 		PipelineLayoutHelper& getPipelineLayoutHelper()  { return m_layout; }
 		GraphicsPipelineStateHandle getPso() { return m_pso; }
@@ -84,6 +86,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void dispatchIndirect(CommandBufferHandle commandBuffer, BufferHandle argumentBuffer, size_t argumentOffsetInBytes);
 		//sets the pso and descriptor sets, for dispatching through Gfx directly
 		RENDERER_MODULE_INTERFACE void bindForDispatch(CommandBufferHandle commandBuffer);
+		//after bindForDispatch
+		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
 		RENDERER_MODULE_INTERFACE DescriptorSetHandle getDescriptorSet(size_t index);
 		PipelineLayoutHelper& getPipelineLayoutHelper() { return m_layout; }
 		ComputePipelineStateHandle getPso() { return m_pso; }

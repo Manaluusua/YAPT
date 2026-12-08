@@ -38,6 +38,7 @@ namespace YAPT
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
 			ShaderModuleDx12* mod = native(shaderModules[moduleIndex]);
+			m_pushConstantSizeInBytes = max(m_pushConstantSizeInBytes, mod->reflection.pushConstantSizeInBytes);
 			for(size_t bindingInd = 0; bindingInd < mod->reflection.sortedBindings.size(); ++bindingInd)
 			{
 				const ShaderReflectionDataBindingDx12& bindingDx12 = mod->reflection.sortedBindings[bindingInd];

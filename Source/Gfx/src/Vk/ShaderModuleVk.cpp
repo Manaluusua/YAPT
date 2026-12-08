@@ -237,6 +237,17 @@ namespace YAPT
 
 
 
+			uint32_t pushConstantBlockCount = 0;
+			if (spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, NULL) == SPV_REFLECT_RESULT_SUCCESS && pushConstantBlockCount > 0)
+			{
+				std::vector<SpvReflectBlockVariable*> pushConstantBlocks(pushConstantBlockCount);
+				spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, pushConstantBlocks.data());
+				for (SpvReflectBlockVariable* block : pushConstantBlocks)
+				{
+					m_pushConstantSizeInBytes = max(m_pushConstantSizeInBytes, (block->offset + block->size + 3) & ~3u);
+				}
+			}
+
 			//handle descSets
 			if (descSets.size() > 0)
 			{

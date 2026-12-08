@@ -51,7 +51,7 @@ GFX_API_FUNCTION(ShaderModuleHandle, createShaderModuleFromFile, (GfxApiHandle h
 GFX_API_FUNCTION(void, destroyShaderModule, (GfxApiHandle h, ShaderModuleHandle m), (h, m))
 GFX_API_FUNCTION(DescriptorSetLayoutHandle, createDescriptorSetLayout, (GfxApiHandle h, const DescriptorSetLayoutBinding* bindings, size_t numberOfBindings, DescriptorSetLayoutFlags flags), (h, bindings, numberOfBindings, flags))
 GFX_API_FUNCTION(void, destroyDescriptorSetLayout, (GfxApiHandle h, DescriptorSetLayoutHandle layout), (h, layout))
-GFX_API_FUNCTION(PipelineLayoutHandle, createPipelineLayout, (GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayouts, size_t numberOfDescriptorSetLayouts), (h, descSetLayouts, numberOfDescriptorSetLayouts))
+GFX_API_FUNCTION(PipelineLayoutHandle, createPipelineLayout, (GfxApiHandle h, const PipelineLayoutDescription& desc), (h, desc))
 GFX_API_FUNCTION(void, destroyPipelineLayout, (GfxApiHandle h, PipelineLayoutHandle layout), (h, layout))
 //commandlists
 GFX_API_FUNCTION(size_t, getQueueId, (GfxApiHandle h, QueueType type), (h, type))
@@ -92,6 +92,9 @@ GFX_API_FUNCTION(void, setGraphicsPipelineState, (GfxApiHandle h, CommandBufferH
 GFX_API_FUNCTION(void, setComputePipelineState, (GfxApiHandle h, CommandBufferHandle buff, ComputePipelineStateHandle pso), (h, buff, pso))
 GFX_API_FUNCTION(void, setRaytracePipelineState, (GfxApiHandle h, CommandBufferHandle buff, RaytracePipelineStateHandle pso), (h, buff, pso))
 GFX_API_FUNCTION(void, bindDescriptorSets, (GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, const DescriptorSetHandle* bindings, size_t firstBindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t numberOfDynamicOffsets), (h, buff, bindingPoint, layout, bindings, firstBindingOffset, numberOfBindings, dynamicOffsets, numberOfDynamicOffsets))
+//writes bytes [offsetInBytes, offsetInBytes + sizeInBytes) of the layout's push constant block (multiples of 4). Call it after
+//binding the pso: DX12 drops them when the root signature changes and every DX12 pso has its own root signature
+GFX_API_FUNCTION(void, pushConstants, (GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data), (h, buff, bindingPoint, layout, offsetInBytes, sizeInBytes, data))
 GFX_API_FUNCTION(void, dispatch, (GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z), (h, buff, x, y, z))
 //reads one DispatchIndirectArguments at argumentOffsetInBytes (4 byte aligned)
 GFX_API_FUNCTION(void, dispatchIndirect, (GfxApiHandle h, CommandBufferHandle buff, BufferHandle argumentBuffer, size_t argumentOffsetInBytes), (h, buff, argumentBuffer, argumentOffsetInBytes))

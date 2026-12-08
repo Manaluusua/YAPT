@@ -7,10 +7,16 @@
 #define SHADERTABLE_EXTRADATA_DECLARE(DataType) ConstantBuffer<DataType> ___ShaderTableExtraData___ : register(b0, space0)
 #define SHADERTABLE_EXTRADATA (___ShaderTableExtraData___)
 
+//the pipeline's push constants (Gfx::pushConstants), at most one block of MAX_PUSH_CONSTANT_SIZE_IN_BYTES (128).
+//space9999 is PUSH_CONSTANT_REGISTER_SPACE (GfxTypes.h)
+#define PUSH_CONSTANTS_DECLARE(DataType, name) ConstantBuffer<DataType> name : register(b0, space9999)
+
 #elif VK
 
 #define SHADERTABLE_EXTRADATA_DECLARE(DataType) [[vk::shader_record_ext]] ConstantBuffer<DataType> ___ShaderTableExtraData___ : register(b0, space0);
 #define SHADERTABLE_EXTRADATA (___ShaderTableExtraData___)
+
+#define PUSH_CONSTANTS_DECLARE(DataType, name) [[vk::push_constant]] ConstantBuffer<DataType> name
 
 #endif
 

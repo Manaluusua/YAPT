@@ -13,6 +13,11 @@
 #define HIGHEST_UNIQUE_DESCSET_INDEX 9999
 #define BINDINGPOINT_ALIAS_MULTIPLE (HIGHEST_UNIQUE_DESCSET_INDEX + 1)
 
+//a pipeline layout has at most one push constant block, visible to every shader stage. Shaders declare it with
+//PUSH_CONSTANTS_DECLARE (globalDefinitions.hlsl), which puts it at b0 in this space on DX12
+#define MAX_PUSH_CONSTANT_SIZE_IN_BYTES 128
+#define PUSH_CONSTANT_REGISTER_SPACE HIGHEST_UNIQUE_DESCSET_INDEX
+
 
 namespace YAPT
 {
@@ -228,21 +233,6 @@ namespace YAPT
 		SamplerHandle* staticSamplers;
 	};
 
-	struct PushConstantRange
-	{
-		size_t offset;
-		size_t count;
-		ShaderStages shaderStages;
-	};
-
-	struct PushContantDefinition
-	{
-		size_t shaderSpace;
-		size_t bindingSlot;
-		size_t numberOfRanges;
-		PushConstantRange* ranges;
-	};
-
 	struct DescriptorSetLayoutDescription
 	{
 		DescriptorSetLayoutBinding* bindings;
@@ -323,9 +313,10 @@ namespace YAPT
 
 	struct PipelineLayoutDescription
 	{
-		DescriptorSetLayoutHandle* descSetLayouts;
+		const DescriptorSetLayoutHandle* descSetLayouts;
 		size_t numberOfDescSetLayouts;
-		PushContantDefinition* pushConstants;
+		//0 for none, otherwise a multiple of 4 up to MAX_PUSH_CONSTANT_SIZE_IN_BYTES
+		uint32_t pushConstantSizeInBytes;
 	};
 
 	struct ComputePipelineStateDesc

@@ -367,9 +367,9 @@ namespace YAPT
 			native(layout)->Release();
 		}
 
-		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayouts, size_t numberOfDescriptorSetLayouts)
+		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const PipelineLayoutDescription& desc)
 		{
-			PipelineLayoutDx12* layout = new PipelineLayoutDx12(native(h), nativeArray(descSetLayouts), numberOfDescriptorSetLayouts);
+			PipelineLayoutDx12* layout = new PipelineLayoutDx12(native(h), nativeArray(desc.descSetLayouts), desc.numberOfDescSetLayouts, desc.pushConstantSizeInBytes);
 			return toHandle<PipelineLayoutHandle>(layout);
 		}
 		void destroyPipelineLayout(GfxApiHandle h, PipelineLayoutHandle layout)
@@ -601,6 +601,11 @@ namespace YAPT
 		void bindDescriptorSets(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, const DescriptorSetHandle* bindings, size_t firstBindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t numberOfDynamicOffsets)
 		{
 			native(buff)->boundLayout->bindRootParameters(native(buff)->cmdList, nativeArray(bindings), firstBindingOffset, numberOfBindings,  dynamicOffsets, numberOfDynamicOffsets, bindingPoint != BindingPoint::BINDING_POINT_GRAPHICS);
+		}
+
+		void pushConstants(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data)
+		{
+			native(layout)->pushConstants(native(buff)->cmdList, offsetInBytes, sizeInBytes, data, bindingPoint != BindingPoint::BINDING_POINT_GRAPHICS);
 		}
 
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)

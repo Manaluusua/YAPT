@@ -281,23 +281,26 @@ namespace YAPT
 			delete native(layout);
 		}
 
-		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayouts, size_t numberOfDescriptorSetLayouts)
+		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const PipelineLayoutDescription& desc)
 		{
+			assert(desc.pushConstantSizeInBytes <= MAX_PUSH_CONSTANT_SIZE_IN_BYTES && (desc.pushConstantSizeInBytes % 4) == 0);
+
 			VkPipelineLayoutCreateInfo info{};
 			info.pNext = nullptr;
 			info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 			info.flags = 0;
 
-			info.pPushConstantRanges = nullptr;
-			info.pushConstantRangeCount = 0;
+			VkPushConstantRange pushConstantRange{ VK_SHADER_STAGE_ALL, 0, desc.pushConstantSizeInBytes };
+			info.pPushConstantRanges = desc.pushConstantSizeInBytes > 0 ? &pushConstantRange : nullptr;
+			info.pushConstantRangeCount = desc.pushConstantSizeInBytes > 0 ? 1 : 0;
 
-			std::vector<VkDescriptorSetLayout> layouts(numberOfDescriptorSetLayouts);
-			for (size_t i = 0; i < numberOfDescriptorSetLayouts; ++i)
+			std::vector<VkDescriptorSetLayout> layouts(desc.numberOfDescSetLayouts);
+			for (size_t i = 0; i < desc.numberOfDescSetLayouts; ++i)
 			{
-				layouts[i] = native(descSetLayouts[i])->getLayout();
+				layouts[i] = native(desc.descSetLayouts[i])->getLayout();
 			}
 
-			info.setLayoutCount = (uint32_t)numberOfDescriptorSetLayouts;
+			info.setLayoutCount = (uint32_t)desc.numberOfDescSetLayouts;
 			info.pSetLayouts = layouts.data();
 
 			VkPipelineLayout layout;
@@ -530,6 +533,13 @@ namespace YAPT
 			}
 
 			vkCmdBindDescriptorSets(native(buff), yaptBindingPointToVk(bindingPoint), native(layout), (uint32_t)firstBindingOffset, (uint32_t)numberOfBindings, descSets, (uint32_t)numberOfDynamicOffsets, offsets);
+		}
+
+		void pushConstants(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data)
+		{
+			assert((offsetInBytes % 4) == 0 && (sizeInBytes % 4) == 0);
+			assert(offsetInBytes + sizeInBytes <= MAX_PUSH_CONSTANT_SIZE_IN_BYTES);
+			vkCmdPushConstants(native(buff), native(layout), VK_SHADER_STAGE_ALL, offsetInBytes, sizeInBytes, data);
 		}
 
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)
