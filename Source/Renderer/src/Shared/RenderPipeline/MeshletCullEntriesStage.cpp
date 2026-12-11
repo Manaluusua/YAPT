@@ -324,7 +324,7 @@ namespace YAPT
 				{10, 0, 1, DescriptorPtr(&entryArgs)},
 				{11, 0, 1, DescriptorPtr(&records)},
 				{12, 0, 1, DescriptorPtr(&chunks)},
-				{13, 0, 1, DescriptorPtr(&instanceFlags)}
+				{30, 0, 1, DescriptorPtr(&instanceFlags)}
 			};
 			m_entryPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}

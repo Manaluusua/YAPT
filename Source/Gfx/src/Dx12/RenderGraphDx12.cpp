@@ -68,7 +68,6 @@ namespace YAPT
 	void RenderGraphDx12::resolveGraphDependenciesInternal()
 	{
 		generateBarriers();
-		mergeReadOnlyBarriers();
 		if (useSplitBarriers)
 		{
 			generateSplitBarriers();
@@ -497,6 +496,7 @@ namespace YAPT
 		}
 
 		m_perResourceBarrierInfo.resize(m_resourceRequirements.getNumberOfRenderGraphResourceDescriptions());
+		mergeReadOnlyStates();
 
 
 		for (size_t resourceIndex = 0; resourceIndex < m_resourceRequirements.getNumberOfRenderGraphResourceDescriptions(); ++resourceIndex)
@@ -522,7 +522,7 @@ namespace YAPT
 				subResourceIndices.resize(numberOfSubresources);
 				calcUsedSubresourceIndices(resourceDesc, usageInThisSlot, subResourceIndices.data());
 
-				D3D12_RESOURCE_STATES statesInNode = getD3D12StateFromResourceUsage(usageInThisSlot);
+				D3D12_RESOURCE_STATES statesInNode = perSlotBarriers.transitionedToState;
 				bool fullResourceUsed = isUsingFullResource(resourceDesc, usageInThisSlot);
 				
 				bool isFirstUsage = resourceUsageIndex == 0;
@@ -559,7 +559,6 @@ namespace YAPT
 
 
 				perSlotBarriers.preGeneratedBeforeBarriersPerResource.resize(numberOfTransitionBarriers + (issueUavBarrier ? 1 : 0));
-				perSlotBarriers.transitionedToState = statesInNode;
 
 				//transition barriers
 				for (int i = 0; i < numberOfTransitionBarriers; ++i)
@@ -612,7 +611,7 @@ namespace YAPT
 					subResourceStates[subResourceIndex] = statesInNode;
 				}
 
-				m_perResourceBarrierInfo[resourceIndex].lastStateInGraph = getD3D12StateFromResourceUsage(getLastStateForResource(resourceIndex)); //setup the d3d12 last state in graph (note that this might still change in merging barriers step)
+				m_perResourceBarrierInfo[resourceIndex].lastStateInGraph = statesInNode;
 			}
 		}
 	}
@@ -622,102 +621,24 @@ namespace YAPT
 		return m_perResourceBarrierInfo[resourceId].lastStateInGraph;
 	}
 
-	void RenderGraphDx12::mergeReadOnlyBarriers()
+	//consecutive read-only usages of the same subresources share one state, the union of theirs, so the resource transitions once
+	//into it and stays there for the whole run. Assigned before the barriers are generated, so every barrier's before state is the
+	//merged state the resource actually leaves from, including the first usage's transition from outside the graph and the state
+	//the graph hands over at its end
+	void RenderGraphDx12::mergeReadOnlyStates()
 	{
-		auto canMergeReadonlyBarriers = [](const ResourceSlotBarrierDescription& a, const ResourceSlotBarrierDescription& b)
+		auto isMergeableRead = [](D3D12_RESOURCE_STATES state)
 		{
-			bool canMerge = true;
-
-			bool isReadOnlyA = (D3D12_ALL_WRITE_STATES & a.transitionedToState) == 0;
-			bool isReadOnlyB = (D3D12_ALL_WRITE_STATES & b.transitionedToState) == 0;
-
-			canMerge = canMerge && isReadOnlyA && isReadOnlyB;
-
-			//for now, only merge if subresources match. In reality, could just merge them too
-			canMerge = canMerge && (a.numberOfTransitionBarriers == b.numberOfTransitionBarriers);
-			if (canMerge)
-			{
-				for (size_t i = 0; i < a.numberOfTransitionBarriers; ++i)
-				{
-					if (a.preGeneratedBeforeBarriersPerResource[i].Transition.Subresource != b.preGeneratedBeforeBarriersPerResource[i].Transition.Subresource)
-					{
-						canMerge = false;
-						break;
-					}
-				}
-			}
-
-			return canMerge;
+			return state != D3D12_RESOURCE_STATE_COMMON && (state & D3D12_ALL_WRITE_STATES) == 0;
 		};
 
-		std::vector<BarriersMerged>& mergedBarriers = m_scratchMergedBarriers;
-
-		for (size_t resourceIndex = 0; resourceIndex < m_resourceRequirements.getNumberOfRenderGraphResourceDescriptions(); ++resourceIndex)
+		auto usesSameSubresources = [](const RenderGraphResourceUsage& a, const RenderGraphResourceUsage& b)
 		{
-
-			mergedBarriers.clear();
-			const RenderGraphResourceDescription& resourceDesc = m_resourceRequirements.getRenderGraphResourceDescription(resourceIndex);
-
-			const NodeSlotIdentifier* nodeSlotIdentifiers;
-			size_t numberOfNodeSlotIdentifiers;
-			m_resourceRequirements.getNodeSlotsUsingResource(resourceIndex, nodeSlotIdentifiers, numberOfNodeSlotIdentifiers);
-
-			for (size_t resourceUsageIndex = numberOfNodeSlotIdentifiers - 1; resourceUsageIndex > 0; --resourceUsageIndex)
-			{
-				size_t nodeIndex = nodeSlotIdentifiers[resourceUsageIndex].sortedNodeIndex;
-				size_t slotIndex = nodeSlotIdentifiers[resourceUsageIndex].slotIndex;
-
-				size_t beforeNodeIndex = nodeSlotIdentifiers[resourceUsageIndex - 1].sortedNodeIndex;
-				size_t beforeSlotIndex = nodeSlotIdentifiers[resourceUsageIndex - 1].slotIndex;
-
-				ResourceSlotBarrierDescription& barriersThis = m_barriers[nodeIndex].perSlotDesc[slotIndex];
-				ResourceSlotBarrierDescription& barriersBefore = m_barriers[beforeNodeIndex].perSlotDesc[beforeSlotIndex];
-
-
-				if (canMergeReadonlyBarriers(barriersBefore, barriersThis))
-				{
-#ifdef VERBOSE_BARRIER_MERGE_DX12
-					YAPT_LOG_DEBUG("Merging barriers from (node index %d, slot index %d) to (node index %d, slot index %d). Original state from %d, original state to %d, new state %d",
-						nodeIndex, slotIndex, beforeNodeIndex, beforeSlotIndex, barriersThis.transitionedToState, barriersBefore.transitionedToState, barriersThis.transitionedToState | barriersBefore.transitionedToState);
-#endif
-
-					D3D12_RESOURCE_STATES newState = barriersBefore.transitionedToState | barriersThis.transitionedToState;
-					//assumes that subresources are identical
-					for (size_t i = 0; i < barriersBefore.numberOfTransitionBarriers; ++i)
-					{
-						barriersBefore.preGeneratedBeforeBarriersPerResource[i].Transition.StateAfter = newState;
-					}
-					//clear from
-					barriersThis.preGeneratedBeforeBarriersPerResource.clear();
-					barriersThis.transitionedToState = newState;
-
-					mergedBarriers.push_back({ nodeIndex, slotIndex, beforeNodeIndex, beforeSlotIndex });
-					
-				}
-			}
-
-			//check if we merged the last usage barriers so we give back correct "state" the resource will be at the end of the graph
-			if (mergedBarriers.size() > 0 && mergedBarriers[0].fromNode == nodeSlotIdentifiers[numberOfNodeSlotIdentifiers - 1].sortedNodeIndex)
-			{
-				ResourceStateDescription resourceStateDesc = m_lastStateInGraph[resourceIndex];
-				size_t lastMergedNodeIndex = nodeSlotIdentifiers[numberOfNodeSlotIdentifiers - 1].sortedNodeIndex;
-				for (size_t i = 0; i < mergedBarriers.size(); ++i)
-				{
-					if (lastMergedNodeIndex == mergedBarriers[i].fromNode)
-					{
-						const RenderGraphResourceUsage& usage = m_resourceRequirements.getRenderGraphResourceUsage(mergedBarriers[i].toNode, mergedBarriers[i].toSlot);
-
-						resourceStateDesc.accessFlags |= usage.resourceDescription.accessFlags;
-						resourceStateDesc.resourceUsage |= usage.resourceDescription.resourceUsage;
-						resourceStateDesc.shaderStagesUsedIn |= usage.resourceDescription.shaderStages;
-
-						lastMergedNodeIndex = mergedBarriers[i].toNode;
-					}
-				}
-				m_lastStateInGraph[resourceIndex] = resourceStateDesc;
-			}
-
-		}
+			return a.mipOffset == b.mipOffset
+				&& a.arraySliceOffset == b.arraySliceOffset
+				&& a.resourceDescription.mipCount == b.resourceDescription.mipCount
+				&& a.resourceDescription.arraySliceCount == b.resourceDescription.arraySliceCount;
+		};
 
 		for (size_t resourceIndex = 0; resourceIndex < m_resourceRequirements.getNumberOfRenderGraphResourceDescriptions(); ++resourceIndex)
 		{
@@ -725,28 +646,49 @@ namespace YAPT
 			size_t numberOfNodeSlotIdentifiers;
 			m_resourceRequirements.getNodeSlotsUsingResource(resourceIndex, nodeSlotIdentifiers, numberOfNodeSlotIdentifiers);
 
-			m_perResourceBarrierInfo[resourceIndex].lastStateInGraph = getD3D12StateFromResourceUsage(getLastStateForResource(resourceIndex));
-
-			//go through resource usages and set the correct "before" barrier state for barriers transitioning from the last rendergraph state
-			for (size_t nodeSlotId = 0; nodeSlotId < numberOfNodeSlotIdentifiers; ++nodeSlotId)
+			size_t runStart = 0;
+			while (runStart < numberOfNodeSlotIdentifiers)
 			{
-				const NodeSlotIdentifier& nodeSlot = nodeSlotIdentifiers[nodeSlotId];
-				ResourceSlotBarrierDescription& barrierDesc = m_barriers[nodeSlot.sortedNodeIndex].perSlotDesc[nodeSlot.slotIndex];
-				if (barrierDesc.isFirstUsageForResource)
+				const RenderGraphResourceUsage& firstUsage = m_resourceRequirements.getRenderGraphResourceUsage(nodeSlotIdentifiers[runStart].sortedNodeIndex, nodeSlotIdentifiers[runStart].slotIndex);
+				D3D12_RESOURCE_STATES runState = getD3D12StateFromResourceUsage(firstUsage);
+				size_t runEnd = runStart + 1;
+				if (isMergeableRead(runState))
 				{
-					for (size_t barrierInd = 0; barrierInd < barrierDesc.numberOfTransitionBarriers; ++barrierInd)
+					for (; runEnd < numberOfNodeSlotIdentifiers; ++runEnd)
 					{
-						barrierDesc.preGeneratedBeforeBarriersPerResource[barrierInd].Transition.StateBefore = m_perResourceBarrierInfo[resourceIndex].lastStateInGraph;
+						const RenderGraphResourceUsage& usage = m_resourceRequirements.getRenderGraphResourceUsage(nodeSlotIdentifiers[runEnd].sortedNodeIndex, nodeSlotIdentifiers[runEnd].slotIndex);
+						D3D12_RESOURCE_STATES state = getD3D12StateFromResourceUsage(usage);
+						if (!isMergeableRead(state) || !usesSameSubresources(firstUsage, usage))
+						{
+							break;
+						}
+						runState |= state;
 					}
 				}
 
+				for (size_t i = runStart; i < runEnd; ++i)
+				{
+					m_barriers[nodeSlotIdentifiers[i].sortedNodeIndex].perSlotDesc[nodeSlotIdentifiers[i].slotIndex].transitionedToState = runState;
+				}
+
+				//the graph ends inside a merged run, it leaves the resource in the state of the whole run
+				if (runEnd == numberOfNodeSlotIdentifiers && runEnd - runStart > 1)
+				{
+					ResourceStateDescription& lastState = m_lastStateInGraph[resourceIndex];
+					for (size_t i = runStart; i < runEnd; ++i)
+					{
+						const RenderGraphResourceUsage& usage = m_resourceRequirements.getRenderGraphResourceUsage(nodeSlotIdentifiers[i].sortedNodeIndex, nodeSlotIdentifiers[i].slotIndex);
+						lastState.accessFlags |= usage.resourceDescription.accessFlags;
+						lastState.resourceUsage |= usage.resourceDescription.resourceUsage;
+						lastState.shaderStagesUsedIn |= usage.resourceDescription.shaderStages;
+					}
+				}
+
+				runStart = runEnd;
 			}
-
-			
-			
 		}
-
 	}
+
 	void RenderGraphDx12::generateSplitBarriers()
 	{
 
@@ -775,7 +717,7 @@ namespace YAPT
 		return isFullResource;
 	}
 
-	void RenderGraphDx12::fillBarriersForFirstUseInGraph(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to, const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, std::vector<D3D12_RESOURCE_BARRIER>& barriers)
+	void RenderGraphDx12::fillBarriersForFirstUseInGraph(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to, D3D12_RESOURCE_STATES stateAfter, const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, std::vector<D3D12_RESOURCE_BARRIER>& barriers)
 	{
 		bool subresourcesShareState = stateTracker.allSubResourcesShareState();
 		bool fullResourceUsed = isUsingFullResource(resourceDesc, to);
@@ -784,8 +726,6 @@ namespace YAPT
 		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		barrier.Transition.pResource = resource;
 		barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
-
-		D3D12_RESOURCE_STATES stateAfter = getD3D12StateFromResourceUsage(to);
 
 		if (subresourcesShareState && fullResourceUsed)
 		{
@@ -886,7 +826,7 @@ namespace YAPT
 				if (barrierDescs.isFirstUsageForResource)
 				{
 					const RenderGraphResourceUsage& usage = m_resourceRequirements.getRenderGraphResourceUsage(nodeIndex, slotIndex);
-					fillBarriersForFirstUseInGraph(getRenderGraphResourceDescription(id), usage, *stateTracker, resource, barrierDescs.currentBeforeBarriers);
+					fillBarriersForFirstUseInGraph(getRenderGraphResourceDescription(id), usage, barrierDescs.transitionedToState, *stateTracker, resource, barrierDescs.currentBeforeBarriers);
 				}
 				else
 				{

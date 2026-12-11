@@ -13,6 +13,9 @@ namespace YAPT
 	class InstanceCullEntriesStage;
 	class CullingStage;
 	class MeshletCullEntriesStage;
+	class RealtimeLightData;
+	class RealtimeLightingStage;
+	class RenderStage;
 
 	class RealtimePipeline : public RenderPipelineBase
 	{
@@ -28,6 +31,7 @@ namespace YAPT
 		virtual void connectStages() override;
 
 		RealtimeSceneResources* m_sceneResources;
+		RealtimeLightData* m_lightData;
 
 		InstanceCullEntriesStage* m_instanceCullEntriesStage;
 		CullingStage* m_instanceCullingStage;
@@ -38,6 +42,8 @@ namespace YAPT
 		OptionsVarHandle m_meshletConeCullingVar;
 		OptionsVarHandle m_occlusionCullingVar;
 		DeferredMaterialsStage* m_deferredMaterialsStage;
+		RealtimeLightingStage* m_lightingStage;
+		RenderStage* m_tonemapStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};
 }

@@ -17,6 +17,7 @@ namespace YAPT
 		m_meshletCount(0),
 		m_meshletChunkCount(0),
 		m_debugView(0),
+		m_debugPyramidMip(0),
 		m_firstUpdate(true)
 	{
 
@@ -63,18 +64,22 @@ namespace YAPT
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
 		m_debugView = (int32_t)m_debugViewVar.get();
+		m_debugPyramidMip = m_pyramidMipVar.get();
 		if (hasSceneChanged() || m_firstUpdate)
 		{
 			rebuildInstances();
 			m_firstUpdate = false;
 		}
 
+		const RenderView& view = m_renderer->getCurrentRenderView();
 		RealtimeViewConstants* constants = m_viewConstants.getData();
-		constants->worldToClip = m_renderer->getCurrentRenderView().getViewProjectionRaster();
+		constants->worldToClip = view.getViewProjectionRaster();
+		constants->clipToWorld = glm::inverse(view.getViewProjectionRaster());
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
-		constants->debugView = uvec4p(uint32_t(m_debugView), uint32_t(m_pyramidMipVar.get()), 0, 0);
-		const vec2& nearFar = m_renderer->getCurrentRenderView().getNearFar();
+		const vec2& nearFar = view.getNearFar();
 		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.f, 0.f);
+		vec3 cameraPosition = vec3(glm::inverse(view.getView())[3]);
+		constants->cameraPositionWS = vec4p(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.f);
 		m_viewConstants.flush();
 	}
 

@@ -5,7 +5,7 @@
 #include "sharedIncludes/cullingTypes.h"
 
 //SceneInstanceData::getFlagsBufferView, one uint per instance
-ByteAddressBuffer g_renderObjectInstanceFlags : register(t13, space0);
+ByteAddressBuffer g_renderObjectInstanceFlags : register(t30, space0);
 
 uint getFlagsForInstance(uint instanceIndex)
 {

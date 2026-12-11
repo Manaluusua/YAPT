@@ -119,11 +119,15 @@ namespace YAPT
 		m_viewportHeight = height;
 	}
 
-	void PostProcessGraphicsPassUtility::drawFullscreenPass(CommandBufferHandle commandBuffer)
+	void PostProcessGraphicsPassUtility::drawFullscreenPass(CommandBufferHandle commandBuffer, const void* pushConstants, uint32_t pushConstantsSizeInBytes)
 	{
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		Gfx::setGraphicsPipelineState(gfx, commandBuffer, m_pso);
 		setViewportAndScissor(gfx, commandBuffer, m_viewportWidth, m_viewportHeight);
+		if (pushConstants != nullptr)
+		{
+			Gfx::pushConstants(gfx, commandBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), 0, pushConstantsSizeInBytes, pushConstants);
+		}
 
 		
 		Gfx::bindDescriptorSets(gfx, commandBuffer, BindingPoint::BINDING_POINT_GRAPHICS, m_layout.getPipelineLayoutHandle(), m_descSetHandles.data(), 0, m_descSetHandles.size(), nullptr, 0);

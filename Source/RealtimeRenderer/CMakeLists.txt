@@ -10,6 +10,8 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeSceneResources.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
+	inc_private/RealtimeRenderer/RealtimeLightData.h
+	inc_private/RealtimeRenderer/RealtimeLightingStage.h
 	inc_private/RealtimeRenderer/VisibilityDebugResolveStage.h
 	inc_private/RealtimeRenderer/DebugDrawPipeline.h
 	inc_private/RealtimeRenderer/MeshDebugStage.h
@@ -21,6 +23,8 @@ set(SOURCE
 	src/RealtimeSceneResources.cpp
 	src/RealtimeVariables.cpp
 	src/DeferredMaterialsStage.cpp
+	src/RealtimeLightData.cpp
+	src/RealtimeLightingStage.cpp
 	src/VisibilityDebugResolveStage.cpp
 	src/DebugDrawPipeline.cpp
 	src/MeshDebugStage.cpp

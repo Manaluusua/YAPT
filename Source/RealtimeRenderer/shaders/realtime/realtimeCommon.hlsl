@@ -7,17 +7,20 @@
 //keep in sync with RealtimeViewConstants
 struct RealtimeViewConstants
 {
-	float4x4 worldToClip;
-	float4 renderResolution;
-	uint4 debugView; //x: Realtime.DebugView option, y: _DEBUG.Culling.PyramidMip
+	float4x4 worldToClip; //raster (reversed-Z) view projection
+	float4x4 clipToWorld;
+	float4 renderResolution; //xy: resolution, zw: 1/resolution
 	float4 nearFar; //xy: near and far plane distance
+	float4 cameraPositionWS;
 };
 
-#define REALTIME_DEBUG_VIEW_INSTANCES 0
-#define REALTIME_DEBUG_VIEW_MESHLETS 1
-#define REALTIME_DEBUG_VIEW_DEPTH 2
-#define REALTIME_DEBUG_VIEW_DEPTH_PYRAMID 3
-#define REALTIME_DEBUG_VIEW_CULL_PHASE 4
+//Realtime.DebugView options
+#define REALTIME_DEBUG_VIEW_LIT 0
+#define REALTIME_DEBUG_VIEW_INSTANCES 1
+#define REALTIME_DEBUG_VIEW_MESHLETS 2
+#define REALTIME_DEBUG_VIEW_DEPTH 3
+#define REALTIME_DEBUG_VIEW_DEPTH_PYRAMID 4
+#define REALTIME_DEBUG_VIEW_CULL_PHASE 5
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase

@@ -9,7 +9,8 @@ namespace YAPT
 	class RealtimeSceneResources;
 	class CullingStage;
 
-	//colors the visibility target entries based on instance id, primitive id and uv
+	//the realtime pipeline's output: the tonemapped lit image in the Lit view, otherwise colors the visibility target entries based
+	//on instance id, primitive id and uv, or shows the depth / depth pyramid
 	class VisibilityDebugResolveStage final : public RenderStage
 	{
 	public:
@@ -19,7 +20,8 @@ namespace YAPT
 			VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR,
 			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY,
 			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH,
-			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID
+			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID,
+			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR //input, tonemapped
 		};
 
 		//depthPyramidSource gives the mip count of the DEPTH_PYRAMID input
@@ -39,6 +41,13 @@ namespace YAPT
 		virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
 
 	private:
+
+		//keep in sync with visibilityDebugResolve.frag
+		struct PushConstants
+		{
+			uint32_t debugView;
+			uint32_t pyramidMip;
+		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 

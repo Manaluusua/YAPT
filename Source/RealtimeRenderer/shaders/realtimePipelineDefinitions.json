@@ -38,6 +38,20 @@
 				}
 			]
 		},
+		"realtimeLighting": {
+			"stages": 
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "postprocess/vertexCommon.vertex",
+					"defines": ["USE_UV_COORDINATES"]
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/realtimeLighting.frag"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

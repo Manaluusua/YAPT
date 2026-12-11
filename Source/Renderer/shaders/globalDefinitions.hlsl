@@ -36,6 +36,7 @@ uint getDrawVertexIndex(DrawParameters draw) { return draw.startVertex + draw.ve
 
 //platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points up
 float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f); }
+float2 platformUVToNdc(float2 uv) { return float2(uv.x * 2.f - 1.f, 1.f - uv.y * 2.f); }
 
 #elif VK
 
@@ -44,6 +45,7 @@ uint getDrawVertexIndex(DrawParameters draw) { return draw.vertexId; }
 
 //platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points down
 float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, ndc.y * 0.5f + 0.5f); }
+float2 platformUVToNdc(float2 uv) { return uv * 2.f - 1.f; }
 
 #endif
 

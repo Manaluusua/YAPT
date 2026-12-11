@@ -43,7 +43,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
 		RENDERER_MODULE_INTERFACE void setViewportSize(uint32_t width, uint32_t height);
-		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer);
+		//pushConstants (sizeInBytes bytes at offset 0) are set after binding the pso, when given
+		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer, const void* pushConstants = nullptr, uint32_t pushConstantsSizeInBytes = 0);
 		//after the pso is bound
 		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
 

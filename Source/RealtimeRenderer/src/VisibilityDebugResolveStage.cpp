@@ -60,6 +60,13 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				m_depthPyramidSource->getDepthPyramidMipCount(),
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
 				1)}
 		};
 
@@ -104,6 +111,7 @@ namespace YAPT
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 1);
 		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 2);
 		TextureViewHandle depthPyramid = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 3);
+		TextureViewHandle litColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 4);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
@@ -111,6 +119,7 @@ namespace YAPT
 
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
+			{1, 0, 1, DescriptorPtr(&litColor)},
 			{2, 0, 1, DescriptorPtr(&visibility)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
@@ -124,7 +133,10 @@ namespace YAPT
 
 	void VisibilityDebugResolveStage::execute(const RenderGraphNodeExecutionContext& execContext)
 	{
-		m_resolvePass.drawFullscreenPass(execContext.cmdBuffer);
+		PushConstants pushConstants;
+		pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
+		pushConstants.pyramidMip = (uint32_t)m_sceneResources->getDebugPyramidMip();
+		m_resolvePass.drawFullscreenPass(execContext.cmdBuffer, &pushConstants, sizeof(pushConstants));
 	}
 
 	RenderStageConnection VisibilityDebugResolveStage::getOutputConnection(size_t id)
@@ -154,6 +166,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 3);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 4);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

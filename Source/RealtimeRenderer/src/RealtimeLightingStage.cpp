@@ -1,0 +1,164 @@
+#include <RealtimeRenderer/RealtimeLightingStage.h>
+#include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeLightData.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
+#include <Gfx/RenderGraph/RenderGraph.h>
+#include <Renderer/Shared/Utility/RenderResourcesPool.h>
+#include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/BindlessMeshManager.h>
+#include <Renderer/Shared/BindlessMaterialManager.h>
+#include <Renderer/Shared/BindlessTextureManager.h>
+#include <Renderer/Shared/BindlessBufferManager.h>
+#include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
+
+namespace YAPT
+{
+	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData)
+		:m_sceneResources(sceneResources),
+		m_lightData(lightData),
+		m_node(nullptr),
+		m_colorTarget(YAPT_NULL_HANDLE),
+		m_pushConstants{}
+	{
+
+	}
+
+	RealtimeLightingStage::~RealtimeLightingStage()
+	{
+
+	}
+
+	void RealtimeLightingStage::initialize(const InitializeData& data)
+	{
+		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
+		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
+		ExplicitDescriptorSetDefinition explicitDescSetDefs[] =
+		{
+			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
+			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
+		};
+		StaticSamplerEntry samplers[] = { {"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
+
+		const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeLighting");
+		m_pass.init(getRenderer(), pipelineInfo, samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_pass.getPipelineStateHelper().setDefaults();
+
+		m_ambientVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
+	}
+
+	void RealtimeLightingStage::createNodes()
+	{
+		RenderGraphNodeSlotDefinition slotdefs[] =
+		{
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ColorFormat,
+				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
+				ACCESS_FLAGS_READ_WRITE,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)}
+		};
+
+		m_node = getGraph()->createRenderNode(countOf(slotdefs), slotdefs, []
+		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+			{
+				static_cast<RealtimeLightingStage*>(usrData)->execute(execContext);
+			},
+			this, "realtimeLighting");
+	}
+
+	void RealtimeLightingStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)
+	{
+		m_pass.setRenderPass(m_node);
+	}
+
+	void RealtimeLightingStage::shutdown()
+	{
+		m_pass.deinit();
+	}
+
+	void RealtimeLightingStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
+	{
+		RenderGraphResourceId renderTargetResId = m_node->getRenderGraphResourceIdForSlot(0);
+		const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(renderTargetResId);
+
+		TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, data.newRenderResolutionWidth, data.newRenderResolutionHeight, 1, 1);
+		m_colorTarget = data.resolutionDependantResourcesPool->requestTexture(textureDesc, "Realtime Lighting Target");
+		getGraph()->setRenderGraphResourceTexture(renderTargetResId, m_colorTarget);
+
+		m_pass.setViewportSize(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
+		m_pass.createPsoIfRenderPassChanged();
+	}
+
+	JobHandle RealtimeLightingStage::prepare(const PrepareData& data)
+	{
+		return {};
+	}
+
+	JobHandle RealtimeLightingStage::update(const UpdateData& data)
+	{
+		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), 1);
+		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
+		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
+		BufferViewHandle lights = m_lightData->getLightsView();
+		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
+		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
+
+		DescriptorSetUpdate updates[] = {
+			{0, 0, 1, DescriptorPtr(&viewConstants)},
+			{2, 0, 1, DescriptorPtr(&visibility)},
+			{3, 0, 1, DescriptorPtr(&transforms)},
+			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+			{5, 0, 1, DescriptorPtr(&lights)},
+			{6, 0, 1, DescriptorPtr(&materialEntries)},
+			{7, 0, 1, DescriptorPtr(&meshEntries)}
+		};
+		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+		m_pass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
+
+		m_pushConstants.lightCount = m_lightData->getLightCount();
+		m_pushConstants.ambient = m_ambientVar.get();
+		return {};
+	}
+
+	void RealtimeLightingStage::execute(const RenderGraphNodeExecutionContext& execContext)
+	{
+		m_pass.drawFullscreenPass(execContext.cmdBuffer, &m_pushConstants, sizeof(m_pushConstants));
+	}
+
+	RenderStageConnection RealtimeLightingStage::getOutputConnection(size_t id)
+	{
+		RenderStageConnection conn;
+		switch (id)
+		{
+		case REALTIMELIGHTING_STAGE_CONNECTION_COLOR:
+			conn.node = m_node;
+			conn.slot = 0;
+			break;
+		default:
+			assert(false && "Stage connection id not recognized");
+		}
+		return conn;
+	}
+
+	void RealtimeLightingStage::setInputConnection(size_t id, const RenderStageConnection& connection)
+	{
+		switch (id)
+		{
+		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 1);
+			break;
+		default:
+			assert(false && "Stage connection id not recognized");
+		}
+	}
+}

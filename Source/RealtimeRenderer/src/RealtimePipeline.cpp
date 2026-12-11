@@ -7,16 +7,22 @@
 #include <Renderer/Shared/RenderPipeline/CullingStage.h>
 #include <Renderer/Shared/RenderPipeline/MeshletCullEntriesStage.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
+#include <RealtimeRenderer/RealtimeLightData.h>
+#include <RealtimeRenderer/RealtimeLightingStage.h>
+#include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT
 {
 	RealtimePipeline::RealtimePipeline()
 		:m_sceneResources(nullptr),
+		m_lightData(nullptr),
 		m_instanceCullEntriesStage(nullptr),
 		m_instanceCullingStage(nullptr),
 		m_meshletCullEntriesStage(nullptr),
 		m_meshletCullingStage(nullptr),
 		m_deferredMaterialsStage(nullptr),
+		m_lightingStage(nullptr),
+		m_tonemapStage(nullptr),
 		m_resolveStage(nullptr)
 	{
 
@@ -39,12 +45,18 @@ namespace YAPT
 		delete m_sceneResources;
 		m_sceneResources = nullptr;
 
+		m_lightData->shutdown();
+		delete m_lightData;
+		m_lightData = nullptr;
+
 	}
 
 	void RealtimePipeline::createStages()
 	{
 		m_sceneResources = new RealtimeSceneResources();
 		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager());
+		m_lightData = new RealtimeLightData();
+		m_lightData->init(m_renderer);
 
 		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
 		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
@@ -69,6 +81,8 @@ namespace YAPT
 		m_meshletCullingStage = createCullingStage(meshletCullingDesc);
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
+		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData);
+		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
 
 		addRenderStage(m_instanceCullEntriesStage);
@@ -76,6 +90,8 @@ namespace YAPT
 		addRenderStage(m_meshletCullEntriesStage);
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
+		addRenderStage(m_lightingStage);
+		addRenderStage(m_tonemapStage);
 		addRenderStage(m_resolveStage);
 
 		m_numberOfCommandBuffers = 1;
@@ -98,6 +114,10 @@ namespace YAPT
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH_PHASE1));
 
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
+
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_FINAL, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
@@ -108,6 +128,7 @@ namespace YAPT
 	JobHandle RealtimePipeline::update(const UpdateContext& cntx)
 	{
 		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
+		m_lightData->update();
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		bool frustumCulling = m_frustumCullingVar.get() != 0;

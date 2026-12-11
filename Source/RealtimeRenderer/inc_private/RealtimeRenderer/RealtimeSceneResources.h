@@ -18,9 +18,10 @@ namespace YAPT
 	struct RealtimeViewConstants
 	{
 		mat4p worldToClip;
+		mat4p clipToWorld;
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
-		uvec4p debugView; //x: Realtime.DebugView option, y: _DEBUG.Culling.PyramidMip
 		vec4p nearFar; //xy: near and far plane distance
+		vec4p cameraPositionWS;
 	};
 
 	class RealtimeSceneResources
@@ -39,8 +40,9 @@ namespace YAPT
 		const SceneInstanceData& getInstanceData() const { return m_instanceData; }
 
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
-		//this frame's Realtime.DebugView option
+		//this frame's Realtime.DebugView option and _DEBUG.Culling.PyramidMip
 		int32_t getDebugView() const { return m_debugView; }
+		int32_t getDebugPyramidMip() const { return m_debugPyramidMip; }
 
 		uint32_t getInstanceCount() const { return m_instanceCount; }
 		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance
@@ -64,6 +66,7 @@ namespace YAPT
 		uint32_t m_meshletCount;
 		uint32_t m_meshletChunkCount;
 		int32_t m_debugView;
+		int32_t m_debugPyramidMip;
 		OptionsVarHandle m_debugViewVar;
 		IntVarHandle m_pyramidMipVar;
 		bool m_firstUpdate;
