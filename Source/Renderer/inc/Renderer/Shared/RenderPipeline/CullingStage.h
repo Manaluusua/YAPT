@@ -24,6 +24,8 @@ namespace YAPT
 		uint32_t pad[2];
 	};
 
+	class CullingStage;
+
 	struct CullingStageDesc
 	{
 		const char* name;
@@ -37,6 +39,10 @@ namespace YAPT
 		//the pyramid is rebuilt from that depth (DEPTH_AFTER_PHASE1), phase 2 retests the occluded ones against it, the
 		//caller draws its visible list and the pyramid is rebuilt from the final depth (DEPTH_FINAL) for the next frame
 		bool occlusion;
+		//single phase occlusion culling against another stage's finished pyramid of this frame (EXTERNAL_DEPTH_PYRAMID input,
+		//that stage's DEPTH_PYRAMID output), tested with this stage's own view, which has to be the view the pyramid was built
+		//from. The source gives the mip count. Not with occlusion
+		const CullingStage* externalPyramidSource;
 	};
 
 	//culls generic entries (CullEntryGPU: world AABB, opaque payload, mask) on the GPU, the caller turns the visible
@@ -59,7 +65,8 @@ namespace YAPT
 			CULLING_STAGE_CONNECTION_DEPTH_PYRAMID, //only with CullingStageDesc::occlusion, R32 float with getDepthPyramidMipCount() mips
 			CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, //input, only with CullingStageDesc::occlusion: the depth with phase 1 drawn
 			CULLING_STAGE_CONNECTION_VISIBLE_PHASE2, //only with CullingStageDesc::occlusion
-			CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS //only with CullingStageDesc::occlusion
+			CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS, //only with CullingStageDesc::occlusion
+			CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID //input, only with CullingStageDesc::externalPyramidSource
 		};
 
 		CullingStage(const CullingStageDesc& desc);
@@ -85,7 +92,8 @@ namespace YAPT
 		//to the depth buffer the pyramid is built from
 		RENDERER_MODULE_INTERFACE void setMainView(const mat4& viewProjEngine, const mat4& viewProjRaster, uint32_t includeMask);
 		RENDERER_MODULE_INTERFACE void setFrustumCullingEnabled(bool enabled);
-		//with CullingStageDesc::occlusion, off sends every frustum survivor through phase 1 (the pyramid is still built)
+		//with CullingStageDesc::occlusion, off sends every frustum survivor through phase 1 (the pyramid is still built). The same
+		//for the external pyramid test
 		RENDERER_MODULE_INTERFACE void setOcclusionEnabled(bool enabled);
 		//the previous frame's pyramid no longer matches the view, e.g. after a camera cut: phase 1 skips the occlusion test once
 		RENDERER_MODULE_INTERFACE void invalidateHistory();
@@ -124,6 +132,7 @@ namespace YAPT
 		uint32_t m_boundsMask;
 		bool m_gpuEntryCount;
 		bool m_occlusion;
+		const CullingStage* m_externalPyramidSource;
 
 		ComputeNode* m_resetNode;
 		ComputeNode* m_phase1Node;

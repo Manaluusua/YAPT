@@ -63,7 +63,8 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				1,
-				1)}
+				1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)}
 		};
 
 		m_node = getGraph()->createRenderNode(countOf(slotdefs), slotdefs, []
@@ -111,6 +112,9 @@ namespace YAPT
 		BufferViewHandle lights = m_lightData->getLightsView();
 		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
+		BufferViewDesc rawDesc;
+		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
+		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 2), rawDesc);
 
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
@@ -119,7 +123,8 @@ namespace YAPT
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{5, 0, 1, DescriptorPtr(&lights)},
 			{6, 0, 1, DescriptorPtr(&materialEntries)},
-			{7, 0, 1, DescriptorPtr(&meshEntries)}
+			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{27, 0, 1, DescriptorPtr(&visibleLights)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -127,6 +132,7 @@ namespace YAPT
 
 		m_pushConstants.lightCount = m_lightData->getLightCount();
 		m_pushConstants.ambient = m_ambientVar.get();
+		m_pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
 		return {};
 	}
 
@@ -156,6 +162,9 @@ namespace YAPT
 		{
 		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, 1);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 2);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

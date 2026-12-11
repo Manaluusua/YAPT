@@ -38,6 +38,15 @@
 				}
 			]
 		},
+		"realtimeLightCullEntries": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/lightCullEntries.comp"
+				}
+			]
+		},
 		"realtimeLighting": {
 			"stages": 
 			[

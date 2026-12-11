@@ -93,6 +93,7 @@ namespace YAPT
 		:m_boundsMask(desc.boundsMask),
 		m_gpuEntryCount(desc.gpuEntryCount),
 		m_occlusion(desc.occlusion),
+		m_externalPyramidSource(desc.externalPyramidSource),
 		m_resetNode(nullptr),
 		m_phase1Node(nullptr),
 		m_phase2Node(nullptr),
@@ -118,6 +119,7 @@ namespace YAPT
 		m_lastStatsFrame(0)
 	{
 		snprintf(m_name, sizeof(m_name), "%s", desc.name != nullptr ? desc.name : "Culling");
+		assert(!(m_occlusion && m_externalPyramidSource != nullptr));
 	}
 
 	CullingStage::~CullingStage()
@@ -133,6 +135,10 @@ namespace YAPT
 
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
 		const char* phase1Pipeline = m_gpuEntryCount ? (m_occlusion ? "cullPhase1GpuEntryCountOcclusion" : "cullPhase1GpuEntryCount") : (m_occlusion ? "cullPhase1Occlusion" : "cullPhase1");
+		if (m_externalPyramidSource != nullptr)
+		{
+			phase1Pipeline = m_gpuEntryCount ? "cullPhase1GpuEntryCountExternalPyramid" : "cullPhase1ExternalPyramid";
+		}
 		m_resetPass.init(getRenderer(), shaders->getShaderPipeline(m_occlusion ? "cullResetOcclusion" : "cullReset"));
 		m_resetPass.createPipelineState();
 		m_phase1Pass.init(getRenderer(), shaders->getShaderPipeline(phase1Pipeline));
@@ -182,6 +188,11 @@ namespace YAPT
 			//the slots declare the mip count, a resolution that changes it recompiles the graph (needsRecompile)
 			m_pyramidMipCount = DepthPyramidBuilder::getMipCount(getRenderResolution());
 		}
+		else if (m_externalPyramidSource != nullptr)
+		{
+			//its nodes are created first, it is added to the pipeline before this stage
+			m_pyramidMipCount = m_externalPyramidSource->getDepthPyramidMipCount();
+		}
 		const RenderGraphTextureSlotDefinition sampledPyramid(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_SFLOAT, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, m_pyramidMipCount, 1);
 
 		{
@@ -205,10 +216,13 @@ namespace YAPT
 				m_phase1Slots.entryArgs = slotCount;
 				slotdefs[slotCount++] = indirectArgs();
 			}
-			if (m_occlusion)
+			if (m_occlusion || m_externalPyramidSource != nullptr)
 			{
 				m_phase1Slots.pyramid = slotCount;
 				slotdefs[slotCount++] = sampledPyramid;
+			}
+			if (m_occlusion)
+			{
 				m_phase1Slots.occluded = slotCount;
 				slotdefs[slotCount++] = storage(ACCESS_FLAGS_READ_WRITE);
 				m_phase1Slots.occludedArgs = slotCount;
@@ -283,6 +297,10 @@ namespace YAPT
 
 	bool CullingStage::needsRecompile()
 	{
+		if (m_externalPyramidSource != nullptr)
+		{
+			return m_externalPyramidSource->getDepthPyramidMipCount() != m_pyramidMipCount;
+		}
 		return m_occlusion && DepthPyramidBuilder::getMipCount(getRenderResolution()) != m_pyramidMipCount;
 	}
 
@@ -459,7 +477,7 @@ namespace YAPT
 		//built from the camera's depth so the debug views show something, it is valid again from the first frame unfrozen
 		bool frozen = m_viewFrozen;
 		m_skipPyramidBuilds = m_occlusion && frozen && m_historyValid;
-		bool testOcclusion = m_occlusion && m_occlusionEnabled && m_historyValid;
+		bool testOcclusion = (m_occlusion && m_historyValid || m_externalPyramidSource != nullptr) && m_occlusionEnabled;
 		if (!frozen)
 		{
 			m_historyValid = m_occlusion;
@@ -516,10 +534,13 @@ namespace YAPT
 				entryCountView = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, m_phase1Slots.entryCount));
 				updates[updateCount++] = { 5, 0, 1, DescriptorPtr(&entryCountView) };
 			}
-			if (m_occlusion)
+			if (m_occlusion || m_externalPyramidSource != nullptr)
 			{
 				pyramidView = graph->getTextureViewFromNodeSlot(nodeIndex, m_phase1Slots.pyramid);
 				updates[updateCount++] = { 6, 0, 1, DescriptorPtr(&pyramidView) };
+			}
+			if (m_occlusion)
+			{
 				updates[updateCount++] = { 7, 0, 1, DescriptorPtr(&occludedView) };
 				updates[updateCount++] = { 8, 0, 1, DescriptorPtr(&occludedArgsView) };
 			}
@@ -744,6 +765,10 @@ namespace YAPT
 		case CULLING_STAGE_CONNECTION_DEPTH_FINAL:
 			assert(m_occlusion);
 			graph->createEdge(connection.node, connection.slot, m_buildPyramidNodes[1], PYRAMID_SLOT_DEPTH);
+			break;
+		case CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID:
+			assert(m_externalPyramidSource != nullptr);
+			graph->createEdge(connection.node, connection.slot, m_phase1Node, m_phase1Slots.pyramid);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

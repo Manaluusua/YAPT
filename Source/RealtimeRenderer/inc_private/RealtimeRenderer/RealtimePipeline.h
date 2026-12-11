@@ -15,6 +15,7 @@ namespace YAPT
 	class MeshletCullEntriesStage;
 	class RealtimeLightData;
 	class RealtimeLightingStage;
+	class RealtimeLightCullEntriesStage;
 	class RenderStage;
 
 	class RealtimePipeline : public RenderPipelineBase
@@ -42,6 +43,9 @@ namespace YAPT
 		OptionsVarHandle m_meshletConeCullingVar;
 		OptionsVarHandle m_occlusionCullingVar;
 		DeferredMaterialsStage* m_deferredMaterialsStage;
+		RealtimeLightCullEntriesStage* m_lightCullEntriesStage;
+		CullingStage* m_lightCullingStage;
+		OptionsVarHandle m_lightCullingVar;
 		RealtimeLightingStage* m_lightingStage;
 		RenderStage* m_tonemapStage;
 		VisibilityDebugResolveStage* m_resolveStage;

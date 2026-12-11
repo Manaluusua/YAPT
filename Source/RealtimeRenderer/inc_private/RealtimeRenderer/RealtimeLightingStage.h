@@ -10,8 +10,9 @@ namespace YAPT
 	class RealtimeSceneResources;
 	class RealtimeLightData;
 
-	//shades the visibility target with the punctual lights into an HDR target: base color, metalness, roughness and occlusion of
-	//the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission
+	//shades the visibility target with the visible punctual lights into an HDR target: base color, metalness, roughness and
+	//occlusion of the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission.
+	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead
 	class RealtimeLightingStage final : public RenderStage
 	{
 	public:
@@ -19,7 +20,8 @@ namespace YAPT
 		enum RealtimeLightingStageConnection
 		{
 			REALTIMELIGHTING_STAGE_CONNECTION_COLOR, //RGBA16 float
-			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY //input
+			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, //input
+			REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS //input, CullingStage visible list over the light cull entries
 		};
 
 		static constexpr ResourceFormat ColorFormat = ResourceFormat::RGBA16_SFLOAT;
@@ -46,7 +48,8 @@ namespace YAPT
 		{
 			uint32_t lightCount;
 			float ambient;
-			uint32_t pad[2];
+			uint32_t debugView;
+			uint32_t pad;
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);

@@ -1,18 +1,22 @@
 #include "realtimeCommon.hlsl"
 #include "realtimeLights.hlsl"
 #include "sharedIncludes/depthConventions.h"
+#include "sharedIncludes/cullingTypes.h"
 
 //keep in sync with RealtimeLightingStage::PushConstants
 struct LightingPushConstants
 {
 	uint lightCount;
 	float ambient; //Realtime.Lighting.Ambient
-	uint2 pad;
+	uint debugView; //Realtime.DebugView
+	uint pad;
 };
 PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
+//CullingStage visible list: uint count, padding, light index per visible light
+ByteAddressBuffer g_visibleLights : register(t27, space0);
 
 struct Input
 {
@@ -145,6 +149,43 @@ float visibilitySmithGGX(float NdotV, float NdotL, float a2)
 	return 0.5f / max(v + l, 1e-8f);
 }
 
+uint getVisibleLightCount()
+{
+	return min(g_visibleLights.Load(0), g_lighting.lightCount);
+}
+
+RealtimeLightGPU getVisibleLight(uint i)
+{
+	return g_realtimeLights[g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4)];
+}
+
+//black (none) through blue, green, yellow to red at 16 lights and above
+float3 lightCountToHeat(uint count)
+{
+	if (count == 0)
+	{
+		return float3(0.f, 0.f, 0.f);
+	}
+	float t = saturate((count - 1) / 15.f);
+	float3 heat = saturate(float3(t * 3.f - 1.5f, 1.5f - abs(t * 3.f - 1.5f), 1.f - t * 3.f));
+	return max(heat, 0.1f);
+}
+
+//the lights whose range and cone reach the surface
+uint countLightsReaching(float3 positionWS)
+{
+	uint count = 0;
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		if (any(evaluateRealtimeLight(getVisibleLight(i), positionWS).irradiance > 0.f))
+		{
+			++count;
+		}
+	}
+	return count;
+}
+
 float3 shade(LitSurface surface, float3 toViewWS)
 {
 	float3 diffuseColor = surface.albedo * (1.f - surface.metalness);
@@ -155,9 +196,10 @@ float3 shade(LitSurface surface, float3 toViewWS)
 	float NdotV = max(dot(n, toViewWS), 1e-4f);
 
 	float3 color = surface.emissive + (diffuseColor + f0) * g_lighting.ambient * surface.occlusion;
-	for (uint i = 0; i < g_lighting.lightCount; ++i)
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
 	{
-		RealtimeLightIncidence incidence = evaluateRealtimeLight(g_realtimeLights[i], surface.positionWS);
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(getVisibleLight(i), surface.positionWS);
 		float NdotL = dot(n, incidence.toLightWS);
 		if (NdotL <= 0.f || all(incidence.irradiance <= 0.f))
 		{
@@ -179,12 +221,17 @@ float4 main(Input input) : SV_TARGET
 	float2 uvDx = ddx(uv);
 	float2 uvDy = ddy(uv);
 
+	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
 	if (visibility.x == 0)
 	{
-		return float4(SKY_TINT * g_lighting.ambient, 1.f);
+		return float4(lightCountView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
 	LitSurface surface = fetchSurface(visibility.x - 1, visibility.y, uv, uvDx, uvDy, viewDir);
+	if (lightCountView)
+	{
+		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);
+	}
 	return float4(shade(surface, -viewDir), 1.f);
 }

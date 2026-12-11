@@ -67,6 +67,13 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
 				1)}
 		};
 
@@ -112,6 +119,7 @@ namespace YAPT
 		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 2);
 		TextureViewHandle depthPyramid = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 3);
 		TextureViewHandle litColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 4);
+		TextureViewHandle litColorHdr = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 5);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
@@ -125,7 +133,8 @@ namespace YAPT
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
 			{8, 0, 1, DescriptorPtr(&meshlets)},
 			{10, 0, 1, DescriptorPtr(&depth)},
-			{11, 0, 1, DescriptorPtr(&depthPyramid)}
+			{11, 0, 1, DescriptorPtr(&depthPyramid)},
+			{26, 0, 1, DescriptorPtr(&litColorHdr)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		return {};
@@ -169,6 +178,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 4);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 5);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

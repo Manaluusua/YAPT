@@ -9,6 +9,7 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/RealtimeLightingStage.h>
+#include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT
@@ -21,6 +22,8 @@ namespace YAPT
 		m_meshletCullEntriesStage(nullptr),
 		m_meshletCullingStage(nullptr),
 		m_deferredMaterialsStage(nullptr),
+		m_lightCullEntriesStage(nullptr),
+		m_lightCullingStage(nullptr),
 		m_lightingStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_resolveStage(nullptr)
@@ -62,6 +65,7 @@ namespace YAPT
 		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
 		m_meshletConeCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_MESHLET_CONE);
 		m_occlusionCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_OCCLUSION);
+		m_lightCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_LIGHTS_CULLING);
 
 		//instances are only frustum culled, rejecting every meshlet of an instance outside the view in one test.
 		//the visible instances are expanded to their front facing meshlets, which are culled again
@@ -81,6 +85,13 @@ namespace YAPT
 		m_meshletCullingStage = createCullingStage(meshletCullingDesc);
 
 		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
+
+		//point and spot lights against the frustum and the main view's finished depth pyramid
+		m_lightCullEntriesStage = new RealtimeLightCullEntriesStage(m_lightData);
+		CullingStageDesc lightCullingDesc = {};
+		lightCullingDesc.name = "Realtime Light Culling";
+		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
+		m_lightCullingStage = createCullingStage(lightCullingDesc);
 		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
@@ -90,6 +101,8 @@ namespace YAPT
 		addRenderStage(m_meshletCullEntriesStage);
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
+		addRenderStage(m_lightCullEntriesStage);
+		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_lightingStage);
 		addRenderStage(m_tonemapStage);
 		addRenderStage(m_resolveStage);
@@ -114,9 +127,13 @@ namespace YAPT
 		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH_PHASE1));
 
+		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_lightCullEntriesStage->getOutputConnection(RealtimeLightCullEntriesStage::REALTIMELIGHTCULLENTRIES_STAGE_CONNECTION_ENTRIES));
+		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
 
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
@@ -148,6 +165,12 @@ namespace YAPT
 		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
 		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
 		m_meshletCullingStage->setOcclusionEnabled(m_occlusionCullingVar.get() != 0);
+
+		bool lightCulling = m_lightCullingVar.get() != 0;
+		m_lightCullingStage->setEntryCount(m_lightData->getLightCount());
+		m_lightCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
+		m_lightCullingStage->setFrustumCullingEnabled(lightCulling);
+		m_lightCullingStage->setOcclusionEnabled(lightCulling);
 		return RenderPipelineBase::update(cntx);
 	}
 }

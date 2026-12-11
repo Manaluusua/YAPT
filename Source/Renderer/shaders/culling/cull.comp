@@ -16,7 +16,8 @@ StructuredBuffer<CullEntryGPU> g_entries : register(t1, space0);
 RWByteAddressBuffer g_visibleList : register(u2, space0);
 RWByteAddressBuffer g_visibleArgs : register(u3, space0);
 RWByteAddressBuffer g_bounds : register(u4, space0);
-//phase 1: the previous frame's pyramid, phase 2: the pyramid of what phase 1 drew
+//phase 1: the previous frame's pyramid, phase 2: the pyramid of what phase 1 drew. CULL_EXTERNAL_PYRAMID: another stage's
+//pyramid of this frame
 Texture2D<float> g_depthPyramid : register(t6, space0);
 //entry indices phase 1 found behind the previous frame's depth
 RWByteAddressBuffer g_occludedList : register(u7, space0);
@@ -142,6 +143,12 @@ void cullPhase1(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_OCCLUSION) != 0)
 			{
 				occluded = cullIsAabbOccluded(g_cull.view.prevWorldToClip, entry.boundsMin, entry.boundsMax, g_depthPyramid);
+			}
+#elif defined(CULL_EXTERNAL_PYRAMID)
+			//this frame's finished pyramid of the same view, what it hides is dropped
+			if (visible && (g_cull.view.flags & CULL_VIEW_FLAG_OCCLUSION) != 0)
+			{
+				visible = !cullIsAabbOccluded(g_cull.view.worldToClip, entry.boundsMin, entry.boundsMax, g_depthPyramid);
 			}
 #endif
 		}
