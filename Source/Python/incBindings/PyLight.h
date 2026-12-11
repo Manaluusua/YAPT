@@ -26,6 +26,9 @@ namespace YAPT
 		float getSpotInnerAngle() const { return getLight()->getSpotInnerAngle(); }
 		float getSpotOuterAngle() const { return getLight()->getSpotOuterAngle(); }
 
+		void setCastShadow(bool castShadow) { getLight()->setCastShadow(castShadow); }
+		bool getCastShadow() const { return getLight()->getCastShadow(); }
+
 	private:
 		LightObject* getLight() const { return static_cast<LightObject*>(getWrappedObject()); }
 	};

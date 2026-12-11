@@ -83,6 +83,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE MeshIndex getMeshForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray& getMaterialForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE AABB& getBoundsForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE uint32_t getFlagsForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE RenderData* getRenderDataForId(RenderObjectId id, size_t renderDataIndex);
 
 		RENDERER_MODULE_INTERFACE size_t getDataIndexForRenderObjectId(RenderObjectId id) const;
@@ -92,6 +93,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE MeshIndex* getAllMeshes();
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray* getAllMaterials();
 		RENDERER_MODULE_INTERFACE AABB* getAllBounds();
+		RENDERER_MODULE_INTERFACE const uint32_t* getAllFlags();
 		RENDERER_MODULE_INTERFACE const RenderObjectId* getAllIds();
 		RENDERER_MODULE_INTERFACE RenderData* getAllRenderData(size_t renderDataIndex);
 		RENDERER_MODULE_INTERFACE RenderObjectId getHighestId();
@@ -118,6 +120,7 @@ namespace YAPT
 			Bounds,
 			Mesh,
 			Material,
+			Flags,
 			RenderData0,
 			RenderData1,
 			RenderData2,
@@ -139,7 +142,7 @@ namespace YAPT
 			AABB* bounds;
 		};
 
-		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, MaterialPerSubmeshArray, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
+		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, MaterialPerSubmeshArray, uint32_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
 		static const size_t PEROBJECTDATA_GROW_COUNT;
 
 		void renderObjectChanged(RenderObjectProxy* obj);

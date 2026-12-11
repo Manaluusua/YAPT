@@ -25,7 +25,9 @@ namespace YAPT
 			.def("getIntensity", &PyLight::getIntensity)
 			.def("setSpotConeAngles", &PyLight::setSpotConeAngles)
 			.def("getSpotInnerAngle", &PyLight::getSpotInnerAngle)
-			.def("getSpotOuterAngle", &PyLight::getSpotOuterAngle);
+			.def("getSpotOuterAngle", &PyLight::getSpotOuterAngle)
+			.def("setCastShadow", &PyLight::setCastShadow)
+			.def("getCastShadow", &PyLight::getCastShadow);
 
 		pybind11::enum_<LightType>(light, "LightType")
 			.value("POINT", LightType::POINT)

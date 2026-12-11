@@ -314,6 +314,7 @@ namespace YAPT
 			BufferViewHandle records = getRawView(gfx, m_records.getBuffer());
 			BufferViewHandle transforms = m_instanceData->getTransformsBufferView();
 			BufferViewHandle meshlets = m_meshMngr->getMeshletBufferViewHandle();
+			BufferViewHandle instanceFlags = m_instanceData->getFlagsBufferView();
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(m_constants.getViewPtr())},
 				{3, 0, 1, DescriptorPtr(&transforms)},
@@ -322,7 +323,8 @@ namespace YAPT
 				{9, 0, 1, DescriptorPtr(&entryCount)},
 				{10, 0, 1, DescriptorPtr(&entryArgs)},
 				{11, 0, 1, DescriptorPtr(&records)},
-				{12, 0, 1, DescriptorPtr(&chunks)}
+				{12, 0, 1, DescriptorPtr(&chunks)},
+				{13, 0, 1, DescriptorPtr(&instanceFlags)}
 			};
 			m_entryPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}

@@ -165,6 +165,7 @@ namespace YAPT
 			AABB::createEmpty(),
 			static_cast<MeshProxy*>(proxy->m_mesh.get())->getMeshInternal()->getID(),
 			matArray,
+			proxy->m_flags,
 			rData, rData, rData, rData, rData, rData
 		);
 		m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Id>(id) = id;
@@ -191,6 +192,11 @@ namespace YAPT
 		{
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Transform>(dstIndex) = src->m_transform;
 		}
+
+		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_FLAGS_CHANGED) != 0)
+		{
+			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Flags>(dstIndex) = src->m_flags;
+		}
 	}
 
 	mat4& RenderObjectManager::getWorldMatrixForId(RenderObjectId id)
@@ -213,6 +219,11 @@ namespace YAPT
 	AABB& RenderObjectManager::getBoundsForId(RenderObjectId id)
 	{
 		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Bounds>(id);
+	}
+
+	uint32_t RenderObjectManager::getFlagsForId(RenderObjectId id)
+	{
+		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Flags>(id);
 	}
 
 	RenderObjectManager::RenderData* RenderObjectManager::getRenderDataForId(RenderObjectId id, size_t renderDataIndex)
@@ -267,6 +278,11 @@ namespace YAPT
 	AABB* RenderObjectManager::getAllBounds()
 	{
 		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Bounds>();
+	}
+
+	const uint32_t* RenderObjectManager::getAllFlags()
+	{
+		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Flags>();
 	}
 
 	const RenderObjectId* RenderObjectManager::getAllIds()

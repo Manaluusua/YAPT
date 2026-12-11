@@ -36,6 +36,9 @@ namespace YAPT
 		virtual float getSpotInnerAngle() const = 0;
 		virtual float getSpotOuterAngle() const = 0;
 
+		virtual void setCastShadow(bool castShadow) = 0;
+		virtual bool getCastShadow() const = 0;
+
 	protected:
 		virtual ~Light() {}
 	};

@@ -10,6 +10,7 @@ namespace YAPT
 		:m_scene(scene),
 		m_renderer(renderer),
 		m_rendererObject(nullptr),
+		m_flags(RENDEROBJECT_FLAGS_DEFAULT),
 		m_dirtyMask(0)
 	{
 		getTransform().setDirtyCallback(CRenderableObject::transformChanged, this);
@@ -48,6 +49,12 @@ namespace YAPT
 	}
 
 
+	void CRenderableObject::setFlags(uint32_t flags)
+	{
+		m_flags = flags;
+		setDirty(CRenderableObjectDirtyFlag_Flags);
+	}
+
 	void CRenderableObject::setDirty(uint32_t reason)
 	{
 		if (m_dirtyMask == 0)
@@ -74,6 +81,7 @@ namespace YAPT
 					m_rendererObject->setMesh(m_mesh.get());
 					m_rendererObject->setMaterials(m_materials.data(), m_materials.size());
 					m_rendererObject->setTransform(getTransform().getMatrixWS());
+					m_rendererObject->setFlags(m_flags);
 					m_rendererObject->Release();
 				}
 				else
@@ -99,6 +107,14 @@ namespace YAPT
 			if (m_rendererObject)
 			{
 				m_rendererObject->setTransform(getTransform().getMatrixWS());
+			}
+		}
+
+		if (CRenderableObjectDirtyFlag_Flags & m_dirtyMask)
+		{
+			if (m_rendererObject)
+			{
+				m_rendererObject->setFlags(m_flags);
 			}
 		}
 

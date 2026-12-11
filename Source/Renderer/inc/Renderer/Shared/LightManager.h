@@ -21,6 +21,10 @@ namespace YAPT
 		vec3p intensity; //color * intensity
 		float cosInnerAngle;
 		float cosOuterAngle;
+		uint32_t castShadow;
+		uint32_t lightId; //unique for the light's lifetime, unlike its index in getAllPunctualLights
+		//getPunctualLightVersion of the last commit that created or changed the light
+		uint64_t changeVersion;
 	};
 
 	/**
@@ -96,6 +100,7 @@ namespace YAPT
 		GrowingMultiProducerPendingList<LightProxy*> m_changedLights;
 		bool m_punctualLightsChanged;
 		uint64_t m_punctualLightVersion = 0;
+		uint32_t m_nextLightId = 0;
 	};
 }
 

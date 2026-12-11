@@ -84,13 +84,15 @@ namespace YAPT
 		BufferViewHandle transforms = m_instanceData->getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_instanceData->getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_meshMngr->getBufferViewHandle();
+		BufferViewHandle instanceFlags = m_instanceData->getFlagsBufferView();
 
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(m_constants.getViewPtr())},
 			{1, 0, 1, DescriptorPtr(&entriesView)},
 			{3, 0, 1, DescriptorPtr(&transforms)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
-			{7, 0, 1, DescriptorPtr(&meshEntries)}
+			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{13, 0, 1, DescriptorPtr(&instanceFlags)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		return {};

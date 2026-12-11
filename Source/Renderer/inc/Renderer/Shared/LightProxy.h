@@ -20,7 +20,7 @@ namespace YAPT
 			LIGHTSTATE_DESTROYED = YAPTBIT(3),
 		};
 
-		LightProxy(LightManager* mngr, LightType type);
+		LightProxy(LightManager* mngr, LightType type, uint32_t lightId);
 		virtual ~LightProxy();
 
 		virtual void setType(LightType type) final;
@@ -38,6 +38,9 @@ namespace YAPT
 		virtual float getSpotInnerAngle() const final { return m_spotInnerAngle; }
 		virtual float getSpotOuterAngle() const final { return m_spotOuterAngle; }
 
+		virtual void setCastShadow(bool castShadow) final;
+		virtual bool getCastShadow() const final { return m_castShadow; }
+
 	protected:
 		virtual void allReferencesReleased() final;
 
@@ -50,6 +53,9 @@ namespace YAPT
 		float m_intensity;
 		float m_spotInnerAngle;
 		float m_spotOuterAngle;
+		bool m_castShadow;
+		uint32_t m_lightId;
+		uint64_t m_changeVersion;
 
 		LightManager* m_mngr;
 

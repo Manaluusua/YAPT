@@ -27,6 +27,9 @@ namespace YAPT
 		virtual float getSpotInnerAngle() const final { return m_light->getSpotInnerAngle(); }
 		virtual float getSpotOuterAngle() const final { return m_light->getSpotOuterAngle(); }
 
+		virtual void setCastShadow(bool castShadow) final { m_light->setCastShadow(castShadow); }
+		virtual bool getCastShadow() const final { return m_light->getCastShadow(); }
+
 		void refresh();
 
 	private:
