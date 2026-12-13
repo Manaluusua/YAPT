@@ -2,6 +2,7 @@
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
@@ -14,10 +15,11 @@
 
 namespace YAPT
 {
-	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews)
+	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas)
 		:m_sceneResources(sceneResources),
 		m_lightData(lightData),
 		m_shadowViews(shadowViews),
+		m_shadowAtlas(shadowAtlas),
 		m_node(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE),
 		m_pushConstants{}
@@ -67,6 +69,9 @@ namespace YAPT
 				SHADERSTAGE_FRAGMENT,
 				1,
 				1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)}
 		};
@@ -120,6 +125,9 @@ namespace YAPT
 		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
 		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 2), rawDesc);
 		BufferViewHandle tileRequests = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 3), rawDesc);
+		BufferViewHandle tileHeaders = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 4), rawDesc);
+		BufferViewHandle pageTables = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 5), rawDesc);
+		BufferViewHandle pageMeta = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 6), rawDesc);
 		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
 
@@ -134,7 +142,10 @@ namespace YAPT
 			{27, 0, 1, DescriptorPtr(&visibleLights)},
 			{28, 0, 1, DescriptorPtr(&shadowViews)},
 			{29, 0, 1, DescriptorPtr(&lightShadowViews)},
-			{31, 0, 1, DescriptorPtr(&tileRequests)}
+			{31, 0, 1, DescriptorPtr(&tileRequests)},
+			{32, 0, 1, DescriptorPtr(&tileHeaders)},
+			{33, 0, 1, DescriptorPtr(&pageTables)},
+			{34, 0, 1, DescriptorPtr(&pageMeta)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -144,6 +155,7 @@ namespace YAPT
 		m_pushConstants.ambient = m_ambientVar.get();
 		m_pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
 		m_pushConstants.debugShadowLight = (uint32_t)m_debugShadowLightVar.get();
+		m_pushConstants.poolPageCount = m_shadowAtlas->getPoolPageCount();
 		return {};
 	}
 
@@ -179,6 +191,15 @@ namespace YAPT
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, 3);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 4);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 5);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 6);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

@@ -11,6 +11,8 @@ struct LightingPushConstants
 	float ambient; //Realtime.Lighting.Ambient
 	uint debugView; //Realtime.DebugView
 	uint debugShadowLight; //_DEBUG.Shadows.Light, ~0u: the first visible shadow caster reaching the pixel
+	uint poolPageCount; //ShadowAtlas view: pages of the pool's slices
+	uint3 pad;
 };
 PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
@@ -20,6 +22,10 @@ StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
 ByteAddressBuffer g_visibleLights : register(t27, space0);
 //ShadowRequestStage tile requests, SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
 ByteAddressBuffer g_shadowTileRequests : register(t31, space0);
+//ShadowAtlasStage state after this frame's allocation
+ByteAddressBuffer g_shadowTileHeaders : register(t32, space0);
+ByteAddressBuffer g_shadowPageTables : register(t33, space0);
+ByteAddressBuffer g_shadowPageMeta : register(t34, space0);
 
 struct Input
 {
@@ -167,11 +173,61 @@ RealtimeLightGPU getVisibleLight(uint i)
 	return g_realtimeLights[getVisibleLightIndex(i)];
 }
 
-//the requested level of the tile a light's shadow uses here (blue, green, yellow, red for levels 0 to 3, magenta for a tile
-//without a request), tile borders dark, page borders darker, shaded by the light's N.L
-float3 shadowTilesDebugColor(LitSurface surface)
+static const float3 SHADOW_LEVEL_COLORS[SHADOW_MAX_TILE_LEVEL + 1] = { float3(0.2f, 0.35f, 1.f), float3(0.2f, 0.9f, 0.3f), float3(1.f, 0.9f, 0.2f), float3(1.f, 0.25f, 0.15f) };
+
+float3 hashToColor(uint h)
 {
-	static const float3 levelColors[SHADOW_MAX_TILE_LEVEL + 1] = { float3(0.2f, 0.35f, 1.f), float3(0.2f, 0.9f, 0.3f), float3(1.f, 0.9f, 0.2f), float3(1.f, 0.25f, 0.15f) };
+	h = hash(h + 1);
+	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f * 0.7f + 0.3f;
+}
+
+//the pool in the bottom right corner, a cell per page: free pages dark, the others colored by their tile, pages of a pending
+//level paler. False outside it
+bool shadowPoolInset(float2 pixel, out float3 color)
+{
+	color = float3(0.f, 0.f, 0.f);
+	uint slices = max(g_lighting.poolPageCount / SHADOW_POOL_SLICE_PAGES, 1u);
+	float2 resolution = g_realtimeView.renderResolution.xy;
+	float cell = max(floor(min(resolution.y * 0.4f, resolution.x * 0.6f / slices) / SHADOW_POOL_SLICE_PAGES_PER_AXIS), 1.f);
+	float sliceSize = cell * SHADOW_POOL_SLICE_PAGES_PER_AXIS;
+	float gap = 4.f;
+	float2 local = pixel - (resolution - float2(slices * (sliceSize + gap), sliceSize + gap));
+	if (any(local < 0.f))
+	{
+		return false;
+	}
+	uint slice = (uint)(local.x / (sliceSize + gap));
+	float2 inSlice = float2(local.x - slice * (sliceSize + gap), local.y);
+	if (slice >= slices || any(inSlice >= sliceSize))
+	{
+		return true;
+	}
+	uint2 cellCoordinate = (uint2)(inSlice / cell);
+	uint page = slice * SHADOW_POOL_SLICE_PAGES + cellCoordinate.y * SHADOW_POOL_SLICE_PAGES_PER_AXIS + cellCoordinate.x;
+	uint owner = g_shadowPageMeta.Load(page * SHADOW_PAGE_META_SIZE_IN_BYTES);
+	color = float3(0.06f, 0.06f, 0.07f);
+	if (owner != SHADOW_PAGE_OWNER_FREE)
+	{
+		color = hashToColor(owner & SHADOW_PAGE_OWNER_TILE_MASK);
+		if (((owner >> SHADOW_PAGE_OWNER_TABLE_SHIFT) & 1u) == SHADOW_PAGE_TABLE_PENDING)
+		{
+			color = lerp(color, float3(1.f, 1.f, 1.f), 0.5f);
+		}
+	}
+	float2 inCell = inSlice - cellCoordinate * cell;
+	if (cell >= 4.f && any(inCell < 1.f))
+	{
+		color *= 0.5f;
+	}
+	return true;
+}
+
+//ShadowTiles: the requested level of the tile a light's shadow uses here (blue, green, yellow, red for levels 0 to 3, magenta
+//for a tile without a request). ShadowAtlas: the tile's active level, every page tinted by its physical page, dark red where the
+//page is not rendered, magenta without any backing, a yellow tile border while a finer level is pending.
+//Tile borders dark, page borders darker, shaded by the light's N.L
+float3 shadowDebugColor(LitSurface surface, bool atlasView)
+{
 	uint visibleCount = getVisibleLightCount();
 	for (uint i = 0; i < visibleCount; ++i)
 	{
@@ -188,15 +244,35 @@ float3 shadowTilesDebugColor(LitSurface surface)
 			continue;
 		}
 
-		uint levelPlusOne = g_shadowTileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES);
-		float3 color = levelPlusOne == 0 ? float3(1.f, 0.f, 1.f) : levelColors[min(levelPlusOne - 1, SHADOW_MAX_TILE_LEVEL)];
+		uint levelPlusOne;
+		bool pending = false;
+		bool missing = false;
+		uint physicalPage = 0;
+		if (atlasView)
+		{
+			ShadowTileHeader header = loadShadowTileHeader(g_shadowTileHeaders, lookup.tileIndex);
+			levelPlusOne = validActiveLevelPlusOne(header, lookup);
+			pending = levelPlusOne != 0 && header.pendingLevelPlusOne != 0;
+			uint entry = g_shadowPageTables.Load(shadowPageTableAddress(lookup.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, shadowPageInTile(lookup.tileUV, levelPlusOne)));
+			missing = (entry & SHADOW_PAGE_ENTRY_RENDERED) == 0;
+			physicalPage = entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
+		}
+		else
+		{
+			levelPlusOne = g_shadowTileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES + SHADOW_TILE_REQUEST_LEVEL_OFFSET);
+		}
+		float3 color = levelPlusOne == 0 ? float3(1.f, 0.f, 1.f) : SHADOW_LEVEL_COLORS[min(levelPlusOne - 1, SHADOW_MAX_TILE_LEVEL)];
+		if (atlasView && levelPlusOne != 0)
+		{
+			color = missing ? float3(0.45f, 0.f, 0.f) : lerp(color, hashToColor(physicalPage), 0.35f);
+		}
 		uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
 		float2 pageUV = frac(lookup.tileUV * pagesPerSide);
 		float2 tileBorder = min(lookup.tileUV, 1.f - lookup.tileUV);
 		float2 pageBorder = min(pageUV, 1.f - pageUV);
 		if (any(tileBorder < 0.01f))
 		{
-			color *= 0.15f;
+			color = pending ? float3(1.f, 0.9f, 0.f) : color * 0.15f;
 		}
 		else if (any(pageBorder < 0.015f))
 		{
@@ -271,9 +347,15 @@ float4 main(Input input) : SV_TARGET
 
 	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
 	bool shadowTilesView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES;
+	bool shadowAtlasView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS;
+	float3 insetColor;
+	if (shadowAtlasView && shadowPoolInset(input.pos.xy, insetColor))
+	{
+		return float4(insetColor, 1.f);
+	}
 	if (visibility.x == 0)
 	{
-		return float4(lightCountView || shadowTilesView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
+		return float4(lightCountView || shadowTilesView || shadowAtlasView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
@@ -282,9 +364,9 @@ float4 main(Input input) : SV_TARGET
 	{
 		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);
 	}
-	if (shadowTilesView)
+	if (shadowTilesView || shadowAtlasView)
 	{
-		return float4(shadowTilesDebugColor(surface), 1.f);
+		return float4(shadowDebugColor(surface, shadowAtlasView), 1.f);
 	}
 	return float4(shade(surface, -viewDir), 1.f);
 }

@@ -10,7 +10,7 @@ struct ResolvePushConstants
 PUSH_CONSTANTS_DECLARE(ResolvePushConstants, g_resolve);
 
 Texture2D<float4> g_litColor : register(t1, space0); //tonemapped
-Texture2D<float4> g_litColorHdr : register(t26, space0); //before tonemapping, the LightCount and ShadowTiles views
+Texture2D<float4> g_litColorHdr : register(t26, space0); //before tonemapping, the LightCount and shadow views
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
 Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z) depth, mip 0 the largest power of two at most the render resolution
@@ -55,7 +55,7 @@ float4 main(Input input) : SV_TARGET
 	{
 		return g_litColor.Load(int3(input.pos.xy, 0));
 	}
-	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES)
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS)
 	{
 		return g_litColorHdr.Load(int3(input.pos.xy, 0));
 	}

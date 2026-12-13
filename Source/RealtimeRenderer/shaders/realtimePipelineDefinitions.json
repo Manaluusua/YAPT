@@ -77,6 +77,66 @@
 				}
 			]
 		},
+		"realtimeShadowInitPool": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "initPool"
+				}
+			]
+		},
+		"realtimeShadowGrowPool": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "growPool"
+				}
+			]
+		},
+		"realtimeShadowPrepareTiles": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "prepareTiles"
+				}
+			]
+		},
+		"realtimeShadowPrefixBuckets": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "prefixBuckets"
+				}
+			]
+		},
+		"realtimeShadowAllocatePages": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "allocatePages"
+				}
+			]
+		},
+		"realtimeShadowFinalizeAllocation": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "finalizeAllocation"
+				}
+			]
+		},
 		"realtimeLighting": {
 			"stages": 
 			[

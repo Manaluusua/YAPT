@@ -23,6 +23,7 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_CULL_PHASE 5
 #define REALTIME_DEBUG_VIEW_LIGHT_COUNT 6
 #define REALTIME_DEBUG_VIEW_SHADOW_TILES 7
+#define REALTIME_DEBUG_VIEW_SHADOW_ATLAS 8
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase

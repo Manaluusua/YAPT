@@ -1,11 +1,12 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
+#include <realtime/shadowTypes.h>
 
 namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -23,6 +24,9 @@ namespace YAPT
 		config.registerInt(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS, 10, 1, 16);
 		config.registerFloat(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT, 8.f, 0.1f, 10000.f);
 		config.registerInt(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS, 8, 4, 32);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES, 4, 1, SHADOW_MAX_POOL_SLICES);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES, 60, 0, 1 << 20);
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS, 0, offOn);
 		config.registerInt(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT, -1, -1, 1 << 20);
 	}
 }

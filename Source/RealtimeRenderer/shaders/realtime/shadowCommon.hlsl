@@ -28,6 +28,8 @@ struct ShadowTileLookup
 	uint tileIndex; //in the tile table
 	float2 tileUV; //position inside the tile, [0, 1)
 	float tileExtentWS; //world size of the tile's side at the position
+	uint key; //what the tile slot shows within its view: directional the tile coordinate, the same slot always means the same tile otherwise
+	uint serial; //the view's
 };
 
 //the view a position falls into. Directional: the finest clipmap level whose grid still contains it, from the distance to
@@ -76,6 +78,8 @@ ShadowTileLookup lookupShadowTile(ShadowViewGPU view, float3 positionWS)
 		}
 		int2 slot = ((tile % grid) + grid) % grid;
 		result.valid = true;
+		result.key = (uint(tile.x) & 0xFFFFu) | (uint(tile.y) << 16);
+		result.serial = view.serial;
 		result.tileIndex = view.firstTile + (uint)(slot.y * grid + slot.x);
 		result.tileUV = tileCoordinate - tile;
 		result.tileExtentWS = tileSize;
@@ -91,10 +95,51 @@ ShadowTileLookup lookupShadowTile(ShadowViewGPU view, float3 positionWS)
 	float2 gridCoordinate = (ndc * 0.5f + 0.5f) * grid;
 	int2 tile = min((int2)floor(gridCoordinate), grid - 1);
 	result.valid = true;
+	result.key = 0;
+	result.serial = view.serial;
 	result.tileIndex = view.firstTile + (uint)(tile.y * grid + tile.x);
 	result.tileUV = saturate(gridCoordinate - tile);
 	result.tileExtentWS = 2.f * tanHalfFov * positionLS.z / grid;
 	return result;
+}
+
+struct ShadowTileHeader
+{
+	uint key;
+	uint serial;
+	uint activeLevelPlusOne;
+	uint pendingLevelPlusOne;
+	uint lastRequestedFrame;
+};
+
+ShadowTileHeader loadShadowTileHeader(ByteAddressBuffer headers, uint tileIndex)
+{
+	uint4 a = headers.Load4(tileIndex * SHADOW_TILE_HEADER_SIZE_IN_BYTES);
+	ShadowTileHeader header;
+	header.key = a.x;
+	header.serial = a.y;
+	header.activeLevelPlusOne = a.z;
+	header.pendingLevelPlusOne = a.w;
+	header.lastRequestedFrame = headers.Load(tileIndex * SHADOW_TILE_HEADER_SIZE_IN_BYTES + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET);
+	return header;
+}
+
+//the level the tile's active backing has for the lookup's tile, 0 if it has none or shows something else
+uint validActiveLevelPlusOne(ShadowTileHeader header, ShadowTileLookup lookup)
+{
+	return header.key == lookup.key && header.serial == lookup.serial ? header.activeLevelPlusOne : 0u;
+}
+
+uint shadowPageTableAddress(uint tileIndex, uint table, uint pageInTile)
+{
+	return tileIndex * SHADOW_TILE_PAGE_TABLES_SIZE_IN_BYTES + table * SHADOW_PAGE_TABLE_SIZE_IN_BYTES + pageInTile * 4;
+}
+
+uint shadowPageInTile(float2 tileUV, uint levelPlusOne)
+{
+	uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
+	uint2 page = min((uint2)(tileUV * pagesPerSide), pagesPerSide - 1);
+	return page.y * pagesPerSide + page.x;
 }
 
 //the level whose texels are at most the receiver's pixel footprint: texelScale = resolution scale / (SHADOW_PAGE_SIZE * the

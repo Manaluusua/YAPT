@@ -12,7 +12,8 @@ namespace YAPT
 
 	//projects the view's depth into the shadow views of the visible shadow casting lights: every tile a receiver lands in requests
 	//the resolution level the receiver's pixel footprint needs (the finest one wins), then marks the pages it touches at that
-	//level. The tile requests (SHADOW_TILE_REQUEST_SIZE_IN_BYTES per slot of the tile table) are cleared every frame
+	//level, or at the finer level the tile is already backed at. The tile requests (SHADOW_TILE_REQUEST_SIZE_IN_BYTES per slot
+	//of the tile table) are cleared every frame
 	class ShadowRequestStage final : public RenderStage
 	{
 	public:
@@ -21,7 +22,9 @@ namespace YAPT
 		{
 			SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS,
 			SHADOWREQUEST_STAGE_CONNECTION_DEPTH, //input, the view's final depth
-			SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS //input, CullingStage visible list over the light cull entries
+			SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
+			//input and output: the tile headers as the previous frame left them come from ShadowAtlasStage, are read here and go back to it
+			SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS
 		};
 
 		ShadowRequestStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews);
@@ -50,6 +53,14 @@ namespace YAPT
 			uint32_t pad;
 		};
 
+		enum MarkSlots
+		{
+			MARK_SLOT_TILE_REQUESTS,
+			MARK_SLOT_DEPTH,
+			MARK_SLOT_VISIBLE_LIGHTS,
+			MARK_SLOT_TILE_HEADERS //mark pages only
+		};
+
 		void executeClear(const RenderGraphNodeExecutionContext& execContext);
 		void executeMark(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext);
 
@@ -65,6 +76,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_markPagesPass;
 		BufferHandle m_tileRequests;
 		PushConstants m_pushConstants;
+		bool m_haveShadowViews;
 		uint32_t m_renderWidth;
 		uint32_t m_renderHeight;
 	};

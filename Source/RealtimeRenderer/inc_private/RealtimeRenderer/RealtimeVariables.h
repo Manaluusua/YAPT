@@ -6,6 +6,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_CULL_PHASE 5
 #define REALTIME_DEBUG_VIEW_OPTION_LIGHT_COUNT 6
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES 7
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_ATLAS 8
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -22,7 +23,12 @@
 //side of the finest clipmap level in world units, every level doubles it
 #define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT "Realtime.Shadows.Directional.FirstLevelExtent"
 #define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS "Realtime.Shadows.Directional.TilesPerAxis"
-//index of the light the ShadowTiles debug view shows, -1 for the first visible shadow caster reaching the pixel
+//the page pool grows a slice (SHADOW_POOL_SLICE_PAGES pages, a 4096^2 depth texture) at a time up to this many
+#define RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES "Realtime.Shadows.MaxPoolSlices"
+//when the pool runs low, tiles not requested for this many frames give their pages back
+#define RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES "Realtime.Shadows.CacheRetentionFrames"
+#define RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS "_DEBUG.Shadows.LogStats"
+//index of the light the ShadowTiles and ShadowAtlas debug views show, -1 for the first visible shadow caster reaching the pixel
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
 //constant ambient light, scaled by the material's occlusion
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"

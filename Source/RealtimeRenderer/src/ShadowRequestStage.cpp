@@ -10,13 +10,6 @@ namespace YAPT
 {
 	namespace
 	{
-		enum MarkSlots
-		{
-			MARK_SLOT_TILE_REQUESTS,
-			MARK_SLOT_DEPTH,
-			MARK_SLOT_VISIBLE_LIGHTS
-		};
-
 		BufferViewHandle getRawView(GfxApiHandle gfx, BufferHandle buffer)
 		{
 			BufferViewDesc desc;
@@ -34,6 +27,7 @@ namespace YAPT
 		m_markPagesNode(nullptr),
 		m_tileRequests(YAPT_NULL_HANDLE),
 		m_pushConstants{},
+		m_haveShadowViews(false),
 		m_renderWidth(0),
 		m_renderHeight(0)
 	{
@@ -73,9 +67,10 @@ namespace YAPT
 		{
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE),
 			RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1),
+			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)
 		};
-		m_markTilesNode = graph->createComputeNode(countOf(markSlotdefs), markSlotdefs, []
+		m_markTilesNode = graph->createComputeNode(MARK_SLOT_TILE_HEADERS, markSlotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				ShadowRequestStage* stage = static_cast<ShadowRequestStage*>(usrData);
@@ -127,7 +122,8 @@ namespace YAPT
 
 		m_pushConstants.texelScale = m_shadowViews->getTexelScale();
 		m_pushConstants.lightCount = m_lightData->getLightCount();
-		m_pushConstants.tileCount = m_shadowViews->getTileCount();
+		m_pushConstants.tileCount = SHADOW_MAX_TILES;
+		m_haveShadowViews = m_shadowViews->getTileCount() > 0;
 
 		BufferViewHandle requests = getRawView(gfx, m_tileRequests);
 		{
@@ -139,6 +135,7 @@ namespace YAPT
 		BufferViewHandle lights = m_lightData->getLightsView();
 		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
+		BufferViewHandle tileHeaders = getRawView(gfx, graph->getBufferFromNodeSlot(m_markPagesNode->getSortedIndex(), MARK_SLOT_TILE_HEADERS));
 		PostProcessComputePassUtility* passes[] = { &m_markTilesPass, &m_markPagesPass };
 		ComputeNode* nodes[] = { m_markTilesNode, m_markPagesNode };
 		for (size_t i = 0; i < 2; ++i)
@@ -153,20 +150,17 @@ namespace YAPT
 				{27, 0, 1, DescriptorPtr(&visibleLights)},
 				{28, 0, 1, DescriptorPtr(&shadowViews)},
 				{29, 0, 1, DescriptorPtr(&lightShadowViews)},
-				{31, 0, 1, DescriptorPtr(&requests)}
+				{31, 0, 1, DescriptorPtr(&requests)},
+				{32, 0, 1, DescriptorPtr(&tileHeaders)}
 			};
-			passes[i]->reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			passes[i]->reserveAndUpdateDescriptorSet(0, updates, nodes[i] == m_markPagesNode ? countOf(updates) : countOf(updates) - 1);
 		}
 		return {};
 	}
 
 	void ShadowRequestStage::executeClear(const RenderGraphNodeExecutionContext& execContext)
 	{
-		uint32_t groups = (m_pushConstants.tileCount + SHADOW_CLEAR_GROUP_SIZE - 1) / SHADOW_CLEAR_GROUP_SIZE;
-		if (groups == 0)
-		{
-			return;
-		}
+		uint32_t groups = (m_pushConstants.tileCount + SHADOW_TILE_GROUP_SIZE - 1) / SHADOW_TILE_GROUP_SIZE;
 		m_clearPass.bindForDispatch(execContext.cmdBuffer);
 		m_clearPass.pushConstants(execContext.cmdBuffer, &m_pushConstants, sizeof(m_pushConstants));
 		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, groups, 1, 1);
@@ -174,7 +168,7 @@ namespace YAPT
 
 	void ShadowRequestStage::executeMark(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext)
 	{
-		if (m_pushConstants.tileCount == 0 || m_pushConstants.lightCount == 0)
+		if (!m_haveShadowViews || m_pushConstants.lightCount == 0)
 		{
 			return;
 		}
@@ -192,6 +186,9 @@ namespace YAPT
 		{
 		case SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS:
 			conn = { m_markPagesNode, MARK_SLOT_TILE_REQUESTS };
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS:
+			conn = { m_markPagesNode, MARK_SLOT_TILE_HEADERS };
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
@@ -211,6 +208,9 @@ namespace YAPT
 		case SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS:
 			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_VISIBLE_LIGHTS);
 			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_VISIBLE_LIGHTS);
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS:
+			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_TILE_HEADERS);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

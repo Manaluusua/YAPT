@@ -12,6 +12,7 @@
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowRequestStage.h>
+#include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT
@@ -28,6 +29,7 @@ namespace YAPT
 		m_lightCullEntriesStage(nullptr),
 		m_lightCullingStage(nullptr),
 		m_shadowRequestStage(nullptr),
+		m_shadowAtlasStage(nullptr),
 		m_lightingStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_resolveStage(nullptr)
@@ -103,7 +105,8 @@ namespace YAPT
 		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
-		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews);
+		m_shadowAtlasStage = new ShadowAtlasStage();
+		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
 
@@ -115,6 +118,7 @@ namespace YAPT
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_shadowRequestStage);
+		addRenderStage(m_shadowAtlasStage);
 		addRenderStage(m_lightingStage);
 		addRenderStage(m_tonemapStage);
 		addRenderStage(m_resolveStage);
@@ -145,6 +149,13 @@ namespace YAPT
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
+		//the tile headers: pool maintenance, read by the request marking, then the allocation
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_META));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));

@@ -10,11 +10,12 @@ namespace YAPT
 	class RealtimeSceneResources;
 	class RealtimeLightData;
 	class ShadowViewManager;
+	class ShadowAtlasStage;
 
 	//shades the visibility target with the visible punctual lights into an HDR target: base color, metalness, roughness and
 	//occlusion of the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission.
 	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
-	//requested level and the tile and page borders of a light's shadow tiles
+	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing and the pool
 	class RealtimeLightingStage final : public RenderStage
 	{
 	public:
@@ -24,12 +25,15 @@ namespace YAPT
 			REALTIMELIGHTING_STAGE_CONNECTION_COLOR, //RGBA16 float
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, //input
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
-			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS //input, ShadowRequestStage tile requests
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, //input, ShadowRequestStage tile requests
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, //input, ShadowAtlasStage
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, //input, ShadowAtlasStage
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META //input, ShadowAtlasStage
 		};
 
 		static constexpr ResourceFormat ColorFormat = ResourceFormat::RGBA16_SFLOAT;
 
-		RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews);
+		RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas);
 		~RealtimeLightingStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -53,6 +57,8 @@ namespace YAPT
 			float ambient;
 			uint32_t debugView;
 			uint32_t debugShadowLight; //~0u: the first one
+			uint32_t poolPageCount;
+			uint32_t pad[3];
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
@@ -60,6 +66,7 @@ namespace YAPT
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeLightData* m_lightData;
 		ShadowViewManager* m_shadowViews;
+		const ShadowAtlasStage* m_shadowAtlas;
 		IntVarHandle m_debugShadowLightVar;
 		PostProcessGraphicsPassUtility m_pass;
 		RenderNode* m_node;
