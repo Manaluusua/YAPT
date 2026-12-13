@@ -1,0 +1,125 @@
+#ifndef SHADOW_COMMON_HLSL_INCL
+#define SHADOW_COMMON_HLSL_INCL
+
+#include "realtime/shadowTypes.h"
+#include "realtime/realtimeLights.hlsl"
+
+//keep in sync with ShadowViewGPU in ShadowViewManager.h
+struct ShadowViewGPU
+{
+	float4x4 worldToLight; //light space: z along the emission direction, perspective views have the light at the origin
+	float4 params; //directional: x tile size in world units. perspective: x tan of the half field of view, y near plane, z far plane
+	int2 gridOrigin; //directional: light space tile coordinate of the grid's first tile
+	uint tilesPerAxis;
+	uint firstTile; //slot of the view's first tile in the tile table
+	uint type; //SHADOW_VIEW_TYPE_*
+	uint lightIndex;
+	uint serial; //changes whenever what the view's tiles show changes
+	uint pad;
+};
+
+StructuredBuffer<ShadowViewGPU> g_shadowViews : register(t28, space0);
+//per light: first view, view count (0 without shadows)
+StructuredBuffer<uint2> g_lightShadowViews : register(t29, space0);
+
+struct ShadowTileLookup
+{
+	bool valid;
+	uint tileIndex; //in the tile table
+	float2 tileUV; //position inside the tile, [0, 1)
+	float tileExtentWS; //world size of the tile's side at the position
+};
+
+//the view a position falls into. Directional: the finest clipmap level whose grid still contains it, from the distance to
+//the camera (a level reaches half its extent minus the one tile the grid's snapping can shift). Point: the cube face of the
+//major axis, in the order +X, -X, +Y, -Y, +Z, -Z
+bool selectShadowView(uint2 lightViews, float3 lightPositionWS, bool directional, float3 positionWS, float3 cameraPositionWS, out uint viewIndex)
+{
+	viewIndex = lightViews.x;
+	if (lightViews.y == 0)
+	{
+		return false;
+	}
+	if (directional)
+	{
+		ShadowViewGPU firstLevel = g_shadowViews[lightViews.x];
+		float firstLevelReach = firstLevel.params.x * (firstLevel.tilesPerAxis * 0.5f - 1.f);
+		float distance = length(positionWS - cameraPositionWS);
+		uint level = distance <= firstLevelReach ? 0u : (uint)ceil(log2(distance / firstLevelReach));
+		viewIndex += level;
+		return level < lightViews.y;
+	}
+	if (lightViews.y == 6)
+	{
+		float3 d = positionWS - lightPositionWS;
+		float3 a = abs(d);
+		uint axis = a.x >= a.y && a.x >= a.z ? 0u : (a.y >= a.z ? 1u : 2u);
+		viewIndex += axis * 2 + (d[axis] < 0.f ? 1u : 0u);
+	}
+	return true;
+}
+
+ShadowTileLookup lookupShadowTile(ShadowViewGPU view, float3 positionWS)
+{
+	ShadowTileLookup result = (ShadowTileLookup)0;
+	float3 positionLS = mul(view.worldToLight, float4(positionWS, 1.f)).xyz;
+	int grid = (int)view.tilesPerAxis;
+	if (view.type == SHADOW_VIEW_TYPE_DIRECTIONAL)
+	{
+		float tileSize = view.params.x;
+		float2 tileCoordinate = positionLS.xy / tileSize;
+		int2 tile = (int2)floor(tileCoordinate);
+		int2 gridTile = tile - view.gridOrigin;
+		if (any(gridTile < 0) || any(gridTile >= grid))
+		{
+			return result;
+		}
+		int2 slot = ((tile % grid) + grid) % grid;
+		result.valid = true;
+		result.tileIndex = view.firstTile + (uint)(slot.y * grid + slot.x);
+		result.tileUV = tileCoordinate - tile;
+		result.tileExtentWS = tileSize;
+		return result;
+	}
+
+	float tanHalfFov = view.params.x;
+	if (positionLS.z <= view.params.y)
+	{
+		return result;
+	}
+	float2 ndc = clamp(positionLS.xy / (positionLS.z * tanHalfFov), -1.f, 1.f);
+	float2 gridCoordinate = (ndc * 0.5f + 0.5f) * grid;
+	int2 tile = min((int2)floor(gridCoordinate), grid - 1);
+	result.valid = true;
+	result.tileIndex = view.firstTile + (uint)(tile.y * grid + tile.x);
+	result.tileUV = saturate(gridCoordinate - tile);
+	result.tileExtentWS = 2.f * tanHalfFov * positionLS.z / grid;
+	return result;
+}
+
+//the level whose texels are at most the receiver's pixel footprint: texelScale = resolution scale / (SHADOW_PAGE_SIZE * the
+//angle a pixel subtends)
+uint requiredShadowTileLevel(float tileExtentWS, float viewDistance, float texelScale)
+{
+	float pages = tileExtentWS * texelScale / max(viewDistance, 1e-4f);
+	return (uint)clamp(ceil(log2(max(pages, 1.f))), 0.f, (float)SHADOW_MAX_TILE_LEVEL);
+}
+
+//the light's view and tile at a position, false if it has no shadows there
+bool findShadowTile(uint lightIndex, RealtimeLightGPU light, float3 positionWS, float3 cameraPositionWS, out ShadowTileLookup lookup)
+{
+	lookup = (ShadowTileLookup)0;
+	if ((light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) == 0)
+	{
+		return false;
+	}
+	uint viewIndex;
+	if (!selectShadowView(g_lightShadowViews[lightIndex], light.positionRange.xyz, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
+	{
+		return false;
+	}
+	lookup = lookupShadowTile(g_shadowViews[viewIndex], positionWS);
+	return lookup.valid;
+}
+
+#endif

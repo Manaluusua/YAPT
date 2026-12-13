@@ -16,6 +16,8 @@ namespace YAPT
 	class RealtimeLightData;
 	class RealtimeLightingStage;
 	class RealtimeLightCullEntriesStage;
+	class ShadowViewManager;
+	class ShadowRequestStage;
 	class RenderStage;
 
 	class RealtimePipeline : public RenderPipelineBase
@@ -33,6 +35,7 @@ namespace YAPT
 
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeLightData* m_lightData;
+		ShadowViewManager* m_shadowViews;
 
 		InstanceCullEntriesStage* m_instanceCullEntriesStage;
 		CullingStage* m_instanceCullingStage;
@@ -45,6 +48,7 @@ namespace YAPT
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		RealtimeLightCullEntriesStage* m_lightCullEntriesStage;
 		CullingStage* m_lightCullingStage;
+		ShadowRequestStage* m_shadowRequestStage;
 		OptionsVarHandle m_lightCullingVar;
 		RealtimeLightingStage* m_lightingStage;
 		RenderStage* m_tonemapStage;

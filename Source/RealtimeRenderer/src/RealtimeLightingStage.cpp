@@ -1,6 +1,7 @@
 #include <RealtimeRenderer/RealtimeLightingStage.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeLightData.h>
+#include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
@@ -13,9 +14,10 @@
 
 namespace YAPT
 {
-	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData)
+	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews)
 		:m_sceneResources(sceneResources),
 		m_lightData(lightData),
+		m_shadowViews(shadowViews),
 		m_node(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE),
 		m_pushConstants{}
@@ -44,6 +46,7 @@ namespace YAPT
 		m_pass.getPipelineStateHelper().setDefaults();
 
 		m_ambientVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
+		m_debugShadowLightVar = getRenderer()->getConcreteRendererConfiguration().getIntVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT);
 	}
 
 	void RealtimeLightingStage::createNodes()
@@ -64,6 +67,7 @@ namespace YAPT
 				SHADERSTAGE_FRAGMENT,
 				1,
 				1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)}
 		};
 
@@ -115,6 +119,9 @@ namespace YAPT
 		BufferViewDesc rawDesc;
 		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
 		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 2), rawDesc);
+		BufferViewHandle tileRequests = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 3), rawDesc);
+		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
+		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
 
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
@@ -124,7 +131,10 @@ namespace YAPT
 			{5, 0, 1, DescriptorPtr(&lights)},
 			{6, 0, 1, DescriptorPtr(&materialEntries)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
-			{27, 0, 1, DescriptorPtr(&visibleLights)}
+			{27, 0, 1, DescriptorPtr(&visibleLights)},
+			{28, 0, 1, DescriptorPtr(&shadowViews)},
+			{29, 0, 1, DescriptorPtr(&lightShadowViews)},
+			{31, 0, 1, DescriptorPtr(&tileRequests)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -133,6 +143,7 @@ namespace YAPT
 		m_pushConstants.lightCount = m_lightData->getLightCount();
 		m_pushConstants.ambient = m_ambientVar.get();
 		m_pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
+		m_pushConstants.debugShadowLight = (uint32_t)m_debugShadowLightVar.get();
 		return {};
 	}
 
@@ -165,6 +176,9 @@ namespace YAPT
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, 2);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 3);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

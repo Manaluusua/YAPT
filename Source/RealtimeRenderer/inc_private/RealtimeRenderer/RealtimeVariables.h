@@ -5,6 +5,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_LIT 0
 #define REALTIME_DEBUG_VIEW_OPTION_CULL_PHASE 5
 #define REALTIME_DEBUG_VIEW_OPTION_LIGHT_COUNT 6
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES 7
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -12,6 +13,17 @@
 #define RVARNAME_REALTIME_LIGHTS_CULLING "Realtime.Lights.Culling"
 //point and spot light range: the distance where the light's irradiance falls below this
 #define RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF "Realtime.Lights.LuminanceCutoff"
+#define RVARNAME_REALTIME_SHADOWS_ENABLE "Realtime.Shadows.Enable"
+//shadow texels per screen pixel along each axis, the resolution receivers request their shadow tiles at
+#define RVARNAME_REALTIME_SHADOWS_RESOLUTION_SCALE "Realtime.Shadows.ResolutionScale"
+//point and spot lights get one tile per this many world units of their view's side at their range
+#define RVARNAME_REALTIME_SHADOWS_LOCAL_TILE_WORLD_SIZE "Realtime.Shadows.Local.TileWorldSize"
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS "Realtime.Shadows.Directional.ClipmapLevels"
+//side of the finest clipmap level in world units, every level doubles it
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT "Realtime.Shadows.Directional.FirstLevelExtent"
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS "Realtime.Shadows.Directional.TilesPerAxis"
+//index of the light the ShadowTiles debug view shows, -1 for the first visible shadow caster reaching the pixel
+#define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
 //constant ambient light, scaled by the material's occlusion
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 

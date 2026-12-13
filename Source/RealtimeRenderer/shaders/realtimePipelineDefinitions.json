@@ -47,6 +47,36 @@
 				}
 			]
 		},
+		"realtimeShadowClearRequests": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "clearRequests"
+				}
+			]
+		},
+		"realtimeShadowMarkTiles": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "markTiles"
+				}
+			]
+		},
+		"realtimeShadowMarkPages": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "markPages"
+				}
+			]
+		},
 		"realtimeLighting": {
 			"stages": 
 			[

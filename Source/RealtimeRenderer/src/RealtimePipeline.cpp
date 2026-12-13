@@ -10,6 +10,8 @@
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/RealtimeLightingStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
+#include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowRequestStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT
@@ -17,6 +19,7 @@ namespace YAPT
 	RealtimePipeline::RealtimePipeline()
 		:m_sceneResources(nullptr),
 		m_lightData(nullptr),
+		m_shadowViews(nullptr),
 		m_instanceCullEntriesStage(nullptr),
 		m_instanceCullingStage(nullptr),
 		m_meshletCullEntriesStage(nullptr),
@@ -24,6 +27,7 @@ namespace YAPT
 		m_deferredMaterialsStage(nullptr),
 		m_lightCullEntriesStage(nullptr),
 		m_lightCullingStage(nullptr),
+		m_shadowRequestStage(nullptr),
 		m_lightingStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_resolveStage(nullptr)
@@ -52,6 +56,10 @@ namespace YAPT
 		delete m_lightData;
 		m_lightData = nullptr;
 
+		m_shadowViews->shutdown();
+		delete m_shadowViews;
+		m_shadowViews = nullptr;
+
 	}
 
 	void RealtimePipeline::createStages()
@@ -60,6 +68,8 @@ namespace YAPT
 		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager());
 		m_lightData = new RealtimeLightData();
 		m_lightData->init(m_renderer);
+		m_shadowViews = new ShadowViewManager();
+		m_shadowViews->init(m_renderer);
 
 		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
 		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
@@ -92,7 +102,8 @@ namespace YAPT
 		lightCullingDesc.name = "Realtime Light Culling";
 		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
-		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData);
+		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
+		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
 
@@ -103,6 +114,7 @@ namespace YAPT
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
+		addRenderStage(m_shadowRequestStage);
 		addRenderStage(m_lightingStage);
 		addRenderStage(m_tonemapStage);
 		addRenderStage(m_resolveStage);
@@ -130,6 +142,9 @@ namespace YAPT
 		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_lightCullEntriesStage->getOutputConnection(RealtimeLightCullEntriesStage::REALTIMELIGHTCULLENTRIES_STAGE_CONNECTION_ENTRIES));
 		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
@@ -148,6 +163,7 @@ namespace YAPT
 		m_lightData->update();
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
+		m_shadowViews->update(view, uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
 		bool frustumCulling = m_frustumCullingVar.get() != 0;
 		uint32_t instanceCount = m_sceneResources->getInstanceCount();
 		uint32_t meshletCount = m_sceneResources->getMeshletCount();

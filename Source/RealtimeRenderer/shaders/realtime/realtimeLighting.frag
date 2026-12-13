@@ -1,5 +1,6 @@
 #include "realtimeCommon.hlsl"
 #include "realtimeLights.hlsl"
+#include "realtime/shadowCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
 #include "sharedIncludes/cullingTypes.h"
 
@@ -9,7 +10,7 @@ struct LightingPushConstants
 	uint lightCount;
 	float ambient; //Realtime.Lighting.Ambient
 	uint debugView; //Realtime.DebugView
-	uint pad;
+	uint debugShadowLight; //_DEBUG.Shadows.Light, ~0u: the first visible shadow caster reaching the pixel
 };
 PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
@@ -17,6 +18,8 @@ Texture2D<uint4> g_visibility : register(t2, space0);
 StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
 //CullingStage visible list: uint count, padding, light index per visible light
 ByteAddressBuffer g_visibleLights : register(t27, space0);
+//ShadowRequestStage tile requests, SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
+ByteAddressBuffer g_shadowTileRequests : register(t31, space0);
 
 struct Input
 {
@@ -154,9 +157,54 @@ uint getVisibleLightCount()
 	return min(g_visibleLights.Load(0), g_lighting.lightCount);
 }
 
+uint getVisibleLightIndex(uint i)
+{
+	return g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4);
+}
+
 RealtimeLightGPU getVisibleLight(uint i)
 {
-	return g_realtimeLights[g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4)];
+	return g_realtimeLights[getVisibleLightIndex(i)];
+}
+
+//the requested level of the tile a light's shadow uses here (blue, green, yellow, red for levels 0 to 3, magenta for a tile
+//without a request), tile borders dark, page borders darker, shaded by the light's N.L
+float3 shadowTilesDebugColor(LitSurface surface)
+{
+	static const float3 levelColors[SHADOW_MAX_TILE_LEVEL + 1] = { float3(0.2f, 0.35f, 1.f), float3(0.2f, 0.9f, 0.3f), float3(1.f, 0.9f, 0.2f), float3(1.f, 0.25f, 0.15f) };
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		uint lightIndex = getVisibleLightIndex(i);
+		if (g_lighting.debugShadowLight != ~0u && lightIndex != g_lighting.debugShadowLight)
+		{
+			continue;
+		}
+		RealtimeLightGPU light = g_realtimeLights[lightIndex];
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
+		ShadowTileLookup lookup;
+		if (all(incidence.irradiance <= 0.f) || !findShadowTile(lightIndex, light, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup))
+		{
+			continue;
+		}
+
+		uint levelPlusOne = g_shadowTileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES);
+		float3 color = levelPlusOne == 0 ? float3(1.f, 0.f, 1.f) : levelColors[min(levelPlusOne - 1, SHADOW_MAX_TILE_LEVEL)];
+		uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
+		float2 pageUV = frac(lookup.tileUV * pagesPerSide);
+		float2 tileBorder = min(lookup.tileUV, 1.f - lookup.tileUV);
+		float2 pageBorder = min(pageUV, 1.f - pageUV);
+		if (any(tileBorder < 0.01f))
+		{
+			color *= 0.15f;
+		}
+		else if (any(pageBorder < 0.015f))
+		{
+			color *= 0.55f;
+		}
+		return color * (0.35f + 0.65f * saturate(dot(surface.normalWS, incidence.toLightWS)));
+	}
+	return float3(0.08f, 0.08f, 0.08f);
 }
 
 //black (none) through blue, green, yellow to red at 16 lights and above
@@ -222,9 +270,10 @@ float4 main(Input input) : SV_TARGET
 	float2 uvDy = ddy(uv);
 
 	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
+	bool shadowTilesView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES;
 	if (visibility.x == 0)
 	{
-		return float4(lightCountView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
+		return float4(lightCountView || shadowTilesView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
@@ -232,6 +281,10 @@ float4 main(Input input) : SV_TARGET
 	if (lightCountView)
 	{
 		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);
+	}
+	if (shadowTilesView)
+	{
+		return float4(shadowTilesDebugColor(surface), 1.f);
 	}
 	return float4(shade(surface, -viewDir), 1.f);
 }
