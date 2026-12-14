@@ -211,6 +211,65 @@ uint2 shadowPhysicalPageTexel(uint physicalPage)
 	return uint2(page % SHADOW_POOL_SLICE_PAGES_PER_AXIS, page / SHADOW_POOL_SLICE_PAGES_PER_AXIS) * SHADOW_PAGE_SIZE;
 }
 
+//the view grid's tiles a world space AABB can cast into, false if none. gridBounds: its extent in grid coordinates
+bool shadowCasterGridRect(ShadowViewGPU view, float3 boundsMin, float3 boundsMax, out int4 rect, out float4 gridBounds)
+{
+	rect = int4(0, 0, -1, -1);
+	gridBounds = float4(0.f, 0.f, 0.f, 0.f);
+	float2 lo = float2(1e30f, 1e30f);
+	float2 hi = float2(-1e30f, -1e30f);
+	float minZ = 1e30f;
+	uint behind = 0;
+	for (uint c = 0; c < 8; ++c)
+	{
+		float3 corner = float3((c & 1) != 0 ? boundsMax.x : boundsMin.x, (c & 2) != 0 ? boundsMax.y : boundsMin.y, (c & 4) != 0 ? boundsMax.z : boundsMin.z);
+		float3 positionLS = mul(view.worldToLight, float4(corner, 1.f)).xyz;
+		minZ = min(minZ, positionLS.z);
+		if (view.type != SHADOW_VIEW_TYPE_DIRECTIONAL && positionLS.z <= view.params.y)
+		{
+			++behind;
+			continue;
+		}
+		float4 gridClip = shadowViewGridClip(view, positionLS);
+		float2 grid = gridClip.xy / gridClip.w;
+		lo = min(lo, grid);
+		hi = max(hi, grid);
+	}
+	float gridSize = (float)view.tilesPerAxis;
+	if (view.type != SHADOW_VIEW_TYPE_DIRECTIONAL)
+	{
+		if (behind == 8 || minZ > view.params.z)
+		{
+			return false;
+		}
+		if (behind > 0)
+		{
+			lo = float2(0.f, 0.f);
+			hi = float2(gridSize, gridSize);
+		}
+	}
+	if (any(hi < 0.f) || any(lo >= gridSize))
+	{
+		return false;
+	}
+	gridBounds = float4(lo, hi);
+	rect = int4(clamp((int2)floor(lo), 0, (int)view.tilesPerAxis - 1), clamp((int2)floor(hi), 0, (int)view.tilesPerAxis - 1));
+	return true;
+}
+
+//the pages of a 2^level side tile in the page rect, bit page.y * 2^level + page.x
+uint2 shadowPageRectBits(uint2 lo, uint2 hi, uint pagesPerSide)
+{
+	uint2 bits = uint2(0, 0);
+	uint rowBits = ((1u << (hi.x - lo.x + 1)) - 1) << lo.x;
+	for (uint y = lo.y; y <= hi.y; ++y)
+	{
+		uint first = y * pagesPerSide;
+		bits[first >> 5] |= rowBits << (first & 31);
+	}
+	return bits;
+}
+
 //the light's view and tile at a position, false if it has no shadows there
 bool findShadowTile(uint lightIndex, RealtimeLightGPU light, float3 positionWS, float3 cameraPositionWS, out ShadowTileLookup lookup)
 {

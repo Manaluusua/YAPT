@@ -66,9 +66,9 @@
 #define SHADOW_PRIORITY_DISTANCE_BUCKETS (SHADOW_PRIORITY_BUCKETS / 2)
 
 //allocation state, uints: free page count, pressure (last frame failed or ran low), this frame's counters (pages free after the
-//releases, pages requested, allocated, failed, tiles requested, pages released), the stats of the last finished frame (read back:
-//free, requested, allocated, failed, tiles requested, released, mapped, pool pages), then per priority bucket: requested pages,
-//first allocation index, allocation cursor
+//releases, pages requested, allocated, failed, tiles requested, pages released, mapped pages rendered again), the stats of the last
+//finished frame (read back: free, requested, allocated, failed, tiles requested, released, mapped, pool pages, rendered again), then
+//per priority bucket: requested pages, first allocation index, allocation cursor
 #define SHADOW_ALLOC_FREE_COUNT 0
 #define SHADOW_ALLOC_PRESSURE 1
 #define SHADOW_ALLOC_FREE_AVAILABLE 2
@@ -77,9 +77,10 @@
 #define SHADOW_ALLOC_FAILED 5
 #define SHADOW_ALLOC_TILES_REQUESTED 6
 #define SHADOW_ALLOC_RELEASED 7
-#define SHADOW_ALLOC_STATS 8
-#define SHADOW_ALLOC_STATS_COUNT 8
-#define SHADOW_ALLOC_BUCKET_COUNTS 16
+#define SHADOW_ALLOC_REDRAWN 8
+#define SHADOW_ALLOC_STATS 9
+#define SHADOW_ALLOC_STATS_COUNT 9
+#define SHADOW_ALLOC_BUCKET_COUNTS 20
 #define SHADOW_ALLOC_BUCKET_BASES (SHADOW_ALLOC_BUCKET_COUNTS + SHADOW_PRIORITY_BUCKETS)
 #define SHADOW_ALLOC_BUCKET_CURSORS (SHADOW_ALLOC_BUCKET_BASES + SHADOW_PRIORITY_BUCKETS)
 #define SHADOW_ALLOC_STATE_UINTS (SHADOW_ALLOC_BUCKET_CURSORS + SHADOW_PRIORITY_BUCKETS)
@@ -87,6 +88,11 @@
 //pages to render this frame: uint count, 3 uints padding, then uint2 per page (physical page, tile | page in tile << 14 | table << 20)
 #define SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES 16
 #define SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES 8
+
+//per tile and frame, between the allocation passes: uint2 pages needed, uint target table | bucket << 8, uint page count, then the
+//mapped pages to render again because a caster changed there (written by the invalidation): uint2 of the active table, uint2 of the pending one
+#define SHADOW_TILE_SCRATCH_SIZE_IN_BYTES 32
+#define SHADOW_TILE_SCRATCH_DIRTY_OFFSET 16
 
 //a slice is a SHADOW_POOL_SLICE_SIZE^2 D32 texture, page p of a slice starts at texel (p % axis, p / axis) * SHADOW_PAGE_SIZE
 #define SHADOW_POOL_SLICE_SIZE (SHADOW_POOL_SLICE_PAGES_PER_AXIS * SHADOW_PAGE_SIZE)

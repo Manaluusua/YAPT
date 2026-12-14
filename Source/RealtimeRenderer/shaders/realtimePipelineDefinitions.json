@@ -137,6 +137,15 @@
 				}
 			]
 		},
+		"realtimeShadowInvalidate": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowInvalidate.comp"
+				}
+			]
+		},
 		"realtimeShadowViewWork": {
 			"stages":
 			[

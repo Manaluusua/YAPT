@@ -6,6 +6,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Math/MathUtility.h>
 #include <cullingTypes.h>
+#include <renderObjectFlags.h>
 
 namespace YAPT
 {
@@ -18,7 +19,8 @@ namespace YAPT
 		m_meshletChunkCount(0),
 		m_debugView(0),
 		m_debugPyramidMip(0),
-		m_firstUpdate(true)
+		m_firstUpdate(true),
+		m_shadowInvalidationBuffer(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false)
 	{
 
 	}
@@ -38,6 +40,7 @@ namespace YAPT
 
 		m_instanceData.init(rend, matMngr, meshMngr);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
+		m_shadowInvalidationBuffer.init(rend->getGfxHandle());
 		m_instanceCount = 0;
 		m_meshletCount = 0;
 		m_meshletChunkCount = 0;
@@ -47,6 +50,8 @@ namespace YAPT
 	void RealtimeSceneResources::shutdown()
 	{
 		m_instanceData.shutdown();
+		m_shadowInvalidationBuffer.free();
+		m_shadowCasters.clear();
 	}
 
 	bool RealtimeSceneResources::hasSceneChanged()
@@ -65,11 +70,18 @@ namespace YAPT
 	{
 		m_debugView = (int32_t)m_debugViewVar.get();
 		m_debugPyramidMip = m_pyramidMipVar.get();
+		m_shadowInvalidations.clear();
 		if (hasSceneChanged() || m_firstUpdate)
 		{
 			rebuildInstances();
+			diffShadowCasters();
 			m_firstUpdate = false;
 		}
+		for (const AABB& bounds : m_alwaysInvalidateBounds)
+		{
+			addShadowInvalidation(bounds);
+		}
+		uploadShadowInvalidations();
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		RealtimeViewConstants* constants = m_viewConstants.getData();
@@ -103,6 +115,89 @@ namespace YAPT
 				m_meshletCount += meshletCount;
 				m_meshletChunkCount += (meshletCount + CULL_MESHLET_CHUNK_SIZE - 1) / CULL_MESHLET_CHUNK_SIZE;
 			}
+		}
+	}
+
+	void RealtimeSceneResources::addShadowInvalidation(const AABB& bounds)
+	{
+		m_shadowInvalidations.push_back({ vec4p(bounds.min, 0.f), vec4p(bounds.max, 0.f) });
+	}
+
+	//against the previous rebuild, so it does not matter how many frames passed in between: a changed caster invalidates where it was
+	//and where it is now
+	void RealtimeSceneResources::diffShadowCasters()
+	{
+		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
+		size_t count = objects.getNumberOfObjects();
+		const RenderObjectId* ids = objects.getAllIds();
+		const mat4* objToWorld = objects.getAllWorldMatrices();
+		const MeshIndex* meshes = objects.getAllMeshes();
+		const AABB* bounds = objects.getAllBounds();
+		const uint32_t* flags = objects.getAllFlags();
+
+		++m_rebuildCount;
+		m_alwaysInvalidateBounds.clear();
+		for (size_t i = 0; i < count; ++i)
+		{
+			bool castShadow = (flags[i] & RENDEROBJECT_FLAG_CAST_SHADOW) != 0;
+			auto it = m_shadowCasters.find(ids[i]);
+			if (it == m_shadowCasters.end())
+			{
+				if (castShadow)
+				{
+					addShadowInvalidation(bounds[i]);
+				}
+				it = m_shadowCasters.emplace(ids[i], ShadowCasterState{}).first;
+			}
+			else
+			{
+				const ShadowCasterState& previous = it->second;
+				bool changed = previous.castShadow != castShadow || previous.mesh != meshes[i] || previous.objToWorld != objToWorld[i] ||
+					previous.bounds.min != bounds[i].min || previous.bounds.max != bounds[i].max;
+				if (changed && previous.castShadow)
+				{
+					addShadowInvalidation(previous.bounds);
+				}
+				if (changed && castShadow)
+				{
+					addShadowInvalidation(bounds[i]);
+				}
+			}
+			it->second = { objToWorld[i], meshes[i], bounds[i], castShadow, m_rebuildCount };
+			if (castShadow && (flags[i] & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0)
+			{
+				m_alwaysInvalidateBounds.push_back(bounds[i]);
+			}
+		}
+
+		for (auto it = m_shadowCasters.begin(); it != m_shadowCasters.end();)
+		{
+			if (it->second.lastSeenRebuild != m_rebuildCount)
+			{
+				if (it->second.castShadow)
+				{
+					addShadowInvalidation(it->second.bounds);
+				}
+				it = m_shadowCasters.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+	}
+
+	void RealtimeSceneResources::uploadShadowInvalidations()
+	{
+		size_t count = glm::max(m_shadowInvalidations.size(), size_t(1));
+		if (m_shadowInvalidationBuffer.getAllocatedEntryCount() < count)
+		{
+			m_shadowInvalidationBuffer.allocate(glm::max(count * 2, size_t(64)), "RealtimeShadowInvalidations");
+		}
+		if (!m_shadowInvalidations.empty())
+		{
+			memcpy(m_shadowInvalidationBuffer.map(0, m_shadowInvalidations.size()), m_shadowInvalidations.data(), m_shadowInvalidations.size() * sizeof(ShadowInvalidationGPU));
+			m_shadowInvalidationBuffer.unmap();
 		}
 	}
 }

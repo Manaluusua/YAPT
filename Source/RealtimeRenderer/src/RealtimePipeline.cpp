@@ -107,7 +107,7 @@ namespace YAPT
 		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
-		m_shadowAtlasStage = new ShadowAtlasStage();
+		m_shadowAtlasStage = new ShadowAtlasStage(m_sceneResources, m_shadowViews);
 		m_shadowRasterStage = new ShadowRasterStage(m_sceneResources, m_shadowViews, m_shadowAtlasStage);
 		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);

@@ -8,12 +8,17 @@
 
 namespace YAPT
 {
+	class RealtimeSceneResources;
+	class ShadowViewManager;
+
 	//the shadow page pool and the persistent tile state: tile headers, active and pending page tables, physical page metadata, the
 	//free list and the allocation state. Every frame, on the GPU, after ShadowRequestStage:
 	//prepare: per tile, releases backing that now shows something else (or, under pool pressure, was not requested for
 	//Realtime.Shadows.CacheRetentionFrames), swaps a pending finer level in once every page it needs is rendered, and counts the
 	//pages the tile still needs into a priority bucket (tiles without any backing first, then by the nearest receiver's distance).
-	//allocate: hands out free pages in bucket order, every mapped page goes to the render list and counts as rendered this frame.
+	//invalidate: marks the mapped pages under the boxes RealtimeSceneResources reports changed this frame.
+	//allocate: hands out free pages in bucket order, every mapped page goes to the render list and counts as rendered this frame, and
+	//so do the marked pages that are mapped.
 	//The pool starts with one slice of SHADOW_POOL_SLICE_PAGES pages and grows a slice at a time, up to
 	//Realtime.Shadows.MaxPoolSlices, when the read back stats show failed allocations. Every slice is its own depth texture, so
 	//growing keeps what the others hold; a change of the slice count recompiles the graph (ShadowRasterStage has a node per slice)
@@ -35,7 +40,7 @@ namespace YAPT
 			SHADOWATLAS_STAGE_CONNECTION_TILE_RENDER_MASKS //the pages each tile renders this frame
 		};
 
-		ShadowAtlasStage();
+		ShadowAtlasStage(RealtimeSceneResources* sceneResources, ShadowViewManager* shadowViews);
 		~ShadowAtlasStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -69,6 +74,14 @@ namespace YAPT
 			uint32_t pad[3];
 		};
 
+		//keep in sync with shadowInvalidate.comp
+		struct InvalidatePushConstants
+		{
+			uint32_t invalidationCount;
+			uint32_t viewCount;
+			uint32_t pad[2];
+		};
+
 		enum PersistentBuffer
 		{
 			PERSISTENT_TILE_HEADERS,
@@ -80,6 +93,7 @@ namespace YAPT
 		};
 
 		void executeMaintenance(const RenderGraphNodeExecutionContext& execContext);
+		void executeInvalidate(const RenderGraphNodeExecutionContext& execContext);
 		void executePerTile(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext);
 		void executeSingle(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext, bool withPushConstants);
 		void updateStats();
@@ -88,6 +102,7 @@ namespace YAPT
 		ComputeNode* m_maintenanceNode;
 		ComputeNode* m_prepareNode;
 		ComputeNode* m_prefixNode;
+		ComputeNode* m_invalidateNode;
 		ComputeNode* m_allocateNode;
 		ComputeNode* m_finalizeNode;
 		PostProcessComputePassUtility m_initPass;
@@ -96,6 +111,10 @@ namespace YAPT
 		PostProcessComputePassUtility m_prefixPass;
 		PostProcessComputePassUtility m_allocatePass;
 		PostProcessComputePassUtility m_finalizePass;
+		PostProcessComputePassUtility m_invalidatePass;
+		InvalidatePushConstants m_invalidatePushConstants;
+		RealtimeSceneResources* m_sceneResources;
+		ShadowViewManager* m_shadowViews;
 
 		BufferHandle m_persistent[PERSISTENT_COUNT];
 		BufferHandle m_tileScratch;

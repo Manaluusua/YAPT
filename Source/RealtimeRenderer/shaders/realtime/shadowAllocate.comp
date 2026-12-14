@@ -20,7 +20,7 @@ RWByteAddressBuffer g_pageMeta : register(u34, space0);
 RWByteAddressBuffer g_freeStack : register(u35, space0); //SHADOW_MAX_POOL_PAGES uints, the count is SHADOW_ALLOC_FREE_COUNT
 RWByteAddressBuffer g_allocState : register(u36, space0); //SHADOW_ALLOC_* uints
 RWByteAddressBuffer g_renderList : register(u37, space0);
-RWByteAddressBuffer g_tileScratch : register(u38, space0); //per tile: pages needed (uint2 bits), target table | bucket << 8, page count
+RWByteAddressBuffer g_tileScratch : register(u38, space0); //SHADOW_TILE_SCRATCH_SIZE_IN_BYTES per tile
 RWByteAddressBuffer g_tileRenderMasks : register(u40, space0); //SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES per tile
 
 uint stateAddress(uint index)
@@ -224,7 +224,8 @@ void prepareTiles(uint3 dispatchId : SV_DispatchThreadID)
 
 		pageCount = countbits(needed.x) + countbits(needed.y);
 		uint bucket = distanceBucket(asfloat(request2.y)) + (hadBacking ? SHADOW_PRIORITY_DISTANCE_BUCKETS : 0u);
-		g_tileScratch.Store4(tile * 16, uint4(needed, target | (bucket << 8), pageCount));
+		g_tileScratch.Store4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES, uint4(needed, target | (bucket << 8), pageCount));
+		g_tileScratch.Store4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES + SHADOW_TILE_SCRATCH_DIRTY_OFFSET, uint4(0, 0, 0, 0));
 		if (pageCount != 0)
 		{
 			g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_COUNTS + bucket), pageCount);
@@ -252,17 +253,28 @@ void prefixBuckets()
 	g_renderList.Store(0, 0);
 }
 
+//the render list entry of a page rendered this frame
+void addToRenderList(uint physicalPage, uint owner)
+{
+	uint listIndex;
+	g_renderList.InterlockedAdd(0, 1, listIndex);
+	g_renderList.Store2(SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + listIndex * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES, uint2(physicalPage, owner));
+}
+
 //per tile: takes its pages from the top of the free list in bucket order. A mapped page is rendered this frame (it goes to the
-//render list), so it is marked rendered right away. What the free list cannot cover stays unmapped and is asked for again
+//render list), so it is marked rendered right away. What the free list cannot cover stays unmapped and is asked for again.
+//Mapped pages the invalidation marked are rendered again
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 {
 	uint tile = dispatchId.x;
 	uint allocated = 0;
 	uint failed = 0;
-	uint4 scratch = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * 16) : uint4(0, 0, 0, 0);
+	uint4 scratch = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES) : uint4(0, 0, 0, 0);
+	uint4 dirty = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES + SHADOW_TILE_SCRATCH_DIRTY_OFFSET) : uint4(0, 0, 0, 0);
 	uint target = scratch.z & 0xFFu;
 	uint2 rendered = uint2(0, 0);
+	uint redrawn = 0;
 	if (scratch.w != 0)
 	{
 		uint bucket = scratch.z >> 8;
@@ -290,15 +302,40 @@ void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 			uint owner = pageOwner(tile, p, target);
 			g_pageTables.Store(shadowPageTableAddress(tile, target, p), SHADOW_PAGE_ENTRY_MAPPED | SHADOW_PAGE_ENTRY_RENDERED | page);
 			g_pageMeta.Store2(page * SHADOW_PAGE_META_SIZE_IN_BYTES, uint2(owner, g_alloc.frameIndex));
-			uint listIndex;
-			g_renderList.InterlockedAdd(0, 1, listIndex);
-			g_renderList.Store2(SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + listIndex * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES, uint2(page, owner));
+			addToRenderList(page, owner);
+		}
+	}
+
+	uint4 masks = target == SHADOW_PAGE_TABLE_ACTIVE ? uint4(rendered, 0, 0) : uint4(0, 0, rendered);
+	for (uint table = SHADOW_PAGE_TABLE_ACTIVE; table <= SHADOW_PAGE_TABLE_PENDING; ++table)
+	{
+		//the pages just mapped are rendered anyway
+		uint2 bits = (table == SHADOW_PAGE_TABLE_ACTIVE ? dirty.xy : dirty.zw) & ~(table == SHADOW_PAGE_TABLE_ACTIVE ? masks.xy : masks.zw);
+		while (any(bits != 0))
+		{
+			uint word = bits.x != 0 ? 0u : 1u;
+			uint bit = firstbitlow(bits[word]);
+			bits[word] &= ~(1u << bit);
+			uint p = word * 32 + bit;
+			uint address = shadowPageTableAddress(tile, table, p);
+			uint entry = g_pageTables.Load(address);
+			if ((entry & SHADOW_PAGE_ENTRY_MAPPED) == 0)
+			{
+				continue;
+			}
+			g_pageTables.Store(address, entry | SHADOW_PAGE_ENTRY_RENDERED);
+			uint page = entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
+			g_pageMeta.Store(page * SHADOW_PAGE_META_SIZE_IN_BYTES + 4, g_alloc.frameIndex);
+			addToRenderList(page, pageOwner(tile, p, table));
+			masks[table * 2 + word] |= 1u << bit;
+			++redrawn;
 		}
 	}
 	if (tile < SHADOW_MAX_TILES)
 	{
-		g_tileRenderMasks.Store4(tile * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES, target == SHADOW_PAGE_TABLE_ACTIVE ? uint4(rendered, 0, 0) : uint4(0, 0, rendered));
+		g_tileRenderMasks.Store4(tile * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES, masks);
 	}
+	addToCounter(SHADOW_ALLOC_REDRAWN, redrawn);
 	addToCounter(SHADOW_ALLOC_ALLOCATED, allocated);
 	addToCounter(SHADOW_ALLOC_FAILED, failed);
 }
@@ -314,6 +351,7 @@ void finalizeAllocation()
 
 	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS), uint4(freeCount, g_allocState.Load(stateAddress(SHADOW_ALLOC_REQUESTED)), g_allocState.Load(stateAddress(SHADOW_ALLOC_ALLOCATED)), failed));
 	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS + 4), uint4(g_allocState.Load(stateAddress(SHADOW_ALLOC_TILES_REQUESTED)), g_allocState.Load(stateAddress(SHADOW_ALLOC_RELEASED)), g_alloc.poolPageCount - freeCount, g_alloc.poolPageCount));
+	g_allocState.Store(stateAddress(SHADOW_ALLOC_STATS + 8), g_allocState.Load(stateAddress(SHADOW_ALLOC_REDRAWN)));
 
 	for (uint i = SHADOW_ALLOC_FREE_AVAILABLE; i < SHADOW_ALLOC_STATS; ++i)
 	{
