@@ -6,7 +6,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -28,6 +28,7 @@ namespace YAPT
 		config.registerFloat(RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS, 0.02f, 0.f, 10.f);
 		config.registerFloat(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS, 2.f, 0.f, 64.f);
 		config.registerFloat(RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS, 2.f, 0.f, 64.f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS, 1.5f, 0.f, 16.f);
 		config.registerInt(RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES, 4, 1, SHADOW_MAX_POOL_SLICES);
 		config.registerInt(RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES, 60, 0, 1 << 20);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS, 0, offOn);

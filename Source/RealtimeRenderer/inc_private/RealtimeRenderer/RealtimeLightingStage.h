@@ -16,7 +16,8 @@ namespace YAPT
 	//occlusion of the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission.
 	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
 	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing, a hard shadow test
-	//against the rendered pages and the pool with its pages' depths
+	//against the rendered pages and the pool with its pages' depths, in the ShadowFactor view the share of the light its shadows let through.
+	//Shadow casting lights are sampled from their pages with 2x2 PCF and a normal offset
 	class RealtimeLightingStage final : public RenderStage
 	{
 	public:
@@ -60,7 +61,8 @@ namespace YAPT
 			uint32_t debugView;
 			uint32_t debugShadowLight; //~0u: the first one
 			uint32_t poolPageCount;
-			uint32_t pad[3];
+			float normalBias;
+			uint32_t pad[2];
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
@@ -75,6 +77,7 @@ namespace YAPT
 		RenderNode* m_node;
 		TextureHandle m_colorTarget;
 		FloatVarHandle m_ambientVar;
+		FloatVarHandle m_normalBiasVar;
 		PushConstants m_pushConstants;
 	};
 }

@@ -7,6 +7,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_LIGHT_COUNT 6
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES 7
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_ATLAS 8
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_FACTOR 9
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -31,6 +32,8 @@
 //slope scaled depth bias of the page rendering, for directional and for point and spot lights
 #define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS "Realtime.Shadows.Directional.SlopeBias"
 #define RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS "Realtime.Shadows.Local.SlopeBias"
+//receivers look their shadow up this many shadow texels (of their tile's level) along their normal
+#define RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS "Realtime.Shadows.NormalBias"
 //the page pool grows a slice (SHADOW_POOL_SLICE_PAGES pages, a 4096^2 depth texture) at a time up to this many
 #define RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES "Realtime.Shadows.MaxPoolSlices"
 //when the pool runs low, tiles not requested for this many frames give their pages back

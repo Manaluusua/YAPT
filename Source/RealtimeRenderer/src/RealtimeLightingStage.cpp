@@ -50,6 +50,7 @@ namespace YAPT
 
 		m_ambientVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
 		m_debugShadowLightVar = getRenderer()->getConcreteRendererConfiguration().getIntVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT);
+		m_normalBiasVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS);
 	}
 
 	namespace
@@ -176,6 +177,7 @@ namespace YAPT
 		m_pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
 		m_pushConstants.debugShadowLight = (uint32_t)m_debugShadowLightVar.get();
 		m_pushConstants.poolPageCount = m_shadowAtlas->getPoolPageCount();
+		m_pushConstants.normalBias = m_normalBiasVar.get();
 		return {};
 	}
 

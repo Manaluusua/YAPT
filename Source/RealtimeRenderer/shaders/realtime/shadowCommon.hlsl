@@ -183,6 +183,22 @@ uint shadowGridTileSlot(ShadowViewGPU view, int2 gridTile)
 	return view.firstTile + (uint)(slot.y * grid + slot.x);
 }
 
+//the tile slot a grid tile of the view uses and the key and serial its backing has to have, not valid outside the grid
+ShadowTileLookup shadowGridTileLookup(ShadowViewGPU view, int2 gridTile)
+{
+	ShadowTileLookup result = (ShadowTileLookup)0;
+	if (any(gridTile < 0) || any(gridTile >= (int)view.tilesPerAxis))
+	{
+		return result;
+	}
+	int2 tile = gridTile + view.gridOrigin;
+	result.valid = true;
+	result.tileIndex = shadowGridTileSlot(view, gridTile);
+	result.key = view.type == SHADOW_VIEW_TYPE_DIRECTIONAL ? (uint(tile.x) & 0xFFFFu) | (uint(tile.y) << 16) : 0u;
+	result.serial = view.serial;
+	return result;
+}
+
 uint shadowPhysicalPageSlice(uint physicalPage)
 {
 	return physicalPage / SHADOW_POOL_SLICE_PAGES;

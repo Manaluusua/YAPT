@@ -55,7 +55,7 @@ float4 main(Input input) : SV_TARGET
 	{
 		return g_litColor.Load(int3(input.pos.xy, 0));
 	}
-	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS)
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_FACTOR)
 	{
 		return g_litColorHdr.Load(int3(input.pos.xy, 0));
 	}
