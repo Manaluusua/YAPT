@@ -26,6 +26,21 @@ ByteAddressBuffer g_shadowTileRequests : register(t31, space0);
 ByteAddressBuffer g_shadowTileHeaders : register(t32, space0);
 ByteAddressBuffer g_shadowPageTables : register(t33, space0);
 ByteAddressBuffer g_shadowPageMeta : register(t34, space0);
+//the pool slices (ShadowRasterStage), the ones past the pool's are bound to the first one. Takes registers t50 to t57 in DX12
+Texture2D<float> g_shadowSlices[SHADOW_MAX_POOL_SLICES] : register(t50, space0);
+
+//neighbouring pixels can read different slices
+float loadShadowSlice(uint slice, uint2 texel)
+{
+	return g_shadowSlices[NonUniformResourceIndex(slice)].Load(int3(texel, 0));
+}
+
+//the depth stored for a position inside a physical page, pageUV in [0, 1)
+float loadShadowPageDepth(uint physicalPage, float2 pageUV)
+{
+	uint2 texel = shadowPhysicalPageTexel(physicalPage) + min((uint2)(pageUV * SHADOW_PAGE_SIZE), SHADOW_PAGE_SIZE - 1);
+	return loadShadowSlice(shadowPhysicalPageSlice(physicalPage), texel);
+}
 
 struct Input
 {
@@ -181,8 +196,8 @@ float3 hashToColor(uint h)
 	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f * 0.7f + 0.3f;
 }
 
-//the pool in the bottom right corner, a cell per page: free pages dark, the others colored by their tile, pages of a pending
-//level paler. False outside it
+//the pool in the bottom right corner, a cell per page: free pages dark, the others colored by their tile (pages of a pending level
+//paler) and shaded by the depths they hold, banded so the casters' shapes show. False outside it
 bool shadowPoolInset(float2 pixel, out float3 color)
 {
 	color = float3(0.f, 0.f, 0.f);
@@ -213,6 +228,9 @@ bool shadowPoolInset(float2 pixel, out float3 color)
 		{
 			color = lerp(color, float3(1.f, 1.f, 1.f), 0.5f);
 		}
+		float depth = loadShadowPageDepth(page, frac(inSlice / cell));
+		float band = frac(log2(max(depth, 1e-6f)) * 8.f);
+		color = depth <= DEPTH_FAR ? color * 0.3f : color * (0.35f + 0.65f * band);
 	}
 	float2 inCell = inSlice - cellCoordinate * cell;
 	if (cell >= 4.f && any(inCell < 1.f))
@@ -247,6 +265,7 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 		uint levelPlusOne;
 		bool pending = false;
 		bool missing = false;
+		bool shadowed = false;
 		uint physicalPage = 0;
 		if (atlasView)
 		{
@@ -256,6 +275,16 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 			uint entry = g_shadowPageTables.Load(shadowPageTableAddress(lookup.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, shadowPageInTile(lookup.tileUV, levelPlusOne)));
 			missing = (entry & SHADOW_PAGE_ENTRY_RENDERED) == 0;
 			physicalPage = entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
+			if (levelPlusOne != 0 && !missing)
+			{
+				//one tap, no filtering or receiver bias: the caster depths are pushed away by the rendering's biases
+				uint viewIndex;
+				selectShadowView(g_lightShadowViews[lightIndex], light.positionRange.xyz, light.type == LIGHT_TYPE_DIRECTIONAL, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, viewIndex);
+				ShadowViewGPU view = g_shadowViews[viewIndex];
+				float receiverDepth = shadowViewDepth(view, mul(view.worldToLight, float4(surface.positionWS, 1.f)).xyz);
+				float pagesPerSide = float(1u << (levelPlusOne - 1));
+				shadowed = loadShadowPageDepth(physicalPage, frac(lookup.tileUV * pagesPerSide)) > receiverDepth;
+			}
 		}
 		else
 		{
@@ -265,6 +294,10 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 		if (atlasView && levelPlusOne != 0)
 		{
 			color = missing ? float3(0.45f, 0.f, 0.f) : lerp(color, hashToColor(physicalPage), 0.35f);
+			if (shadowed)
+			{
+				color *= 0.25f;
+			}
 		}
 		uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
 		float2 pageUV = frac(lookup.tileUV * pagesPerSide);

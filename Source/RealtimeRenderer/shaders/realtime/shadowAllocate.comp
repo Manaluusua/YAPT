@@ -21,6 +21,7 @@ RWByteAddressBuffer g_freeStack : register(u35, space0); //SHADOW_MAX_POOL_PAGES
 RWByteAddressBuffer g_allocState : register(u36, space0); //SHADOW_ALLOC_* uints
 RWByteAddressBuffer g_renderList : register(u37, space0);
 RWByteAddressBuffer g_tileScratch : register(u38, space0); //per tile: pages needed (uint2 bits), target table | bucket << 8, page count
+RWByteAddressBuffer g_tileRenderMasks : register(u40, space0); //SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES per tile
 
 uint stateAddress(uint index)
 {
@@ -260,9 +261,10 @@ void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 	uint allocated = 0;
 	uint failed = 0;
 	uint4 scratch = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * 16) : uint4(0, 0, 0, 0);
+	uint target = scratch.z & 0xFFu;
+	uint2 rendered = uint2(0, 0);
 	if (scratch.w != 0)
 	{
-		uint target = scratch.z & 0xFFu;
 		uint bucket = scratch.z >> 8;
 		uint cursor;
 		g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_CURSORS + bucket), scratch.w, cursor);
@@ -284,6 +286,7 @@ void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 			uint page = g_freeStack.Load((freeAvailable - 1 - index) * 4);
 			++index;
 			++allocated;
+			rendered[p >> 5] |= 1u << (p & 31);
 			uint owner = pageOwner(tile, p, target);
 			g_pageTables.Store(shadowPageTableAddress(tile, target, p), SHADOW_PAGE_ENTRY_MAPPED | SHADOW_PAGE_ENTRY_RENDERED | page);
 			g_pageMeta.Store2(page * SHADOW_PAGE_META_SIZE_IN_BYTES, uint2(owner, g_alloc.frameIndex));
@@ -291,6 +294,10 @@ void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 			g_renderList.InterlockedAdd(0, 1, listIndex);
 			g_renderList.Store2(SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + listIndex * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES, uint2(page, owner));
 		}
+	}
+	if (tile < SHADOW_MAX_TILES)
+	{
+		g_tileRenderMasks.Store4(tile * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES, target == SHADOW_PAGE_TABLE_ACTIVE ? uint4(rendered, 0, 0) : uint4(0, 0, rendered));
 	}
 	addToCounter(SHADOW_ALLOC_ALLOCATED, allocated);
 	addToCounter(SHADOW_ALLOC_FAILED, failed);

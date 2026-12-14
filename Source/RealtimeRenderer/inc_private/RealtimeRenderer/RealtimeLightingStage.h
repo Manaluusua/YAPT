@@ -15,7 +15,8 @@ namespace YAPT
 	//shades the visibility target with the visible punctual lights into an HDR target: base color, metalness, roughness and
 	//occlusion of the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission.
 	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
-	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing and the pool
+	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing, a hard shadow test
+	//against the rendered pages and the pool with its pages' depths
 	class RealtimeLightingStage final : public RenderStage
 	{
 	public:
@@ -28,7 +29,8 @@ namespace YAPT
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, //input, ShadowRequestStage tile requests
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, //input, ShadowAtlasStage
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, //input, ShadowAtlasStage
-			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META //input, ShadowAtlasStage
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META, //input, ShadowAtlasStage
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 //input, + slice index: ShadowRasterStage, one per pool slice
 		};
 
 		static constexpr ResourceFormat ColorFormat = ResourceFormat::RGBA16_SFLOAT;
@@ -68,6 +70,7 @@ namespace YAPT
 		ShadowViewManager* m_shadowViews;
 		const ShadowAtlasStage* m_shadowAtlas;
 		IntVarHandle m_debugShadowLightVar;
+		uint32_t m_sliceSlotCount;
 		PostProcessGraphicsPassUtility m_pass;
 		RenderNode* m_node;
 		TextureHandle m_colorTarget;

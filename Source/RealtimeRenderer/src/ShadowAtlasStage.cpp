@@ -3,7 +3,9 @@
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <Common/Logger.h>
+#include <stdio.h>
 
 namespace YAPT
 {
@@ -12,7 +14,7 @@ namespace YAPT
 		enum MaintenanceSlots { MAINTENANCE_SLOT_HEADERS, MAINTENANCE_SLOT_TABLES, MAINTENANCE_SLOT_META, MAINTENANCE_SLOT_FREE_STACK, MAINTENANCE_SLOT_STATE, MAINTENANCE_SLOT_COUNT };
 		enum PrepareSlots { PREPARE_SLOT_REQUESTS, PREPARE_SLOT_HEADERS, PREPARE_SLOT_TABLES, PREPARE_SLOT_META, PREPARE_SLOT_FREE_STACK, PREPARE_SLOT_STATE, PREPARE_SLOT_SCRATCH, PREPARE_SLOT_COUNT };
 		enum PrefixSlots { PREFIX_SLOT_STATE, PREFIX_SLOT_RENDER_LIST, PREFIX_SLOT_COUNT };
-		enum AllocateSlots { ALLOCATE_SLOT_SCRATCH, ALLOCATE_SLOT_TABLES, ALLOCATE_SLOT_META, ALLOCATE_SLOT_FREE_STACK, ALLOCATE_SLOT_STATE, ALLOCATE_SLOT_RENDER_LIST, ALLOCATE_SLOT_COUNT };
+		enum AllocateSlots { ALLOCATE_SLOT_SCRATCH, ALLOCATE_SLOT_TABLES, ALLOCATE_SLOT_META, ALLOCATE_SLOT_FREE_STACK, ALLOCATE_SLOT_STATE, ALLOCATE_SLOT_RENDER_LIST, ALLOCATE_SLOT_RENDER_MASKS, ALLOCATE_SLOT_COUNT };
 		enum FinalizeSlots { FINALIZE_SLOT_STATE, FINALIZE_SLOT_COUNT };
 
 		const uint64_t STATS_INTERVAL_IN_FRAMES = 30;
@@ -50,12 +52,15 @@ namespace YAPT
 		m_finalizeNode(nullptr),
 		m_tileScratch(YAPT_NULL_HANDLE),
 		m_renderList(YAPT_NULL_HANDLE),
+		m_renderMasks(YAPT_NULL_HANDLE),
 		m_pushConstants{},
 		m_sliceCount(1),
+		m_compiledSliceCount(0),
 		m_needsInit(true),
 		m_initThisFrame(false),
 		m_growThisFrame(false),
 		m_growRequested(false),
+		m_growPending(false),
 		m_statsReadback(YAPT_NULL_HANDLE),
 		m_statsFence(InvalidFenceHandle),
 		m_lastStatsFrame(0)
@@ -63,6 +68,10 @@ namespace YAPT
 		for (BufferHandle& buffer : m_persistent)
 		{
 			buffer = YAPT_NULL_HANDLE;
+		}
+		for (TextureHandle& texture : m_sliceTextures)
+		{
+			texture = YAPT_NULL_HANDLE;
 		}
 	}
 
@@ -88,11 +97,50 @@ namespace YAPT
 		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS);
 		m_sliceCount = 1;
 		m_needsInit = true;
+		createSliceTexture(0);
+	}
+
+	void ShadowAtlasStage::createSliceTexture(uint32_t slice)
+	{
+		char name[64];
+		snprintf(name, sizeof(name), "Realtime Shadow Pool Slice %u", slice);
+		TextureDesc desc(ResourceDimension::TEXTURE_2D, ResourceFormat::D32_SFLOAT, RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE | RESOURCE_USAGE_SAMPLED_TEXTURE,
+			SHADOW_POOL_SLICE_SIZE, SHADOW_POOL_SLICE_SIZE, 1, 1, MemoryType::DEFAULT, depthClearValue(), true);
+		m_sliceTextures[slice] = Gfx::createTexture(getRenderer()->getGfxHandle(), desc, ResourceStateDescription::defaultInitialResourceState(), name);
+	}
+
+	//before prepare: applies the slice count of this frame, so the graph can be recompiled for it
+	bool ShadowAtlasStage::needsRecompile()
+	{
+		GfxApiHandle gfx = getRenderer()->getGfxHandle();
+		uint32_t maxSlices = (uint32_t)glm::clamp(m_maxSlicesVar.get(), 1, (int32_t)SHADOW_MAX_POOL_SLICES);
+		if (m_sliceCount > maxSlices)
+		{
+			//shrinking moves pages that are in use: start over
+			for (uint32_t slice = maxSlices; slice < m_sliceCount; ++slice)
+			{
+				Gfx::destroyTexture(gfx, m_sliceTextures[slice]);
+				m_sliceTextures[slice] = YAPT_NULL_HANDLE;
+			}
+			m_sliceCount = maxSlices;
+			m_needsInit = true;
+			m_growPending = false;
+		}
+		else if (m_growRequested && m_sliceCount < maxSlices)
+		{
+			createSliceTexture(m_sliceCount);
+			++m_sliceCount;
+			m_growPending = true;
+			YAPT_LOG_DEBUG("Realtime shadows: the page pool grows to %u slices (%u pages)", m_sliceCount, getPoolPageCount());
+		}
+		m_growRequested = false;
+		return m_sliceCount != m_compiledSliceCount;
 	}
 
 	void ShadowAtlasStage::createNodes()
 	{
 		RenderGraph* graph = getGraph();
+		m_compiledSliceCount = m_sliceCount;
 		{
 			RenderGraphNodeSlotDefinition slotdefs[MAINTENANCE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
 			m_maintenanceNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -119,7 +167,7 @@ namespace YAPT
 		}
 		{
 			RenderGraphNodeSlotDefinition slotdefs[ALLOCATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ),
-				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
+				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE) };
 			m_allocateNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
@@ -185,6 +233,10 @@ namespace YAPT
 		size_t renderListSize = SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + size_t(SHADOW_MAX_POOL_PAGES) * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES;
 		m_renderList = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(renderListId).resourceUsage, renderListSize), "Realtime Shadow Render List");
 		graph->setRenderGraphResourceBuffer(renderListId, m_renderList);
+
+		RenderGraphResourceId renderMasksId = m_allocateNode->getRenderGraphResourceIdForSlot(ALLOCATE_SLOT_RENDER_MASKS);
+		m_renderMasks = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(renderMasksId).resourceUsage, size_t(SHADOW_MAX_TILES) * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES), "Realtime Shadow Tile Render Masks");
+		graph->setRenderGraphResourceBuffer(renderMasksId, m_renderMasks);
 	}
 
 	void ShadowAtlasStage::shutdown()
@@ -214,6 +266,14 @@ namespace YAPT
 			Gfx::destroyBuffer(gfx, m_statsReadback);
 			m_statsReadback = YAPT_NULL_HANDLE;
 		}
+		for (TextureHandle& texture : m_sliceTextures)
+		{
+			if (texture != YAPT_NULL_HANDLE)
+			{
+				Gfx::destroyTexture(gfx, texture);
+				texture = YAPT_NULL_HANDLE;
+			}
+		}
 	}
 
 	JobHandle ShadowAtlasStage::prepare(const PrepareData& data)
@@ -226,25 +286,12 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		RenderGraph* graph = getGraph();
 
-		uint32_t maxSlices = (uint32_t)glm::clamp(m_maxSlicesVar.get(), 1, (int32_t)SHADOW_MAX_POOL_SLICES);
-		if (m_sliceCount > maxSlices)
-		{
-			//shrinking moves pages that are in use: start over
-			m_sliceCount = maxSlices;
-			m_needsInit = true;
-		}
-
 		m_initThisFrame = m_needsInit;
-		m_growThisFrame = !m_needsInit && m_growRequested && m_sliceCount < maxSlices;
+		m_growThisFrame = !m_needsInit && m_growPending;
 		m_needsInit = false;
-		m_growRequested = false;
-		m_pushConstants.growFirstPage = m_initThisFrame ? 0u : m_sliceCount * SHADOW_POOL_SLICE_PAGES;
+		m_growPending = false;
+		m_pushConstants.growFirstPage = m_initThisFrame ? 0u : (m_sliceCount - 1) * SHADOW_POOL_SLICE_PAGES;
 		m_pushConstants.growCount = m_initThisFrame ? m_sliceCount * SHADOW_POOL_SLICE_PAGES : (m_growThisFrame ? SHADOW_POOL_SLICE_PAGES : 0u);
-		if (m_growThisFrame)
-		{
-			++m_sliceCount;
-			YAPT_LOG_DEBUG("Realtime shadows: the page pool grows to %u slices (%u pages)", m_sliceCount, getPoolPageCount());
-		}
 		m_pushConstants.frameIndex = (uint32_t)getRenderer()->getFrameIndex();
 		m_pushConstants.poolPageCount = getPoolPageCount();
 		m_pushConstants.retentionFrames = (uint32_t)glm::max(m_retentionVar.get(), 0);
@@ -257,6 +304,7 @@ namespace YAPT
 		BufferViewHandle requests = getRawView(gfx, graph->getBufferFromNodeSlot(m_prepareNode->getSortedIndex(), PREPARE_SLOT_REQUESTS));
 		BufferViewHandle scratch = getRawView(gfx, m_tileScratch);
 		BufferViewHandle renderList = getRawView(gfx, m_renderList);
+		BufferViewHandle renderMasks = getRawView(gfx, m_renderMasks);
 
 		DescriptorSetUpdate headers = { 32, 0, 1, DescriptorPtr(&views[PERSISTENT_TILE_HEADERS]) };
 		DescriptorSetUpdate tables = { 33, 0, 1, DescriptorPtr(&views[PERSISTENT_PAGE_TABLES]) };
@@ -266,6 +314,7 @@ namespace YAPT
 		DescriptorSetUpdate list = { 37, 0, 1, DescriptorPtr(&renderList) };
 		DescriptorSetUpdate tileScratch = { 38, 0, 1, DescriptorPtr(&scratch) };
 		DescriptorSetUpdate tileRequests = { 31, 0, 1, DescriptorPtr(&requests) };
+		DescriptorSetUpdate tileRenderMasks = { 40, 0, 1, DescriptorPtr(&renderMasks) };
 		{
 			DescriptorSetUpdate updates[] = { headers, tables, meta, freeStack, state };
 			m_initPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
@@ -283,7 +332,7 @@ namespace YAPT
 			m_prefixPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
-			DescriptorSetUpdate updates[] = { tables, meta, freeStack, state, list, tileScratch };
+			DescriptorSetUpdate updates[] = { tables, meta, freeStack, state, list, tileScratch, tileRenderMasks };
 			m_allocatePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
@@ -413,6 +462,9 @@ namespace YAPT
 			break;
 		case SHADOWATLAS_STAGE_CONNECTION_RENDER_LIST:
 			conn = { m_allocateNode, ALLOCATE_SLOT_RENDER_LIST };
+			break;
+		case SHADOWATLAS_STAGE_CONNECTION_TILE_RENDER_MASKS:
+			conn = { m_allocateNode, ALLOCATE_SLOT_RENDER_MASKS };
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

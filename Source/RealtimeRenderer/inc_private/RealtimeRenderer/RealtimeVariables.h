@@ -23,6 +23,14 @@
 //side of the finest clipmap level in world units, every level doubles it
 #define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT "Realtime.Shadows.Directional.FirstLevelExtent"
 #define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS "Realtime.Shadows.Directional.TilesPerAxis"
+//world units along the sun's direction its shadow depths cover, centered on the world origin. Casters farther toward the sun clamp to
+//the nearest depth
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_DEPTH_RANGE "Realtime.Shadows.Directional.DepthRange"
+//casters are pushed this many world units away from the light when rendered into the pages
+#define RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS "Realtime.Shadows.ConstantBias"
+//slope scaled depth bias of the page rendering, for directional and for point and spot lights
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS "Realtime.Shadows.Directional.SlopeBias"
+#define RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS "Realtime.Shadows.Local.SlopeBias"
 //the page pool grows a slice (SHADOW_POOL_SLICE_PAGES pages, a 4096^2 depth texture) at a time up to this many
 #define RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES "Realtime.Shadows.MaxPoolSlices"
 //when the pool runs low, tiles not requested for this many frames give their pages back

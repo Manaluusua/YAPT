@@ -44,10 +44,14 @@ namespace YAPT
 
 		BufferViewHandle getViewsView() const { return m_views.getBufferViewHandle(); }
 		BufferViewHandle getLightViewsView() const { return m_lightViews.getBufferViewHandle(); }
+		//views of this frame, getViewsView has at least one entry even without views
+		uint32_t getViewCount() const { return m_viewCount; }
 		//slots [0, getTileCount()) cover every allocated tile
 		uint32_t getTileCount() const { return m_tileHighWater; }
 		//see requiredShadowTileLevel in shadowCommon.hlsl
 		float getTexelScale() const { return m_texelScale; }
+		//every view gets a new serial at the next update, so every tile's pages are rendered again
+		void invalidateAll() { ++m_settingsVersion; }
 
 	private:
 
@@ -59,6 +63,7 @@ namespace YAPT
 			uint32_t viewCount = 0;
 			uint64_t changeVersion = 0;
 			uint32_t serial = 0;
+			uint32_t settingsVersion = 0;
 			//directional: first clipmap level extent, local: range
 			float shape = 0.f;
 			uint64_t lastSeenFrame = 0;
@@ -86,6 +91,10 @@ namespace YAPT
 		std::map<uint32_t, uint32_t> m_freeTiles; //first tile -> count, coalesced
 		uint32_t m_tileHighWater;
 		uint32_t m_nextSerial;
+		uint32_t m_viewCount;
+		//changes with the settings every page depends on (depth range, biases)
+		uint32_t m_settingsVersion;
+		vec4 m_settings;
 		bool m_warnedFull;
 		float m_texelScale;
 
@@ -95,6 +104,10 @@ namespace YAPT
 		IntVarHandle m_clipmapLevelsVar;
 		FloatVarHandle m_firstLevelExtentVar;
 		IntVarHandle m_directionalTilesPerAxisVar;
+		FloatVarHandle m_directionalDepthRangeVar;
+		FloatVarHandle m_constantBiasVar;
+		FloatVarHandle m_directionalSlopeBiasVar;
+		FloatVarHandle m_localSlopeBiasVar;
 		FloatVarHandle m_luminanceCutoffVar;
 	};
 }

@@ -845,6 +845,19 @@ namespace YAPT
 
 	inline void fillBlendDesc(const BlendStateDescription& blendDesc, bool alphaToCoverageEnable, D3D12_BLEND_DESC& out)
 	{
+		//the debug layer validates targets past the pipeline's too (a depth-only pipeline has none): they get blending off
+		for (D3D12_RENDER_TARGET_BLEND_DESC& target : out.RenderTarget)
+		{
+			target = {};
+			target.SrcBlend = D3D12_BLEND_ONE;
+			target.DestBlend = D3D12_BLEND_ZERO;
+			target.BlendOp = D3D12_BLEND_OP_ADD;
+			target.SrcBlendAlpha = D3D12_BLEND_ONE;
+			target.DestBlendAlpha = D3D12_BLEND_ZERO;
+			target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+			target.LogicOp = D3D12_LOGIC_OP_NOOP;
+			target.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+		}
 		for (size_t i = 0; i < blendDesc.numberOfBlendTargets; ++i)
 		{
 			fillRTBlendDesc(blendDesc.blendTargetDescriptions[i], blendDesc.enableLogicalOp, blendDesc.logicalOp, out.RenderTarget[i]);

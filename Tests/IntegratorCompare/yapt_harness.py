@@ -91,7 +91,11 @@ disable_crt_dialogs()
 
 # ---------------------------------------------------------------- frame capture
 
+import py_yapt
 from py_yapt import ReadbackTarget, ReadbackState
+
+#asserts and aborts on the render thread would otherwise deadlock in the exit handlers instead of exiting
+py_yapt.enableFailFastOnAssert(3)
 from yapt.screenshot_writer import FORMAT_LAYOUTS, _read_pixels
 
 

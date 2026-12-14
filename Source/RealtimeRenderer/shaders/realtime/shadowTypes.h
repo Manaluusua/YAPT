@@ -88,6 +88,31 @@
 #define SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES 16
 #define SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES 8
 
+//a slice is a SHADOW_POOL_SLICE_SIZE^2 D32 texture, page p of a slice starts at texel (p % axis, p / axis) * SHADOW_PAGE_SIZE
+#define SHADOW_POOL_SLICE_SIZE (SHADOW_POOL_SLICE_PAGES_PER_AXIS * SHADOW_PAGE_SIZE)
+
+//per tile and frame, written by the allocation: the pages rendered this frame, uint2 bits of the active table, uint2 of the pending one
+#define SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES 16
+
+//per view and frame: the rect of grid tiles that render pages, uint4 min x, min y, max x, max y (min > max: none)
+#define SHADOW_VIEW_RECT_SIZE_IN_BYTES 16
+
+//caster chunks: uint chunks written, uint chunks needed (can exceed the capacity), 2 uints padding, then uint4 per chunk
+//(instance, view, first meshlet in the meshlet buffer, meshlet count)
+#define SHADOW_CASTER_CHUNK_HEADER_SIZE_IN_BYTES 16
+#define SHADOW_CASTER_CHUNK_SIZE_IN_BYTES 16
+
+//one draw per (meshlet, page), in regions by pool slice and depth bias kind (the view type): region slice * 2 + type, a region's
+//draws start at region * the region capacity in the args and the record buffers
+#define SHADOW_BIAS_KINDS 2
+#define SHADOW_DRAW_REGIONS (SHADOW_MAX_POOL_SLICES * SHADOW_BIAS_KINDS)
+//draw record: uint instance, uint view, uint physical page, uint grid tile x | grid tile y << 8 | level << 16 | page x << 20 | page y << 24
+#define SHADOW_DRAW_RECORD_SIZE_IN_BYTES 16
+
+//draw state: uint draws per region (each region's draw count, can exceed the capacity), then the page clear's DrawIndirectArguments
+#define SHADOW_DRAW_STATE_CLEAR_ARGS_OFFSET (SHADOW_DRAW_REGIONS * 4)
+#define SHADOW_DRAW_STATE_SIZE_IN_BYTES (SHADOW_DRAW_STATE_CLEAR_ARGS_OFFSET + 16)
+
 //request marking runs SHADOW_MARK_GROUP_SIZE^2 pixels per group, per tile and per page passes SHADOW_TILE_GROUP_SIZE threads per group
 #define SHADOW_MARK_GROUP_SIZE 8
 #define SHADOW_TILE_GROUP_SIZE 64

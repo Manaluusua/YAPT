@@ -8,7 +8,7 @@
 struct ShadowViewGPU
 {
 	float4x4 worldToLight; //light space: z along the emission direction, perspective views have the light at the origin
-	float4 params; //directional: x tile size in world units. perspective: x tan of the half field of view, y near plane, z far plane
+	float4 params; //directional: x tile size in world units, y depth scale. perspective: x tan of the half field of view, y near plane, z far plane
 	int2 gridOrigin; //directional: light space tile coordinate of the grid's first tile
 	uint tilesPerAxis;
 	uint firstTile; //slot of the view's first tile in the tile table
@@ -148,6 +148,51 @@ uint requiredShadowTileLevel(float tileExtentWS, float viewDistance, float texel
 {
 	float pages = tileExtentWS * texelScale / max(viewDistance, 1e-4f);
 	return (uint)clamp(ceil(log2(max(pages, 1.f))), 0.f, (float)SHADOW_MAX_TILE_LEVEL);
+}
+
+//depth in the pages (reversed, nearer the light is larger). Directional: 0.5 - light space z * depth scale, fixed in world space so
+//cached pages stay valid while the camera moves, casters nearer than its range clamp to 1. Perspective: near / z
+float shadowViewDepth(ShadowViewGPU view, float3 positionLS)
+{
+	return view.type == SHADOW_VIEW_TYPE_DIRECTIONAL ? 0.5f - positionLS.z * view.params.y : view.params.y / positionLS.z;
+}
+
+//homogeneous position on the view's tile grid: xy the grid coordinates (in tiles from the grid's first tile) * w, z the depth * w, w
+float4 shadowViewGridClip(ShadowViewGPU view, float3 positionLS)
+{
+	if (view.type == SHADOW_VIEW_TYPE_DIRECTIONAL)
+	{
+		float2 grid = positionLS.xy / view.params.x - float2(view.gridOrigin);
+		return float4(grid, min(shadowViewDepth(view, positionLS), 1.f), 1.f);
+	}
+	float w = positionLS.z;
+	float2 gridW = (positionLS.xy / view.params.x * 0.5f + 0.5f * w) * view.tilesPerAxis;
+	return float4(gridW, view.params.y, w);
+}
+
+//the tile slot of a grid tile: directional grids are addressed toroidally by the tile's light space coordinate
+uint shadowGridTileSlot(ShadowViewGPU view, int2 gridTile)
+{
+	int grid = (int)view.tilesPerAxis;
+	int2 slot = gridTile;
+	if (view.type == SHADOW_VIEW_TYPE_DIRECTIONAL)
+	{
+		int2 tile = gridTile + view.gridOrigin;
+		slot = ((tile % grid) + grid) % grid;
+	}
+	return view.firstTile + (uint)(slot.y * grid + slot.x);
+}
+
+uint shadowPhysicalPageSlice(uint physicalPage)
+{
+	return physicalPage / SHADOW_POOL_SLICE_PAGES;
+}
+
+//the page's first texel in its slice
+uint2 shadowPhysicalPageTexel(uint physicalPage)
+{
+	uint page = physicalPage % SHADOW_POOL_SLICE_PAGES;
+	return uint2(page % SHADOW_POOL_SLICE_PAGES_PER_AXIS, page / SHADOW_POOL_SLICE_PAGES_PER_AXIS) * SHADOW_PAGE_SIZE;
 }
 
 //the light's view and tile at a position, false if it has no shadows there

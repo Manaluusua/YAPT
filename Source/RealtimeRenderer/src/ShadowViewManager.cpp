@@ -36,6 +36,9 @@ namespace YAPT
 		m_lightViews(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
 		m_tileHighWater(0),
 		m_nextSerial(0),
+		m_viewCount(0),
+		m_settingsVersion(0),
+		m_settings(-1.f),
 		m_warnedFull(false),
 		m_texelScale(1.f)
 	{
@@ -60,6 +63,10 @@ namespace YAPT
 		m_clipmapLevelsVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS);
 		m_firstLevelExtentVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT);
 		m_directionalTilesPerAxisVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS);
+		m_directionalDepthRangeVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_DEPTH_RANGE);
+		m_constantBiasVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS);
+		m_directionalSlopeBiasVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS);
+		m_localSlopeBiasVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS);
 		m_luminanceCutoffVar = config.getFloatVariable(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF);
 	}
 
@@ -185,7 +192,7 @@ namespace YAPT
 				float tileSize = glm::max(m_firstLevelExtentVar.get(), 1e-3f) * float(1u << level) / float(state.tilesPerAxis);
 				ivec2 cameraTile = ivec2(glm::floor(vec2(cameraLS) / tileSize));
 				view.gridOrigin = cameraTile - ivec2(int32_t(state.tilesPerAxis / 2));
-				view.params = vec4p(tileSize, 0.f, 0.f, 0.f);
+				view.params = vec4p(tileSize, 0.5f / glm::max(m_directionalDepthRangeVar.get(), 1.f), 0.f, 0.f);
 				view.firstTile = state.firstTile + level * tilesPerView;
 				m_viewData.push_back(view);
 			}
@@ -229,6 +236,12 @@ namespace YAPT
 		bool enabled = m_enableVar.get() != 0;
 		float luminanceCutoff = m_luminanceCutoffVar.get();
 		float firstLevelExtent = m_firstLevelExtentVar.get();
+		vec4 settings(m_directionalDepthRangeVar.get(), m_constantBiasVar.get(), m_directionalSlopeBiasVar.get(), m_localSlopeBiasVar.get());
+		if (settings != m_settings)
+		{
+			m_settings = settings;
+			++m_settingsVersion;
+		}
 
 		m_viewData.clear();
 		m_lightViewData.assign(glm::max(lightCount, 1u), uvec2p(0, 0));
@@ -264,11 +277,12 @@ namespace YAPT
 				state.viewCount = layout.viewCount;
 				state.tilesPerAxis = layout.tilesPerAxis;
 			}
-			if (relayout || state.changeVersion != light.changeVersion || state.shape != shape)
+			if (relayout || state.changeVersion != light.changeVersion || state.shape != shape || state.settingsVersion != m_settingsVersion)
 			{
 				state.serial = ++m_nextSerial;
 				state.changeVersion = light.changeVersion;
 				state.shape = shape;
+				state.settingsVersion = m_settingsVersion;
 			}
 
 			m_lightViewData[i] = uvec2p((uint32_t)m_viewData.size(), state.viewCount);
@@ -288,6 +302,7 @@ namespace YAPT
 			}
 		}
 
+		m_viewCount = (uint32_t)m_viewData.size();
 		size_t viewCount = glm::max(m_viewData.size(), size_t(1));
 		if (m_views.getAllocatedEntryCount() < viewCount)
 		{

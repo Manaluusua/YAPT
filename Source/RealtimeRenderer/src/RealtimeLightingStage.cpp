@@ -21,6 +21,7 @@ namespace YAPT
 		m_shadowViews(shadowViews),
 		m_shadowAtlas(shadowAtlas),
 		m_node(nullptr),
+		m_sliceSlotCount(0),
 		m_colorTarget(YAPT_NULL_HANDLE),
 		m_pushConstants{}
 	{
@@ -51,9 +52,15 @@ namespace YAPT
 		m_debugShadowLightVar = getRenderer()->getConcreteRendererConfiguration().getIntVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT);
 	}
 
+	namespace
+	{
+		const size_t SHADOW_SLICE_FIRST_SLOT = 7;
+		const uint32_t SHADOW_SLICES_REGISTER = 50;
+	}
+
 	void RealtimeLightingStage::createNodes()
 	{
-		RenderGraphNodeSlotDefinition slotdefs[] =
+		RenderGraphNodeSlotDefinition slotdefs[SHADOW_SLICE_FIRST_SLOT + SHADOW_MAX_POOL_SLICES] =
 		{
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
 				ColorFormat,
@@ -75,8 +82,14 @@ namespace YAPT
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)}
 		};
+		m_sliceSlotCount = m_shadowAtlas->getSliceCount();
+		for (uint32_t slice = 0; slice < m_sliceSlotCount; ++slice)
+		{
+			slotdefs[SHADOW_SLICE_FIRST_SLOT + slice] = RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT, 1, 1);
+		}
 
-		m_node = getGraph()->createRenderNode(countOf(slotdefs), slotdefs, []
+		m_node = getGraph()->createRenderNode(SHADOW_SLICE_FIRST_SLOT + m_sliceSlotCount, slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				static_cast<RealtimeLightingStage*>(usrData)->execute(execContext);
@@ -130,6 +143,12 @@ namespace YAPT
 		BufferViewHandle pageMeta = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 6), rawDesc);
 		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
+		//every array element gets a view, the ones past the pool's slices the first slice's (never read)
+		TextureViewHandle slices[SHADOW_MAX_POOL_SLICES];
+		for (uint32_t slice = 0; slice < SHADOW_MAX_POOL_SLICES; ++slice)
+		{
+			slices[slice] = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SHADOW_SLICE_FIRST_SLOT + (slice < m_sliceSlotCount ? slice : 0));
+		}
 
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
@@ -145,7 +164,8 @@ namespace YAPT
 			{31, 0, 1, DescriptorPtr(&tileRequests)},
 			{32, 0, 1, DescriptorPtr(&tileHeaders)},
 			{33, 0, 1, DescriptorPtr(&pageTables)},
-			{34, 0, 1, DescriptorPtr(&pageMeta)}
+			{34, 0, 1, DescriptorPtr(&pageMeta)},
+			{SHADOW_SLICES_REGISTER, 0, SHADOW_MAX_POOL_SLICES, DescriptorPtr(slices)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -202,7 +222,8 @@ namespace YAPT
 			getGraph()->createEdge(connection.node, connection.slot, m_node, 6);
 			break;
 		default:
-			assert(false && "Stage connection id not recognized");
+			assert(id >= REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 && id < REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + m_sliceSlotCount && "Stage connection id not recognized");
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SHADOW_SLICE_FIRST_SLOT + (id - REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0));
 		}
 	}
 }

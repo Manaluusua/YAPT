@@ -13,6 +13,7 @@
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowRequestStage.h>
 #include <RealtimeRenderer/ShadowAtlasStage.h>
+#include <RealtimeRenderer/ShadowRasterStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
 
 namespace YAPT
@@ -30,6 +31,7 @@ namespace YAPT
 		m_lightCullingStage(nullptr),
 		m_shadowRequestStage(nullptr),
 		m_shadowAtlasStage(nullptr),
+		m_shadowRasterStage(nullptr),
 		m_lightingStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_resolveStage(nullptr)
@@ -106,6 +108,7 @@ namespace YAPT
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
 		m_shadowAtlasStage = new ShadowAtlasStage();
+		m_shadowRasterStage = new ShadowRasterStage(m_sceneResources, m_shadowViews, m_shadowAtlasStage);
 		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
@@ -119,6 +122,7 @@ namespace YAPT
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_shadowRequestStage);
 		addRenderStage(m_shadowAtlasStage);
+		addRenderStage(m_shadowRasterStage);
 		addRenderStage(m_lightingStage);
 		addRenderStage(m_tonemapStage);
 		addRenderStage(m_resolveStage);
@@ -156,6 +160,15 @@ namespace YAPT
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_META));
+		//the pages handed out this frame are rendered into the pool slices, one raster node per slice
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_RENDER_LIST, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_RENDER_LIST));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_RENDER_MASKS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_RENDER_MASKS));
+		for (uint32_t slice = 0; slice < m_shadowAtlasStage->getSliceCount(); ++slice)
+		{
+			m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + slice, m_shadowRasterStage->getOutputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_SLICE_0 + slice));
+		}
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));

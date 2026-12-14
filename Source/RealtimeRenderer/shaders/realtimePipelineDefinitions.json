@@ -137,6 +137,56 @@
 				}
 			]
 		},
+		"realtimeShadowViewWork": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "viewWork"
+				}
+			]
+		},
+		"realtimeShadowCullCasters": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "cullInstances"
+				}
+			]
+		},
+		"realtimeShadowBuildDraws": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "buildDraws"
+				}
+			]
+		},
+		"realtimeShadowClearPages": {
+			"stages":
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/shadowClearPages.vertex",
+					"shaderModel": "6_8"
+				}
+			]
+		},
+		"realtimeShadowRaster": {
+			"stages":
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/shadowRaster.vertex",
+					"shaderModel": "6_8"
+				}
+			]
+		},
 		"realtimeLighting": {
 			"stages": 
 			[

@@ -19,6 +19,7 @@ namespace YAPT
 	class ShadowViewManager;
 	class ShadowRequestStage;
 	class ShadowAtlasStage;
+	class ShadowRasterStage;
 	class RenderStage;
 
 	class RealtimePipeline : public RenderPipelineBase
@@ -51,6 +52,7 @@ namespace YAPT
 		CullingStage* m_lightCullingStage;
 		ShadowRequestStage* m_shadowRequestStage;
 		ShadowAtlasStage* m_shadowAtlasStage;
+		ShadowRasterStage* m_shadowRasterStage;
 		OptionsVarHandle m_lightCullingVar;
 		RealtimeLightingStage* m_lightingStage;
 		RenderStage* m_tonemapStage;
