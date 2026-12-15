@@ -15,12 +15,51 @@ struct ShadowViewGPU
 	uint type; //SHADOW_VIEW_TYPE_*
 	uint lightIndex;
 	uint serial; //changes whenever what the view's tiles show changes
+	uint layout; //changes whenever the light gets other view or tile slots
+	uint firstView; //the light's block of view slots
+	uint viewsPerPose;
+	uint pose; //the one of the light's two poses it belongs to
 	uint pad;
 };
 
+//this frame's views of both poses of every light (ShadowPoseStage), slots not in use have no tiles
 StructuredBuffer<ShadowViewGPU> g_shadowViews : register(t28, space0);
-//per light: first view, view count (0 without shadows)
+//per light: first view, views per pose (0 without shadows)
 StructuredBuffer<uint2> g_lightShadowViews : register(t29, space0);
+ByteAddressBuffer g_shadowPoseStates : register(t59, space0); //SHADOW_POSE_STATE_SIZE_IN_BYTES per view slot
+
+//first view and view count of one of a light's poses
+uint2 shadowPoseViews(uint2 lightViews, uint pose)
+{
+	return uint2(lightViews.x + pose * lightViews.y, lightViews.y);
+}
+
+uint4 loadShadowPoseState(uint2 lightViews)
+{
+	return lightViews.y != 0 ? g_shadowPoseStates.Load4(lightViews.x * SHADOW_POSE_STATE_SIZE_IN_BYTES) : uint4(0, 0, 0, 0);
+}
+
+//the pose whose pages receivers ask for: the one being rendered if there is one
+uint2 requestedShadowViews(uint lightIndex)
+{
+	uint2 lightViews = g_lightShadowViews[lightIndex];
+	uint4 state = loadShadowPoseState(lightViews);
+	return shadowPoseViews(lightViews, state.z != 0 ? 1 - state.y : state.y);
+}
+
+//the complete one
+uint2 sampledShadowViews(uint lightIndex)
+{
+	uint2 lightViews = g_lightShadowViews[lightIndex];
+	return shadowPoseViews(lightViews, loadShadowPoseState(lightViews).y);
+}
+
+//where a perspective view's light is
+float3 shadowViewOrigin(ShadowViewGPU view)
+{
+	float4x4 m = view.worldToLight;
+	return -(m[0].xyz * m[0].w + m[1].xyz * m[1].w + m[2].xyz * m[2].w);
+}
 
 struct ShadowTileLookup
 {
@@ -34,8 +73,8 @@ struct ShadowTileLookup
 
 //the view a position falls into. Directional: the finest clipmap level whose grid still contains it, from the distance to
 //the camera (a level reaches half its extent minus the one tile the grid's snapping can shift). Point: the cube face of the
-//major axis, in the order +X, -X, +Y, -Y, +Z, -Z
-bool selectShadowView(uint2 lightViews, float3 lightPositionWS, bool directional, float3 positionWS, float3 cameraPositionWS, out uint viewIndex)
+//major axis, in the order +X, -X, +Y, -Y, +Z, -Z. The views can show an earlier pose of the light, so its position comes from them
+bool selectShadowView(uint2 lightViews, bool directional, float3 positionWS, float3 cameraPositionWS, out uint viewIndex)
 {
 	viewIndex = lightViews.x;
 	if (lightViews.y == 0)
@@ -53,7 +92,7 @@ bool selectShadowView(uint2 lightViews, float3 lightPositionWS, bool directional
 	}
 	if (lightViews.y == 6)
 	{
-		float3 d = positionWS - lightPositionWS;
+		float3 d = positionWS - shadowViewOrigin(g_shadowViews[lightViews.x]);
 		float3 a = abs(d);
 		uint axis = a.x >= a.y && a.x >= a.z ? 0u : (a.y >= a.z ? 1u : 2u);
 		viewIndex += axis * 2 + (d[axis] < 0.f ? 1u : 0u);
@@ -91,7 +130,13 @@ ShadowTileLookup lookupShadowTile(ShadowViewGPU view, float3 positionWS)
 	{
 		return result;
 	}
-	float2 ndc = clamp(positionLS.xy / (positionLS.z * tanHalfFov), -1.f, 1.f);
+	//up to rounding receivers are inside the view, except for a spot light that has moved on from the pose
+	float2 ndc = positionLS.xy / (positionLS.z * tanHalfFov);
+	if (any(abs(ndc) > 1.001f))
+	{
+		return result;
+	}
+	ndc = clamp(ndc, -1.f, 1.f);
 	float2 gridCoordinate = (ndc * 0.5f + 0.5f) * grid;
 	int2 tile = min((int2)floor(gridCoordinate), grid - 1);
 	result.valid = true;
@@ -222,6 +267,10 @@ bool shadowCasterGridRect(ShadowViewGPU view, float3 boundsMin, float3 boundsMax
 {
 	rect = int4(0, 0, -1, -1);
 	gridBounds = float4(0.f, 0.f, 0.f, 0.f);
+	if (view.tilesPerAxis == 0)
+	{
+		return false;
+	}
 	float2 lo = float2(1e30f, 1e30f);
 	float2 hi = float2(-1e30f, -1e30f);
 	float minZ = 1e30f;
@@ -276,8 +325,8 @@ uint2 shadowPageRectBits(uint2 lo, uint2 hi, uint pagesPerSide)
 	return bits;
 }
 
-//the light's view and tile at a position, false if it has no shadows there
-bool findShadowTile(uint lightIndex, RealtimeLightGPU light, float3 positionWS, float3 cameraPositionWS, out ShadowTileLookup lookup)
+//the view and tile at a position among a pose's views, false if the light has no shadows there
+bool findShadowTile(uint2 lightViews, RealtimeLightGPU light, float3 positionWS, float3 cameraPositionWS, out ShadowTileLookup lookup)
 {
 	lookup = (ShadowTileLookup)0;
 	if ((light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) == 0)
@@ -285,7 +334,7 @@ bool findShadowTile(uint lightIndex, RealtimeLightGPU light, float3 positionWS, 
 		return false;
 	}
 	uint viewIndex;
-	if (!selectShadowView(g_lightShadowViews[lightIndex], light.positionRange.xyz, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
+	if (!selectShadowView(lightViews, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
 	{
 		return false;
 	}

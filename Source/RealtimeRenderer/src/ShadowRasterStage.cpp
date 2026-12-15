@@ -1,6 +1,7 @@
 #include <RealtimeRenderer/ShadowRasterStage.h>
 #include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
@@ -18,10 +19,10 @@ namespace YAPT
 {
 	namespace
 	{
-		enum ViewWorkSlots { VW_SLOT_RENDER_LIST, VW_SLOT_RENDER_MASKS, VW_SLOT_VIEW_RECTS, VW_SLOT_CHUNKS, VW_SLOT_BUILD_ARGS, VW_SLOT_DRAW_STATE, VW_SLOT_COUNT };
-		enum CullSlots { CULL_SLOT_VIEW_RECTS, CULL_SLOT_CHUNKS, CULL_SLOT_BUILD_ARGS, CULL_SLOT_COUNT };
-		enum BuildSlots { BUILD_SLOT_CHUNKS, BUILD_SLOT_BUILD_ARGS, BUILD_SLOT_VIEW_RECTS, BUILD_SLOT_RENDER_MASKS, BUILD_SLOT_HEADERS, BUILD_SLOT_TABLES, BUILD_SLOT_DRAW_ARGS, BUILD_SLOT_DRAW_RECORDS, BUILD_SLOT_DRAW_STATE, BUILD_SLOT_COUNT };
-		enum SliceSlots { SLICE_SLOT_DEPTH, SLICE_SLOT_DRAW_ARGS, SLICE_SLOT_DRAW_STATE, SLICE_SLOT_DRAW_RECORDS, SLICE_SLOT_RENDER_LIST, SLICE_SLOT_COUNT };
+		enum ViewWorkSlots { VW_SLOT_RENDER_LIST, VW_SLOT_RENDER_MASKS, VW_SLOT_VIEW_RECTS, VW_SLOT_CHUNKS, VW_SLOT_BUILD_ARGS, VW_SLOT_DRAW_STATE, VW_SLOT_SHADOW_VIEWS, VW_SLOT_COUNT };
+		enum CullSlots { CULL_SLOT_VIEW_RECTS, CULL_SLOT_CHUNKS, CULL_SLOT_BUILD_ARGS, CULL_SLOT_SHADOW_VIEWS, CULL_SLOT_COUNT };
+		enum BuildSlots { BUILD_SLOT_CHUNKS, BUILD_SLOT_BUILD_ARGS, BUILD_SLOT_VIEW_RECTS, BUILD_SLOT_RENDER_MASKS, BUILD_SLOT_HEADERS, BUILD_SLOT_TABLES, BUILD_SLOT_DRAW_ARGS, BUILD_SLOT_DRAW_RECORDS, BUILD_SLOT_DRAW_STATE, BUILD_SLOT_SHADOW_VIEWS, BUILD_SLOT_COUNT };
+		enum SliceSlots { SLICE_SLOT_DEPTH, SLICE_SLOT_DRAW_ARGS, SLICE_SLOT_DRAW_STATE, SLICE_SLOT_DRAW_RECORDS, SLICE_SLOT_RENDER_LIST, SLICE_SLOT_SHADOW_VIEWS, SLICE_SLOT_COUNT };
 
 		const uint32_t MIN_REGION_CAPACITY = 16384;
 		const uint32_t MIN_CHUNK_CAPACITY = 4096;
@@ -145,14 +146,14 @@ namespace YAPT
 		RenderGraph* graph = getGraph();
 		{
 			RenderGraphNodeSlotDefinition slotdefs[VW_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_WRITE),
-				storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE) };
+				storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_READ) };
 			m_viewWorkNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					static_cast<ShadowRasterStage*>(usrData)->executeViewWork(execContext);
 				}, this, "shadowViewWorkNode");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[CULL_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[CULL_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ) };
 			m_cullNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					static_cast<ShadowRasterStage*>(usrData)->executeCull(execContext);
@@ -160,7 +161,7 @@ namespace YAPT
 		}
 		{
 			RenderGraphNodeSlotDefinition slotdefs[BUILD_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), indirectArgs(), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ),
-				storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
+				storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ) };
 			m_buildNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					static_cast<ShadowRasterStage*>(usrData)->executeBuild(execContext);
@@ -201,6 +202,7 @@ namespace YAPT
 					ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_FRAGMENT, 1, 1, RenderNodeClearFrequency::NONE, depthClearValue(), RGNS_FLAG_ALWAYS_REQUIRE_LOAD)},
 				indirectArgs(SHADERSTAGE_VERTEX),
 				indirectArgs(SHADERSTAGE_VERTEX),
+				storage(ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX),
 				storage(ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX),
 				storage(ACCESS_FLAGS_READ, SHADERSTAGE_VERTEX)
 			};
@@ -350,7 +352,7 @@ namespace YAPT
 		BufferViewHandle instanceFlags = instanceData.getFlagsBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 		BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
-		BufferViewHandle views = m_shadowViews->getViewsView();
+		BufferViewHandle views = ShadowPoseStage::getViewsView(gfx, graph->getBufferFromNodeSlot(m_viewWorkNode->getSortedIndex(), VW_SLOT_SHADOW_VIEWS));
 
 		size_t viewWorkIndex = m_viewWorkNode->getSortedIndex();
 		size_t buildIndex = m_buildNode->getSortedIndex();
@@ -587,6 +589,15 @@ namespace YAPT
 			for (uint32_t slice = 0; slice < m_sliceNodeCount; ++slice)
 			{
 				graph->createEdge(connection.node, connection.slot, m_sliceNodes[slice], SLICE_SLOT_RENDER_LIST);
+			}
+			break;
+		case SHADOWRASTER_STAGE_CONNECTION_SHADOW_VIEWS:
+			graph->createEdge(connection.node, connection.slot, m_viewWorkNode, VW_SLOT_SHADOW_VIEWS);
+			graph->createEdge(connection.node, connection.slot, m_cullNode, CULL_SLOT_SHADOW_VIEWS);
+			graph->createEdge(connection.node, connection.slot, m_buildNode, BUILD_SLOT_SHADOW_VIEWS);
+			for (uint32_t slice = 0; slice < m_sliceNodeCount; ++slice)
+			{
+				graph->createEdge(connection.node, connection.slot, m_sliceNodes[slice], SLICE_SLOT_SHADOW_VIEWS);
 			}
 			break;
 		case SHADOWRASTER_STAGE_CONNECTION_TILE_RENDER_MASKS:

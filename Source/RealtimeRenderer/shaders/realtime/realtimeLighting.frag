@@ -241,35 +241,36 @@ bool loadShadowDepthAtGrid(ShadowViewGPU view, float2 grid, out float depth)
 	return loadShadowDepthInTable(tile.tileIndex, SHADOW_PAGE_TABLE_PENDING, header.pendingLevelPlusOne, tileUV, depth);
 }
 
-//the fraction of a shadow casting light reaching the surface. The position is pushed along the normal by Realtime.Shadows.NormalBias
+//the fraction of a shadow casting light reaching the surface with the light in one of its poses, false without a rendered page there. The position is pushed along the normal by Realtime.Shadows.NormalBias
 //texels of its tile's level, then filtered with 2x2 PCF in those texels: every tap is looked up through its own tile and page, as a
-//neighbouring tile can be at another level. Taps without a rendered page are left out, without any the surface is unshadowed
-float shadowVisibility(uint lightIndex, RealtimeLightGPU light, LitSurface surface)
+//neighbouring tile can be at another level. Taps without a rendered page are left out
+bool samplePoseShadow(uint2 poseViews, RealtimeLightGPU light, LitSurface surface, out float visibility)
 {
+	visibility = 1.f;
 	float3 cameraPositionWS = g_realtimeView.cameraPositionWS.xyz;
 	ShadowTileLookup lookup;
-	if (!findShadowTile(lightIndex, light, surface.positionWS, cameraPositionWS, lookup))
+	if (!findShadowTile(poseViews, light, surface.positionWS, cameraPositionWS, lookup))
 	{
-		return 1.f;
+		return false;
 	}
 	uint levelPlusOne = validActiveLevelPlusOne(loadShadowTileHeader(g_shadowTileHeaders, lookup.tileIndex), lookup);
 	if (levelPlusOne == 0)
 	{
-		return 1.f;
+		return false;
 	}
 	float texelsPerTile = float(SHADOW_PAGE_SIZE << (levelPlusOne - 1));
 	float3 positionWS = surface.positionWS + surface.normalWS * (g_lighting.normalBias * lookup.tileExtentWS / texelsPerTile);
 
 	uint viewIndex;
-	if (!selectShadowView(g_lightShadowViews[lightIndex], light.positionRange.xyz, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
+	if (!selectShadowView(poseViews, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
 	{
-		return 1.f;
+		return false;
 	}
 	ShadowViewGPU view = g_shadowViews[viewIndex];
 	float3 positionLS = mul(view.worldToLight, float4(positionWS, 1.f)).xyz;
 	if (view.type != SHADOW_VIEW_TYPE_DIRECTIONAL && positionLS.z <= view.params.y)
 	{
-		return 1.f;
+		return false;
 	}
 	float receiverDepth = shadowViewDepth(view, positionLS);
 	float4 gridClip = shadowViewGridClip(view, positionLS);
@@ -290,7 +291,24 @@ float shadowVisibility(uint lightIndex, RealtimeLightGPU light, LitSurface surfa
 			lit += depthIsFarther(receiverDepth, depth) ? 0.f : weights[tap];
 		}
 	}
-	return total > 0.f ? lit / total : 1.f;
+	if (total <= 0.f)
+	{
+		return false;
+	}
+	visibility = lit / total;
+	return true;
+}
+
+//While the light's new pose is still being rendered the previous one counts, the new one only where that has no page (the
+//receiver came into view since). Without any page the surface is unshadowed
+float shadowVisibility(uint lightIndex, RealtimeLightGPU light, LitSurface surface)
+{
+	float visibility;
+	if (!samplePoseShadow(sampledShadowViews(lightIndex), light, surface, visibility) && loadShadowPoseState(g_lightShadowViews[lightIndex]).z != 0)
+	{
+		samplePoseShadow(requestedShadowViews(lightIndex), light, surface, visibility);
+	}
+	return visibility;
 }
 
 //the pool in the bottom right corner, a cell per page: free pages dark, the others colored by their tile (pages of a pending level
@@ -353,8 +371,9 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 		}
 		RealtimeLightGPU light = g_realtimeLights[lightIndex];
 		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
+		uint2 poseViews = atlasView ? sampledShadowViews(lightIndex) : requestedShadowViews(lightIndex);
 		ShadowTileLookup lookup;
-		if (all(incidence.irradiance <= 0.f) || !findShadowTile(lightIndex, light, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup))
+		if (all(incidence.irradiance <= 0.f) || !findShadowTile(poseViews, light, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup))
 		{
 			continue;
 		}
@@ -376,7 +395,7 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 			{
 				//one tap, no filtering or receiver bias: the caster depths are pushed away by the rendering's biases
 				uint viewIndex;
-				selectShadowView(g_lightShadowViews[lightIndex], light.positionRange.xyz, light.type == LIGHT_TYPE_DIRECTIONAL, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, viewIndex);
+				selectShadowView(poseViews, light.type == LIGHT_TYPE_DIRECTIONAL, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, viewIndex);
 				ShadowViewGPU view = g_shadowViews[viewIndex];
 				float receiverDepth = shadowViewDepth(view, mul(view.worldToLight, float4(surface.positionWS, 1.f)).xyz);
 				float pagesPerSide = float(1u << (levelPlusOne - 1));

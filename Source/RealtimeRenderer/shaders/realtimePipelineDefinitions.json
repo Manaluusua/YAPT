@@ -137,6 +137,26 @@
 				}
 			]
 		},
+		"realtimeShadowResolvePoses": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowPoses.comp",
+					"entryPoint": "resolvePoses"
+				}
+			]
+		},
+		"realtimeShadowCommitPoses": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowPoses.comp",
+					"entryPoint": "commitPoses"
+				}
+			]
+		},
 		"realtimeShadowInvalidate": {
 			"stages":
 			[

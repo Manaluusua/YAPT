@@ -75,7 +75,7 @@ bool findReceiverTile(uint lightIndex, Receiver receiver, out ShadowTileLookup l
 	{
 		return false;
 	}
-	return findShadowTile(lightIndex, light, receiver.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup);
+	return findShadowTile(requestedShadowViews(lightIndex), light, receiver.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup);
 }
 
 uint getVisibleLightCount()

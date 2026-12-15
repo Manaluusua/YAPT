@@ -2,6 +2,7 @@
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
@@ -69,6 +70,8 @@ namespace YAPT
 			RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
+			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
+			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)
 		};
 		m_markTilesNode = graph->createComputeNode(MARK_SLOT_TILE_HEADERS, markSlotdefs, []
@@ -134,7 +137,8 @@ namespace YAPT
 
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle lights = m_lightData->getLightsView();
-		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
+		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(gfx, graph->getBufferFromNodeSlot(m_markTilesNode->getSortedIndex(), MARK_SLOT_SHADOW_VIEWS));
+		BufferViewHandle poseStates = getRawView(gfx, graph->getBufferFromNodeSlot(m_markTilesNode->getSortedIndex(), MARK_SLOT_POSE_STATES));
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
 		BufferViewHandle tileHeaders = getRawView(gfx, graph->getBufferFromNodeSlot(m_markPagesNode->getSortedIndex(), MARK_SLOT_TILE_HEADERS));
 		PostProcessComputePassUtility* passes[] = { &m_markTilesPass, &m_markPagesPass };
@@ -154,6 +158,7 @@ namespace YAPT
 				{29, 0, 1, DescriptorPtr(&lightShadowViews)},
 				{31, 0, 1, DescriptorPtr(&requests)},
 				{36, 0, 1, DescriptorPtr(&allocState)},
+				{59, 0, 1, DescriptorPtr(&poseStates)},
 				{32, 0, 1, DescriptorPtr(&tileHeaders)}
 			};
 			passes[i]->reserveAndUpdateDescriptorSet(0, updates, nodes[i] == m_markPagesNode ? countOf(updates) : countOf(updates) - 1);
@@ -221,6 +226,14 @@ namespace YAPT
 		case SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE:
 			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_ALLOC_STATE);
 			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_ALLOC_STATE);
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_SHADOW_VIEWS:
+			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_SHADOW_VIEWS);
+			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_SHADOW_VIEWS);
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_POSE_STATES:
+			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_POSE_STATES);
+			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_POSE_STATES);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

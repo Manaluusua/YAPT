@@ -13,11 +13,20 @@
 #define SHADOW_MAX_PAGES_PER_TILE_SIDE (1 << SHADOW_MAX_TILE_LEVEL)
 #define SHADOW_MAX_PAGES_PER_TILE (SHADOW_MAX_PAGES_PER_TILE_SIDE * SHADOW_MAX_PAGES_PER_TILE_SIDE)
 #define SHADOW_MAX_TILES 16384
+#define SHADOW_MAX_VIEWS 4096
 
 //orthographic clipmap level of a directional light: tiles are world aligned squares in light space, addressed toroidally
 #define SHADOW_VIEW_TYPE_DIRECTIONAL 0
 //perspective view of a spot light or a point light cube face: the view's square is split into the tiles
 #define SHADOW_VIEW_TYPE_PERSPECTIVE 1
+
+//A light that changes is rendered from its new pose into a second set of tiles while the previous pose is still sampled, see
+//ShadowPoseStage. The light's block of view slots has the views of pose 0, then the ones of pose 1. Pose state, at the index of the
+//block's first view: uint layout (ShadowViewGPU::layout it belongs to), uint pose that is sampled, uint 1 while the other pose is
+//being rendered, uint frame since when
+#define SHADOW_POSE_STATE_SIZE_IN_BYTES 16
+//a pose that takes longer is sampled even though pages are missing
+#define SHADOW_POSE_MAX_BUILD_FRAMES 120
 
 //tile request, per tile and frame: uint requested level + 1 (0: not requested), uint2 one bit per page touched at the tile's
 //effective level (the requested one, or the finer level the tile is already backed at: bit page.y * 2^L + page.x), uint key and
@@ -31,9 +40,9 @@
 
 //persistent tile header: uint key, uint serial, uint active level + 1 (0: no backing), uint pending level + 1 (0: none), uint frame
 //it was last requested in, uint frame since when dirty pages wait (0: none), uint frame since when the pending level is built
-//(0: none), uint padding, then the mapped pages that no longer show the casters as they are: uint2 bits of the active table, uint2 of
+//(0: none), uint frame since when the pose the tile belongs to is being rendered (0: it is not, see ShadowPoseStage), then the mapped pages that no longer show the casters as they are: uint2 bits of the active table, uint2 of
 //the pending one. The active level is what sampling uses, a tile asking for a finer level builds it as pending and swaps once
-//every page it needs is rendered
+//every page it needs is rendered. Serial 0 gives the backing back
 #define SHADOW_TILE_HEADER_SIZE_IN_BYTES 48
 #define SHADOW_TILE_HEADER_KEY_OFFSET 0
 #define SHADOW_TILE_HEADER_SERIAL_OFFSET 4
@@ -41,6 +50,7 @@
 #define SHADOW_TILE_HEADER_PENDING_OFFSET 12
 #define SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET 16
 #define SHADOW_TILE_HEADER_DIRTY_SINCE_OFFSET 20
+#define SHADOW_TILE_HEADER_POSE_SINCE_OFFSET 28
 #define SHADOW_TILE_HEADER_DIRTY_OFFSET 32
 
 //persistent page tables: per tile an active and a pending table of SHADOW_MAX_PAGES_PER_TILE uints (page y * 2^L + x)
@@ -66,8 +76,8 @@
 #define SHADOW_PAGE_OWNER_TABLE_SHIFT 20
 
 //the pages a frame could render compete for Realtime.Shadows.PageUpdateBudget in the order of these buckets. The first half are new
-//pages where there is nothing to sample yet, by distance of the tile's nearest receiver. The second half are dirty pages and the
-//pages of finer levels: its first bucket is for the ones that waited long, the others are by distance, and every
+//pages where there is nothing to sample yet, by distance of the tile's nearest receiver. The second half are dirty pages, the
+//pages of finer levels and the pages of a light's new pose: its first bucket is for the ones that waited long, the others are by distance, and every
 //SHADOW_PRIORITY_AGE_STEP frames of waiting move a page up one
 #define SHADOW_PRIORITY_BUCKETS 32
 #define SHADOW_PRIORITY_DISTANCE_BUCKETS (SHADOW_PRIORITY_BUCKETS / 2)
@@ -112,8 +122,10 @@
 
 //per tile and frame, from the classification to the allocation, page bits: uint2 new pages with nothing to sample there yet, uint2
 //new pages of a finer level, uint4 mapped pages to render again (uint2 of the active table, uint2 of the pending one), then uint
-//table the new pages go to | their bucket << 8 | the finer level's bucket << 16 | the pages to render again's bucket << 24, 3 uints padding
+//table the new pages go to | their bucket << 8 | the finer level's bucket << 16 | the pages to render again's bucket << 24, then, from
+//the allocation, uint the new pages with nothing to sample there that it could not render, 2 uints padding
 #define SHADOW_TILE_SCRATCH_SIZE_IN_BYTES 48
+#define SHADOW_TILE_SCRATCH_MISSING_OFFSET 36
 
 //a slice is a SHADOW_POOL_SLICE_SIZE^2 D32 texture, page p of a slice starts at texel (p % axis, p / axis) * SHADOW_PAGE_SIZE
 #define SHADOW_POOL_SLICE_SIZE (SHADOW_POOL_SLICE_PAGES_PER_AXIS * SHADOW_PAGE_SIZE)

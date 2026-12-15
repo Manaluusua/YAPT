@@ -3,6 +3,7 @@
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowAtlasStage.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
@@ -55,7 +56,7 @@ namespace YAPT
 
 	namespace
 	{
-		const size_t SHADOW_SLICE_FIRST_SLOT = 7;
+		const size_t SHADOW_SLICE_FIRST_SLOT = 9;
 		const uint32_t SHADOW_SLICES_REGISTER = 50;
 	}
 
@@ -77,6 +78,8 @@ namespace YAPT
 				SHADERSTAGE_FRAGMENT,
 				1,
 				1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
@@ -142,7 +145,8 @@ namespace YAPT
 		BufferViewHandle tileHeaders = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 4), rawDesc);
 		BufferViewHandle pageTables = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 5), rawDesc);
 		BufferViewHandle pageMeta = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 6), rawDesc);
-		BufferViewHandle shadowViews = m_shadowViews->getViewsView();
+		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 7));
+		BufferViewHandle poseStates = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 8), rawDesc);
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
 		//every array element gets a view, the ones past the pool's slices the first slice's (never read)
 		TextureViewHandle slices[SHADOW_MAX_POOL_SLICES];
@@ -166,6 +170,7 @@ namespace YAPT
 			{32, 0, 1, DescriptorPtr(&tileHeaders)},
 			{33, 0, 1, DescriptorPtr(&pageTables)},
 			{34, 0, 1, DescriptorPtr(&pageMeta)},
+			{59, 0, 1, DescriptorPtr(&poseStates)},
 			{SHADOW_SLICES_REGISTER, 0, SHADOW_MAX_POOL_SLICES, DescriptorPtr(slices)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
@@ -222,6 +227,12 @@ namespace YAPT
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, 6);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_VIEWS:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 7);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_POSE_STATES:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, 8);
 			break;
 		default:
 			assert(id >= REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 && id < REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + m_sliceSlotCount && "Stage connection id not recognized");

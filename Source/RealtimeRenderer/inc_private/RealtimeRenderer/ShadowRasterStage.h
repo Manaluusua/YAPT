@@ -31,6 +31,7 @@ namespace YAPT
 			SHADOWRASTER_STAGE_CONNECTION_PAGE_TABLES, //input
 			SHADOWRASTER_STAGE_CONNECTION_RENDER_LIST, //input
 			SHADOWRASTER_STAGE_CONNECTION_TILE_RENDER_MASKS, //input
+			SHADOWRASTER_STAGE_CONNECTION_SHADOW_VIEWS, //input, ShadowPoseStage
 			SHADOWRASTER_STAGE_CONNECTION_SLICE_0 //output, + slice index: the pool slice with this frame's pages rendered
 		};
 

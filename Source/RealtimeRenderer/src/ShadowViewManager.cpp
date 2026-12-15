@@ -34,9 +34,10 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_views(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
 		m_lightViews(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
-		m_tileHighWater(0),
+		m_tileSlots(SHADOW_MAX_TILES),
+		m_viewSlots(SHADOW_MAX_VIEWS),
 		m_nextSerial(0),
-		m_viewCount(0),
+		m_nextLayout(0),
 		m_settingsVersion(0),
 		m_settings(-1.f),
 		m_warnedFull(false),
@@ -75,74 +76,112 @@ namespace YAPT
 		m_views.free();
 		m_lightViews.free();
 		m_lights.clear();
-		m_freeTiles.clear();
-		m_tileHighWater = 0;
+		m_tileSlots.clear();
+		m_viewSlots.clear();
 	}
 
-	bool ShadowViewManager::allocateTiles(uint32_t count, uint32_t& firstTile)
+	ShadowViewManager::SlotRanges::SlotRanges(uint32_t capacity)
+		:m_capacity(capacity),
+		m_end(0)
 	{
-		for (auto it = m_freeTiles.begin(); it != m_freeTiles.end(); ++it)
+
+	}
+
+	void ShadowViewManager::SlotRanges::clear()
+	{
+		m_free.clear();
+		m_end = 0;
+	}
+
+	bool ShadowViewManager::SlotRanges::allocate(uint32_t count, uint32_t& first)
+	{
+		for (auto it = m_free.begin(); it != m_free.end(); ++it)
 		{
 			if (it->second < count)
 			{
 				continue;
 			}
-			firstTile = it->first;
+			first = it->first;
 			uint32_t remaining = it->second - count;
-			m_freeTiles.erase(it);
+			m_free.erase(it);
 			if (remaining > 0)
 			{
-				m_freeTiles[firstTile + count] = remaining;
+				m_free[first + count] = remaining;
 			}
 			return true;
 		}
-		if (m_tileHighWater + count > SHADOW_MAX_TILES)
+		if (m_end + count > m_capacity)
 		{
 			return false;
 		}
-		firstTile = m_tileHighWater;
-		m_tileHighWater += count;
+		first = m_end;
+		m_end += count;
 		return true;
 	}
 
-	void ShadowViewManager::freeTiles(uint32_t firstTile, uint32_t count)
+	void ShadowViewManager::SlotRanges::free(uint32_t first, uint32_t count)
 	{
-		auto next = m_freeTiles.lower_bound(firstTile);
-		if (next != m_freeTiles.end() && firstTile + count == next->first)
+		auto next = m_free.lower_bound(first);
+		if (next != m_free.end() && first + count == next->first)
 		{
 			count += next->second;
-			next = m_freeTiles.erase(next);
+			next = m_free.erase(next);
 		}
-		if (next != m_freeTiles.begin())
+		if (next != m_free.begin())
 		{
 			auto previous = std::prev(next);
-			if (previous->first + previous->second == firstTile)
+			if (previous->first + previous->second == first)
 			{
-				firstTile = previous->first;
+				first = previous->first;
 				count += previous->second;
-				m_freeTiles.erase(previous);
+				m_free.erase(previous);
 			}
 		}
 
-		if (firstTile + count == m_tileHighWater)
+		if (first + count == m_end)
 		{
-			m_tileHighWater = firstTile;
+			m_end = first;
 		}
 		else
 		{
-			m_freeTiles[firstTile] = count;
+			m_free[first] = count;
 		}
+	}
+
+	bool ShadowViewManager::allocateLight(LightState& state, const Layout& layout)
+	{
+		uint32_t tileCount = layout.viewCount * layout.tilesPerAxis * layout.tilesPerAxis;
+		if (!m_tileSlots.allocate(tileCount, state.firstTile[0]))
+		{
+			return false;
+		}
+		if (!m_viewSlots.allocate(layout.viewCount * 2, state.firstView))
+		{
+			m_tileSlots.free(state.firstTile[0], tileCount);
+			return false;
+		}
+		state.tileCount = tileCount;
+		state.viewCount = layout.viewCount;
+		state.tilesPerAxis = layout.tilesPerAxis;
+		state.layout = ++m_nextLayout;
+		return true;
 	}
 
 	void ShadowViewManager::releaseLight(LightState& state)
 	{
 		if (state.tileCount > 0)
 		{
-			freeTiles(state.firstTile, state.tileCount);
+			m_tileSlots.free(state.firstTile[0], state.tileCount);
+			m_viewSlots.free(state.firstView, state.viewCount * 2);
+			if (state.hasSecondPose)
+			{
+				m_tileSlots.free(state.firstTile[1], state.tileCount);
+			}
 		}
 		state.tileCount = 0;
 		state.viewCount = 0;
 		state.tilesPerAxis = 0;
+		state.hasSecondPose = false;
 	}
 
 	ShadowViewManager::Layout ShadowViewManager::computeLayout(const PunctualLightParameters& light, float range) const
@@ -170,31 +209,41 @@ namespace YAPT
 		return layout;
 	}
 
-	void ShadowViewManager::addViews(const PunctualLightParameters& light, uint32_t lightIndex, const LightState& state, float range, const vec3& cameraPositionWS)
+	//the light's views in both of its poses, ShadowPoseStage picks which of them it takes over
+	void ShadowViewManager::writeViews(const PunctualLightParameters& light, uint32_t lightIndex, const LightState& state, float range)
 	{
 		ShadowViewGPU view = {};
 		view.tilesPerAxis = state.tilesPerAxis;
 		view.lightIndex = lightIndex;
 		view.serial = state.serial;
+		view.layout = state.layout;
+		view.firstView = state.firstView;
+		view.viewsPerPose = state.viewCount;
+		m_viewData.resize(glm::max(m_viewData.size(), size_t(state.firstView + 2 * state.viewCount)));
 		uint32_t tilesPerView = state.tilesPerAxis * state.tilesPerAxis;
 		vec3 position = vec3(light.positionWS);
 		vec3 direction = vec3(light.directionWS);
+		auto writeView = [&](uint32_t index)
+		{
+			uint32_t poseCount = state.hasSecondPose ? 2 : 1;
+			for (uint32_t pose = 0; pose < poseCount; ++pose)
+			{
+				view.pose = pose;
+				view.firstTile = state.firstTile[pose] + index * tilesPerView;
+				m_viewData[state.firstView + pose * state.viewCount + index] = view;
+			}
+		};
 
 		if (light.type == LightType::DIRECTIONAL)
 		{
 			//world aligned tiles in light space, so moving the camera only shifts the grids
-			mat4 worldToLight = lightSpaceMatrix(direction, vec3(0.f));
-			vec3 cameraLS = vec3(worldToLight * vec4(cameraPositionWS, 1.f));
 			view.type = SHADOW_VIEW_TYPE_DIRECTIONAL;
-			view.worldToLight = worldToLight;
+			view.worldToLight = lightSpaceMatrix(direction, vec3(0.f));
 			for (uint32_t level = 0; level < state.viewCount; ++level)
 			{
 				float tileSize = glm::max(m_firstLevelExtentVar.get(), 1e-3f) * float(1u << level) / float(state.tilesPerAxis);
-				ivec2 cameraTile = ivec2(glm::floor(vec2(cameraLS) / tileSize));
-				view.gridOrigin = cameraTile - ivec2(int32_t(state.tilesPerAxis / 2));
 				view.params = vec4p(tileSize, 0.5f / glm::max(m_directionalDepthRangeVar.get(), 1.f), 0.f, 0.f);
-				view.firstTile = state.firstTile + level * tilesPerView;
-				m_viewData.push_back(view);
+				writeView(level);
 			}
 			return;
 		}
@@ -206,8 +255,7 @@ namespace YAPT
 			float tanHalfFov = glm::tan(glm::min(glm::acos(glm::clamp(light.cosOuterAngle, -1.f, 1.f)), MAX_SPOT_SHADOW_HALF_ANGLE));
 			view.worldToLight = lightSpaceMatrix(direction, position);
 			view.params = vec4p(tanHalfFov, nearPlane, range, 0.f);
-			view.firstTile = state.firstTile;
-			m_viewData.push_back(view);
+			writeView(0);
 			return;
 		}
 
@@ -217,8 +265,7 @@ namespace YAPT
 		{
 			view.worldToLight = lightSpaceMatrix(faceDirections[face], position);
 			view.params = vec4p(1.f, nearPlane, range, 0.f);
-			view.firstTile = state.firstTile + face * tilesPerView;
-			m_viewData.push_back(view);
+			writeView(face);
 		}
 	}
 
@@ -228,7 +275,6 @@ namespace YAPT
 		const mat4& projection = view.getProjection();
 		float pixelAngle = 2.f / (glm::max(glm::abs(projection[1][1]), 1e-6f) * float(glm::max(renderResolution.y, 1u)));
 		m_texelScale = glm::max(m_resolutionScaleVar.get(), 1e-3f) / (float(SHADOW_PAGE_SIZE) * pixelAngle);
-		vec3 cameraPositionWS = vec3(glm::inverse(view.getView())[3]);
 
 		const LightManager& lightMngr = *m_renderer->getLightManager();
 		const PunctualLightParameters* lights = lightMngr.getAllPunctualLights();
@@ -263,30 +309,31 @@ namespace YAPT
 			if (relayout)
 			{
 				releaseLight(state);
-				uint32_t tileCount = layout.viewCount * layout.tilesPerAxis * layout.tilesPerAxis;
-				if (!allocateTiles(tileCount, state.firstTile))
+				if (!allocateLight(state, layout))
 				{
 					if (!m_warnedFull)
 					{
-						YAPT_LOG_WARNING("Realtime shadows: the tile table (%u tiles) is full, a light with %u tiles gets no shadows", (uint32_t)SHADOW_MAX_TILES, tileCount);
+						YAPT_LOG_WARNING("Realtime shadows: the tile table (%u tiles) or the view table (%u views) is full, a light gets no shadows", (uint32_t)SHADOW_MAX_TILES, (uint32_t)SHADOW_MAX_VIEWS);
 						m_warnedFull = true;
 					}
 					continue;
 				}
-				state.tileCount = tileCount;
-				state.viewCount = layout.viewCount;
-				state.tilesPerAxis = layout.tilesPerAxis;
 			}
 			if (relayout || state.changeVersion != light.changeVersion || state.shape != shape || state.settingsVersion != m_settingsVersion)
 			{
+				//without tiles for it the light's pages are replaced in place
+				if (!relayout && !state.hasSecondPose)
+				{
+					state.hasSecondPose = m_tileSlots.allocate(state.tileCount, state.firstTile[1]);
+				}
 				state.serial = ++m_nextSerial;
 				state.changeVersion = light.changeVersion;
 				state.shape = shape;
 				state.settingsVersion = m_settingsVersion;
 			}
 
-			m_lightViewData[i] = uvec2p((uint32_t)m_viewData.size(), state.viewCount);
-			addViews(light, i, state, range, cameraPositionWS);
+			m_lightViewData[i] = uvec2p(state.firstView, state.viewCount);
+			writeViews(light, i, state, range);
 		}
 
 		for (auto it = m_lights.begin(); it != m_lights.end();)
@@ -302,15 +349,10 @@ namespace YAPT
 			}
 		}
 
-		m_viewCount = (uint32_t)m_viewData.size();
-		size_t viewCount = glm::max(m_viewData.size(), size_t(1));
-		if (m_views.getAllocatedEntryCount() < viewCount)
+		m_viewData.resize(glm::max(getViewCount(), 1u));
+		if (m_views.getAllocatedEntryCount() < m_viewData.size())
 		{
-			m_views.allocate(viewCount * 2, "RealtimeShadowViews");
-		}
-		if (m_viewData.empty())
-		{
-			m_viewData.push_back(ShadowViewGPU{});
+			m_views.allocate(m_viewData.size() * 2, "RealtimeShadowViews");
 		}
 		memcpy(m_views.map(0, m_viewData.size()), m_viewData.data(), m_viewData.size() * sizeof(ShadowViewGPU));
 		m_views.unmap();

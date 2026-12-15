@@ -18,6 +18,7 @@ namespace YAPT
 	class RealtimeLightCullEntriesStage;
 	class ShadowViewManager;
 	class ShadowRequestStage;
+	class ShadowPoseStage;
 	class ShadowAtlasStage;
 	class ShadowRasterStage;
 	class RenderStage;
@@ -51,6 +52,7 @@ namespace YAPT
 		RealtimeLightCullEntriesStage* m_lightCullEntriesStage;
 		CullingStage* m_lightCullingStage;
 		ShadowRequestStage* m_shadowRequestStage;
+		ShadowPoseStage* m_shadowPoseStage;
 		ShadowAtlasStage* m_shadowAtlasStage;
 		ShadowRasterStage* m_shadowRasterStage;
 		OptionsVarHandle m_lightCullingVar;

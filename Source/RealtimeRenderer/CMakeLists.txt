@@ -15,6 +15,7 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeLightCullEntriesStage.h
 	inc_private/RealtimeRenderer/ShadowViewManager.h
 	inc_private/RealtimeRenderer/ShadowRequestStage.h
+	inc_private/RealtimeRenderer/ShadowPoseStage.h
 	inc_private/RealtimeRenderer/ShadowAtlasStage.h
 	inc_private/RealtimeRenderer/ShadowRasterStage.h
 	inc_private/RealtimeRenderer/VisibilityDebugResolveStage.h
@@ -33,6 +34,7 @@ set(SOURCE
 	src/RealtimeLightCullEntriesStage.cpp
 	src/ShadowViewManager.cpp
 	src/ShadowRequestStage.cpp
+	src/ShadowPoseStage.cpp
 	src/ShadowAtlasStage.cpp
 	src/ShadowRasterStage.cpp
 	src/VisibilityDebugResolveStage.cpp

@@ -32,14 +32,17 @@ namespace YAPT
 		enum ShadowAtlasStageConnection
 		{
 			SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS, //input, ShadowRequestStage
-			//output, the tile headers as the previous frame left them (after this frame's pool maintenance): ShadowRequestStage reads
-			//them first and hands them back through TILE_HEADERS_FROM_REQUESTS
+			//output, the tile headers as the previous frame left them (after this frame's pool maintenance): they go through
+			//ShadowPoseStage and ShadowRequestStage first and come back through TILE_HEADERS_FROM_REQUESTS
 			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS,
 			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, //input
 			//the allocation state takes the same way, for its level bias
 			SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS,
 			SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS, //input
-			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS, //this frame's
+			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS, //after the allocation, ShadowPoseStage finishes them
+			SHADOWATLAS_STAGE_CONNECTION_TILE_SCRATCH,
+			SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE, //after the allocation
+			SHADOWATLAS_STAGE_CONNECTION_SHADOW_VIEWS, //input, ShadowPoseStage
 			SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES,
 			SHADOWATLAS_STAGE_CONNECTION_PAGE_META,
 			SHADOWATLAS_STAGE_CONNECTION_RENDER_LIST,

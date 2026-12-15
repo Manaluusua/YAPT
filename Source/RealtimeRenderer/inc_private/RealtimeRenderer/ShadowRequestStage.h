@@ -23,9 +23,11 @@ namespace YAPT
 			SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS,
 			SHADOWREQUEST_STAGE_CONNECTION_DEPTH, //input, the view's final depth
 			SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
-			//input and output: the tile headers as the previous frame left them come from ShadowAtlasStage, are read here and go back to it
+			//input and output: the tile headers as the previous frame left them come from ShadowAtlasStage (through ShadowPoseStage), are read here and go back to it
 			SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS,
-			SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE //input and output the same way, for the bias of the requested levels
+			SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE, //input and output the same way, for the bias of the requested levels
+			SHADOWREQUEST_STAGE_CONNECTION_SHADOW_VIEWS, //input, ShadowPoseStage
+			SHADOWREQUEST_STAGE_CONNECTION_POSE_STATES //input, ShadowPoseStage
 		};
 
 		ShadowRequestStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews);
@@ -60,6 +62,8 @@ namespace YAPT
 			MARK_SLOT_DEPTH,
 			MARK_SLOT_VISIBLE_LIGHTS,
 			MARK_SLOT_ALLOC_STATE,
+			MARK_SLOT_SHADOW_VIEWS,
+			MARK_SLOT_POSE_STATES,
 			MARK_SLOT_TILE_HEADERS //mark pages only
 		};
 

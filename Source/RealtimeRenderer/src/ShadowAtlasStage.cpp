@@ -2,6 +2,7 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
@@ -15,7 +16,7 @@ namespace YAPT
 	{
 		enum MaintenanceSlots { MAINTENANCE_SLOT_HEADERS, MAINTENANCE_SLOT_TABLES, MAINTENANCE_SLOT_META, MAINTENANCE_SLOT_FREE_STACK, MAINTENANCE_SLOT_STATE, MAINTENANCE_SLOT_COUNT };
 		enum PrepareSlots { PREPARE_SLOT_REQUESTS, PREPARE_SLOT_HEADERS, PREPARE_SLOT_TABLES, PREPARE_SLOT_META, PREPARE_SLOT_FREE_STACK, PREPARE_SLOT_STATE, PREPARE_SLOT_COUNT };
-		enum InvalidateSlots { INVALIDATE_SLOT_HEADERS, INVALIDATE_SLOT_COUNT };
+		enum InvalidateSlots { INVALIDATE_SLOT_HEADERS, INVALIDATE_SLOT_SHADOW_VIEWS, INVALIDATE_SLOT_COUNT };
 		enum ClassifySlots { CLASSIFY_SLOT_REQUESTS, CLASSIFY_SLOT_HEADERS, CLASSIFY_SLOT_TABLES, CLASSIFY_SLOT_STATE, CLASSIFY_SLOT_SCRATCH, CLASSIFY_SLOT_RENDER_LIST, CLASSIFY_SLOT_COUNT };
 		enum AllocateSlots { ALLOCATE_SLOT_SCRATCH, ALLOCATE_SLOT_HEADERS, ALLOCATE_SLOT_TABLES, ALLOCATE_SLOT_META, ALLOCATE_SLOT_FREE_STACK, ALLOCATE_SLOT_STATE, ALLOCATE_SLOT_RENDER_LIST, ALLOCATE_SLOT_RENDER_MASKS, ALLOCATE_SLOT_COUNT };
 		enum FinalizeSlots { FINALIZE_SLOT_STATE, FINALIZE_SLOT_COUNT };
@@ -179,7 +180,7 @@ namespace YAPT
 				}, this, "shadowPrepareTilesNode");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[INVALIDATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[INVALIDATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ) };
 			m_invalidateNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					static_cast<ShadowAtlasStage*>(usrData)->executeInvalidate(execContext);
@@ -236,7 +237,6 @@ namespace YAPT
 		graph->createEdge(m_allocateNode, ALLOCATE_SLOT_STATE, m_finalizeNode, FINALIZE_SLOT_STATE);
 
 		//the persistent state carries over to the next frame
-		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_HEADERS);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_TABLES);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_META);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_FREE_STACK);
@@ -387,7 +387,7 @@ namespace YAPT
 		}
 		{
 			BufferViewHandle invalidations = m_sceneResources->getShadowInvalidationsView();
-			BufferViewHandle shadowViews = m_shadowViews->getViewsView();
+			BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(gfx, graph->getBufferFromNodeSlot(m_invalidateNode->getSortedIndex(), INVALIDATE_SLOT_SHADOW_VIEWS));
 			DescriptorSetUpdate updates[] = { headers, { 49, 0, 1, DescriptorPtr(&invalidations) }, { 28, 0, 1, DescriptorPtr(&shadowViews) } };
 			m_invalidatePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
@@ -527,6 +527,12 @@ namespace YAPT
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS:
 			conn = { m_allocateNode, ALLOCATE_SLOT_HEADERS };
 			break;
+		case SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE:
+			conn = { m_finalizeNode, FINALIZE_SLOT_STATE };
+			break;
+		case SHADOWATLAS_STAGE_CONNECTION_TILE_SCRATCH:
+			conn = { m_allocateNode, ALLOCATE_SLOT_SCRATCH };
+			break;
 		case SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES:
 			conn = { m_allocateNode, ALLOCATE_SLOT_TABLES };
 			break;
@@ -555,6 +561,9 @@ namespace YAPT
 			break;
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_prepareNode, PREPARE_SLOT_HEADERS);
+			break;
+		case SHADOWATLAS_STAGE_CONNECTION_SHADOW_VIEWS:
+			getGraph()->createEdge(connection.node, connection.slot, m_invalidateNode, INVALIDATE_SLOT_SHADOW_VIEWS);
 			break;
 		case SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_prepareNode, PREPARE_SLOT_STATE);

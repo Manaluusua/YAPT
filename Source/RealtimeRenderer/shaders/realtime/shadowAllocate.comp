@@ -223,7 +223,7 @@ void prepareTiles(uint3 dispatchId : SV_DispatchThreadID)
 	{
 		uint headerAddress = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
 		uint4 header = g_tileHeaders.Load4(headerAddress); //key, serial, active level + 1, pending level + 1
-		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since
+		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since, pose since
 		uint4 dirty = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET);
 		uint requestAddress = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
 		uint4 request = g_tileRequests.Load4(requestAddress); //level + 1, page bits, key
@@ -241,9 +241,10 @@ void prepareTiles(uint3 dispatchId : SV_DispatchThreadID)
 		}
 		else
 		{
-			//low on pages: what was not requested for long. A full pool that cannot grow: everything not requested
-			release = (pressure != SHADOW_PRESSURE_NONE && g_alloc.frameIndex - frames.x > g_alloc.retentionFrames) ||
-				(pressure == SHADOW_PRESSURE_FAILED && g_alloc.canGrow == 0);
+			//low on pages: what was not requested for long. A full pool that cannot grow: everything not requested. The pages of a pose
+			//that is sampled while the light's next one is rendered count as requested this frame
+			release = header.y == 0 || (pressure != SHADOW_PRESSURE_NONE && g_alloc.frameIndex - frames.x > g_alloc.retentionFrames) ||
+				(pressure == SHADOW_PRESSURE_FAILED && g_alloc.canGrow == 0 && g_alloc.frameIndex != frames.x);
 		}
 		if (release && (header.z | header.w) != 0)
 		{
@@ -313,7 +314,7 @@ void classifyPages(uint3 dispatchId : SV_DispatchThreadID)
 	{
 		uint headerAddress = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
 		uint4 header = g_tileHeaders.Load4(headerAddress); //key, serial, active level + 1, pending level + 1
-		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since
+		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since, pose since
 		uint4 dirty = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET);
 		uint requestAddress = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
 		uint3 request = g_tileRequests.Load3(requestAddress); //level + 1, page bits at the level the tile builds
@@ -342,7 +343,8 @@ void classifyPages(uint3 dispatchId : SV_DispatchThreadID)
 			uncovered = needed & ~finer;
 
 			uint nearest = distanceBucket(distance);
-			buckets = uint4(nearest, agedBucket(nearest, framesSince(frames.z)), 0, 0);
+			//while its light's new pose is rendered the previous one is sampled, so nothing is missing yet
+			buckets = uint4(frames.w != 0 ? agedBucket(nearest, framesSince(frames.w)) : nearest, agedBucket(nearest, framesSince(frames.z)), 0, 0);
 			redraw = dirty & uint4(touchedActive, target == SHADOW_PAGE_TABLE_PENDING ? touched : uint2(0, 0));
 			if (any(redraw != 0))
 			{
@@ -482,7 +484,9 @@ void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 		uint target = packedBuckets & 0xFFu;
 		uint freeCount = g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_COUNT));
 
-		uint uncovered = grantNewPages((packedBuckets >> 8) & 0xFFu, countPages(newPages.xy), freeCount, failed, deferred);
+		uint uncoveredNeeded = countPages(newPages.xy);
+		uint uncovered = grantNewPages((packedBuckets >> 8) & 0xFFu, uncoveredNeeded, freeCount, failed, deferred);
+		g_tileScratch.Store(scratchAddress + SHADOW_TILE_SCRATCH_MISSING_OFFSET, uncoveredNeeded - uncovered);
 		uint finer = grantNewPages((packedBuckets >> 16) & 0xFFu, countPages(newPages.zw), freeCount, failed, deferred);
 		redrawn = grantRedrawnPages(packedBuckets >> 24, countPages(redraw.xy) + countPages(redraw.zw), freeCount, deferred);
 

@@ -12,6 +12,7 @@
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowRequestStage.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
 #include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <RealtimeRenderer/ShadowRasterStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
@@ -30,6 +31,7 @@ namespace YAPT
 		m_lightCullEntriesStage(nullptr),
 		m_lightCullingStage(nullptr),
 		m_shadowRequestStage(nullptr),
+		m_shadowPoseStage(nullptr),
 		m_shadowAtlasStage(nullptr),
 		m_shadowRasterStage(nullptr),
 		m_lightingStage(nullptr),
@@ -106,6 +108,7 @@ namespace YAPT
 		lightCullingDesc.name = "Realtime Light Culling";
 		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
+		m_shadowPoseStage = new ShadowPoseStage(m_shadowViews);
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
 		m_shadowAtlasStage = new ShadowAtlasStage(m_sceneResources, m_shadowViews);
 		m_shadowRasterStage = new ShadowRasterStage(m_sceneResources, m_shadowViews, m_shadowAtlasStage);
@@ -120,6 +123,7 @@ namespace YAPT
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
+		addRenderStage(m_shadowPoseStage);
 		addRenderStage(m_shadowRequestStage);
 		addRenderStage(m_shadowAtlasStage);
 		addRenderStage(m_shadowRasterStage);
@@ -153,17 +157,27 @@ namespace YAPT
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
-		//the tile headers and the allocation state: pool maintenance, read by the request marking, then the allocation
-		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
+		//the tile headers: pool maintenance, the lights' poses, read by the request marking, the allocation, switching to complete poses
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_IN, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_ALLOCATED, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_SCRATCH, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_SCRATCH));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_ALLOC_STATE, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_POSE_STATES, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_POSE_STATES));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_POSE_STATES, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_POSE_STATES_COMMITTED));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
 		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS));
 		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE));
 		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
-		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_META));
 		//the pages handed out this frame are rendered into the pool slices, one raster node per slice
-		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS));
 		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
 		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_RENDER_LIST, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_RENDER_LIST));
 		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_RENDER_MASKS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_RENDER_MASKS));
@@ -190,6 +204,7 @@ namespace YAPT
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		m_shadowViews->update(view, uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
+		m_shadowPoseStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
 		bool frustumCulling = m_frustumCullingVar.get() != 0;
 		uint32_t instanceCount = m_sceneResources->getInstanceCount();
 		uint32_t meshletCount = m_sceneResources->getMeshletCount();
