@@ -16,7 +16,8 @@ namespace YAPT
 
 	PipelineLayoutHelper::PipelineLayoutHelper()
 		:m_gfx(YAPT_NULL_HANDLE),
-		m_pipelineLayout(YAPT_NULL_HANDLE)
+		m_pipelineLayout(YAPT_NULL_HANDLE),
+		m_pushConstantSizeInBytes(0)
 
 	{
 
@@ -37,6 +38,11 @@ namespace YAPT
 		return m_descriptorSetLayouts.size();
 	}
 
+	uint32_t PipelineLayoutHelper::getPushConstantSizeInBytes() const
+	{
+		return m_pushConstantSizeInBytes;
+	}
+
 	PipelineLayoutHelper::PipelineLayoutHelper(PipelineLayoutHelper&& other) noexcept
 		:m_descriptorSetLayoutDefinitions(std::move(other.m_descriptorSetLayoutDefinitions)),
 		m_descriptorSetLayouts(std::move(other.m_descriptorSetLayouts)),
@@ -44,6 +50,7 @@ namespace YAPT
 		m_externalDescSetLayouts(std::move(other.m_externalDescSetLayouts)),
 		m_bindingPointMappings(std::move(other.m_bindingPointMappings)),
 		m_pipelineLayout(other.m_pipelineLayout),
+		m_pushConstantSizeInBytes(other.m_pushConstantSizeInBytes),
 		m_gfx(other.m_gfx)
 	{
 		other.m_pipelineLayout = YAPT_NULL_HANDLE;
@@ -113,6 +120,7 @@ namespace YAPT
 	void PipelineLayoutHelper::initFromShaderReflection(GfxApiHandle gfx, ShaderPipelineReflection* refl)
 	{
 		m_gfx = gfx;
+		m_pushConstantSizeInBytes = refl->getPushConstantSizeInBytes();
 		m_descriptorSetLayoutDefinitions.resize(refl->getHighestDescSetIndex() + 1);
 		for (size_t descSetIndex = 0; descSetIndex < m_descriptorSetLayoutDefinitions.size(); ++descSetIndex)
 		{
@@ -158,6 +166,7 @@ namespace YAPT
 		{
 			ShaderPipelineReflection* refl = reflections[reflIndex];
 			highestDescSetIndex = max(highestDescSetIndex, refl->getHighestDescSetIndex());
+			m_pushConstantSizeInBytes = max(m_pushConstantSizeInBytes, refl->getPushConstantSizeInBytes());
 		}
 
 		m_descriptorSetLayoutDefinitions.resize(highestDescSetIndex + 1);
@@ -309,7 +318,11 @@ namespace YAPT
 			
 			m_descriptorSetUtilities[i].init(m_gfx, m_descriptorSetLayouts[i]);
 		}
-		m_pipelineLayout = Gfx::createPipelineLayout(m_gfx, m_descriptorSetLayouts.data(), m_descriptorSetLayouts.size());
+		PipelineLayoutDescription layoutDesc = {};
+		layoutDesc.descSetLayouts = m_descriptorSetLayouts.data();
+		layoutDesc.numberOfDescSetLayouts = m_descriptorSetLayouts.size();
+		layoutDesc.pushConstantSizeInBytes = m_pushConstantSizeInBytes;
+		m_pipelineLayout = Gfx::createPipelineLayout(m_gfx, layoutDesc);
 		 
 	}
 

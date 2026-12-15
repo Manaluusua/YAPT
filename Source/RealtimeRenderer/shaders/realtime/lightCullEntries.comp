@@ -1,0 +1,78 @@
+#include "culling/cullingCommon.hlsl"
+#include "realtimeLights.hlsl"
+
+//keep in sync with RealtimeLightCullEntriesStage::PushConstants
+struct LightCullEntriesPushConstants
+{
+	uint lightCount;
+};
+PUSH_CONSTANTS_DECLARE(LightCullEntriesPushConstants, g_constants);
+
+StructuredBuffer<RealtimeLightGPU> g_lights : register(t1, space0);
+RWStructuredBuffer<CullEntryGPU> g_cullEntries : register(u2, space0);
+
+//directional lights reach everything: bounds this large pass the frustum test and reach behind the near plane, which the
+//occlusion test never rejects
+#define UNBOUNDED_LIGHT_EXTENT 1e20f
+
+//bounds of the points within range of the apex and inside the cone around dir (unit) with cosine cosHalfAngle, relative
+//to the apex. Per axis the cone reaches the full range where the axis lies inside it, otherwise its rim limits it
+void coneBounds(float3 dir, float cosHalfAngle, float range, out float3 boundsMin, out float3 boundsMax)
+{
+	float sinHalfAngle = sqrt(saturate(1.f - cosHalfAngle * cosHalfAngle));
+	float3 rimCenter = dir * (range * cosHalfAngle);
+	float3 rimExtents = range * sinHalfAngle * sqrt(saturate(1.f - dir * dir));
+	boundsMin = min(0.f, rimCenter - rimExtents);
+	boundsMax = max(0.f, rimCenter + rimExtents);
+
+	[unroll]
+	for (uint i = 0; i < 3; ++i)
+	{
+		if (dir[i] >= cosHalfAngle)
+		{
+			boundsMax[i] = range;
+		}
+		if (-dir[i] >= cosHalfAngle)
+		{
+			boundsMin[i] = -range;
+		}
+	}
+}
+
+//one entry per light, payload = light index
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint lightIndex = dispatchId.x;
+	if (lightIndex >= g_constants.lightCount)
+	{
+		return;
+	}
+
+	RealtimeLightGPU light = g_lights[lightIndex];
+	float3 position = light.positionRange.xyz;
+	float range = light.positionRange.w;
+
+	CullEntryGPU entry;
+	entry.payload = lightIndex;
+	entry.mask = CULL_MASK_VISIBLE;
+	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	{
+		entry.boundsMin = -UNBOUNDED_LIGHT_EXTENT;
+		entry.boundsMax = UNBOUNDED_LIGHT_EXTENT;
+	}
+	else if (light.type == LIGHT_TYPE_SPOT)
+	{
+		float3 boundsMin;
+		float3 boundsMax;
+		coneBounds(light.directionCosOuter.xyz, light.directionCosOuter.w, range, boundsMin, boundsMax);
+		entry.boundsMin = position + boundsMin;
+		entry.boundsMax = position + boundsMax;
+	}
+	else
+	{
+		entry.boundsMin = position - range;
+		entry.boundsMax = position + range;
+	}
+	g_cullEntries[lightIndex] = entry;
+}

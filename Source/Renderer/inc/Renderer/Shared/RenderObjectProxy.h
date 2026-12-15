@@ -19,6 +19,7 @@ namespace YAPT
 			RENDEROBJECTSTATE_MODIFIED = YAPTBIT(2),
 			RENDEROBJECTSTATE_DESTROYED = YAPTBIT(3),
 
+			RENDEROBJECTSTATE_FLAGS_CHANGED = YAPTBIT(28),
 			RENDEROBJECTSTATE_MATERIAL_CHANGED = YAPTBIT(29),
 			RENDEROBJECTSTATE_MESH_CHANGED = YAPTBIT(30),
 			RENDEROBJECTSTATE_TRANSFORM_CHANGED = YAPTBIT(31)
@@ -32,6 +33,8 @@ namespace YAPT
 
 		virtual void setMaterials(RCObjectPtr<Material>* materials, size_t materialCount) final;
 
+		virtual void setFlags(uint32_t flags) final;
+		virtual uint32_t getFlags() const final { return m_flags; }
 
 	protected:
 		virtual void allReferencesReleased() final;
@@ -41,6 +44,7 @@ namespace YAPT
 		RCObjectPtr<Mesh> m_mesh;
 		std::vector<RCObjectPtr<Material>> m_materials;
 		mat4 m_transform;
+		uint32_t m_flags;
 
 		//what the committed entry renders, kept alive until the entry is updated or destroyed
 		RCObjectPtr<Mesh> m_committedMesh;

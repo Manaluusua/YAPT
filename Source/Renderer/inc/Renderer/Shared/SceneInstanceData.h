@@ -22,7 +22,8 @@ namespace YAPT
 		vec4p worldToObjectR2;
 	};
 
-	//per instance (render object * submesh) transforms and material/mesh entry indices, keep in sync with sceneInstanceData.hlsl
+	//per instance (render object * submesh) transforms, material/mesh entry indices and render object flags, keep in sync with
+	//sceneInstanceData.hlsl and sceneInstanceFlags.hlsl
 	class SceneInstanceData
 	{
 	public:
@@ -35,6 +36,7 @@ namespace YAPT
 			const size_t* instanceOffsetPerRenderObject;
 			const mat4* objToWorldMatrices;
 			const mat4* worldToObjMatrices;
+			const uint32_t* flags;
 			size_t objectCount;
 			size_t instancesCount;
 		};
@@ -48,6 +50,8 @@ namespace YAPT
 
 		BufferViewHandle getTransformsBufferView() const { return m_transformData.getBufferViewHandle(); }
 		BufferViewHandle getMaterialAndMeshIndicesBufferView() const { return m_materialAndMeshIndices.getBufferViewHandle(); }
+		//one uint per instance, RENDEROBJECT_FLAG_*
+		BufferViewHandle getFlagsBufferView() const { return m_flags.getBufferViewHandle(); }
 		RENDERER_MODULE_INTERFACE size_t getInstanceOffset(size_t renderObjectDataIndex) const;
 
 		//offsetsOut needs room for one entry per render object (RenderObjectManager::getNumberOfObjects)
@@ -60,6 +64,7 @@ namespace YAPT
 		BindlessMeshManager* m_meshMngr;
 		DynamicSizeGpuBufferHelper<uvec2p> m_materialAndMeshIndices;
 		DynamicSizeGpuBufferHelper<RenderObjectTransformDataGPU> m_transformData;
+		DynamicSizeGpuBufferHelper<uint32_t> m_flags;
 		Vector<size_t> m_instanceOffsetPerRenderObject;
 	};
 }

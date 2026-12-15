@@ -1,0 +1,232 @@
+#include "realtimeCommon.hlsl"
+#include "realtime/shadowCommon.hlsl"
+#include "common/sceneInstanceFlags.hlsl"
+#include "culling/cullingCommon.hlsl"
+
+//keep in sync with ShadowRasterStage::CullPushConstants
+struct ShadowCullPushConstants
+{
+	uint viewCount;
+	uint instanceCount;
+	uint chunkCapacity;
+	uint regionCapacity; //draws per region
+};
+PUSH_CONSTANTS_DECLARE(ShadowCullPushConstants, g_cull);
+
+ByteAddressBuffer g_tileHeaders : register(t32, space0);
+ByteAddressBuffer g_pageTables : register(t33, space0);
+ByteAddressBuffer g_renderList : register(t37, space0);
+ByteAddressBuffer g_tileRenderMasks : register(t40, space0);
+RWByteAddressBuffer g_viewRectsOut : register(u41, space0);
+ByteAddressBuffer g_viewRects : register(t42, space0);
+RWByteAddressBuffer g_chunksOut : register(u43, space0);
+ByteAddressBuffer g_chunks : register(t44, space0);
+RWByteAddressBuffer g_buildArgs : register(u45, space0);
+RWByteAddressBuffer g_drawArgs : register(u46, space0);
+RWByteAddressBuffer g_drawRecords : register(u47, space0);
+RWByteAddressBuffer g_drawState : register(u48, space0);
+
+groupshared uint gs_rect[4];
+
+//one group per view: the rect of its grid tiles that render pages this frame. Group 0 also resets the frame's lists
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void viewWork(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	if (groupId.x == 0 && groupIndex == 0)
+	{
+		g_chunksOut.Store2(0, uint2(0, 0));
+		g_buildArgs.Store3(0, uint3(0, 1, 1));
+		for (uint region = 0; region < SHADOW_DRAW_REGIONS; ++region)
+		{
+			g_drawState.Store(region * 4, 0);
+		}
+		g_drawState.Store4(SHADOW_DRAW_STATE_CLEAR_ARGS_OFFSET, uint4(6, g_renderList.Load(0), 0, 0));
+	}
+
+	uint viewIndex = groupId.x;
+	if (viewIndex >= g_cull.viewCount)
+	{
+		return;
+	}
+	if (groupIndex == 0)
+	{
+		gs_rect[0] = 0xFFFFFFFFu;
+		gs_rect[1] = 0xFFFFFFFFu;
+		gs_rect[2] = 0;
+		gs_rect[3] = 0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	ShadowViewGPU view = g_shadowViews[viewIndex];
+	uint grid = view.tilesPerAxis;
+	for (uint i = groupIndex; i < grid * grid; i += SHADOW_TILE_GROUP_SIZE)
+	{
+		uint2 gridTile = uint2(i % grid, i / grid);
+		uint4 mask = g_tileRenderMasks.Load4(shadowGridTileSlot(view, int2(gridTile)) * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES);
+		if (any(mask != 0))
+		{
+			InterlockedMin(gs_rect[0], gridTile.x);
+			InterlockedMin(gs_rect[1], gridTile.y);
+			InterlockedMax(gs_rect[2], gridTile.x);
+			InterlockedMax(gs_rect[3], gridTile.y);
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (groupIndex == 0)
+	{
+		g_viewRectsOut.Store4(viewIndex * SHADOW_VIEW_RECT_SIZE_IN_BYTES, uint4(gs_rect[0], gs_rect[1], gs_rect[2], gs_rect[3]));
+	}
+}
+
+bool rectsOverlap(int4 a, uint4 b)
+{
+	return b.x <= b.z && a.x <= (int)b.z && a.z >= (int)b.x && a.y <= (int)b.w && a.w >= (int)b.y;
+}
+
+void appendCasterChunks(uint instanceIndex, uint viewIndex)
+{
+	MeshEntryGPU meshEntry = g_meshEntries[getMaterialAndMeshIndicesForInstance(instanceIndex).y];
+	uint chunkCount = (meshEntry.meshletCount + CULL_MESHLET_CHUNK_SIZE - 1) / CULL_MESHLET_CHUNK_SIZE;
+	if (chunkCount == 0)
+	{
+		return;
+	}
+
+	//the needed count keeps growing past the capacity so the CPU can grow the list
+	uint firstChunk;
+	g_chunksOut.InterlockedAdd(4, chunkCount, firstChunk);
+	if (firstChunk >= g_cull.chunkCapacity)
+	{
+		return;
+	}
+	uint written = min(firstChunk + chunkCount, g_cull.chunkCapacity);
+	g_chunksOut.InterlockedMax(0, written);
+	g_buildArgs.InterlockedMax(0, min(written, CULL_MAX_DISPATCH_GROUPS));
+	for (uint c = 0; c < written - firstChunk; ++c)
+	{
+		uint firstMeshlet = c * CULL_MESHLET_CHUNK_SIZE;
+		uint count = min(CULL_MESHLET_CHUNK_SIZE, meshEntry.meshletCount - firstMeshlet);
+		g_chunksOut.Store4(SHADOW_CASTER_CHUNK_HEADER_SIZE_IN_BYTES + (firstChunk + c) * SHADOW_CASTER_CHUNK_SIZE_IN_BYTES, uint4(instanceIndex, viewIndex, meshEntry.meshletOffset + firstMeshlet, count));
+	}
+}
+
+float3 transformExtents(float3x4 objToWorld, float3 boundsMin, float3 boundsMax, out float3 center)
+{
+	center = mul(objToWorld, float4((boundsMin + boundsMax) * 0.5f, 1.f));
+	return mul(abs((float3x3)objToWorld), (boundsMax - boundsMin) * 0.5f);
+}
+
+//x: instances, y: views. The shadow casting instances that reach a tile rendering pages of the view, as meshlet chunks
+[numthreads(CULL_THREADGROUP_SIZE, 1, 1)]
+void cullInstances(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint viewIndex = groupId.y;
+	uint4 work = g_viewRects.Load4(viewIndex * SHADOW_VIEW_RECT_SIZE_IN_BYTES);
+	if (work.x > work.z)
+	{
+		return;
+	}
+	ShadowViewGPU view = g_shadowViews[viewIndex];
+	uint groupCount = cullGroupCount(g_cull.instanceCount);
+	for (uint group = groupId.x; group < groupCount; group += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint instanceIndex = group * CULL_THREADGROUP_SIZE + groupIndex;
+		if (instanceIndex >= g_cull.instanceCount || (getCullMaskForInstance(instanceIndex) & CULL_MASK_CAST_SHADOW) == 0)
+		{
+			continue;
+		}
+		MeshEntryGPU meshEntry = g_meshEntries[getMaterialAndMeshIndicesForInstance(instanceIndex).y];
+		float3 center;
+		float3 extents = transformExtents(getTransformDataForInstance(instanceIndex).getObjToWorld(), meshEntry.boundsMin, meshEntry.boundsMax, center);
+		int4 rect;
+		float4 gridBounds;
+		if (shadowCasterGridRect(view, center - extents, center + extents, rect, gridBounds) && rectsOverlap(rect, work))
+		{
+			appendCasterChunks(instanceIndex, viewIndex);
+		}
+	}
+}
+
+void emitDraw(uint instanceIndex, uint viewIndex, uint viewType, MeshletGPU meshlet, uint physicalPage, uint packedPage)
+{
+	uint region = shadowPhysicalPageSlice(physicalPage) * SHADOW_BIAS_KINDS + viewType;
+	uint slot;
+	g_drawState.InterlockedAdd(region * 4, 1, slot);
+	if (slot < g_cull.regionCapacity)
+	{
+		uint drawIndex = region * g_cull.regionCapacity + slot;
+		g_drawArgs.Store4(drawIndex * 16, uint4(meshlet.triangleCount * 3, 1, meshlet.firstIndex, drawIndex));
+		g_drawRecords.Store4(drawIndex * SHADOW_DRAW_RECORD_SIZE_IN_BYTES, uint4(instanceIndex, viewIndex, physicalPage, packedPage));
+	}
+}
+
+//one draw per page rendered this frame that the meshlet's bounds reach
+void buildMeshletDraws(uint instanceIndex, uint viewIndex, uint meshletIndex)
+{
+	MeshletGPU meshlet = g_meshlets[meshletIndex];
+	float3 center;
+	float3 extents = transformExtents(getTransformDataForInstance(instanceIndex).getObjToWorld(), meshlet.boundsMin, meshlet.boundsMax, center);
+	ShadowViewGPU view = g_shadowViews[viewIndex];
+	int4 rect;
+	float4 gridBounds;
+	uint4 work = g_viewRects.Load4(viewIndex * SHADOW_VIEW_RECT_SIZE_IN_BYTES);
+	if (!shadowCasterGridRect(view, center - extents, center + extents, rect, gridBounds) || !rectsOverlap(rect, work))
+	{
+		return;
+	}
+	rect = int4(max(rect.xy, (int2)work.xy), min(rect.zw, (int2)work.zw));
+
+	for (int ty = rect.y; ty <= rect.w; ++ty)
+	{
+		for (int tx = rect.x; tx <= rect.z; ++tx)
+		{
+			uint tile = shadowGridTileSlot(view, int2(tx, ty));
+			uint4 mask = g_tileRenderMasks.Load4(tile * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES);
+			if (all(mask == 0))
+			{
+				continue;
+			}
+			uint4 header = g_tileHeaders.Load4(tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES); //key, serial, active level + 1, pending level + 1
+			for (uint table = SHADOW_PAGE_TABLE_ACTIVE; table <= SHADOW_PAGE_TABLE_PENDING; ++table)
+			{
+				uint2 bits = table == SHADOW_PAGE_TABLE_ACTIVE ? mask.xy : mask.zw;
+				uint levelPlusOne = table == SHADOW_PAGE_TABLE_ACTIVE ? header.z : header.w;
+				if (all(bits == 0) || levelPlusOne == 0)
+				{
+					continue;
+				}
+				uint level = levelPlusOne - 1;
+				uint pagesPerSide = 1u << level;
+				float2 tileOrigin = float2(tx, ty);
+				uint2 pageLo = min((uint2)(saturate(gridBounds.xy - tileOrigin) * pagesPerSide), pagesPerSide - 1);
+				uint2 pageHi = min((uint2)(saturate(gridBounds.zw - tileOrigin) * pagesPerSide), pagesPerSide - 1);
+				bits &= shadowPageRectBits(pageLo, pageHi, pagesPerSide);
+				while (any(bits != 0))
+				{
+					uint word = bits.x != 0 ? 0u : 1u;
+					uint bit = firstbitlow(bits[word]);
+					bits[word] &= ~(1u << bit);
+					uint pageInTile = word * 32 + bit;
+					uint entry = g_pageTables.Load(shadowPageTableAddress(tile, table, pageInTile));
+					uint packedPage = uint(tx) | (uint(ty) << 8) | (level << 16) | ((pageInTile % pagesPerSide) << 20) | ((pageInTile / pagesPerSide) << 24);
+					emitDraw(instanceIndex, viewIndex, view.type, meshlet, entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK, packedPage);
+				}
+			}
+		}
+	}
+}
+
+//one group per caster chunk, one thread per meshlet
+[numthreads(CULL_MESHLET_CHUNK_SIZE, 1, 1)]
+void buildDraws(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint chunkCount = min(g_chunks.Load(0), g_cull.chunkCapacity);
+	for (uint chunkIndex = groupId.x; chunkIndex < chunkCount; chunkIndex += CULL_MAX_DISPATCH_GROUPS)
+	{
+		uint4 chunk = g_chunks.Load4(SHADOW_CASTER_CHUNK_HEADER_SIZE_IN_BYTES + chunkIndex * SHADOW_CASTER_CHUNK_SIZE_IN_BYTES);
+		if (groupIndex < chunk.w)
+		{
+			buildMeshletDraws(chunk.x, chunk.y, chunk.z + groupIndex);
+		}
+	}
+}

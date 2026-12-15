@@ -74,10 +74,15 @@ namespace YAPT
 			mat4p viewToWorld;
 			vec4p cameraPositionWS;
 			vec4p textureDimensions;
-			uvec4p modePassIndex;
+			uvec4p mode;
 			vec4p bilaterWeightParams;
-			uvec4p miscParams;
 			vec4p featureParams; //x: feature variance scale
+		};
+
+		struct DenoisePassConstants
+		{
+			uint32_t passIndex;
+			uint32_t convertToRGB;
 		};
 
 		struct PrefilterFeaturesParams
@@ -99,7 +104,6 @@ namespace YAPT
 			ComputeNode* m_denoiseNode;
 			PostProcessComputePassUtility m_denoisePassUtility;
 			CombineSamplesSubStage* subStage;
-			FixedSizeGpuBufferHelper<DenoiseParams> m_denoiseConstants;
 			uint32_t passIndex;
 		};
 
@@ -126,6 +130,7 @@ namespace YAPT
 		FixedSizeGpuBufferHelper<ClearAccumulatedSamplesParams> m_clearMergeBufferConstants;
 		FixedSizeGpuBufferHelper<MergeNewSamplesParams> m_mergeSamplesConstants;
 		FixedSizeGpuBufferHelper<PrefilterFeaturesParams> m_prefilterFeaturesConstants;
+		FixedSizeGpuBufferHelper<DenoiseParams> m_denoiseConstants;
 		UpdateParams m_lastUpdateParams;
 		uvec2 m_renderResolution;
 

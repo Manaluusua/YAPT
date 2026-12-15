@@ -5,6 +5,7 @@ namespace YAPT
 	ShaderPipelineReflectionImpl::ShaderPipelineReflectionImpl()
 	{
 		m_hasShaderTableBuffer = false;
+		m_pushConstantSizeInBytes = 0;
 
 	}
 	ShaderPipelineReflectionImpl::~ShaderPipelineReflectionImpl()

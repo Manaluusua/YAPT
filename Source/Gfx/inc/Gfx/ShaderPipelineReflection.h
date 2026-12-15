@@ -41,6 +41,9 @@ namespace YAPT
 		virtual size_t getNumberOfInputAttributes() const = 0;
 
 		virtual const AttributeSemantic* getInputAttributes() const = 0;
+
+		//the largest push constant block any of the modules declares, 0 if none
+		virtual uint32_t getPushConstantSizeInBytes() const = 0;
 	};
 
 }

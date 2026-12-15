@@ -1,0 +1,80 @@
+#include "globalDefinitions.hlsl"
+#include "realtime/shadowCommon.hlsl"
+
+//keep in sync with ShadowAtlasStage::InvalidatePushConstants
+struct ShadowInvalidatePushConstants
+{
+	uint invalidationCount;
+	uint viewCount;
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(ShadowInvalidatePushConstants, g_invalidate);
+
+//keep in sync with ShadowInvalidationGPU in RealtimeSceneResources.h
+struct ShadowInvalidationGPU
+{
+	float4 boundsMin;
+	float4 boundsMax;
+};
+
+StructuredBuffer<ShadowInvalidationGPU> g_invalidations : register(t49, space0);
+RWByteAddressBuffer g_tileHeaders : register(u32, space0);
+
+void markDirty(uint tile, uint table, uint2 bits)
+{
+	uint address = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES + SHADOW_TILE_HEADER_DIRTY_OFFSET + table * 8;
+	if (bits.x != 0)
+	{
+		g_tileHeaders.InterlockedOr(address, bits.x);
+	}
+	if (bits.y != 0)
+	{
+		g_tileHeaders.InterlockedOr(address + 4, bits.y);
+	}
+}
+
+//x: invalidation boxes, y: views. A page's depths can only change where a caster's footprint in light space lands, so every page
+//of the box's footprint in a tile that shows the view's current tile there is marked dirty. The marks stay until the pages are
+//rendered again, marks of pages that are not mapped are dropped by the classification
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	if (dispatchId.x >= g_invalidate.invalidationCount)
+	{
+		return;
+	}
+	ShadowInvalidationGPU invalidation = g_invalidations[dispatchId.x];
+	ShadowViewGPU view = g_shadowViews[dispatchId.y];
+	int4 rect;
+	float4 gridBounds;
+	if (!shadowCasterGridRect(view, invalidation.boundsMin.xyz, invalidation.boundsMax.xyz, rect, gridBounds))
+	{
+		return;
+	}
+
+	for (int ty = rect.y; ty <= rect.w; ++ty)
+	{
+		for (int tx = rect.x; tx <= rect.z; ++tx)
+		{
+			ShadowTileLookup lookup = shadowGridTileLookup(view, int2(tx, ty));
+			uint4 header = g_tileHeaders.Load4(lookup.tileIndex * SHADOW_TILE_HEADER_SIZE_IN_BYTES); //key, serial, active level + 1, pending level + 1
+			if (header.x != lookup.key || header.y != lookup.serial)
+			{
+				continue;
+			}
+			float2 tileOrigin = float2(tx, ty);
+			for (uint table = SHADOW_PAGE_TABLE_ACTIVE; table <= SHADOW_PAGE_TABLE_PENDING; ++table)
+			{
+				uint levelPlusOne = table == SHADOW_PAGE_TABLE_ACTIVE ? header.z : header.w;
+				if (levelPlusOne == 0)
+				{
+					continue;
+				}
+				uint pagesPerSide = 1u << (levelPlusOne - 1);
+				uint2 pageLo = min((uint2)(saturate(gridBounds.xy - tileOrigin) * pagesPerSide), pagesPerSide - 1);
+				uint2 pageHi = min((uint2)(saturate(gridBounds.zw - tileOrigin) * pagesPerSide), pagesPerSide - 1);
+				markDirty(lookup.tileIndex, table, shadowPageRectBits(pageLo, pageHi, pagesPerSide));
+			}
+		}
+	}
+}

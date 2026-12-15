@@ -2,6 +2,7 @@
 #define RAYTRACE_LIGHT_SAMPLING_INCL
 
 #include "common/miscBrdf.hlsl"
+#include "common/punctualLights.hlsl"
 
 struct LightSampleOutput
 {
@@ -238,15 +239,6 @@ void pdfForSamplingEnv(float3 towardsDir, out float lightPickPDF, out float posP
 bool isPunctualLight(LightEntryGPU light)
 {
     return light.lightType != LIGHT_TYPE_MESH;
-}
-
-float spotFalloff(float cosTheta, float cosInner, float cosOuter)
-{
-    if (cosInner <= cosOuter)
-    {
-        return cosTheta >= cosOuter ? 1.f : 0.f;
-    }
-    return smoothstep(cosOuter, cosInner, cosTheta);
 }
 
 //relative emitted intensity towards dirFromLightWS

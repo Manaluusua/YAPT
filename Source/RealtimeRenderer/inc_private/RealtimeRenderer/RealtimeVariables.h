@@ -1,11 +1,54 @@
 #pragma once
 
 #define RVARNAME_REALTIME_DEBUG_VIEW "Realtime.DebugView"
-//Realtime.DebugView option index, keep in sync with RealtimeVariables.cpp and realtimeCommon.hlsl
-#define REALTIME_DEBUG_VIEW_OPTION_CULL_PHASE 4
+//Realtime.DebugView option indices, keep in sync with RealtimeVariables.cpp and realtimeCommon.hlsl
+#define REALTIME_DEBUG_VIEW_OPTION_LIT 0
+#define REALTIME_DEBUG_VIEW_OPTION_CULL_PHASE 5
+#define REALTIME_DEBUG_VIEW_OPTION_LIGHT_COUNT 6
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES 7
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_ATLAS 8
+#define REALTIME_DEBUG_VIEW_OPTION_SHADOW_FACTOR 9
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
+//point and spot lights culled against the frustum and the depth pyramid of the view, directional lights are always visible
+#define RVARNAME_REALTIME_LIGHTS_CULLING "Realtime.Lights.Culling"
+//point and spot light range: the distance where the light's irradiance falls below this
+#define RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF "Realtime.Lights.LuminanceCutoff"
+#define RVARNAME_REALTIME_SHADOWS_ENABLE "Realtime.Shadows.Enable"
+//shadow texels per screen pixel along each axis, the resolution receivers request their shadow tiles at
+#define RVARNAME_REALTIME_SHADOWS_RESOLUTION_SCALE "Realtime.Shadows.ResolutionScale"
+//point and spot lights get one tile per this many world units of their view's side at their range
+#define RVARNAME_REALTIME_SHADOWS_LOCAL_TILE_WORLD_SIZE "Realtime.Shadows.Local.TileWorldSize"
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS "Realtime.Shadows.Directional.ClipmapLevels"
+//side of the finest clipmap level in world units, every level doubles it
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT "Realtime.Shadows.Directional.FirstLevelExtent"
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS "Realtime.Shadows.Directional.TilesPerAxis"
+//world units along the sun's direction its shadow depths cover, centered on the world origin. Casters farther toward the sun clamp to
+//the nearest depth
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_DEPTH_RANGE "Realtime.Shadows.Directional.DepthRange"
+//casters are pushed this many world units away from the light when rendered into the pages
+#define RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS "Realtime.Shadows.ConstantBias"
+//slope scaled depth bias of the page rendering, for directional and for point and spot lights
+#define RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS "Realtime.Shadows.Directional.SlopeBias"
+#define RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS "Realtime.Shadows.Local.SlopeBias"
+//receivers look their shadow up this many shadow texels (of their tile's level) along their normal
+#define RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS "Realtime.Shadows.NormalBias"
+//the page pool grows a slice (SHADOW_POOL_SLICE_PAGES pages, a 4096^2 depth texture) at a time up to this many
+#define RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES "Realtime.Shadows.MaxPoolSlices"
+//when the pool runs low, tiles not requested for this many frames give their pages back
+#define RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES "Realtime.Shadows.CacheRetentionFrames"
+//most shadow pages rendered per frame, 0: no limit. Pages where nothing can be sampled yet go first, then by distance and waiting time
+#define RVARNAME_REALTIME_SHADOWS_PAGE_UPDATE_BUDGET "Realtime.Shadows.PageUpdateBudget"
+//pages that casters changed wait a frame per DistancePerFrame world units between the camera and their nearest receiver, at most MaxDelay
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_ENABLE "Realtime.Shadows.Stagger.Enable"
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_DISTANCE_PER_FRAME "Realtime.Shadows.Stagger.DistancePerFrame"
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_MAX_DELAY "Realtime.Shadows.Stagger.MaxDelay"
+#define RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS "_DEBUG.Shadows.LogStats"
+//index of the light the ShadowTiles and ShadowAtlas debug views show, -1 for the first visible shadow caster reaching the pixel
+#define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
+//constant ambient light, scaled by the material's occlusion
+#define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 
 namespace YAPT
 {

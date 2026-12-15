@@ -10,6 +10,14 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeSceneResources.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
+	inc_private/RealtimeRenderer/RealtimeLightData.h
+	inc_private/RealtimeRenderer/RealtimeLightingStage.h
+	inc_private/RealtimeRenderer/RealtimeLightCullEntriesStage.h
+	inc_private/RealtimeRenderer/ShadowViewManager.h
+	inc_private/RealtimeRenderer/ShadowRequestStage.h
+	inc_private/RealtimeRenderer/ShadowPoseStage.h
+	inc_private/RealtimeRenderer/ShadowAtlasStage.h
+	inc_private/RealtimeRenderer/ShadowRasterStage.h
 	inc_private/RealtimeRenderer/VisibilityDebugResolveStage.h
 	inc_private/RealtimeRenderer/DebugDrawPipeline.h
 	inc_private/RealtimeRenderer/MeshDebugStage.h
@@ -21,6 +29,14 @@ set(SOURCE
 	src/RealtimeSceneResources.cpp
 	src/RealtimeVariables.cpp
 	src/DeferredMaterialsStage.cpp
+	src/RealtimeLightData.cpp
+	src/RealtimeLightingStage.cpp
+	src/RealtimeLightCullEntriesStage.cpp
+	src/ShadowViewManager.cpp
+	src/ShadowRequestStage.cpp
+	src/ShadowPoseStage.cpp
+	src/ShadowAtlasStage.cpp
+	src/ShadowRasterStage.cpp
 	src/VisibilityDebugResolveStage.cpp
 	src/DebugDrawPipeline.cpp
 	src/MeshDebugStage.cpp
@@ -33,8 +49,8 @@ generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_sources(RealtimeRenderer PRIVATE ${SOURCE} ${HEADERS})
 
-#only RealtimeRendererModule.h is public, the rest is free to use STL in its layouts
-target_include_directories(RealtimeRenderer PUBLIC inc PRIVATE inc_private)
+#only RealtimeRendererModule.h is public, the rest is free to use STL in its layouts. shaders: headers shared with HLSL (realtime/shadowTypes.h)
+target_include_directories(RealtimeRenderer PUBLIC inc PRIVATE inc_private shaders)
 target_link_libraries(RealtimeRenderer PUBLIC Common Renderer)
 
 target_compile_definitions(RealtimeRenderer

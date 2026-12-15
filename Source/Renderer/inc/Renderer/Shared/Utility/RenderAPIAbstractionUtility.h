@@ -3,6 +3,7 @@
 #include <Math/Math.h>
 #include <Gfx/GfxApi.h>
 #include <Common/CommonUtilities.h>
+#include <depthConventions.h>
 
 namespace YAPT
 {
@@ -16,6 +17,7 @@ namespace YAPT
 
     };
 
+    //GL style NDC (z in [-1, 1]) to the platform's, standard depth: near 0, far 1
     inline mat4 fromCommonNDCtoPlatformSpecificNDC(GfxApiHandle h)
     {
         const float ySign = Gfx::getApiConventions(h).clipSpaceYPointsDown ? -1.f : 1.f;
@@ -24,6 +26,26 @@ namespace YAPT
             0.0f, ySign, 0.0f, 0.0f,
             0.0f, 0.0f, 0.5f, 0.0f,
             0.0f, 0.0f, 0.5f, 1.0f);
+    }
+
+    //GL style NDC to the platform's with reversed-Z depth (DEPTH_NEAR at the near plane, DEPTH_FAR at the far plane),
+    //what the raster depth buffers store, see depthConventions.h
+    inline mat4 fromCommonNDCtoPlatformReversedZNDC(GfxApiHandle h)
+    {
+        const float ySign = Gfx::getApiConventions(h).clipSpaceYPointsDown ? -1.f : 1.f;
+        return mat4(
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, ySign, 0.0f, 0.0f,
+            0.0f, 0.0f, -0.5f, 0.0f,
+            0.0f, 0.0f, 0.5f, 1.0f);
+    }
+
+    //depth test of the raster passes: keeps the nearer (greater, reversed-Z) depth
+    constexpr CompareOp DEPTH_COMPARE_NEARER_OR_EQUAL = CompareOp::GREATER_OR_EQUAL;
+    //clears the raster depth buffers to the far plane
+    inline ClearValue depthClearValue()
+    {
+        return ClearValue(DEPTH_FAR, 0);
     }
 
     inline mat4 fromPlatformNDCToTextureSpace(GfxApiHandle h)

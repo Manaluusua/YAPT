@@ -5,11 +5,12 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 
 namespace YAPT
 {
 	static const ClearValue s_ColorClear = ClearValue::ClearValue(0.05f, 0.05f, 0.05f, 1.f);
-	static const ClearValue s_DepthClear = ClearValue::ClearValue(1.0f, 0);
+	static const ClearValue s_DepthClear = depthClearValue();
 
 
 	MeshDebugStage::MeshDebugStage(bool outputDirectlyToSwapchain)
@@ -44,6 +45,9 @@ namespace YAPT
 		m_layout.initFromShaderReflection(getRenderer()->getGfxHandle(), dbg->reflection);
 		m_layout.setDynamic(0, 0);
 		m_layout.compile();
+		m_psoDescHelper.setDefaults();
+		m_psoDescHelper.depthStencilState.depthTestEnable = true;
+		m_psoDescHelper.depthStencilState.depthWriteEnable = true;
 		m_psoDescHelper.setupShaderStages(dbg);
 		m_psoDescHelper.pipelineDesc.pipelineLayout = m_layout.getPipelineLayoutHandle();
 
@@ -154,15 +158,6 @@ namespace YAPT
 		}
 
 
-		if (data.resolutionChanged)
-		{
-			clearPSOs();
-			m_refreshAllRenderObjects = true;
-			m_psoDescHelper.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-			m_psoDescHelper.depthStencilState.depthTestEnable = true;
-			m_psoDescHelper.depthStencilState.depthWriteEnable = true;
-		}
-
 	}
 
 
@@ -216,6 +211,7 @@ namespace YAPT
 		{
 			std::vector<size_t>& drawIndices =  m_renderObjectBuckets[b];
 			Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, m_pipelineStateObjects[b].pso);
+			setViewportAndScissor(gfx, execContext.cmdBuffer, m_renderWidth, m_renderHeight);
 			const MeshToVertexInputLayoutMappingUtility& meshMappingUtility = m_pipelineStateObjects[b].vertexBufferMapping;
 			MeshIndex lastMeshID = InvalidMeshIndex;
 

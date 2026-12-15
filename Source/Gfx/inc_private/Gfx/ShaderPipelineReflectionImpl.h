@@ -28,6 +28,8 @@ namespace YAPT
 
 		const AttributeSemantic* getInputAttributes() const override { return m_inputAttributes.data(); }
 
+		uint32_t getPushConstantSizeInBytes() const override { return m_pushConstantSizeInBytes; }
+
 
 	protected:
 
@@ -46,6 +48,7 @@ namespace YAPT
 		std::unordered_map<std::string, NameMapping> m_nameMappings[(size_t)ShaderModuleType::LAST];
 		std::vector<AttributeSemantic> m_inputAttributes;
 		bool m_hasShaderTableBuffer;
+		uint32_t m_pushConstantSizeInBytes;
 	};
 
 }

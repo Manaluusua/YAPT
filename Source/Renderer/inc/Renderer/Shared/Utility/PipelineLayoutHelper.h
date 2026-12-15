@@ -37,6 +37,9 @@ namespace YAPT
 
 		RENDERER_MODULE_INTERFACE size_t getDescriptorSetCount() const;
 
+		//from the shader reflection, the size of the layout's push constant block
+		RENDERER_MODULE_INTERFACE uint32_t getPushConstantSizeInBytes() const;
+
 	private:
 
 		struct ExtraData
@@ -66,6 +69,7 @@ namespace YAPT
 		Vector<BindingPointMapping> m_bindingPointMappings;
 
 		PipelineLayoutHandle m_pipelineLayout;
+		uint32_t m_pushConstantSizeInBytes;
 
 		GfxApiHandle m_gfx;
 	};

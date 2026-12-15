@@ -91,6 +91,26 @@ namespace YAPT
 	}
 
 
+	//the extent of the members, the constant buffer's own size is padded to 16 bytes
+	template<typename ReflectionType>
+	uint32_t getPushConstantSizeInBytes(ReflectionType* refl, const char* name)
+	{
+		ID3D12ShaderReflectionConstantBuffer* cb = refl->GetConstantBufferByName(name);
+		D3D12_SHADER_BUFFER_DESC cbDesc;
+		if (cb == nullptr || FAILED(cb->GetDesc(&cbDesc))) return 0;
+
+		uint32_t size = 0;
+		for (UINT i = 0; i < cbDesc.Variables; ++i)
+		{
+			D3D12_SHADER_VARIABLE_DESC varDesc;
+			if (SUCCEEDED(cb->GetVariableByIndex(i)->GetDesc(&varDesc)))
+			{
+				size = max(size, (uint32_t)(varDesc.StartOffset + varDesc.Size));
+			}
+		}
+		return (size + 3) & ~3u;
+	}
+
 	void readReflectionDataInternal(ID3D12ShaderReflection* refl, ShaderReflectionDataDx12& reflOut)
 	{	
 		D3D12_SHADER_DESC shaderDesc;
@@ -105,7 +125,11 @@ namespace YAPT
 			D3D12_SHADER_INPUT_BIND_DESC resourceDesc;
 			refl->GetResourceBindingDesc(boundResourceIndex, &resourceDesc);
 
-			if (resourceDesc.Space < HIGHEST_UNIQUE_DESCSET_INDEX)
+			if (resourceDesc.Space == PUSH_CONSTANT_REGISTER_SPACE && resourceDesc.Type == D3D_SIT_CBUFFER)
+			{
+				reflOut.pushConstantSizeInBytes = getPushConstantSizeInBytes(refl, resourceDesc.Name);
+			}
+			else if (resourceDesc.Space < HIGHEST_UNIQUE_DESCSET_INDEX)
 			{
 				ShaderReflectionDataBindingDx12 binding;
 				binding.name = resourceDesc.Name;
@@ -186,7 +210,11 @@ namespace YAPT
 				D3D12_SHADER_INPUT_BIND_DESC resourceDesc;
 				funcRefl->GetResourceBindingDesc(boundResourceIndex, &resourceDesc);
 
-				if (resourceDesc.Space < HIGHEST_UNIQUE_DESCSET_INDEX)
+				if (resourceDesc.Space == PUSH_CONSTANT_REGISTER_SPACE && resourceDesc.Type == D3D_SIT_CBUFFER)
+				{
+					reflOut.pushConstantSizeInBytes = getPushConstantSizeInBytes(funcRefl, resourceDesc.Name);
+				}
+				else if (resourceDesc.Space < HIGHEST_UNIQUE_DESCSET_INDEX)
 				{
 					ShaderReflectionDataBindingDx12 binding;
 					binding.name = resourceDesc.Name;

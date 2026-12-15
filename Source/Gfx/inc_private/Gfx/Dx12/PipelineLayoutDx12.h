@@ -16,7 +16,7 @@ namespace YAPT
 		};
 
 
-		PipelineLayoutDx12(RendererDx12* h, DescriptorSetLayoutDx12* const* descSetLayouts, size_t descSetLayoutCount);
+		PipelineLayoutDx12(RendererDx12* h, DescriptorSetLayoutDx12* const* descSetLayouts, size_t descSetLayoutCount, uint32_t pushConstantSizeInBytes);
 		~PipelineLayoutDx12();
 
 		void getRootParameters(const D3D12_ROOT_PARAMETER*& rootParams) const;
@@ -27,6 +27,8 @@ namespace YAPT
 		size_t getNumberOfRootParams() const { return m_rootParameters.size(); };
 
 		const DescriptorSetToRootParametersMapping& getDescSetToRootParametersMapping(size_t descSetIndex) const { return m_descSetToRootParametersMapping[descSetIndex]; }
+
+		void pushConstants(GraphicsCommandListDx12* cmdList, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data, bool isCompute) const;
 
 	private:
 		struct RootParameterToDescriptorSetMapping
@@ -47,5 +49,8 @@ namespace YAPT
 		std::vector<D3D12_DESCRIPTOR_RANGE> m_descriptorTableRangesSampler;
 
 		std::vector< D3D12_STATIC_SAMPLER_DESC> m_staticSamplers;
+
+		uint32_t m_pushConstantSizeInBytes;
+		UINT m_pushConstantRootParameterIndex;
 	};
 }

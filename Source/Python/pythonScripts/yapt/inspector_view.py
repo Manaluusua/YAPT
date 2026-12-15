@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QGroupBox
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel, QGroupBox, QCheckBox
 from yapt.transform_view import TransformView
 from yapt.material_view import MaterialView
 from yapt.light_view import LightView
@@ -33,6 +33,12 @@ class InspectorView(QWidget):
                 self.setup_mesh_view(mesh_group_layout)
                 self_layout.addWidget(mesh_group)
 
+                shadow_group = QGroupBox("Shadows")
+                shadow_group_layout = QVBoxLayout(shadow_group)
+                shadow_group.setLayout(shadow_group_layout)
+                self.setup_shadow_flags_view(shadow_group_layout)
+                self_layout.addWidget(shadow_group)
+
                 mat_group = QGroupBox("Materials")
                 mat_group_layout = QVBoxLayout(mat_group)
                 mat_group.setLayout(mat_group_layout)
@@ -66,6 +72,23 @@ class InspectorView(QWidget):
             text = f"name: {mesh.getName()}, Submesh Count: {mesh.getSubmeshCount()}"
         w = QLabel(text)
         layout.addWidget(w)
+
+    def setup_shadow_flags_view(self, layout):
+        obj = self._selected_obj
+        flags = [
+            ("Cast shadow", RenderObject.FLAG_CAST_SHADOW),
+            ("Always update shadow (animated)", RenderObject.FLAG_SHADOW_ALWAYS_INVALIDATE),
+        ]
+        for label, flag in flags:
+            checkbox = QCheckBox(label, self)
+            checkbox.setChecked((obj.getFlags() & flag) != 0)
+            checkbox.toggled.connect(lambda checked, f=flag: self._set_flag(f, checked))
+            layout.addWidget(checkbox)
+
+    def _set_flag(self, flag, enabled):
+        obj = self._selected_obj
+        flags = obj.getFlags()
+        obj.setFlags(flags | flag if enabled else flags & ~flag)
 
     def setup_material_view(self, layout):
     

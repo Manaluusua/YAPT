@@ -1,6 +1,7 @@
 #include "sharedIncludes/cullingTypes.h"
+#include "sharedIncludes/depthConventions.h"
 
-//builds a farthest depth pyramid (standard depth: 1 = far, so max) in one dispatch. Mip 0 is the largest power of two
+//builds a farthest depth pyramid (reversed-Z: DEPTH_FAR = 0, so min, see depthConventions.h) in one dispatch. Mip 0 is the largest power of two
 //at most the depth size, each texel covering a 1-2 texel span of depth per axis. A group reduces a
 //DEPTH_PYRAMID_TILE_SIZE^2 tile of mip 0 down to one texel through groupshared memory, the last group to finish reduces
 //the remaining mips from the per group results.
@@ -28,10 +29,10 @@ uint2 mipSize(uint mip)
 	return max(g_constants.pyramidSize >> mip, uint2(1, 1));
 }
 
-//texels outside the mip read as the nearest depth, which leaves the max unchanged
+//texels outside the mip read as the nearest depth, which leaves the farthest unchanged
 float loadMip(uint mip, uint2 coord)
 {
-	return all(coord < mipSize(mip)) ? g_mips[mip][coord] : 0.f;
+	return all(coord < mipSize(mip)) ? g_mips[mip][coord] : DEPTH_NEAR;
 }
 
 void storeMip(uint mip, uint2 coord, float value)
@@ -47,13 +48,13 @@ float reduceDepthFootprint(uint2 coord)
 {
 	if (any(coord >= g_constants.pyramidSize))
 	{
-		return 0.f;
+		return DEPTH_NEAR;
 	}
 	float2 scale = g_constants.depthTexelsPerPyramidTexel;
 	uint2 first = uint2(floor(float2(coord) * scale));
 	uint2 last = min(uint2(ceil(float2(coord + 1) * scale)), g_constants.depthSize) - 1;
 
-	float result = 0.f;
+	float result = DEPTH_NEAR;
 	[unroll]
 	for (uint y = 0; y < 3; ++y)
 	{
@@ -63,7 +64,7 @@ float reduceDepthFootprint(uint2 coord)
 			uint2 p = first + uint2(x, y);
 			if (p.x <= last.x && p.y <= last.y)
 			{
-				result = max(result, g_depth.Load(int3(p, 0)));
+				result = depthFarther(result, g_depth.Load(int3(p, 0)));
 			}
 		}
 	}
@@ -72,7 +73,7 @@ float reduceDepthFootprint(uint2 coord)
 
 float reduce4(float a, float b, float c, float d)
 {
-	return max(max(a, b), max(c, d));
+	return depthFarther(depthFarther(a, b), depthFarther(c, d));
 }
 
 [numthreads(DEPTH_PYRAMID_TILE_SIZE / 2, DEPTH_PYRAMID_TILE_SIZE / 2, 1)]
@@ -103,7 +104,7 @@ void main(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID, ui
 	{
 		GroupMemoryBarrierWithGroupSync();
 		uint size = uint(DEPTH_PYRAMID_TILE_SIZE) >> mip;
-		float reduced = 0.f;
+		float reduced = DEPTH_NEAR;
 		if (all(groupThreadId.xy < size))
 		{
 			uint2 src = groupThreadId.xy * 2;

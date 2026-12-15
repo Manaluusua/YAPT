@@ -44,15 +44,6 @@ namespace YAPT
 			std::vector<ResourceSlotBarrierDescription> perSlotDesc;
 		};
 
-		struct BarriersMerged
-		{
-			size_t fromNode;
-			size_t fromSlot;
-
-			size_t toNode;
-			size_t toSlot;
-		};
-		
 		virtual void resolveGraphDependenciesInternal() override;
 		virtual RenderNode* createRenderNodeInternal(const char* name, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions) final;
 		virtual ComputeNode* createComputeNodeInternal(const char* name, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions) final;
@@ -76,12 +67,12 @@ namespace YAPT
 		void handleClears(RenderGraphNode* node, const RenderGraphNodeExecutionContext& context);
 		void discardTargetIfContentsNotNeeded(RenderNodeDx12* node, size_t slot, GraphicsCommandListDx12* cmdList);
 
-		void fillBarriersForFirstUseInGraph(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to, const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, std::vector<D3D12_RESOURCE_BARRIER>& barriers);
+		void fillBarriersForFirstUseInGraph(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to, D3D12_RESOURCE_STATES stateAfter, const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, std::vector<D3D12_RESOURCE_BARRIER>& barriers);
 
 		void createRenderTargetResources();
 
 		void generateBarriers();
-		void mergeReadOnlyBarriers();
+		void mergeReadOnlyStates();
 		void generateSplitBarriers();
 		D3D12_RESOURCE_STATES getLastStateInGraphInternal(size_t resourceId);
 
@@ -104,7 +95,6 @@ namespace YAPT
 		std::vector<D3D12_RESOURCE_STATES> m_scratchSubResourceStates;
 		std::vector<size_t> m_scratchSubResourceIndices;
 		std::vector<size_t> m_scratchSubResourceIndicesToTransition;
-		std::vector<BarriersMerged> m_scratchMergedBarriers;
 	};
 	
 }

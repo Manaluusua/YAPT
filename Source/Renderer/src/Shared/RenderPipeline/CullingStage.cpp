@@ -93,6 +93,7 @@ namespace YAPT
 		:m_boundsMask(desc.boundsMask),
 		m_gpuEntryCount(desc.gpuEntryCount),
 		m_occlusion(desc.occlusion),
+		m_externalPyramidSource(desc.externalPyramidSource),
 		m_resetNode(nullptr),
 		m_phase1Node(nullptr),
 		m_phase2Node(nullptr),
@@ -107,6 +108,8 @@ namespace YAPT
 		m_frustumEnabled(true),
 		m_occlusionEnabled(true),
 		m_historyValid(false),
+		m_viewFrozen(false),
+		m_skipPyramidBuilds(false),
 		m_pyramid(YAPT_NULL_HANDLE),
 		m_pyramidCounter(YAPT_NULL_HANDLE),
 		m_pyramidMipCount(1),
@@ -116,6 +119,7 @@ namespace YAPT
 		m_lastStatsFrame(0)
 	{
 		snprintf(m_name, sizeof(m_name), "%s", desc.name != nullptr ? desc.name : "Culling");
+		assert(!(m_occlusion && m_externalPyramidSource != nullptr));
 	}
 
 	CullingStage::~CullingStage()
@@ -131,6 +135,10 @@ namespace YAPT
 
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
 		const char* phase1Pipeline = m_gpuEntryCount ? (m_occlusion ? "cullPhase1GpuEntryCountOcclusion" : "cullPhase1GpuEntryCount") : (m_occlusion ? "cullPhase1Occlusion" : "cullPhase1");
+		if (m_externalPyramidSource != nullptr)
+		{
+			phase1Pipeline = m_gpuEntryCount ? "cullPhase1GpuEntryCountExternalPyramid" : "cullPhase1ExternalPyramid";
+		}
 		m_resetPass.init(getRenderer(), shaders->getShaderPipeline(m_occlusion ? "cullResetOcclusion" : "cullReset"));
 		m_resetPass.createPipelineState();
 		m_phase1Pass.init(getRenderer(), shaders->getShaderPipeline(phase1Pipeline));
@@ -180,6 +188,11 @@ namespace YAPT
 			//the slots declare the mip count, a resolution that changes it recompiles the graph (needsRecompile)
 			m_pyramidMipCount = DepthPyramidBuilder::getMipCount(getRenderResolution());
 		}
+		else if (m_externalPyramidSource != nullptr)
+		{
+			//its nodes are created first, it is added to the pipeline before this stage
+			m_pyramidMipCount = m_externalPyramidSource->getDepthPyramidMipCount();
+		}
 		const RenderGraphTextureSlotDefinition sampledPyramid(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_SFLOAT, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, m_pyramidMipCount, 1);
 
 		{
@@ -203,10 +216,13 @@ namespace YAPT
 				m_phase1Slots.entryArgs = slotCount;
 				slotdefs[slotCount++] = indirectArgs();
 			}
-			if (m_occlusion)
+			if (m_occlusion || m_externalPyramidSource != nullptr)
 			{
 				m_phase1Slots.pyramid = slotCount;
 				slotdefs[slotCount++] = sampledPyramid;
+			}
+			if (m_occlusion)
+			{
 				m_phase1Slots.occluded = slotCount;
 				slotdefs[slotCount++] = storage(ACCESS_FLAGS_READ_WRITE);
 				m_phase1Slots.occludedArgs = slotCount;
@@ -281,6 +297,10 @@ namespace YAPT
 
 	bool CullingStage::needsRecompile()
 	{
+		if (m_externalPyramidSource != nullptr)
+		{
+			return m_externalPyramidSource->getDepthPyramidMipCount() != m_pyramidMipCount;
+		}
 		return m_occlusion && DepthPyramidBuilder::getMipCount(getRenderResolution()) != m_pyramidMipCount;
 	}
 
@@ -399,9 +419,11 @@ namespace YAPT
 		m_entryCount = entryCount;
 	}
 
-	void CullingStage::setMainView(const mat4& viewProjEngine, const mat4& viewProjPlatform, uint32_t includeMask)
+	void CullingStage::setMainView(const mat4& viewProjEngine, const mat4& viewProjRaster, uint32_t includeMask)
 	{
-		if (m_freezeVar.get() != 0)
+		//latched here so the view and the pyramid builds update() skips always agree on the frame that was frozen
+		m_viewFrozen = m_freezeVar.get() != 0;
+		if (m_viewFrozen)
 		{
 			return;
 		}
@@ -409,7 +431,7 @@ namespace YAPT
 		vec4p* p = m_mainView.planes;
 		MathUtils::extractFrustumPlanes(viewProjEngine, p[0], p[1], p[2], p[3], p[4], p[5]);
 		m_mainView.prevWorldToClip = m_mainView.worldToClip;
-		m_mainView.worldToClip = viewProjPlatform;
+		m_mainView.worldToClip = viewProjRaster;
 		m_mainView.includeMask = includeMask;
 	}
 
@@ -447,13 +469,26 @@ namespace YAPT
 			listCapacity = min(listCapacity, min(m_visibleList2.getCapacity(), m_occludedList.getCapacity()));
 		}
 
-		//a frozen view doesn't match the depth the camera renders, its pyramid doesn't match the next frame's view either
-		bool frozen = m_freezeVar.get() != 0;
-		bool testOcclusion = m_occlusion && m_occlusionEnabled && m_historyValid && !frozen;
-		m_historyValid = m_occlusion && !frozen;
+		//frozen, the pyramid keeps the depth of the last frame before the freeze, which was rendered with the frozen view:
+		//both builds are skipped (the camera's depth no longer matches the frozen view) and phase 1 tests the frozen view
+		//against it with its own worldToClip. Phase 2 retests against the same pyramid and finds nothing new. After
+		//unfreezing, the frozen view becomes the previous view, which matches the pyramid again.
+		//Without a valid pyramid (e.g. resized while frozen) the frozen view is only frustum culled and the pyramid is
+		//built from the camera's depth so the debug views show something, it is valid again from the first frame unfrozen
+		bool frozen = m_viewFrozen;
+		m_skipPyramidBuilds = m_occlusion && frozen && m_historyValid;
+		bool testOcclusion = (m_occlusion && m_historyValid || m_externalPyramidSource != nullptr) && m_occlusionEnabled;
+		if (!frozen)
+		{
+			m_historyValid = m_occlusion;
+		}
 
 		CullConstants* constants = m_constants.getData();
 		constants->view = m_mainView;
+		if (frozen)
+		{
+			constants->view.prevWorldToClip = m_mainView.worldToClip;
+		}
 		constants->view.flags = (m_frustumEnabled ? CULL_VIEW_FLAG_FRUSTUM : 0) | (testOcclusion ? CULL_VIEW_FLAG_OCCLUSION : 0);
 		constants->entryCount = m_entryCount;
 		constants->boundsMask = m_boundsMask;
@@ -499,10 +534,13 @@ namespace YAPT
 				entryCountView = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, m_phase1Slots.entryCount));
 				updates[updateCount++] = { 5, 0, 1, DescriptorPtr(&entryCountView) };
 			}
-			if (m_occlusion)
+			if (m_occlusion || m_externalPyramidSource != nullptr)
 			{
 				pyramidView = graph->getTextureViewFromNodeSlot(nodeIndex, m_phase1Slots.pyramid);
 				updates[updateCount++] = { 6, 0, 1, DescriptorPtr(&pyramidView) };
+			}
+			if (m_occlusion)
+			{
 				updates[updateCount++] = { 7, 0, 1, DescriptorPtr(&occludedView) };
 				updates[updateCount++] = { 8, 0, 1, DescriptorPtr(&occludedArgsView) };
 			}
@@ -559,6 +597,10 @@ namespace YAPT
 
 	void CullingStage::executeBuildPyramid(size_t index, const RenderGraphNodeExecutionContext& execContext)
 	{
+		if (m_skipPyramidBuilds)
+		{
+			return;
+		}
 		m_pyramidBuilders[index].dispatch(execContext.cmdBuffer);
 	}
 
@@ -723,6 +765,10 @@ namespace YAPT
 		case CULLING_STAGE_CONNECTION_DEPTH_FINAL:
 			assert(m_occlusion);
 			graph->createEdge(connection.node, connection.slot, m_buildPyramidNodes[1], PYRAMID_SLOT_DEPTH);
+			break;
+		case CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID:
+			assert(m_externalPyramidSource != nullptr);
+			graph->createEdge(connection.node, connection.slot, m_phase1Node, m_phase1Slots.pyramid);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

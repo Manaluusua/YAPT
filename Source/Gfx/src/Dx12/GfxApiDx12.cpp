@@ -367,9 +367,9 @@ namespace YAPT
 			native(layout)->Release();
 		}
 
-		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const DescriptorSetLayoutHandle* descSetLayouts, size_t numberOfDescriptorSetLayouts)
+		PipelineLayoutHandle createPipelineLayout(GfxApiHandle h, const PipelineLayoutDescription& desc)
 		{
-			PipelineLayoutDx12* layout = new PipelineLayoutDx12(native(h), nativeArray(descSetLayouts), numberOfDescriptorSetLayouts);
+			PipelineLayoutDx12* layout = new PipelineLayoutDx12(native(h), nativeArray(desc.descSetLayouts), desc.numberOfDescSetLayouts, desc.pushConstantSizeInBytes);
 			return toHandle<PipelineLayoutHandle>(layout);
 		}
 		void destroyPipelineLayout(GfxApiHandle h, PipelineLayoutHandle layout)
@@ -601,6 +601,40 @@ namespace YAPT
 		void bindDescriptorSets(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, const DescriptorSetHandle* bindings, size_t firstBindingOffset, size_t numberOfBindings, size_t* dynamicOffsets, size_t numberOfDynamicOffsets)
 		{
 			native(buff)->boundLayout->bindRootParameters(native(buff)->cmdList, nativeArray(bindings), firstBindingOffset, numberOfBindings,  dynamicOffsets, numberOfDynamicOffsets, bindingPoint != BindingPoint::BINDING_POINT_GRAPHICS);
+		}
+
+		void pushConstants(GfxApiHandle h, CommandBufferHandle buff, BindingPoint bindingPoint, PipelineLayoutHandle layout, uint32_t offsetInBytes, uint32_t sizeInBytes, const void* data)
+		{
+			native(layout)->pushConstants(native(buff)->cmdList, offsetInBytes, sizeInBytes, data, bindingPoint != BindingPoint::BINDING_POINT_GRAPHICS);
+		}
+
+		void setViewports(GfxApiHandle h, CommandBufferHandle buff, const ViewPort* viewports, uint32_t count)
+		{
+			assert(count <= D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
+			D3D12_VIEWPORT dx12Viewports[D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptViewportToDx12(viewports[i], dx12Viewports[i]);
+			}
+			native(buff)->cmdList->RSSetViewports(count, dx12Viewports);
+		}
+		void setScissors(GfxApiHandle h, CommandBufferHandle buff, const ScissorRect* scissors, uint32_t count)
+		{
+			assert(count <= D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
+			D3D12_RECT dx12Scissors[D3D12_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
+			for (uint32_t i = 0; i < count; ++i)
+			{
+				yaptScissorToDx12(scissors[i], dx12Scissors[i]);
+			}
+			native(buff)->cmdList->RSSetScissorRects(count, dx12Scissors);
+		}
+		void setBlendConstants(GfxApiHandle h, CommandBufferHandle buff, const float* blendConstants)
+		{
+			native(buff)->cmdList->OMSetBlendFactor(blendConstants);
+		}
+		void setStencilReference(GfxApiHandle h, CommandBufferHandle buff, uint32_t reference)
+		{
+			native(buff)->cmdList->OMSetStencilRef(reference);
 		}
 
 		void dispatch(GfxApiHandle h, CommandBufferHandle buff, uint32_t x, uint32_t y, uint32_t z)

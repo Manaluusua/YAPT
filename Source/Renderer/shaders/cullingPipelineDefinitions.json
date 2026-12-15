@@ -67,6 +67,31 @@
 				}
 			]
 		},
+		"cullPhase1ExternalPyramid": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/cull.comp",
+					"entryPoint": "cullPhase1",
+					"defines": [
+						"CULL_EXTERNAL_PYRAMID"
+					]
+				}
+			]
+		},
+		"cullPhase1GpuEntryCountExternalPyramid": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/cull.comp",
+					"entryPoint": "cullPhase1",
+					"defines": [
+						"CULL_GPU_ENTRY_COUNT",
+						"CULL_EXTERNAL_PYRAMID"
+					]
+				}
+			]
+		},
 		"cullPhase2": {
 			"stages": [
 				{

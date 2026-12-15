@@ -71,6 +71,7 @@ set(HEADERS
 	inc/Renderer/Shared/Utility/PostProcessUtility.h
 	inc/Renderer/Shared/Utility/GrowableGraphBuffer.h
 	inc/Renderer/Shared/Utility/DepthPyramidBuilder.h
+	inc/Renderer/Shared/Utility/PrefixSumUtility.h
 	inc/Renderer/Shared/Utility/GpuBufferHelper.h
 	inc/Renderer/Shared/Utility/CommonGpuBufferStructs.h
 	inc/Renderer/Shared/Utility/AccelerationStructureHelper.h
@@ -145,6 +146,7 @@ set(SOURCE
 	src/Shared/Utility/DescriptorSetUtility.cpp
 	src/Shared/Utility/PostProcessUtility.cpp
 	src/Shared/Utility/DepthPyramidBuilder.cpp
+	src/Shared/Utility/PrefixSumUtility.cpp
 	src/Shared/Utility/BindlessResourceUtility.cpp
 	src/Shared/Utility/AccelerationStructureHelper.cpp
 	src/Shared/Utility/ShaderTableHelper.cpp

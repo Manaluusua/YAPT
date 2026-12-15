@@ -11,7 +11,8 @@ namespace YAPT
 		m_materialMngr(nullptr),
 		m_meshMngr(nullptr),
 		m_materialAndMeshIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
-		m_transformData(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER)
+		m_transformData(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
+		m_flags(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false)
 	{
 
 	}
@@ -29,12 +30,14 @@ namespace YAPT
 
 		m_materialAndMeshIndices.init(m_renderer->getGfxHandle());
 		m_transformData.init(m_renderer->getGfxHandle());
+		m_flags.init(m_renderer->getGfxHandle());
 	}
 
 	void SceneInstanceData::shutdown()
 	{
 		m_materialAndMeshIndices.free();
 		m_transformData.free();
+		m_flags.free();
 		m_instanceOffsetPerRenderObject.clear();
 	}
 
@@ -74,6 +77,7 @@ namespace YAPT
 		sceneData.instancesCount = instanceCount;
 		sceneData.objToWorldMatrices = roMngr.getAllWorldMatrices();
 		sceneData.worldToObjMatrices = roMngr.getAllWorldInverseMatrices();
+		sceneData.flags = roMngr.getAllFlags();
 		return sceneData;
 	}
 
@@ -85,8 +89,10 @@ namespace YAPT
 
 		m_materialAndMeshIndices.allocate(numberOfEntriesNeeded, "RenderObjectsMaterialAndMeshIndicesBuffer");
 		m_transformData.allocate(numberOfEntriesNeeded, "RenderObjectsTransformsBuffer");
+		m_flags.allocate(numberOfEntriesNeeded, "RenderObjectsFlagsBuffer");
 		char* matAndMeshData = m_materialAndMeshIndices.map(0, numberOfEntriesNeeded);
 		char* transformsData = m_transformData.map(0, numberOfEntriesNeeded);
+		uint32_t* flagsData = reinterpret_cast<uint32_t*>(m_flags.map(0, numberOfEntriesNeeded));
 		m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
 
 		if (!emptyScene)
@@ -124,6 +130,7 @@ namespace YAPT
 
 					memcpy(matAndMeshData + (instanceIndex) * sizeof(uvec2p), &materialAndMeshIndices, sizeof(uvec2p));
 					memcpy(transformsData + (instanceIndex) * sizeof(RenderObjectTransformDataGPU), &transformDataGPU, sizeof(RenderObjectTransformDataGPU));
+					flagsData[instanceIndex] = sceneData.flags[i];
 				}
 			}
 		}
@@ -131,9 +138,11 @@ namespace YAPT
 		{
 			memset(matAndMeshData, 0, sizeof(uvec2p));
 			memset(transformsData, 0, sizeof(RenderObjectTransformDataGPU));
+			flagsData[0] = 0;
 		}
 
 		m_materialAndMeshIndices.unmap();
 		m_transformData.unmap();
+		m_flags.unmap();
 	}
 }

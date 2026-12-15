@@ -56,6 +56,7 @@ namespace YAPT
 	{
 		std::vector<ShaderReflectionDataVertexInputEntryDx12> sortedInputData;
 		std::vector<ShaderReflectionDataBindingDx12> sortedBindings;
+		uint32_t pushConstantSizeInBytes = 0;
 	};
 
 	struct ShaderModuleDx12

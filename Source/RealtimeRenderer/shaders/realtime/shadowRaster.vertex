@@ -1,0 +1,59 @@
+#include "realtimeCommon.hlsl"
+#include "realtime/shadowCommon.hlsl"
+
+//keep in sync with ShadowRasterStage::DrawPushConstants
+struct ShadowDrawPushConstants
+{
+	float constantBias; //Realtime.Shadows.ConstantBias
+	uint slice;
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(ShadowDrawPushConstants, g_draw);
+
+ByteAddressBuffer g_drawRecords : register(t39, space0);
+
+struct VertexInput
+{
+	DrawParameters draw; //firstInstance = the draw's record, firstVertex = first index of the drawn meshlet (submesh relative)
+};
+
+struct VertexOutput
+{
+	float4 position : SV_Position;
+	float4 clipDistances : SV_ClipDistance0; //keeps the draw inside its page
+};
+
+//a meshlet drawn into one page: the view's grid coordinates are offset to the page and scaled onto its texels in the slice
+VertexOutput main(VertexInput input)
+{
+	uint4 record = g_drawRecords.Load4(getDrawStartInstance(input.draw) * SHADOW_DRAW_RECORD_SIZE_IN_BYTES); //instance, view, physical page, packed page
+	uint instanceIndex = record.x;
+	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
+	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
+
+	uint submeshVertexId = getDrawVertexIndex(input.draw);
+	uint3 triangleIndices = fetchIndices(meshEntry.indexBuffer, submeshVertexId / 3);
+	float3 positionOS = fetchMeshVertexPosition(meshEntry.positionBuffer, triangleIndices[submeshVertexId % 3]);
+	float3 positionWS = mul(getTransformDataForInstance(instanceIndex).getObjToWorld(), float4(positionOS, 1.f));
+
+	ShadowViewGPU view = g_shadowViews[record.y];
+	float3 positionLS = mul(view.worldToLight, float4(positionWS, 1.f)).xyz;
+	positionLS.z += g_draw.constantBias;
+	float4 gridClip = shadowViewGridClip(view, positionLS);
+	float w = gridClip.w;
+
+	float2 gridTile = float2(record.w & 0xFFu, (record.w >> 8) & 0xFFu);
+	uint level = (record.w >> 16) & 0xFu;
+	float2 page = float2((record.w >> 20) & 0xFu, (record.w >> 24) & 0xFu);
+	float2 pageUVw = (gridClip.xy - gridTile * w) * float(1u << level) - page * w;
+	float2 uvW = (float2(shadowPhysicalPageTexel(record.z)) * w + pageUVw * SHADOW_PAGE_SIZE) / SHADOW_POOL_SLICE_SIZE;
+
+	//platformUVToNdc is affine, applied to uv * w
+	float2 ndcOrigin = platformUVToNdc(float2(0.f, 0.f));
+	float2 ndcScale = platformUVToNdc(float2(1.f, 1.f)) - ndcOrigin;
+
+	VertexOutput output;
+	output.position = float4(uvW * ndcScale + ndcOrigin * w, gridClip.z, w);
+	output.clipDistances = float4(pageUVw.x, w - pageUVw.x, pageUVw.y, w - pageUVw.y);
+	return output;
+}

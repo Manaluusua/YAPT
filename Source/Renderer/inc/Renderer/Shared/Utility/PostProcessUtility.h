@@ -42,7 +42,11 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void reserveAndUpdateDescriptorSet(size_t index, const DescriptorSetUpdate* updates, size_t updateCount);
 		RENDERER_MODULE_INTERFACE void setExternallyOwnedDescriptorSet(size_t index, DescriptorSetHandle handle);
 
-		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer);
+		RENDERER_MODULE_INTERFACE void setViewportSize(uint32_t width, uint32_t height);
+		//pushConstants (sizeInBytes bytes at offset 0) are set after binding the pso, when given
+		RENDERER_MODULE_INTERFACE void drawFullscreenPass(CommandBufferHandle commandBuffer, const void* pushConstants = nullptr, uint32_t pushConstantsSizeInBytes = 0);
+		//after the pso is bound
+		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
 
 		PipelineLayoutHelper& getPipelineLayoutHelper()  { return m_layout; }
 		GraphicsPipelineStateHandle getPso() { return m_pso; }
@@ -58,6 +62,8 @@ namespace YAPT
 		GraphicsPipelineStateHandle m_pso;
 		uint64_t m_renderPassSignature;
 		uint64_t m_psoRenderPassSignature;
+		uint32_t m_viewportWidth;
+		uint32_t m_viewportHeight;
 		Vector<DescriptorSetHandle> m_descSetHandles;
 		uint64_t m_externallyOwnedDescSets;
 	};
@@ -84,6 +90,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void dispatchIndirect(CommandBufferHandle commandBuffer, BufferHandle argumentBuffer, size_t argumentOffsetInBytes);
 		//sets the pso and descriptor sets, for dispatching through Gfx directly
 		RENDERER_MODULE_INTERFACE void bindForDispatch(CommandBufferHandle commandBuffer);
+		//after bindForDispatch
+		RENDERER_MODULE_INTERFACE void pushConstants(CommandBufferHandle commandBuffer, const void* data, uint32_t sizeInBytes, uint32_t offsetInBytes = 0);
 		RENDERER_MODULE_INTERFACE DescriptorSetHandle getDescriptorSet(size_t index);
 		PipelineLayoutHelper& getPipelineLayoutHelper() { return m_layout; }
 		ComputePipelineStateHandle getPso() { return m_pso; }

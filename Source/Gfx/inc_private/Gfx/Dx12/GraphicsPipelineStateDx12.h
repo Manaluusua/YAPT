@@ -22,6 +22,9 @@ namespace YAPT
 		std::vector<size_t> m_perVertexBufferStrides;
 		std::vector<D3D12_VIEWPORT> m_viewPorts;
 		std::vector<D3D12_RECT> m_scissors;
+		float m_blendFactor[4];
+		UINT m_stencilReference;
+		DynamicPipelineStates m_dynamicStates;
 
 		D3D12_PRIMITIVE_TOPOLOGY m_topology;
 	};

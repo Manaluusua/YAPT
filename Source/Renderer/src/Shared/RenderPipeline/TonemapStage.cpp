@@ -101,6 +101,7 @@ namespace YAPT
 			const ShaderLibrary::ShaderPipelineInfo* aces = loader->getShaderPipeline("tonemapAces");
 			StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 			m_tonemapPass.init(getRenderer(), aces, samplers, countOf(samplers));
+			m_tonemapPass.getPipelineStateHelper().setDefaults();
 
 		}
 		 
@@ -296,16 +297,8 @@ namespace YAPT
 		}
 		
 		
-		if (data.resolutionChanged)
-		{
-			GraphicsPipelineStateDescHelper& psoState = m_tonemapPass.getPipelineStateHelper();
-			psoState.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-			m_tonemapPass.createPso();
-		}
-		else
-		{
-			m_tonemapPass.createPsoIfRenderPassChanged();
-		}
+		m_tonemapPass.setViewportSize(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
+		m_tonemapPass.createPsoIfRenderPassChanged();
 
 	}
 

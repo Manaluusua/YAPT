@@ -32,6 +32,7 @@ namespace YAPT
 		std::vector<char> m_spirv;
 		std::vector<std::vector<ResourceBinding>> m_sortedBindings;
 		std::vector<InputAttributes> m_inputAttributes;
+		uint32_t m_pushConstantSizeInBytes = 0;
 		VkShaderModule m_vkShaderModule;
 	};
 }

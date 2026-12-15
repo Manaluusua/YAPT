@@ -2,6 +2,7 @@
 #define CULLING_COMMON_HLSL_INCL
 
 #include "sharedIncludes/cullingTypes.h"
+#include "sharedIncludes/depthConventions.h"
 #include "globalDefinitions.hlsl"
 
 //world space AABB, payload is opaque to the culling
@@ -58,13 +59,14 @@ bool cullIsAabbInFrustum(CullViewGPU view, float3 center, float3 extents)
 	return true;
 }
 
-//true if the AABB lies behind the farthest depth a depth pyramid (DepthPyramidBuilder: standard depth, max per texel) stores
-//under its screen rect. worldToClip is the platform view projection the pyramid's depth was rendered with.
+//true if the AABB lies behind the farthest depth a depth pyramid (DepthPyramidBuilder: reversed-Z, min per texel) stores
+//under its screen rect. worldToClip is the raster view projection (RenderView::getViewProjectionRaster) the pyramid's
+//depth was rendered with.
 bool cullIsAabbOccluded(float4x4 worldToClip, float3 boundsMin, float3 boundsMax, Texture2D<float> pyramid)
 {
 	float2 uvMin = float2(1.f, 1.f);
 	float2 uvMax = float2(0.f, 0.f);
-	float nearestDepth = 1.f;
+	float nearestDepth = DEPTH_FAR;
 	[unroll]
 	for (uint i = 0; i < 8; ++i)
 	{
@@ -79,7 +81,7 @@ bool cullIsAabbOccluded(float4x4 worldToClip, float3 boundsMin, float3 boundsMax
 		float2 uv = platformNdcToUV(ndc.xy);
 		uvMin = min(uvMin, uv);
 		uvMax = max(uvMax, uv);
-		nearestDepth = min(nearestDepth, ndc.z);
+		nearestDepth = depthNearer(nearestDepth, ndc.z);
 	}
 	uvMin = saturate(uvMin);
 	uvMax = saturate(uvMax);
@@ -93,9 +95,9 @@ bool cullIsAabbOccluded(float4x4 worldToClip, float3 boundsMin, float3 boundsMax
 	uint2 p0 = min(uint2(uvMin * float2(mipSize)), mipSize - 1);
 	uint2 p1 = min(uint2(uvMax * float2(mipSize)), mipSize - 1);
 
-	float farthest = max(max(pyramid.Load(int3(p0, mip)), pyramid.Load(int3(p1.x, p0.y, mip))),
-		max(pyramid.Load(int3(p0.x, p1.y, mip)), pyramid.Load(int3(p1, mip))));
-	return nearestDepth > farthest;
+	float farthest = depthFarther(depthFarther(pyramid.Load(int3(p0, mip)), pyramid.Load(int3(p1.x, p0.y, mip))),
+		depthFarther(pyramid.Load(int3(p0.x, p1.y, mip)), pyramid.Load(int3(p1, mip))));
+	return depthIsFarther(nearestDepth, farthest);
 }
 
 #endif

@@ -7,10 +7,16 @@
 #define SHADERTABLE_EXTRADATA_DECLARE(DataType) ConstantBuffer<DataType> ___ShaderTableExtraData___ : register(b0, space0)
 #define SHADERTABLE_EXTRADATA (___ShaderTableExtraData___)
 
+//the pipeline's push constants (Gfx::pushConstants), at most one block of MAX_PUSH_CONSTANT_SIZE_IN_BYTES (128).
+//space9999 is PUSH_CONSTANT_REGISTER_SPACE (GfxTypes.h)
+#define PUSH_CONSTANTS_DECLARE(DataType, name) ConstantBuffer<DataType> name : register(b0, space9999)
+
 #elif VK
 
 #define SHADERTABLE_EXTRADATA_DECLARE(DataType) [[vk::shader_record_ext]] ConstantBuffer<DataType> ___ShaderTableExtraData___ : register(b0, space0);
 #define SHADERTABLE_EXTRADATA (___ShaderTableExtraData___)
+
+#define PUSH_CONSTANTS_DECLARE(DataType, name) [[vk::push_constant]] ConstantBuffer<DataType> name
 
 #endif
 
@@ -30,6 +36,7 @@ uint getDrawVertexIndex(DrawParameters draw) { return draw.startVertex + draw.ve
 
 //platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points up
 float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f); }
+float2 platformUVToNdc(float2 uv) { return float2(uv.x * 2.f - 1.f, 1.f - uv.y * 2.f); }
 
 #elif VK
 
@@ -38,6 +45,7 @@ uint getDrawVertexIndex(DrawParameters draw) { return draw.vertexId; }
 
 //platform clip space (RenderView::getViewProjectionPlatform) to texture uv, (0, 0) at the top left: y points down
 float2 platformNdcToUV(float2 ndc) { return float2(ndc.x * 0.5f + 0.5f, ndc.y * 0.5f + 0.5f); }
+float2 platformUVToNdc(float2 uv) { return uv * 2.f - 1.f; }
 
 #endif
 

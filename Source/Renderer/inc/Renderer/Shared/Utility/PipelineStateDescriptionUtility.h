@@ -22,13 +22,17 @@ namespace YAPT
 
 	RENDERER_MODULE_INTERFACE void fillShaderModuleCreateInfo(const ShaderLibrary::ShaderModuleInfo& from, ShaderStageCreateInfo& to);
 
+	//one viewport (depth 0..1) and scissor covering width x height, for psos with dynamic viewport and scissor
+	RENDERER_MODULE_INTERFACE void setViewportAndScissor(GfxApiHandle gfx, CommandBufferHandle commandBuffer, uint32_t width, uint32_t height);
+
 	//pipelineDesc points into this object (inline storage included), so it can't be copied or moved
 	struct GraphicsPipelineStateDescHelper
 	{
 		GraphicsPipelineStateDescHelper() = default;
 		YAPT_NOCOPY(GraphicsPipelineStateDescHelper);
 
-		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setDefaults(float width, float height, uint32_t blendTargetsCount = 1, bool blendEnable = false, uint32_t viewPortCount = 1);
+		//viewport and scissor are dynamic, set them with setViewportAndScissor after binding the pso
+		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setDefaults(uint32_t blendTargetsCount = 1, bool blendEnable = false, uint32_t viewPortCount = 1);
 		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setupShaderStages(const ShaderLibrary::ShaderPipelineInfo* info);
 		RENDERER_MODULE_INTERFACE GraphicsPipelineStateDescHelper& setVertexBufferDefinitions(const VertexBufferDefinition* vertexBufferDefinitions, size_t numberOfDefinitions);
 
@@ -37,8 +41,6 @@ namespace YAPT
 
 		Vector<ShaderStageCreateInfo, 5> shaderStages;
 		Vector<BlendTargetDescription, 8> blendTargetDescriptions;
-		Vector<ViewPort, 1> viewports;
-		Vector<ScissorRect, 1> scissors;
 		BlendStateDescription blendStateDescription;
 		DepthStencilStateDescription depthStencilState;
 		RasterizerStateDescription rasterizerStateDescription;

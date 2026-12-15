@@ -4,6 +4,7 @@
 #include <Common/RCObjectPtr.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
+#include <Renderer/RenderObject.h>
 #include <Scene/Transform.h>
 #include <vector>
 
@@ -20,7 +21,8 @@ namespace YAPT
 		{
 			CRenderableObjectDirtyFlag_Transform = YAPTBIT(0),
 			CRenderableObjectDirtyFlag_Mesh = YAPTBIT(1),
-			CRenderableObjectDirtyFlag_Material = YAPTBIT(2)
+			CRenderableObjectDirtyFlag_Material = YAPTBIT(2),
+			CRenderableObjectDirtyFlag_Flags = YAPTBIT(3)
 		};
 
 		CRenderableObject(Renderer* renderer, CScene* scene);
@@ -29,6 +31,8 @@ namespace YAPT
 		virtual void setMesh(Mesh* mesh) final;
 		virtual void setMaterials(Material** material, size_t materialCount) final;
 		virtual void setMaterial(Material* material, size_t materialIndex) final;
+		virtual void setFlags(uint32_t flags) final;
+		virtual uint32_t getFlags() const final { return m_flags; }
 
 		bool isDirty() const { return m_dirtyMask != 0; }
 
@@ -44,6 +48,7 @@ namespace YAPT
 		RCObjectPtr<RenderObject> m_rendererObject;
 		RCObjectPtr<Mesh> m_mesh;
 		std::vector<RCObjectPtr<Material>> m_materials;
+		uint32_t m_flags;
 		uint32_t m_dirtyMask;
 	};
 }

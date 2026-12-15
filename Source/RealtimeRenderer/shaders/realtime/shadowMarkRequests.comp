@@ -1,0 +1,200 @@
+#include "realtimeCommon.hlsl"
+#include "realtime/shadowCommon.hlsl"
+#include "sharedIncludes/cullingTypes.h"
+#include "sharedIncludes/depthConventions.h"
+
+//keep in sync with ShadowRequestStage::PushConstants
+struct ShadowMarkPushConstants
+{
+	float texelScale; //see requiredShadowTileLevel
+	uint lightCount;
+	uint tileCount; //clear only, SHADOW_MAX_TILES
+	uint pad;
+};
+PUSH_CONSTANTS_DECLARE(ShadowMarkPushConstants, g_mark);
+
+Texture2D<float> g_depth : register(t1, space0);
+StructuredBuffer<RealtimeLightGPU> g_lights : register(t5, space0);
+ByteAddressBuffer g_visibleLights : register(t27, space0); //light CullingStage visible list
+RWByteAddressBuffer g_tileRequests : register(u31, space0); //SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
+ByteAddressBuffer g_tileHeaders : register(t32, space0); //ShadowAtlasStage tile headers as the previous frame left them
+ByteAddressBuffer g_allocState : register(t36, space0); //ShadowAtlasStage allocation state, for the level bias
+
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void clearRequests(uint3 dispatchId : SV_DispatchThreadID)
+{
+	if (dispatchId.x < g_mark.tileCount)
+	{
+		uint address = dispatchId.x * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
+		g_tileRequests.Store4(address, uint4(0, 0, 0, 0));
+		g_tileRequests.Store4(address + 16, uint4(0, 0xFFFFFFFFu, 0, 0));
+	}
+}
+
+uint getLevelBias()
+{
+	return g_allocState.Load(SHADOW_ALLOC_LEVEL_BIAS * 4);
+}
+
+struct Receiver
+{
+	bool valid;
+	float3 positionWS;
+	float viewDistance;
+};
+
+Receiver loadReceiver(uint2 pixel)
+{
+	Receiver receiver = (Receiver)0;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return receiver;
+	}
+	float depth = g_depth.Load(int3(pixel, 0));
+	if (depth <= DEPTH_FAR)
+	{
+		return receiver;
+	}
+	float2 ndc = platformUVToNdc((pixel + 0.5f) * g_realtimeView.renderResolution.zw);
+	float4 p = mul(g_realtimeView.clipToWorld, float4(ndc, depth, 1.f));
+	receiver.valid = true;
+	receiver.positionWS = p.xyz / p.w;
+	receiver.viewDistance = length(receiver.positionWS - g_realtimeView.cameraPositionWS.xyz);
+	return receiver;
+}
+
+bool findReceiverTile(uint lightIndex, Receiver receiver, out ShadowTileLookup lookup)
+{
+	lookup = (ShadowTileLookup)0;
+	if (!receiver.valid)
+	{
+		return false;
+	}
+	RealtimeLightGPU light = g_lights[lightIndex];
+	if (all(evaluateRealtimeLight(light, receiver.positionWS).irradiance <= 0.f))
+	{
+		return false;
+	}
+	return findShadowTile(requestedShadowViews(lightIndex), light, receiver.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup);
+}
+
+uint getVisibleLightCount()
+{
+	return min(g_visibleLights.Load(0), g_mark.lightCount);
+}
+
+uint getVisibleLightIndex(uint i)
+{
+	return g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4);
+}
+
+//every lane of the wave calls these, most lanes of a wave land in the same tile: one atomic per distinct tile and wave
+//every receiver of a tile slot sees the same key and serial, storing them from any of them is fine
+void requestLevel(bool pending, uint tileIndex, uint levelPlusOne, uint key, uint serial, float distance)
+{
+	while (WaveActiveAnyTrue(pending))
+	{
+		uint tile = WaveActiveMin(pending ? tileIndex : 0xFFFFFFFFu);
+		bool mine = pending && tileIndex == tile;
+		uint level = WaveActiveMax(mine ? levelPlusOne : 0u);
+		uint nearest = WaveActiveMin(mine ? asuint(distance) : 0xFFFFFFFFu);
+		uint tileKey = WaveActiveMax(mine ? key : 0u);
+		uint tileSerial = WaveActiveMax(mine ? serial : 0u);
+		if (WaveIsFirstLane())
+		{
+			uint address = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
+			g_tileRequests.InterlockedMax(address + SHADOW_TILE_REQUEST_LEVEL_OFFSET, level);
+			g_tileRequests.InterlockedMin(address + SHADOW_TILE_REQUEST_DISTANCE_OFFSET, nearest);
+			g_tileRequests.Store(address + SHADOW_TILE_REQUEST_KEY_OFFSET, tileKey);
+			g_tileRequests.Store(address + SHADOW_TILE_REQUEST_SERIAL_OFFSET, tileSerial);
+		}
+		pending = pending && !mine;
+	}
+}
+
+void requestPages(bool pending, uint tileIndex, uint2 pageBits)
+{
+	while (WaveActiveAnyTrue(pending))
+	{
+		uint tile = WaveActiveMin(pending ? tileIndex : 0xFFFFFFFFu);
+		bool mine = pending && tileIndex == tile;
+		uint bitsLo = WaveActiveBitOr(mine ? pageBits.x : 0u);
+		uint bitsHi = WaveActiveBitOr(mine ? pageBits.y : 0u);
+		if (WaveIsFirstLane())
+		{
+			uint address = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
+			if (bitsLo != 0)
+			{
+				g_tileRequests.InterlockedOr(address + SHADOW_TILE_REQUEST_BITS_OFFSET, bitsLo);
+			}
+			if (bitsHi != 0)
+			{
+				g_tileRequests.InterlockedOr(address + SHADOW_TILE_REQUEST_BITS_OFFSET + 4, bitsHi);
+			}
+		}
+		pending = pending && !mine;
+	}
+}
+
+uint2 pageBit(uint2 page, uint pagesPerSide)
+{
+	uint bit = page.y * pagesPerSide + page.x;
+	return bit < 32 ? uint2(1u << bit, 0u) : uint2(0u, 1u << (bit - 32));
+}
+
+//pass 1: every tile a visible receiver lands in asks for the level its pixel footprint needs, the tile keeps the finest
+[numthreads(SHADOW_MARK_GROUP_SIZE, SHADOW_MARK_GROUP_SIZE, 1)]
+void markTiles(uint3 dispatchId : SV_DispatchThreadID)
+{
+	Receiver receiver = loadReceiver(dispatchId.xy);
+	uint lightCount = getVisibleLightCount();
+	float texelScale = g_mark.texelScale * exp2(-(float)getLevelBias() / SHADOW_LEVEL_BIAS_ONE);
+	for (uint i = 0; i < lightCount; ++i)
+	{
+		ShadowTileLookup lookup;
+		bool found = findReceiverTile(getVisibleLightIndex(i), receiver, lookup);
+		uint level = found ? requiredShadowTileLevel(lookup.tileExtentWS, receiver.viewDistance, texelScale) : 0u;
+		requestLevel(found, lookup.tileIndex, level + 1, lookup.key, lookup.serial, receiver.viewDistance);
+	}
+}
+
+//pass 2: at its tile's effective level, every receiver marks the page it lands in, plus the neighbouring page when it lies
+//within a texel of the border (the filter reaches over). Neighbours in other tiles are not marked. The effective level is the
+//requested one, or the finer one the tile is already backed at: that backing is kept and only grows by the new pages (see
+//shadowEffectiveLevelPlusOne)
+[numthreads(SHADOW_MARK_GROUP_SIZE, SHADOW_MARK_GROUP_SIZE, 1)]
+void markPages(uint3 dispatchId : SV_DispatchThreadID)
+{
+	Receiver receiver = loadReceiver(dispatchId.xy);
+	uint lightCount = getVisibleLightCount();
+	uint levelBias = getLevelBias();
+	for (uint i = 0; i < lightCount; ++i)
+	{
+		ShadowTileLookup lookup;
+		bool found = findReceiverTile(getVisibleLightIndex(i), receiver, lookup);
+		uint2 bits = uint2(0, 0);
+		if (found)
+		{
+			uint requestedPlusOne = g_tileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES + SHADOW_TILE_REQUEST_LEVEL_OFFSET);
+			uint levelPlusOne = shadowEffectiveLevelPlusOne(requestedPlusOne, validActiveLevelPlusOne(loadShadowTileHeader(g_tileHeaders, lookup.tileIndex), lookup), levelBias);
+			uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
+			float2 pageCoordinate = lookup.tileUV * pagesPerSide;
+			uint2 page = min((uint2)pageCoordinate, pagesPerSide - 1);
+			bits = pageBit(page, pagesPerSide);
+
+			float2 texel = (pageCoordinate - page) * SHADOW_PAGE_SIZE;
+			int2 neighbour = int2(texel.x < 1.f ? -1 : (texel.x > SHADOW_PAGE_SIZE - 1.f ? 1 : 0), texel.y < 1.f ? -1 : (texel.y > SHADOW_PAGE_SIZE - 1.f ? 1 : 0));
+			int2 neighbourX = int2(page) + int2(neighbour.x, 0);
+			int2 neighbourY = int2(page) + int2(0, neighbour.y);
+			if (neighbour.x != 0 && neighbourX.x >= 0 && neighbourX.x < (int)pagesPerSide)
+			{
+				bits |= pageBit((uint2)neighbourX, pagesPerSide);
+			}
+			if (neighbour.y != 0 && neighbourY.y >= 0 && neighbourY.y < (int)pagesPerSide)
+			{
+				bits |= pageBit((uint2)neighbourY, pagesPerSide);
+			}
+		}
+		requestPages(found, lookup.tileIndex, bits);
+	}
+}

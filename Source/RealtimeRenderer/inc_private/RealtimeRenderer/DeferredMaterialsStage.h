@@ -104,6 +104,8 @@ namespace YAPT
 		RealtimeSceneResources* m_sceneResources;
 		Phase m_phases[PhaseCount];
 		uint32_t m_drawCapacity;
+		uint32_t m_renderWidth;
+		uint32_t m_renderHeight;
 
 		TextureHandle m_visibilityTarget;
 		TextureHandle m_depthTarget;

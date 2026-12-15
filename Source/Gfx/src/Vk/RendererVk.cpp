@@ -746,6 +746,8 @@ namespace YAPT
 		f.baseFeatures.features.shaderInt64 = VK_TRUE;
 		f.baseFeatures.features.multiDrawIndirect = VK_TRUE;
 		f.baseFeatures.features.drawIndirectFirstInstance = VK_TRUE;
+		//shadow pages clip their draws to the page with SV_ClipDistance
+		f.baseFeatures.features.shaderClipDistance = VK_TRUE;
 
 
 
@@ -801,6 +803,7 @@ namespace YAPT
 			features.baseFeatures.features.shaderStorageImageReadWithoutFormat &&
 			features.baseFeatures.features.multiDrawIndirect &&
 			features.baseFeatures.features.drawIndirectFirstInstance &&
+			features.baseFeatures.features.shaderClipDistance &&
 			features.physicalDeviceVk11Features.shaderDrawParameters &&
 			features.physicalDeviceVk12Features.drawIndirectCount &&
 			features.rayQueryFeatures.rayQuery &&

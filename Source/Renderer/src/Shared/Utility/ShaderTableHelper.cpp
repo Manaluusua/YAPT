@@ -68,27 +68,28 @@ namespace YAPT
 
 	ShaderTableEntry* ShaderTableHelper::appendRayGenUpdate()
 	{
-		m_updatedRayGenEntries.resize(m_updatedRayGenEntries.size() + 1);
+		ShaderTableEntry& entry = m_updatedRayGenEntries.emplace_back();
 		size_t index = m_updatedRayGenEntries.size() - 1;
 		assert(index < m_numberOfRayGenEntries);
-		m_updatedRayGenEntries[index].shaderTableExtraData = m_rayGenExtraData.data() + index * m_rayGenExtraConstantsSizeInBytes;
-		return &m_updatedRayGenEntries[index];
+		entry.shaderTableExtraData = m_rayGenExtraData.data() + index * m_rayGenExtraConstantsSizeInBytes;
+		return &entry;
 	}
 	ShaderTableEntry* ShaderTableHelper::appendMissShaderUpdate()
 	{
-		m_updatedMissEntries.resize(m_updatedMissEntries.size() + 1);
+
+		ShaderTableEntry& entry = m_updatedMissEntries.emplace_back();
 		size_t index = m_updatedMissEntries.size() - 1;
 		assert(index < m_numberOfMissEntries);
-		m_updatedMissEntries[index].shaderTableExtraData = m_missExtraData.data() + index * m_missExtraConstantsSizeInBytes;
-		return &m_updatedMissEntries[index];
+		entry.shaderTableExtraData = m_missExtraData.data() + index * m_missExtraConstantsSizeInBytes;
+		return &entry;
 	}
 	ShaderTableEntry* ShaderTableHelper::appendHitGroupUpdate()
 	{
-		m_updatedHitGroupEntries.resize(m_updatedHitGroupEntries.size() + 1);
+		ShaderTableEntry& entry = m_updatedHitGroupEntries.emplace_back();
 		size_t index = m_updatedHitGroupEntries.size() - 1;
 		assert(index < m_numberOfHitGroupEntries);
-		m_updatedHitGroupEntries[index].shaderTableExtraData = m_hitGroupExtraData.data() + index * m_hitGroupExtraConstantsSizeInBytes;
-		return &m_updatedHitGroupEntries[index];
+		entry.shaderTableExtraData = m_hitGroupExtraData.data() + index * m_hitGroupExtraConstantsSizeInBytes;
+		return &entry;
 	}
 
 }

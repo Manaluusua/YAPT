@@ -1,5 +1,6 @@
 #include "common/sceneInstanceData.hlsl"
 #include "culling/cullingCommon.hlsl"
+#include "common/sceneInstanceFlags.hlsl"
 
 //keep in sync with InstanceCullEntriesStage::Constants
 struct InstanceCullEntriesConstants
@@ -28,7 +29,7 @@ void writeEntry(uint instanceIndex)
 	entry.boundsMin = center - extents;
 	entry.payload = instanceIndex;
 	entry.boundsMax = center + extents;
-	entry.mask = g_constants.mask;
+	entry.mask = g_constants.mask & getCullMaskForInstance(instanceIndex);
 	g_cullEntries[instanceIndex] = entry;
 }
 

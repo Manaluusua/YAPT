@@ -38,6 +38,198 @@
 				}
 			]
 		},
+		"realtimeLightCullEntries": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/lightCullEntries.comp"
+				}
+			]
+		},
+		"realtimeShadowClearRequests": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "clearRequests"
+				}
+			]
+		},
+		"realtimeShadowMarkTiles": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "markTiles"
+				}
+			]
+		},
+		"realtimeShadowMarkPages": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowMarkRequests.comp",
+					"entryPoint": "markPages"
+				}
+			]
+		},
+		"realtimeShadowInitPool": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "initPool"
+				}
+			]
+		},
+		"realtimeShadowGrowPool": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "growPool"
+				}
+			]
+		},
+		"realtimeShadowPrepareTiles": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "prepareTiles"
+				}
+			]
+		},
+		"realtimeShadowClassifyPages": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "classifyPages"
+				}
+			]
+		},
+		"realtimeShadowAllocatePages": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "allocatePages"
+				}
+			]
+		},
+		"realtimeShadowFinalizeAllocation": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowAllocate.comp",
+					"entryPoint": "finalizeAllocation"
+				}
+			]
+		},
+		"realtimeShadowResolvePoses": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowPoses.comp",
+					"entryPoint": "resolvePoses"
+				}
+			]
+		},
+		"realtimeShadowCommitPoses": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowPoses.comp",
+					"entryPoint": "commitPoses"
+				}
+			]
+		},
+		"realtimeShadowInvalidate": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowInvalidate.comp"
+				}
+			]
+		},
+		"realtimeShadowViewWork": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "viewWork"
+				}
+			]
+		},
+		"realtimeShadowCullCasters": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "cullInstances"
+				}
+			]
+		},
+		"realtimeShadowBuildDraws": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/shadowRaster.comp",
+					"entryPoint": "buildDraws"
+				}
+			]
+		},
+		"realtimeShadowClearPages": {
+			"stages":
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/shadowClearPages.vertex",
+					"shaderModel": "6_8"
+				}
+			]
+		},
+		"realtimeShadowRaster": {
+			"stages":
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/shadowRaster.vertex",
+					"shaderModel": "6_8"
+				}
+			]
+		},
+		"realtimeLighting": {
+			"stages": 
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "postprocess/vertexCommon.vertex",
+					"defines": ["USE_UV_COORDINATES"]
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/realtimeLighting.frag"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

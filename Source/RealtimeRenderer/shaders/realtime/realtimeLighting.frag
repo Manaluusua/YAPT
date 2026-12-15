@@ -1,0 +1,560 @@
+#include "realtimeCommon.hlsl"
+#include "realtimeLights.hlsl"
+#include "realtime/shadowCommon.hlsl"
+#include "sharedIncludes/depthConventions.h"
+#include "sharedIncludes/cullingTypes.h"
+
+//keep in sync with RealtimeLightingStage::PushConstants
+struct LightingPushConstants
+{
+	uint lightCount;
+	float ambient; //Realtime.Lighting.Ambient
+	uint debugView; //Realtime.DebugView
+	uint debugShadowLight; //_DEBUG.Shadows.Light, ~0u: the first visible shadow caster reaching the pixel
+	uint poolPageCount; //ShadowAtlas view: pages of the pool's slices
+	float normalBias; //Realtime.Shadows.NormalBias
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
+//CullingStage visible list: uint count, padding, light index per visible light
+ByteAddressBuffer g_visibleLights : register(t27, space0);
+//ShadowRequestStage tile requests, SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
+ByteAddressBuffer g_shadowTileRequests : register(t31, space0);
+//ShadowAtlasStage state after this frame's allocation
+ByteAddressBuffer g_shadowTileHeaders : register(t32, space0);
+ByteAddressBuffer g_shadowPageTables : register(t33, space0);
+ByteAddressBuffer g_shadowPageMeta : register(t34, space0);
+//the pool slices (ShadowRasterStage), the ones past the pool's are bound to the first one. Takes registers t50 to t57 in DX12
+Texture2D<float> g_shadowSlices[SHADOW_MAX_POOL_SLICES] : register(t50, space0);
+
+//neighbouring pixels can read different slices
+float loadShadowSlice(uint slice, uint2 texel)
+{
+	return g_shadowSlices[NonUniformResourceIndex(slice)].Load(int3(texel, 0));
+}
+
+//the depth stored for a position inside a physical page, pageUV in [0, 1)
+float loadShadowPageDepth(uint physicalPage, float2 pageUV)
+{
+	uint2 texel = shadowPhysicalPageTexel(physicalPage) + min((uint2)(pageUV * SHADOW_PAGE_SIZE), SHADOW_PAGE_SIZE - 1);
+	return loadShadowSlice(shadowPhysicalPageSlice(physicalPage), texel);
+}
+
+struct Input
+{
+	float4 pos : SV_POSITION;
+	float2 uv : TEXCOORD0;
+};
+
+struct LitSurface
+{
+	float3 positionWS;
+	float3 normalWS;
+	float3 albedo;
+	float metalness;
+	float roughness;
+	float occlusion;
+	float3 emissive;
+};
+
+static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
+
+//through the pixel center, from the camera
+float3 viewRayDirection(float2 pixel)
+{
+	float2 ndc = platformUVToNdc(pixel * g_realtimeView.renderResolution.zw);
+	float4 p = mul(g_realtimeView.clipToWorld, float4(ndc, DEPTH_NEAR, 1.f));
+	return normalize(p.xyz / p.w - g_realtimeView.cameraPositionWS.xyz);
+}
+
+//ray against the triangle's plane: barycentrics of the hit, false if the ray runs (nearly) parallel to it
+bool intersectTrianglePlane(float3 origin, float3 dir, float3 p0, float3 p1, float3 p2, out float t, out float3 barycentrics)
+{
+	float3 e1 = p1 - p0;
+	float3 e2 = p2 - p0;
+	float3 pv = cross(dir, e2);
+	float det = dot(e1, pv);
+	t = 0.f;
+	barycentrics = float3(1.f, 0.f, 0.f) / 3.f;
+	if (abs(det) < 1e-12f)
+	{
+		return false;
+	}
+	float invDet = 1.f / det;
+	float3 tv = origin - p0;
+	float u = dot(tv, pv) * invDet;
+	float3 qv = cross(tv, e1);
+	float v = dot(dir, qv) * invDet;
+	t = dot(e2, qv) * invDet;
+	barycentrics = float3(1.f - u - v, u, v);
+	return true;
+}
+
+float4 sampleMaterialTexture(uint2 texIndexAndScale, float2 uv, float2 uvDx, float2 uvDy)
+{
+	float2 scale = unpackTextureTransformScale(texIndexAndScale.y);
+	return g_textures2D[NonUniformResourceIndex(texIndexAndScale.x)].SampleGrad(g_colorSampler, uv * scale, uvDx * scale, uvDy * scale);
+}
+
+LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, float2 uv, float2 uvDx, float2 uvDy, float3 viewDir)
+{
+	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
+	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
+	MaterialEntryGPU mat = getMaterialEntry(matMeshIndices.x);
+	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
+	float3x4 objToWorld = transform.getObjToWorld();
+
+	uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
+	float3 p0;
+	float3 p1;
+	float3 p2;
+	fetchMeshPositions(meshEntry.positionBuffer, indices, p0, p1, p2);
+	p0 = mul(objToWorld, float4(p0, 1.f));
+	p1 = mul(objToWorld, float4(p1, 1.f));
+	p2 = mul(objToWorld, float4(p2, 1.f));
+
+	LitSurface surface;
+	float t;
+	float3 barycentrics;
+	float3 cameraPos = g_realtimeView.cameraPositionWS.xyz;
+	//the rasterizer found the pixel center inside the triangle, a grazing ray falls back to its centroid
+	surface.positionWS = intersectTrianglePlane(cameraPos, viewDir, p0, p1, p2, t, barycentrics) ? cameraPos + viewDir * t : (p0 + p1 + p2) / 3.f;
+
+	float3 geometryNormal = normalize(cross(p1 - p0, p2 - p0));
+	if (dot(geometryNormal, viewDir) > 0.f)
+	{
+		geometryNormal = -geometryNormal;
+	}
+	surface.normalWS = geometryNormal;
+	if (isValidPackedBufferInfo(meshEntry.normalBuffer))
+	{
+		float3 normalOS = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
+		//normals transform with the inverse transpose
+		float3 normalWS = normalize(mul(normalOS, (float3x3)transform.getWorldToObj()));
+		surface.normalWS = dot(normalWS, geometryNormal) < 0.f ? -normalWS : normalWS;
+	}
+
+	surface.albedo = mat.albedoTransparency.rgb;
+	surface.metalness = mat.specularMetalness.a;
+	surface.roughness = mat.emissiveRoughness.a;
+	surface.occlusion = 1.f;
+	surface.emissive = mat.emissiveRoughness.rgb;
+	if (mat.albedoTexIndexAndScale.x != TEX_UNBOUND_INDEX)
+	{
+		surface.albedo *= sampleMaterialTexture(mat.albedoTexIndexAndScale, uv, uvDx, uvDy).rgb;
+	}
+	if (mat.ormTexIndexAndScale.x != TEX_UNBOUND_INDEX)
+	{
+		float3 orm = sampleMaterialTexture(mat.ormTexIndexAndScale, uv, uvDx, uvDy).rgb;
+		surface.occlusion = orm.x;
+		surface.roughness *= orm.y;
+		surface.metalness *= orm.z;
+	}
+	if (mat.emissiveTexIndexAndScale.x != TEX_UNBOUND_INDEX)
+	{
+		surface.emissive *= sampleMaterialTexture(mat.emissiveTexIndexAndScale, uv, uvDx, uvDy).rgb;
+	}
+	return surface;
+}
+
+float distributionGGX(float NdotH, float a2)
+{
+	float d = NdotH * NdotH * (a2 - 1.f) + 1.f;
+	return a2 / max(PI * d * d, 1e-8f);
+}
+
+//height correlated Smith, includes the 1 / (4 NdotL NdotV) of the microfacet BRDF
+float visibilitySmithGGX(float NdotV, float NdotL, float a2)
+{
+	float v = NdotL * sqrt(NdotV * NdotV * (1.f - a2) + a2);
+	float l = NdotV * sqrt(NdotL * NdotL * (1.f - a2) + a2);
+	return 0.5f / max(v + l, 1e-8f);
+}
+
+uint getVisibleLightCount()
+{
+	return min(g_visibleLights.Load(0), g_lighting.lightCount);
+}
+
+uint getVisibleLightIndex(uint i)
+{
+	return g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4);
+}
+
+RealtimeLightGPU getVisibleLight(uint i)
+{
+	return g_realtimeLights[getVisibleLightIndex(i)];
+}
+
+static const float3 SHADOW_LEVEL_COLORS[SHADOW_MAX_TILE_LEVEL + 1] = { float3(0.2f, 0.35f, 1.f), float3(0.2f, 0.9f, 0.3f), float3(1.f, 0.9f, 0.2f), float3(1.f, 0.25f, 0.15f) };
+
+float3 hashToColor(uint h)
+{
+	h = hash(h + 1);
+	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f * 0.7f + 0.3f;
+}
+
+bool loadShadowDepthInTable(uint tileIndex, uint table, uint levelPlusOne, float2 tileUV, out float depth)
+{
+	depth = DEPTH_FAR;
+	if (levelPlusOne == 0)
+	{
+		return false;
+	}
+	uint pagesPerSide = 1u << (levelPlusOne - 1);
+	float2 inTile = tileUV * pagesPerSide;
+	uint2 page = min((uint2)inTile, pagesPerSide - 1);
+	uint entry = g_shadowPageTables.Load(shadowPageTableAddress(tileIndex, table, page.y * pagesPerSide + page.x));
+	if ((entry & SHADOW_PAGE_ENTRY_RENDERED) == 0)
+	{
+		return false;
+	}
+	depth = loadShadowPageDepth(entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK, inTile - page);
+	return true;
+}
+
+//the depth stored at a position on the view's grid (in tiles), false where its tile has no rendered page there. While a tile
+//builds a finer level, receivers that came into view since only have a page there
+bool loadShadowDepthAtGrid(ShadowViewGPU view, float2 grid, out float depth)
+{
+	depth = DEPTH_FAR;
+	int2 gridTile = (int2)floor(grid);
+	ShadowTileLookup tile = shadowGridTileLookup(view, gridTile);
+	if (!tile.valid)
+	{
+		return false;
+	}
+	ShadowTileHeader header = loadShadowTileHeader(g_shadowTileHeaders, tile.tileIndex);
+	uint activeLevelPlusOne = validActiveLevelPlusOne(header, tile);
+	if (activeLevelPlusOne == 0)
+	{
+		return false;
+	}
+	float2 tileUV = grid - gridTile;
+	if (loadShadowDepthInTable(tile.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, activeLevelPlusOne, tileUV, depth))
+	{
+		return true;
+	}
+	return loadShadowDepthInTable(tile.tileIndex, SHADOW_PAGE_TABLE_PENDING, header.pendingLevelPlusOne, tileUV, depth);
+}
+
+//the fraction of a shadow casting light reaching the surface with the light in one of its poses, false without a rendered page there. The position is pushed along the normal by Realtime.Shadows.NormalBias
+//texels of its tile's level, then filtered with 2x2 PCF in those texels: every tap is looked up through its own tile and page, as a
+//neighbouring tile can be at another level. Taps without a rendered page are left out
+bool samplePoseShadow(uint2 poseViews, RealtimeLightGPU light, LitSurface surface, out float visibility)
+{
+	visibility = 1.f;
+	float3 cameraPositionWS = g_realtimeView.cameraPositionWS.xyz;
+	ShadowTileLookup lookup;
+	if (!findShadowTile(poseViews, light, surface.positionWS, cameraPositionWS, lookup))
+	{
+		return false;
+	}
+	uint levelPlusOne = validActiveLevelPlusOne(loadShadowTileHeader(g_shadowTileHeaders, lookup.tileIndex), lookup);
+	if (levelPlusOne == 0)
+	{
+		return false;
+	}
+	float texelsPerTile = float(SHADOW_PAGE_SIZE << (levelPlusOne - 1));
+	float3 positionWS = surface.positionWS + surface.normalWS * (g_lighting.normalBias * lookup.tileExtentWS / texelsPerTile);
+
+	uint viewIndex;
+	if (!selectShadowView(poseViews, light.type == LIGHT_TYPE_DIRECTIONAL, positionWS, cameraPositionWS, viewIndex))
+	{
+		return false;
+	}
+	ShadowViewGPU view = g_shadowViews[viewIndex];
+	float3 positionLS = mul(view.worldToLight, float4(positionWS, 1.f)).xyz;
+	if (view.type != SHADOW_VIEW_TYPE_DIRECTIONAL && positionLS.z <= view.params.y)
+	{
+		return false;
+	}
+	float receiverDepth = shadowViewDepth(view, positionLS);
+	float4 gridClip = shadowViewGridClip(view, positionLS);
+	float2 texel = gridClip.xy / gridClip.w * texelsPerTile - 0.5f;
+	float2 base = floor(texel);
+	float2 f = texel - base;
+	float weights[4] = { (1.f - f.x) * (1.f - f.y), f.x * (1.f - f.y), (1.f - f.x) * f.y, f.x * f.y };
+
+	float lit = 0.f;
+	float total = 0.f;
+	[unroll]
+	for (uint tap = 0; tap < 4; ++tap)
+	{
+		float depth;
+		if (loadShadowDepthAtGrid(view, (base + float2(tap & 1, tap >> 1) + 0.5f) / texelsPerTile, depth))
+		{
+			total += weights[tap];
+			lit += depthIsFarther(receiverDepth, depth) ? 0.f : weights[tap];
+		}
+	}
+	if (total <= 0.f)
+	{
+		return false;
+	}
+	visibility = lit / total;
+	return true;
+}
+
+//While the light's new pose is still being rendered the previous one counts, the new one only where that has no page (the
+//receiver came into view since). Without any page the surface is unshadowed
+float shadowVisibility(uint lightIndex, RealtimeLightGPU light, LitSurface surface)
+{
+	float visibility;
+	if (!samplePoseShadow(sampledShadowViews(lightIndex), light, surface, visibility) && loadShadowPoseState(g_lightShadowViews[lightIndex]).z != 0)
+	{
+		samplePoseShadow(requestedShadowViews(lightIndex), light, surface, visibility);
+	}
+	return visibility;
+}
+
+//the pool in the bottom right corner, a cell per page: free pages dark, the others colored by their tile (pages of a pending level
+//paler) and shaded by the depths they hold, banded so the casters' shapes show. False outside it
+bool shadowPoolInset(float2 pixel, out float3 color)
+{
+	color = float3(0.f, 0.f, 0.f);
+	uint slices = max(g_lighting.poolPageCount / SHADOW_POOL_SLICE_PAGES, 1u);
+	float2 resolution = g_realtimeView.renderResolution.xy;
+	float cell = max(floor(min(resolution.y * 0.4f, resolution.x * 0.6f / slices) / SHADOW_POOL_SLICE_PAGES_PER_AXIS), 1.f);
+	float sliceSize = cell * SHADOW_POOL_SLICE_PAGES_PER_AXIS;
+	float gap = 4.f;
+	float2 local = pixel - (resolution - float2(slices * (sliceSize + gap), sliceSize + gap));
+	if (any(local < 0.f))
+	{
+		return false;
+	}
+	uint slice = (uint)(local.x / (sliceSize + gap));
+	float2 inSlice = float2(local.x - slice * (sliceSize + gap), local.y);
+	if (slice >= slices || any(inSlice >= sliceSize))
+	{
+		return true;
+	}
+	uint2 cellCoordinate = (uint2)(inSlice / cell);
+	uint page = slice * SHADOW_POOL_SLICE_PAGES + cellCoordinate.y * SHADOW_POOL_SLICE_PAGES_PER_AXIS + cellCoordinate.x;
+	uint owner = g_shadowPageMeta.Load(page * SHADOW_PAGE_META_SIZE_IN_BYTES);
+	color = float3(0.06f, 0.06f, 0.07f);
+	if (owner != SHADOW_PAGE_OWNER_FREE)
+	{
+		color = hashToColor(owner & SHADOW_PAGE_OWNER_TILE_MASK);
+		if (((owner >> SHADOW_PAGE_OWNER_TABLE_SHIFT) & 1u) == SHADOW_PAGE_TABLE_PENDING)
+		{
+			color = lerp(color, float3(1.f, 1.f, 1.f), 0.5f);
+		}
+		float depth = loadShadowPageDepth(page, frac(inSlice / cell));
+		float band = frac(log2(max(depth, 1e-6f)) * 8.f);
+		color = depth <= DEPTH_FAR ? color * 0.3f : color * (0.35f + 0.65f * band);
+	}
+	float2 inCell = inSlice - cellCoordinate * cell;
+	if (cell >= 4.f && any(inCell < 1.f))
+	{
+		color *= 0.5f;
+	}
+	return true;
+}
+
+//ShadowTiles: the requested level of the tile a light's shadow uses here (blue, green, yellow, red for levels 0 to 3, magenta
+//for a tile without a request). ShadowAtlas: the tile's active level, every page tinted by its physical page, dark red where the
+//page is not rendered, magenta without any backing, a yellow tile border while a finer level is pending.
+//Tile borders dark, page borders darker, shaded by the light's N.L
+float3 shadowDebugColor(LitSurface surface, bool atlasView)
+{
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		uint lightIndex = getVisibleLightIndex(i);
+		if (g_lighting.debugShadowLight != ~0u && lightIndex != g_lighting.debugShadowLight)
+		{
+			continue;
+		}
+		RealtimeLightGPU light = g_realtimeLights[lightIndex];
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
+		uint2 poseViews = atlasView ? sampledShadowViews(lightIndex) : requestedShadowViews(lightIndex);
+		ShadowTileLookup lookup;
+		if (all(incidence.irradiance <= 0.f) || !findShadowTile(poseViews, light, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, lookup))
+		{
+			continue;
+		}
+
+		uint levelPlusOne;
+		bool pending = false;
+		bool missing = false;
+		bool shadowed = false;
+		uint physicalPage = 0;
+		if (atlasView)
+		{
+			ShadowTileHeader header = loadShadowTileHeader(g_shadowTileHeaders, lookup.tileIndex);
+			levelPlusOne = validActiveLevelPlusOne(header, lookup);
+			pending = levelPlusOne != 0 && header.pendingLevelPlusOne != 0;
+			uint entry = g_shadowPageTables.Load(shadowPageTableAddress(lookup.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, shadowPageInTile(lookup.tileUV, levelPlusOne)));
+			missing = (entry & SHADOW_PAGE_ENTRY_RENDERED) == 0;
+			physicalPage = entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
+			if (levelPlusOne != 0 && !missing)
+			{
+				//one tap, no filtering or receiver bias: the caster depths are pushed away by the rendering's biases
+				uint viewIndex;
+				selectShadowView(poseViews, light.type == LIGHT_TYPE_DIRECTIONAL, surface.positionWS, g_realtimeView.cameraPositionWS.xyz, viewIndex);
+				ShadowViewGPU view = g_shadowViews[viewIndex];
+				float receiverDepth = shadowViewDepth(view, mul(view.worldToLight, float4(surface.positionWS, 1.f)).xyz);
+				float pagesPerSide = float(1u << (levelPlusOne - 1));
+				shadowed = loadShadowPageDepth(physicalPage, frac(lookup.tileUV * pagesPerSide)) > receiverDepth;
+			}
+		}
+		else
+		{
+			levelPlusOne = g_shadowTileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES + SHADOW_TILE_REQUEST_LEVEL_OFFSET);
+		}
+		float3 color = levelPlusOne == 0 ? float3(1.f, 0.f, 1.f) : SHADOW_LEVEL_COLORS[min(levelPlusOne - 1, SHADOW_MAX_TILE_LEVEL)];
+		if (atlasView && levelPlusOne != 0)
+		{
+			color = missing ? float3(0.45f, 0.f, 0.f) : lerp(color, hashToColor(physicalPage), 0.35f);
+			if (shadowed)
+			{
+				color *= 0.25f;
+			}
+		}
+		uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
+		float2 pageUV = frac(lookup.tileUV * pagesPerSide);
+		float2 tileBorder = min(lookup.tileUV, 1.f - lookup.tileUV);
+		float2 pageBorder = min(pageUV, 1.f - pageUV);
+		if (any(tileBorder < 0.01f))
+		{
+			color = pending ? float3(1.f, 0.9f, 0.f) : color * 0.15f;
+		}
+		else if (any(pageBorder < 0.015f))
+		{
+			color *= 0.55f;
+		}
+		return color * (0.35f + 0.65f * saturate(dot(surface.normalWS, incidence.toLightWS)));
+	}
+	return float3(0.08f, 0.08f, 0.08f);
+}
+
+//ShadowFactor: the share of the direct light reaching the surface that its shadows let through, white to black, weighted by each
+//light's irradiance (only _DEBUG.Shadows.Light when set). Dark blue where no light reaches
+float3 shadowFactorDebugColor(LitSurface surface)
+{
+	float weighted = 0.f;
+	float total = 0.f;
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		uint lightIndex = getVisibleLightIndex(i);
+		if (g_lighting.debugShadowLight != ~0u && lightIndex != g_lighting.debugShadowLight)
+		{
+			continue;
+		}
+		RealtimeLightGPU light = g_realtimeLights[lightIndex];
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
+		float NdotL = dot(surface.normalWS, incidence.toLightWS);
+		if (NdotL <= 0.f || all(incidence.irradiance <= 0.f))
+		{
+			continue;
+		}
+		float weight = dot(incidence.irradiance, float3(0.2126f, 0.7152f, 0.0722f)) * NdotL;
+		float visibility = (light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) != 0 ? shadowVisibility(lightIndex, light, surface) : 1.f;
+		weighted += weight * visibility;
+		total += weight;
+	}
+	return total > 0.f ? (weighted / total).xxx : float3(0.03f, 0.04f, 0.12f);
+}
+
+//black (none) through blue, green, yellow to red at 16 lights and above
+float3 lightCountToHeat(uint count)
+{
+	if (count == 0)
+	{
+		return float3(0.f, 0.f, 0.f);
+	}
+	float t = saturate((count - 1) / 15.f);
+	float3 heat = saturate(float3(t * 3.f - 1.5f, 1.5f - abs(t * 3.f - 1.5f), 1.f - t * 3.f));
+	return max(heat, 0.1f);
+}
+
+//the lights whose range and cone reach the surface
+uint countLightsReaching(float3 positionWS)
+{
+	uint count = 0;
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		if (any(evaluateRealtimeLight(getVisibleLight(i), positionWS).irradiance > 0.f))
+		{
+			++count;
+		}
+	}
+	return count;
+}
+
+float3 shade(LitSurface surface, float3 toViewWS)
+{
+	float3 diffuseColor = surface.albedo * (1.f - surface.metalness);
+	float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), surface.albedo, surface.metalness);
+	float alpha = max(surface.roughness * surface.roughness, 0.002f);
+	float a2 = alpha * alpha;
+	float3 n = surface.normalWS;
+	float NdotV = max(dot(n, toViewWS), 1e-4f);
+
+	float3 color = surface.emissive + (diffuseColor + f0) * g_lighting.ambient * surface.occlusion;
+	uint visibleCount = getVisibleLightCount();
+	for (uint i = 0; i < visibleCount; ++i)
+	{
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(getVisibleLight(i), surface.positionWS);
+		float NdotL = dot(n, incidence.toLightWS);
+		if (NdotL <= 0.f || all(incidence.irradiance <= 0.f))
+		{
+			continue;
+		}
+		RealtimeLightGPU light = getVisibleLight(i);
+		if ((light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) != 0)
+		{
+			incidence.irradiance *= shadowVisibility(getVisibleLightIndex(i), light, surface);
+		}
+		float3 h = normalize(toViewWS + incidence.toLightWS);
+		float NdotH = saturate(dot(n, h));
+		float3 specular = distributionGGX(NdotH, a2) * visibilitySmithGGX(NdotV, NdotL, a2) * fresnelSchlick(f0, saturate(dot(toViewWS, h)));
+		color += (diffuseColor * INVPI + specular) * incidence.irradiance * NdotL;
+	}
+	return color;
+}
+
+float4 main(Input input) : SV_TARGET
+{
+	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
+	float2 uv = asfloat(visibility.zw);
+	//the visibility uv's screen derivatives pick the texture mips, taken before any divergence. Wrong at triangle edges
+	float2 uvDx = ddx(uv);
+	float2 uvDy = ddy(uv);
+
+	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
+	bool shadowTilesView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES;
+	bool shadowAtlasView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS;
+	bool shadowFactorView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_FACTOR;
+	float3 insetColor;
+	if (shadowAtlasView && shadowPoolInset(input.pos.xy, insetColor))
+	{
+		return float4(insetColor, 1.f);
+	}
+	if (visibility.x == 0)
+	{
+		return float4(lightCountView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
+	}
+
+	float3 viewDir = viewRayDirection(input.pos.xy);
+	LitSurface surface = fetchSurface(visibility.x - 1, visibility.y, uv, uvDx, uvDy, viewDir);
+	if (lightCountView)
+	{
+		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);
+	}
+	if (shadowFactorView)
+	{
+		return float4(shadowFactorDebugColor(surface), 1.f);
+	}
+	if (shadowTilesView || shadowAtlasView)
+	{
+		return float4(shadowDebugColor(surface, shadowAtlasView), 1.f);
+	}
+	return float4(shade(surface, -viewDir), 1.f);
+}

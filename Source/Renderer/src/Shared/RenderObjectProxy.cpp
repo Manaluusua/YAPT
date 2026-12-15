@@ -6,8 +6,9 @@
 namespace YAPT
 {
 	RenderObjectProxy::RenderObjectProxy(RenderObjectManager* mngr)
-		:_id(InvalidRenderObjectId),
-		m_mngr(mngr)
+		:m_flags(RENDEROBJECT_FLAGS_DEFAULT),
+		m_mngr(mngr),
+		_id(InvalidRenderObjectId)
 
 	{
 
@@ -43,6 +44,13 @@ namespace YAPT
 		_renderObjectState |= RENDEROBJECTSTATE_TRANSFORM_CHANGED;
 	}
 
+
+	void RenderObjectProxy::setFlags(uint32_t flags)
+	{
+		m_flags = flags;
+		m_mngr->renderObjectChanged(this);
+		_renderObjectState |= RENDEROBJECTSTATE_FLAGS_CHANGED;
+	}
 
 	void RenderObjectProxy::allReferencesReleased()
 	{

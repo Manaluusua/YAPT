@@ -1,5 +1,6 @@
 #include "common/sceneInstanceData.hlsl"
 #include "culling/cullingCommon.hlsl"
+#include "common/sceneInstanceFlags.hlsl"
 
 //keep in sync with MeshletCullEntriesStage::Constants
 struct MeshletCullEntriesConstants
@@ -113,7 +114,7 @@ void buildChunkEntries(uint chunkIndex, uint groupIndex)
 		float3 extents = mul(abs((float3x3)objToWorld), localExtents);
 		entry.boundsMin = center - extents;
 		entry.boundsMax = center + extents;
-		entry.mask = g_constants.mask;
+		entry.mask = g_constants.mask & getCullMaskForInstance(instanceIndex);
 	}
 
 	//the needed count keeps growing past the capacity so the CPU can grow the buffers, the written count stops at it

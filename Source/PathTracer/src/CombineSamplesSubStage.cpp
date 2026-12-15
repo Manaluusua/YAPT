@@ -80,8 +80,8 @@ namespace YAPT
 			{
 				m_denoisePasses[i].m_denoisePassUtility.init(m_renderer, denoise, nullptr, 0);
 				m_denoisePasses[i].m_denoisePassUtility.createPipelineState();
-				m_denoisePasses[i].m_denoiseConstants.init(data.pipelineLifetimeResources);
 			}
+			m_denoiseConstants.init(data.pipelineLifetimeResources);
 		}
 	}
 
@@ -579,7 +579,7 @@ namespace YAPT
 					TextureViewHandle latestSamples = m_graph->getTextureViewFromNodeSlot(denoiseNode->getSortedIndex(), 6);
 
 					DescriptorSetUpdate updates[] = {
-						{0, 0, 1, DescriptorPtr(m_denoisePasses[i].m_denoiseConstants.getViewPtr())},
+						{0, 0, 1, DescriptorPtr(m_denoiseConstants.getViewPtr())},
 						{1, 0, 1, DescriptorPtr(&denoiseSource)},
 						{2, 0, 1, DescriptorPtr(&matParams0)},
 						{3, 0, 1, DescriptorPtr(&matParams1)},
@@ -638,22 +638,15 @@ namespace YAPT
 			mat4 viewToUVTransform = fromPlatformNDCToTextureSpace(m_renderer->getGfxHandle()) * m_renderer->getCurrentRenderView().getProjectionPlatform();
 			mat4 uvToViewTransform = glm::inverse(viewToUVTransform);
 
-			for (uint32_t i = 0; i < m_denoisePasses.size(); ++i)
-			{
-				DenoiseParams* denoiseParams = m_denoisePasses[i].m_denoiseConstants.getData();
-				denoiseParams->modePassIndex = uvec4p(denoiseMode, i, 0, 0);
-				denoiseParams->textureDimensions = vec4p(m_renderResolution.x, m_renderResolution.y, targetPixelWidth, targetPixelHeight);
-
-				
-				denoiseParams->uvToView = uvToViewTransform;
-				denoiseParams->viewToWorld = viewToWorld;
-				denoiseParams->cameraPositionWS = camPos;
-				denoiseParams->bilaterWeightParams = vec4p(depthSigmaScale, normalSigma, matDiffSigma, colorDiffSigma);
-				denoiseParams->miscParams = uvec4p(i == m_denoisePasses.size() - 1 ? 1: 0, 0, 0, 0);
-				denoiseParams->featureParams = vec4p(featureVarianceScale, 0.f, 0.f, 0.f);
-
-				m_denoisePasses[i].m_denoiseConstants.flush();
-			}
+			DenoiseParams* denoiseParams = m_denoiseConstants.getData();
+			denoiseParams->mode = uvec4p(denoiseMode, 0, 0, 0);
+			denoiseParams->textureDimensions = vec4p(m_renderResolution.x, m_renderResolution.y, targetPixelWidth, targetPixelHeight);
+			denoiseParams->uvToView = uvToViewTransform;
+			denoiseParams->viewToWorld = viewToWorld;
+			denoiseParams->cameraPositionWS = camPos;
+			denoiseParams->bilaterWeightParams = vec4p(depthSigmaScale, normalSigma, matDiffSigma, colorDiffSigma);
+			denoiseParams->featureParams = vec4p(featureVarianceScale, 0.f, 0.f, 0.f);
+			m_denoiseConstants.flush();
 		}
 		m_lastUpdateParams = params;
 	}
@@ -710,7 +703,13 @@ namespace YAPT
 		uint32_t dispatchX = (rtWidth + DENOISE_WG_SIZE - 1) / DENOISE_WG_SIZE;
 		uint32_t dispatchY = (rtHeight + DENOISE_WG_SIZE - 1) / MERGE_SAMPLES_WG_SIZE;
 
-		pass.m_denoisePassUtility.dispatch(exec.cmdBuffer, dispatchX, dispatchY, 1);
+		DenoisePassConstants passConstants;
+		passConstants.passIndex = pass.passIndex;
+		passConstants.convertToRGB = pass.passIndex == m_denoisePasses.size() - 1 ? 1 : 0;
+
+		pass.m_denoisePassUtility.bindForDispatch(exec.cmdBuffer);
+		pass.m_denoisePassUtility.pushConstants(exec.cmdBuffer, &passConstants, sizeof(passConstants));
+		Gfx::dispatch(m_renderer->getGfxHandle(), exec.cmdBuffer, dispatchX, dispatchY, 1);
 	}
 
 	float sinc(float x)
