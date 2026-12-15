@@ -68,6 +68,7 @@ namespace YAPT
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE),
 			RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
+			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)
 		};
 		m_markTilesNode = graph->createComputeNode(MARK_SLOT_TILE_HEADERS, markSlotdefs, []
@@ -143,6 +144,7 @@ namespace YAPT
 			size_t nodeIndex = nodes[i]->getSortedIndex();
 			TextureViewHandle depth = graph->getTextureViewFromNodeSlot(nodeIndex, MARK_SLOT_DEPTH);
 			BufferViewHandle visibleLights = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, MARK_SLOT_VISIBLE_LIGHTS));
+			BufferViewHandle allocState = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, MARK_SLOT_ALLOC_STATE));
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(&viewConstants)},
 				{1, 0, 1, DescriptorPtr(&depth)},
@@ -151,6 +153,7 @@ namespace YAPT
 				{28, 0, 1, DescriptorPtr(&shadowViews)},
 				{29, 0, 1, DescriptorPtr(&lightShadowViews)},
 				{31, 0, 1, DescriptorPtr(&requests)},
+				{36, 0, 1, DescriptorPtr(&allocState)},
 				{32, 0, 1, DescriptorPtr(&tileHeaders)}
 			};
 			passes[i]->reserveAndUpdateDescriptorSet(0, updates, nodes[i] == m_markPagesNode ? countOf(updates) : countOf(updates) - 1);
@@ -190,6 +193,9 @@ namespace YAPT
 		case SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS:
 			conn = { m_markPagesNode, MARK_SLOT_TILE_HEADERS };
 			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE:
+			conn = { m_markPagesNode, MARK_SLOT_ALLOC_STATE };
+			break;
 		default:
 			assert(false && "Stage connection id not recognized");
 		}
@@ -211,6 +217,10 @@ namespace YAPT
 			break;
 		case SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS:
 			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_TILE_HEADERS);
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE:
+			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_ALLOC_STATE);
+			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_ALLOC_STATE);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

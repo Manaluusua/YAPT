@@ -9,6 +9,10 @@ struct ShadowAllocatePushConstants
 	uint retentionFrames; //under pressure, tiles not requested for longer give their pages back
 	uint growFirstPage; //initPool, growPool: pages pushed to the free list
 	uint growCount;
+	uint canGrow; //0 once the pool has Realtime.Shadows.MaxPoolSlices
+	uint pageBudget; //most pages rendered per frame
+	float staggerDistance; //dirty pages wait a frame per this distance, 0: none
+	uint staggerMaxDelay;
 	uint3 pad;
 };
 PUSH_CONSTANTS_DECLARE(ShadowAllocatePushConstants, g_alloc);
@@ -102,6 +106,71 @@ uint distanceBucket(float distance)
 	return (uint)clamp(floor(log2(max(distance, 0.5f))) + 1.f, 0.f, (float)(SHADOW_PRIORITY_DISTANCE_BUCKETS - 1));
 }
 
+//dirty pages and pages of finer levels: a page that waited long enough ends up in the half's first bucket, ahead of everything
+//that only just became due
+uint agedBucket(uint distance, uint waitedFrames)
+{
+	uint bucket = SHADOW_PRIORITY_DISTANCE_BUCKETS + 1 + min(distance, SHADOW_PRIORITY_DISTANCE_BUCKETS - 2);
+	return max(bucket - min(waitedFrames / SHADOW_PRIORITY_AGE_STEP, bucket), SHADOW_PRIORITY_DISTANCE_BUCKETS);
+}
+
+//frames a frame number stored in a tile header lies back, it can be the next frame's
+uint framesSince(uint frame)
+{
+	return g_alloc.frameIndex > frame ? g_alloc.frameIndex - frame : 0u;
+}
+
+//0 means none in the tile headers
+uint currentFrameMark()
+{
+	return max(g_alloc.frameIndex, 1u);
+}
+
+uint countPages(uint2 bits)
+{
+	return countbits(bits.x) + countbits(bits.y);
+}
+
+uint takeFirstPage(inout uint2 bits)
+{
+	uint word = bits.x != 0 ? 0u : 1u;
+	uint bit = firstbitlow(bits[word]);
+	bits[word] &= ~(1u << bit);
+	return word * 32 + bit;
+}
+
+//the pages of a coarser level under the pages of a finer one
+uint2 coarserPages(uint2 bits, uint levelPlusOne, uint coarserLevelPlusOne)
+{
+	uint level = levelPlusOne - 1;
+	uint coarserLevel = coarserLevelPlusOne - 1;
+	uint2 result = uint2(0, 0);
+	while (any(bits != 0))
+	{
+		uint p = takeFirstPage(bits);
+		uint2 page = uint2(p & ((1u << level) - 1), p >> level) >> (level - coarserLevel);
+		uint parent = (page.y << coarserLevel) + page.x;
+		result[parent >> 5] |= 1u << (parent & 31);
+	}
+	return result;
+}
+
+//the pages of a finer level that lie on the pages of a coarser one
+uint2 pagesCoveredBy(uint2 bits, uint levelPlusOne, uint2 coarserBits, uint coarserLevelPlusOne)
+{
+	uint2 result = uint2(0, 0);
+	while (any(bits != 0))
+	{
+		uint p = takeFirstPage(bits);
+		uint2 bit = uint2(p < 32 ? 1u << p : 0u, p < 32 ? 0u : 1u << (p - 32));
+		if (any((coarserPages(bit, levelPlusOne, coarserLevelPlusOne) & coarserBits) != 0))
+		{
+			result |= bit;
+		}
+	}
+	return result;
+}
+
 //no backing, an empty free list with the first slices' pages and zeroed state
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void initPool(uint3 dispatchId : SV_DispatchThreadID)
@@ -142,115 +211,175 @@ void growPool(uint3 dispatchId : SV_DispatchThreadID)
 	}
 }
 
-//per tile: gives the backing back when the tile now shows something else (or under pressure when it has not been requested for
-//long), swaps a finished pending level in, picks the table this frame's new pages go to and counts them into their priority bucket
+//per tile: gives the backing back when the tile now shows something else or the pool needs the pages, swaps a finished pending
+//level in, and picks the level the tile builds
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void prepareTiles(uint3 dispatchId : SV_DispatchThreadID)
 {
 	uint tile = dispatchId.x;
 	uint released = 0;
-	uint pageCount = 0;
 	bool requested = false;
 	if (tile < SHADOW_MAX_TILES)
 	{
 		uint headerAddress = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
 		uint4 header = g_tileHeaders.Load4(headerAddress); //key, serial, active level + 1, pending level + 1
-		uint lastRequested = g_tileHeaders.Load(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET);
+		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since
+		uint4 dirty = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET);
 		uint requestAddress = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
 		uint4 request = g_tileRequests.Load4(requestAddress); //level + 1, page bits, key
-		uint2 request2 = g_tileRequests.Load2(requestAddress + SHADOW_TILE_REQUEST_SERIAL_OFFSET); //serial, nearest distance
-		requested = request.x != 0;
+		uint requestSerial = g_tileRequests.Load(requestAddress + SHADOW_TILE_REQUEST_SERIAL_OFFSET);
+		uint wanted = request.x;
+		requested = wanted != 0;
 
-		bool backed = (header.z | header.w) != 0;
-		bool stale = requested && (header.x != request.w || header.y != request2.x);
-		bool pressure = g_allocState.Load(stateAddress(SHADOW_ALLOC_PRESSURE)) != 0;
-		bool evict = !requested && pressure && g_alloc.frameIndex - lastRequested > g_alloc.retentionFrames;
-		if (backed && (stale || evict))
+		uint pressure = g_allocState.Load(stateAddress(SHADOW_ALLOC_PRESSURE));
+		uint levelBias = g_allocState.Load(stateAddress(SHADOW_ALLOC_LEVEL_BIAS));
+		bool release;
+		if (requested)
+		{
+			//with biased levels a finer backing than asked for goes too
+			release = header.x != request.w || header.y != requestSerial || (levelBias != 0 && header.z > wanted);
+		}
+		else
+		{
+			//low on pages: what was not requested for long. A full pool that cannot grow: everything not requested
+			release = (pressure != SHADOW_PRESSURE_NONE && g_alloc.frameIndex - frames.x > g_alloc.retentionFrames) ||
+				(pressure == SHADOW_PRESSURE_FAILED && g_alloc.canGrow == 0);
+		}
+		if (release && (header.z | header.w) != 0)
 		{
 			released += releaseTable(tile, SHADOW_PAGE_TABLE_ACTIVE) + releaseTable(tile, SHADOW_PAGE_TABLE_PENDING);
-			header.z = 0;
-			header.w = 0;
+			header.zw = uint2(0, 0);
+			frames.yz = uint2(0, 0);
+			dirty = uint4(0, 0, 0, 0);
 		}
 
-		uint2 needed = uint2(0, 0);
-		uint target = SHADOW_PAGE_TABLE_ACTIVE;
-		bool hadBacking = header.z != 0;
 		if (requested)
 		{
 			header.x = request.w;
-			header.y = request2.x;
-			lastRequested = g_alloc.frameIndex;
-			uint wanted = request.x;
-			uint2 bits = request.yz;
-			if (header.z == 0)
+			header.y = requestSerial;
+			frames.x = g_alloc.frameIndex;
+			if (header.w != 0 && header.w == wanted && all((request.yz & ~tableMask(tile, SHADOW_PAGE_TABLE_PENDING, SHADOW_PAGE_ENTRY_RENDERED)) == 0))
+			{
+				released += releaseTable(tile, SHADOW_PAGE_TABLE_ACTIVE);
+				swapPendingToActive(tile);
+				header.zw = uint2(wanted, 0);
+				frames.z = 0;
+				dirty = uint4(dirty.zw, 0, 0);
+			}
+			else if (header.z == 0)
 			{
 				header.z = wanted;
 			}
-			else if (wanted <= header.z)
+			else if (header.w != 0 && header.w != wanted)
 			{
-				//already as fine or finer: the bits are at the active level, a pending upgrade is no longer needed
-				if (header.w != 0)
-				{
-					released += releaseTable(tile, SHADOW_PAGE_TABLE_PENDING);
-					header.w = 0;
-				}
+				released += releaseTable(tile, SHADOW_PAGE_TABLE_PENDING);
+				header.w = 0;
+				dirty.zw = uint2(0, 0);
 			}
-			else if (header.w == wanted)
+
+			if (wanted > header.z)
 			{
-				uint2 rendered = tableMask(tile, SHADOW_PAGE_TABLE_PENDING, SHADOW_PAGE_ENTRY_RENDERED);
-				if (all((bits & ~rendered) == 0))
-				{
-					released += releaseTable(tile, SHADOW_PAGE_TABLE_ACTIVE);
-					swapPendingToActive(tile);
-					header.z = wanted;
-					header.w = 0;
-				}
-				else
-				{
-					target = SHADOW_PAGE_TABLE_PENDING;
-				}
+				header.w = wanted;
+				frames.z = frames.z != 0 ? frames.z : currentFrameMark();
 			}
 			else
 			{
-				if (header.w != 0)
-				{
-					released += releaseTable(tile, SHADOW_PAGE_TABLE_PENDING);
-				}
-				header.w = wanted;
-				target = SHADOW_PAGE_TABLE_PENDING;
+				frames.z = 0;
 			}
-			needed = bits & ~tableMask(tile, target, SHADOW_PAGE_ENTRY_MAPPED);
-		}
-
-		pageCount = countbits(needed.x) + countbits(needed.y);
-		uint bucket = distanceBucket(asfloat(request2.y)) + (hadBacking ? SHADOW_PRIORITY_DISTANCE_BUCKETS : 0u);
-		g_tileScratch.Store4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES, uint4(needed, target | (bucket << 8), pageCount));
-		g_tileScratch.Store4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES + SHADOW_TILE_SCRATCH_DIRTY_OFFSET, uint4(0, 0, 0, 0));
-		if (pageCount != 0)
-		{
-			g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_COUNTS + bucket), pageCount);
 		}
 		g_tileHeaders.Store4(headerAddress, header);
-		g_tileHeaders.Store(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET, lastRequested);
+		g_tileHeaders.Store4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET, frames);
+		g_tileHeaders.Store4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET, dirty);
 	}
-	addToCounter(SHADOW_ALLOC_REQUESTED, pageCount);
 	addToCounter(SHADOW_ALLOC_TILES_REQUESTED, requested ? 1u : 0u);
 	addToCounter(SHADOW_ALLOC_RELEASED, released);
 }
 
-//the free pages left after the releases, and where each priority bucket starts taking from them (the nearest tiles without
-//backing first). Empties the render list
-[numthreads(1, 1, 1)]
-void prefixBuckets()
+//per tile, after the invalidation: the pages it could render this frame, counted into their priority buckets. Only pages the
+//receivers touch count, dirty pages nobody sees wait until they do. A tile's dirty pages are due after a delay that grows with
+//the distance of its nearest receiver
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void classifyPages(uint3 dispatchId : SV_DispatchThreadID)
 {
-	g_allocState.Store(stateAddress(SHADOW_ALLOC_FREE_AVAILABLE), g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_COUNT)));
-	uint sum = 0;
-	for (uint bucket = 0; bucket < SHADOW_PRIORITY_BUCKETS; ++bucket)
+	uint tile = dispatchId.x;
+	if (tile == 0)
 	{
-		g_allocState.Store(stateAddress(SHADOW_ALLOC_BUCKET_BASES + bucket), sum);
-		sum += g_allocState.Load(stateAddress(SHADOW_ALLOC_BUCKET_COUNTS + bucket));
+		g_renderList.Store(0, 0);
 	}
-	g_renderList.Store(0, 0);
+	uint2 uncovered = uint2(0, 0);
+	uint2 finer = uint2(0, 0);
+	uint waiting = 0;
+	if (tile < SHADOW_MAX_TILES)
+	{
+		uint headerAddress = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
+		uint4 header = g_tileHeaders.Load4(headerAddress); //key, serial, active level + 1, pending level + 1
+		uint4 frames = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET); //last requested, dirty since, pending since
+		uint4 dirty = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET);
+		uint requestAddress = tile * SHADOW_TILE_REQUEST_SIZE_IN_BYTES;
+		uint3 request = g_tileRequests.Load3(requestAddress); //level + 1, page bits at the level the tile builds
+		float distance = asfloat(g_tileRequests.Load(requestAddress + SHADOW_TILE_REQUEST_DISTANCE_OFFSET));
+
+		uint4 redraw = uint4(0, 0, 0, 0);
+		uint target = header.w != 0 ? SHADOW_PAGE_TABLE_PENDING : SHADOW_PAGE_TABLE_ACTIVE;
+		uint4 buckets = uint4(0, 0, 0, 0);
+		if (any(dirty != 0))
+		{
+			dirty &= uint4(tableMask(tile, SHADOW_PAGE_TABLE_ACTIVE, SHADOW_PAGE_ENTRY_MAPPED), tableMask(tile, SHADOW_PAGE_TABLE_PENDING, SHADOW_PAGE_ENTRY_MAPPED));
+			frames.y = any(dirty != 0) ? (frames.y != 0 ? frames.y : currentFrameMark()) : 0u;
+			g_tileHeaders.Store(headerAddress + SHADOW_TILE_HEADER_DIRTY_SINCE_OFFSET, frames.y);
+			g_tileHeaders.Store4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET, dirty);
+		}
+		if (request.x != 0)
+		{
+			uint2 touched = request.yz;
+			uint2 needed = touched & ~tableMask(tile, target, SHADOW_PAGE_ENTRY_MAPPED);
+			uint2 touchedActive = touched;
+			if (target == SHADOW_PAGE_TABLE_PENDING)
+			{
+				finer = pagesCoveredBy(needed, header.w, tableMask(tile, SHADOW_PAGE_TABLE_ACTIVE, SHADOW_PAGE_ENTRY_RENDERED), header.z);
+				touchedActive = coarserPages(touched, header.w, header.z);
+			}
+			uncovered = needed & ~finer;
+
+			uint nearest = distanceBucket(distance);
+			buckets = uint4(nearest, agedBucket(nearest, framesSince(frames.z)), 0, 0);
+			redraw = dirty & uint4(touchedActive, target == SHADOW_PAGE_TABLE_PENDING ? touched : uint2(0, 0));
+			if (any(redraw != 0))
+			{
+				uint delay = g_alloc.staggerDistance > 0.f ? (uint)min(distance / g_alloc.staggerDistance, (float)g_alloc.staggerMaxDelay) : 0u;
+				uint age = framesSince(frames.y);
+				if (age < delay)
+				{
+					waiting = countPages(redraw.xy) + countPages(redraw.zw);
+					redraw = uint4(0, 0, 0, 0);
+				}
+				else
+				{
+					buckets.z = agedBucket(nearest, age - delay);
+				}
+			}
+		}
+
+		uint scratchAddress = tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES;
+		g_tileScratch.Store4(scratchAddress, uint4(uncovered, finer));
+		g_tileScratch.Store4(scratchAddress + 16, redraw);
+		g_tileScratch.Store(scratchAddress + 32, target | (buckets.x << 8) | (buckets.y << 16) | (buckets.z << 24));
+		uint3 counts = uint3(countPages(uncovered), countPages(finer), countPages(redraw.xy) + countPages(redraw.zw));
+		if (counts.x != 0)
+		{
+			g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_SUMS + buckets.x), counts.x);
+		}
+		if (counts.y != 0)
+		{
+			g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_SUMS + buckets.y), counts.y);
+		}
+		if (counts.z != 0)
+		{
+			g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_SUMS + SHADOW_PRIORITY_BUCKETS + buckets.z), counts.z);
+		}
+	}
+	addToCounter(SHADOW_ALLOC_REQUESTED, countPages(uncovered) + countPages(finer));
+	addToCounter(SHADOW_ALLOC_WAITING, waiting);
 }
 
 //the render list entry of a page rendered this frame
@@ -261,103 +390,169 @@ void addToRenderList(uint physicalPage, uint owner)
 	g_renderList.Store2(SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + listIndex * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES, uint2(physicalPage, owner));
 }
 
-//per tile: takes its pages from the top of the free list in bucket order. A mapped page is rendered this frame (it goes to the
-//render list), so it is marked rendered right away. What the free list cannot cover stays unmapped and is asked for again.
-//Mapped pages the invalidation marked are rendered again
+uint bucketSum(uint index)
+{
+	return g_allocState.Load(stateAddress(SHADOW_ALLOC_BUCKET_SUMS + index));
+}
+
+uint takeFromBucket(uint index, uint count)
+{
+	uint cursor;
+	g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_CURSORS + index), count, cursor);
+	return cursor;
+}
+
+//how many of the count pages with consecutive ranks from first lie below the limit
+uint countBelow(uint first, uint count, uint limit)
+{
+	return first < limit ? min(limit - first, count) : 0u;
+}
+
+//In the order of the budget every bucket has its new pages first, then the pages rendered again. New pages past the free ones
+//cannot be rendered, so they do not count: a page's rank is min(new pages up to it, free pages) + pages rendered again up to it
+
+uint grantNewPages(uint bucket, uint count, uint freeCount, inout uint failed, inout uint deferred)
+{
+	if (count == 0)
+	{
+		return 0;
+	}
+	uint newBefore = bucketSum(bucket);
+	uint redrawnBefore = bucketSum(SHADOW_PRIORITY_BUCKETS + bucket) - bucketSum(SHADOW_PRIORITY_BUCKETS);
+	uint cursor = takeFromBucket(bucket, count);
+	uint backed = countBelow(newBefore + cursor, count, freeCount);
+	uint granted = countBelow(min(newBefore + cursor, freeCount) + redrawnBefore, backed, g_alloc.pageBudget);
+	failed += count - backed;
+	deferred += backed - granted;
+	return granted;
+}
+
+uint grantRedrawnPages(uint bucket, uint count, uint freeCount, inout uint deferred)
+{
+	if (count == 0)
+	{
+		return 0;
+	}
+	uint newBefore = bucketSum(bucket + 1);
+	uint redrawnBefore = bucketSum(SHADOW_PRIORITY_BUCKETS + bucket) - bucketSum(SHADOW_PRIORITY_BUCKETS);
+	uint cursor = takeFromBucket(SHADOW_PRIORITY_BUCKETS + bucket, count);
+	uint granted = countBelow(min(newBefore, freeCount) + redrawnBefore + cursor, count, g_alloc.pageBudget);
+	deferred += count - granted;
+	return granted;
+}
+
+//maps the first count pages of the bits, returns their bits
+uint2 mapPages(uint tile, uint table, uint2 bits, uint count, uint freeCount)
+{
+	uint2 mapped = uint2(0, 0);
+	if (count == 0)
+	{
+		return mapped;
+	}
+	uint first;
+	g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_ALLOCATED), count, first);
+	for (uint i = 0; i < count; ++i)
+	{
+		uint p = takeFirstPage(bits);
+		uint page = g_freeStack.Load((freeCount - 1 - (first + i)) * 4);
+		uint owner = pageOwner(tile, p, table);
+		g_pageTables.Store(shadowPageTableAddress(tile, table, p), SHADOW_PAGE_ENTRY_MAPPED | SHADOW_PAGE_ENTRY_RENDERED | page);
+		g_pageMeta.Store2(page * SHADOW_PAGE_META_SIZE_IN_BYTES, uint2(owner, g_alloc.frameIndex));
+		addToRenderList(page, owner);
+		mapped[p >> 5] |= 1u << (p & 31);
+	}
+	return mapped;
+}
+
+//per tile: the pages of the classification that are within the budget (and the free pages) go to the render list and count as
+//rendered from here on. The others are asked for again next frame, or stay dirty
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void allocatePages(uint3 dispatchId : SV_DispatchThreadID)
 {
 	uint tile = dispatchId.x;
-	uint allocated = 0;
 	uint failed = 0;
-	uint4 scratch = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES) : uint4(0, 0, 0, 0);
-	uint4 dirty = tile < SHADOW_MAX_TILES ? g_tileScratch.Load4(tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES + SHADOW_TILE_SCRATCH_DIRTY_OFFSET) : uint4(0, 0, 0, 0);
-	uint target = scratch.z & 0xFFu;
-	uint2 rendered = uint2(0, 0);
+	uint deferred = 0;
 	uint redrawn = 0;
-	if (scratch.w != 0)
-	{
-		uint bucket = scratch.z >> 8;
-		uint cursor;
-		g_allocState.InterlockedAdd(stateAddress(SHADOW_ALLOC_BUCKET_CURSORS + bucket), scratch.w, cursor);
-		uint first = g_allocState.Load(stateAddress(SHADOW_ALLOC_BUCKET_BASES + bucket)) + cursor;
-		uint freeAvailable = g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_AVAILABLE));
-
-		uint index = first;
-		for (uint p = 0; p < SHADOW_MAX_PAGES_PER_TILE; ++p)
-		{
-			if ((scratch[p >> 5] & (1u << (p & 31))) == 0)
-			{
-				continue;
-			}
-			if (index >= freeAvailable)
-			{
-				++failed;
-				continue;
-			}
-			uint page = g_freeStack.Load((freeAvailable - 1 - index) * 4);
-			++index;
-			++allocated;
-			rendered[p >> 5] |= 1u << (p & 31);
-			uint owner = pageOwner(tile, p, target);
-			g_pageTables.Store(shadowPageTableAddress(tile, target, p), SHADOW_PAGE_ENTRY_MAPPED | SHADOW_PAGE_ENTRY_RENDERED | page);
-			g_pageMeta.Store2(page * SHADOW_PAGE_META_SIZE_IN_BYTES, uint2(owner, g_alloc.frameIndex));
-			addToRenderList(page, owner);
-		}
-	}
-
-	uint4 masks = target == SHADOW_PAGE_TABLE_ACTIVE ? uint4(rendered, 0, 0) : uint4(0, 0, rendered);
-	for (uint table = SHADOW_PAGE_TABLE_ACTIVE; table <= SHADOW_PAGE_TABLE_PENDING; ++table)
-	{
-		//the pages just mapped are rendered anyway
-		uint2 bits = (table == SHADOW_PAGE_TABLE_ACTIVE ? dirty.xy : dirty.zw) & ~(table == SHADOW_PAGE_TABLE_ACTIVE ? masks.xy : masks.zw);
-		while (any(bits != 0))
-		{
-			uint word = bits.x != 0 ? 0u : 1u;
-			uint bit = firstbitlow(bits[word]);
-			bits[word] &= ~(1u << bit);
-			uint p = word * 32 + bit;
-			uint address = shadowPageTableAddress(tile, table, p);
-			uint entry = g_pageTables.Load(address);
-			if ((entry & SHADOW_PAGE_ENTRY_MAPPED) == 0)
-			{
-				continue;
-			}
-			g_pageTables.Store(address, entry | SHADOW_PAGE_ENTRY_RENDERED);
-			uint page = entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
-			g_pageMeta.Store(page * SHADOW_PAGE_META_SIZE_IN_BYTES + 4, g_alloc.frameIndex);
-			addToRenderList(page, pageOwner(tile, p, table));
-			masks[table * 2 + word] |= 1u << bit;
-			++redrawn;
-		}
-	}
 	if (tile < SHADOW_MAX_TILES)
 	{
+		uint scratchAddress = tile * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES;
+		uint4 newPages = g_tileScratch.Load4(scratchAddress);
+		uint4 redraw = g_tileScratch.Load4(scratchAddress + 16);
+		uint packedBuckets = g_tileScratch.Load(scratchAddress + 32);
+		uint target = packedBuckets & 0xFFu;
+		uint freeCount = g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_COUNT));
+
+		uint uncovered = grantNewPages((packedBuckets >> 8) & 0xFFu, countPages(newPages.xy), freeCount, failed, deferred);
+		uint finer = grantNewPages((packedBuckets >> 16) & 0xFFu, countPages(newPages.zw), freeCount, failed, deferred);
+		redrawn = grantRedrawnPages(packedBuckets >> 24, countPages(redraw.xy) + countPages(redraw.zw), freeCount, deferred);
+
+		uint2 mapped = mapPages(tile, target, newPages.xy, uncovered, freeCount) | mapPages(tile, target, newPages.zw, finer, freeCount);
+		uint4 masks = target == SHADOW_PAGE_TABLE_ACTIVE ? uint4(mapped, 0, 0) : uint4(0, 0, mapped);
+		if (redrawn != 0)
+		{
+			uint4 done = uint4(0, 0, 0, 0);
+			uint2 active = redraw.xy;
+			uint2 pending = redraw.zw;
+			for (uint i = 0; i < redrawn; ++i)
+			{
+				uint table = any(active != 0) ? SHADOW_PAGE_TABLE_ACTIVE : SHADOW_PAGE_TABLE_PENDING;
+				uint p = table == SHADOW_PAGE_TABLE_ACTIVE ? takeFirstPage(active) : takeFirstPage(pending);
+				uint page = g_pageTables.Load(shadowPageTableAddress(tile, table, p)) & SHADOW_PAGE_ENTRY_PHYSICAL_MASK;
+				g_pageMeta.Store(page * SHADOW_PAGE_META_SIZE_IN_BYTES + 4, g_alloc.frameIndex);
+				addToRenderList(page, pageOwner(tile, p, table));
+				done[table * 2 + (p >> 5)] |= 1u << (p & 31);
+			}
+			masks |= done;
+
+			//all that was due is done: what is left is out of sight, the pages that turn dirty next wait their full delay again
+			uint headerAddress = tile * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
+			uint4 dirty = g_tileHeaders.Load4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET) & ~done;
+			g_tileHeaders.Store4(headerAddress + SHADOW_TILE_HEADER_DIRTY_OFFSET, dirty);
+			if (all(done == redraw))
+			{
+				g_tileHeaders.Store(headerAddress + SHADOW_TILE_HEADER_DIRTY_SINCE_OFFSET, any(dirty != 0) ? g_alloc.frameIndex + 1 : 0u);
+			}
+		}
 		g_tileRenderMasks.Store4(tile * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES, masks);
 	}
 	addToCounter(SHADOW_ALLOC_REDRAWN, redrawn);
-	addToCounter(SHADOW_ALLOC_ALLOCATED, allocated);
 	addToCounter(SHADOW_ALLOC_FAILED, failed);
+	addToCounter(SHADOW_ALLOC_DEFERRED, deferred);
+}
+
+//coarser levels while what is visible does not fit into a pool that cannot grow (missing pages two frames in a row: after the
+//first one everything that is not visible gave its pages back), slowly back while a quarter of the pool stays free
+uint updateLevelBias(uint levelBias, uint lastPressure, uint failed, uint freeCount)
+{
+	if (failed != 0)
+	{
+		return lastPressure == SHADOW_PRESSURE_FAILED && g_alloc.canGrow == 0 ? min(levelBias + 2, SHADOW_LEVEL_BIAS_MAX) : levelBias;
+	}
+	bool step = freeCount > g_alloc.poolPageCount / 4 && (g_alloc.frameIndex & 7) == 0;
+	return step && levelBias != 0 ? levelBias - 1 : levelBias;
 }
 
 //the allocated pages leave the free list, the frame's counters become the stats and are reset with the buckets for the next frame
 [numthreads(1, 1, 1)]
 void finalizeAllocation()
 {
-	uint freeCount = g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_AVAILABLE)) - g_allocState.Load(stateAddress(SHADOW_ALLOC_ALLOCATED));
+	uint allocated = g_allocState.Load(stateAddress(SHADOW_ALLOC_ALLOCATED));
+	uint freeCount = g_allocState.Load(stateAddress(SHADOW_ALLOC_FREE_COUNT)) - allocated;
 	uint failed = g_allocState.Load(stateAddress(SHADOW_ALLOC_FAILED));
-	g_allocState.Store(stateAddress(SHADOW_ALLOC_FREE_COUNT), freeCount);
-	g_allocState.Store(stateAddress(SHADOW_ALLOC_PRESSURE), failed != 0 || freeCount < g_alloc.poolPageCount / 8 ? 1u : 0u);
+	uint lastPressure = g_allocState.Load(stateAddress(SHADOW_ALLOC_PRESSURE));
+	uint levelBias = updateLevelBias(g_allocState.Load(stateAddress(SHADOW_ALLOC_LEVEL_BIAS)), lastPressure, failed, freeCount);
+	uint pressure = failed != 0 ? SHADOW_PRESSURE_FAILED : (freeCount < g_alloc.poolPageCount / 8 ? SHADOW_PRESSURE_LOW : SHADOW_PRESSURE_NONE);
+	g_allocState.Store3(stateAddress(SHADOW_ALLOC_FREE_COUNT), uint3(freeCount, pressure, levelBias));
 
-	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS), uint4(freeCount, g_allocState.Load(stateAddress(SHADOW_ALLOC_REQUESTED)), g_allocState.Load(stateAddress(SHADOW_ALLOC_ALLOCATED)), failed));
+	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS), uint4(freeCount, g_allocState.Load(stateAddress(SHADOW_ALLOC_REQUESTED)), allocated, failed));
 	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS + 4), uint4(g_allocState.Load(stateAddress(SHADOW_ALLOC_TILES_REQUESTED)), g_allocState.Load(stateAddress(SHADOW_ALLOC_RELEASED)), g_alloc.poolPageCount - freeCount, g_alloc.poolPageCount));
-	g_allocState.Store(stateAddress(SHADOW_ALLOC_STATS + 8), g_allocState.Load(stateAddress(SHADOW_ALLOC_REDRAWN)));
+	g_allocState.Store4(stateAddress(SHADOW_ALLOC_STATS + 8), uint4(g_allocState.Load(stateAddress(SHADOW_ALLOC_REDRAWN)), g_allocState.Load(stateAddress(SHADOW_ALLOC_DEFERRED)), g_allocState.Load(stateAddress(SHADOW_ALLOC_WAITING)), levelBias));
 
-	for (uint i = SHADOW_ALLOC_FREE_AVAILABLE; i < SHADOW_ALLOC_STATS; ++i)
+	for (uint i = SHADOW_ALLOC_REQUESTED; i < SHADOW_ALLOC_STATS; ++i)
 	{
 		g_allocState.Store(stateAddress(i), 0);
 	}
-	for (uint i = SHADOW_ALLOC_BUCKET_COUNTS; i < SHADOW_ALLOC_STATE_UINTS; ++i)
+	for (uint i = SHADOW_ALLOC_BUCKET_SUMS; i < SHADOW_ALLOC_STATE_UINTS; ++i)
 	{
 		g_allocState.Store(stateAddress(i), 0);
 	}

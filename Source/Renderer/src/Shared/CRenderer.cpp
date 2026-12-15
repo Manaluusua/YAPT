@@ -370,7 +370,8 @@ namespace YAPT
 			const char* rendererShaderRoot = "shaders/Renderer";
 			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
 			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot) ||
-				!m_shaderLibrary->loadPipelineDefinitions("cullingPipelineDefinitions.json", rendererShaderRoot))
+				!m_shaderLibrary->loadPipelineDefinitions("cullingPipelineDefinitions.json", rendererShaderRoot) ||
+				!m_shaderLibrary->loadPipelineDefinitions("utilityPipelineDefinitions.json", rendererShaderRoot))
 			{
 				YAPT_LOG_ERROR("Failed to load the renderer's shader pipeline definitions from %s", rendererShaderRoot);
 			}

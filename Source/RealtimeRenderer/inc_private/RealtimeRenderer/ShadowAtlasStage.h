@@ -3,6 +3,7 @@
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
+#include <Renderer/Shared/Utility/PrefixSumUtility.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <realtime/shadowTypes.h>
 
@@ -13,15 +14,17 @@ namespace YAPT
 
 	//the shadow page pool and the persistent tile state: tile headers, active and pending page tables, physical page metadata, the
 	//free list and the allocation state. Every frame, on the GPU, after ShadowRequestStage:
-	//prepare: per tile, releases backing that now shows something else (or, under pool pressure, was not requested for
-	//Realtime.Shadows.CacheRetentionFrames), swaps a pending finer level in once every page it needs is rendered, and counts the
-	//pages the tile still needs into a priority bucket (tiles without any backing first, then by the nearest receiver's distance).
-	//invalidate: marks the mapped pages under the boxes RealtimeSceneResources reports changed this frame.
-	//allocate: hands out free pages in bucket order, every mapped page goes to the render list and counts as rendered this frame, and
-	//so do the marked pages that are mapped.
+	//prepare: per tile, releases backing that now shows something else or that a full pool needs elsewhere, swaps a pending finer
+	//level in once every page it needs is rendered, and picks the level the tile builds.
+	//invalidate: marks the pages under the boxes RealtimeSceneResources reports changed dirty.
+	//classify: per tile, the new pages it needs and the dirty pages whose turn it is (Realtime.Shadows.Stagger), counted into
+	//priority buckets: what has nothing to sample yet first, the rest by the nearest receiver's distance and the time it waited.
+	//allocate: in bucket order, as many as Realtime.Shadows.PageUpdateBudget and the free pages allow go to the render list and
+	//count as rendered this frame, the rest has to wait.
 	//The pool starts with one slice of SHADOW_POOL_SLICE_PAGES pages and grows a slice at a time, up to
 	//Realtime.Shadows.MaxPoolSlices, when the read back stats show failed allocations. Every slice is its own depth texture, so
-	//growing keeps what the others hold; a change of the slice count recompiles the graph (ShadowRasterStage has a node per slice)
+	//growing keeps what the others hold; a change of the slice count recompiles the graph (ShadowRasterStage has a node per slice).
+	//When a pool that cannot grow is too small for what is visible, the levels ShadowRequestStage requests are biased until it fits
 	class ShadowAtlasStage final : public RenderStage
 	{
 	public:
@@ -33,6 +36,9 @@ namespace YAPT
 			//them first and hands them back through TILE_HEADERS_FROM_REQUESTS
 			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS,
 			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, //input
+			//the allocation state takes the same way, for its level bias
+			SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS,
+			SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS, //input
 			SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS, //this frame's
 			SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES,
 			SHADOWATLAS_STAGE_CONNECTION_PAGE_META,
@@ -71,6 +77,10 @@ namespace YAPT
 			uint32_t retentionFrames;
 			uint32_t growFirstPage;
 			uint32_t growCount;
+			uint32_t canGrow;
+			uint32_t pageBudget;
+			float staggerDistance;
+			uint32_t staggerMaxDelay;
 			uint32_t pad[3];
 		};
 
@@ -95,20 +105,22 @@ namespace YAPT
 		void executeMaintenance(const RenderGraphNodeExecutionContext& execContext);
 		void executeInvalidate(const RenderGraphNodeExecutionContext& execContext);
 		void executePerTile(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext);
-		void executeSingle(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext, bool withPushConstants);
+		void executeFinalize(const RenderGraphNodeExecutionContext& execContext);
+		uint32_t getMaxSliceCount() const;
 		void updateStats();
 		void createSliceTexture(uint32_t slice);
 
 		ComputeNode* m_maintenanceNode;
 		ComputeNode* m_prepareNode;
-		ComputeNode* m_prefixNode;
+		ComputeNode* m_classifyNode;
 		ComputeNode* m_invalidateNode;
 		ComputeNode* m_allocateNode;
 		ComputeNode* m_finalizeNode;
 		PostProcessComputePassUtility m_initPass;
 		PostProcessComputePassUtility m_growPass;
 		PostProcessComputePassUtility m_preparePass;
-		PostProcessComputePassUtility m_prefixPass;
+		PostProcessComputePassUtility m_classifyPass;
+		PrefixSumUtility m_bucketSums;
 		PostProcessComputePassUtility m_allocatePass;
 		PostProcessComputePassUtility m_finalizePass;
 		PostProcessComputePassUtility m_invalidatePass;
@@ -135,6 +147,10 @@ namespace YAPT
 
 		IntVarHandle m_maxSlicesVar;
 		IntVarHandle m_retentionVar;
+		IntVarHandle m_pageBudgetVar;
+		OptionsVarHandle m_staggerEnableVar;
+		FloatVarHandle m_staggerDistanceVar;
+		IntVarHandle m_staggerMaxDelayVar;
 		OptionsVarHandle m_logStatsVar;
 
 		BufferHandle m_statsReadback;

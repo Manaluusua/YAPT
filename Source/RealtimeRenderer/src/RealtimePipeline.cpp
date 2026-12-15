@@ -153,9 +153,11 @@ namespace YAPT
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
-		//the tile headers: pool maintenance, read by the request marking, then the allocation
+		//the tile headers and the allocation state: pool maintenance, read by the request marking, then the allocation
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
 		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE));
 		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));

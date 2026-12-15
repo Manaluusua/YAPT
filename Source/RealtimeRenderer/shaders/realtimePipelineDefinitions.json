@@ -107,13 +107,13 @@
 				}
 			]
 		},
-		"realtimeShadowPrefixBuckets": {
+		"realtimeShadowClassifyPages": {
 			"stages":
 			[
 				{
 					"type": "compute",
 					"sourceFile": "realtime/shadowAllocate.comp",
-					"entryPoint": "prefixBuckets"
+					"entryPoint": "classifyPages"
 				}
 			]
 		},

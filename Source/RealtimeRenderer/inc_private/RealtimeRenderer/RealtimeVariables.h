@@ -38,6 +38,12 @@
 #define RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES "Realtime.Shadows.MaxPoolSlices"
 //when the pool runs low, tiles not requested for this many frames give their pages back
 #define RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES "Realtime.Shadows.CacheRetentionFrames"
+//most shadow pages rendered per frame, 0: no limit. Pages where nothing can be sampled yet go first, then by distance and waiting time
+#define RVARNAME_REALTIME_SHADOWS_PAGE_UPDATE_BUDGET "Realtime.Shadows.PageUpdateBudget"
+//pages that casters changed wait a frame per DistancePerFrame world units between the camera and their nearest receiver, at most MaxDelay
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_ENABLE "Realtime.Shadows.Stagger.Enable"
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_DISTANCE_PER_FRAME "Realtime.Shadows.Stagger.DistancePerFrame"
+#define RVARNAME_REALTIME_SHADOWS_STAGGER_MAX_DELAY "Realtime.Shadows.Stagger.MaxDelay"
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS "_DEBUG.Shadows.LogStats"
 //index of the light the ShadowTiles and ShadowAtlas debug views show, -1 for the first visible shadow caster reaching the pixel
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"

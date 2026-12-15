@@ -18,6 +18,7 @@ StructuredBuffer<RealtimeLightGPU> g_lights : register(t5, space0);
 ByteAddressBuffer g_visibleLights : register(t27, space0); //light CullingStage visible list
 RWByteAddressBuffer g_tileRequests : register(u31, space0); //SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
 ByteAddressBuffer g_tileHeaders : register(t32, space0); //ShadowAtlasStage tile headers as the previous frame left them
+ByteAddressBuffer g_allocState : register(t36, space0); //ShadowAtlasStage allocation state, for the level bias
 
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void clearRequests(uint3 dispatchId : SV_DispatchThreadID)
@@ -28,6 +29,11 @@ void clearRequests(uint3 dispatchId : SV_DispatchThreadID)
 		g_tileRequests.Store4(address, uint4(0, 0, 0, 0));
 		g_tileRequests.Store4(address + 16, uint4(0, 0xFFFFFFFFu, 0, 0));
 	}
+}
+
+uint getLevelBias()
+{
+	return g_allocState.Load(SHADOW_ALLOC_LEVEL_BIAS * 4);
 }
 
 struct Receiver
@@ -142,23 +148,26 @@ void markTiles(uint3 dispatchId : SV_DispatchThreadID)
 {
 	Receiver receiver = loadReceiver(dispatchId.xy);
 	uint lightCount = getVisibleLightCount();
+	float texelScale = g_mark.texelScale * exp2(-(float)getLevelBias() / SHADOW_LEVEL_BIAS_ONE);
 	for (uint i = 0; i < lightCount; ++i)
 	{
 		ShadowTileLookup lookup;
 		bool found = findReceiverTile(getVisibleLightIndex(i), receiver, lookup);
-		uint level = found ? requiredShadowTileLevel(lookup.tileExtentWS, receiver.viewDistance, g_mark.texelScale) : 0u;
+		uint level = found ? requiredShadowTileLevel(lookup.tileExtentWS, receiver.viewDistance, texelScale) : 0u;
 		requestLevel(found, lookup.tileIndex, level + 1, lookup.key, lookup.serial, receiver.viewDistance);
 	}
 }
 
 //pass 2: at its tile's effective level, every receiver marks the page it lands in, plus the neighbouring page when it lies
 //within a texel of the border (the filter reaches over). Neighbours in other tiles are not marked. The effective level is the
-//requested one, or the finer one the tile is already backed at: that backing is kept and only grows by the new pages
+//requested one, or the finer one the tile is already backed at: that backing is kept and only grows by the new pages (see
+//shadowEffectiveLevelPlusOne)
 [numthreads(SHADOW_MARK_GROUP_SIZE, SHADOW_MARK_GROUP_SIZE, 1)]
 void markPages(uint3 dispatchId : SV_DispatchThreadID)
 {
 	Receiver receiver = loadReceiver(dispatchId.xy);
 	uint lightCount = getVisibleLightCount();
+	uint levelBias = getLevelBias();
 	for (uint i = 0; i < lightCount; ++i)
 	{
 		ShadowTileLookup lookup;
@@ -167,7 +176,7 @@ void markPages(uint3 dispatchId : SV_DispatchThreadID)
 		if (found)
 		{
 			uint requestedPlusOne = g_tileRequests.Load(lookup.tileIndex * SHADOW_TILE_REQUEST_SIZE_IN_BYTES + SHADOW_TILE_REQUEST_LEVEL_OFFSET);
-			uint levelPlusOne = max(requestedPlusOne, validActiveLevelPlusOne(loadShadowTileHeader(g_tileHeaders, lookup.tileIndex), lookup));
+			uint levelPlusOne = shadowEffectiveLevelPlusOne(requestedPlusOne, validActiveLevelPlusOne(loadShadowTileHeader(g_tileHeaders, lookup.tileIndex), lookup), levelBias);
 			uint pagesPerSide = 1u << (max(levelPlusOne, 1u) - 1);
 			float2 pageCoordinate = lookup.tileUV * pagesPerSide;
 			uint2 page = min((uint2)pageCoordinate, pagesPerSide - 1);

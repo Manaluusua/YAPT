@@ -30,14 +30,18 @@
 #define SHADOW_TILE_REQUEST_DISTANCE_OFFSET 20
 
 //persistent tile header: uint key, uint serial, uint active level + 1 (0: no backing), uint pending level + 1 (0: none), uint frame
-//it was last requested in, 3 uints padding. The active level is what sampling uses, a tile asking for a finer level builds it
-//as pending and swaps once every page it needs is rendered
-#define SHADOW_TILE_HEADER_SIZE_IN_BYTES 32
+//it was last requested in, uint frame since when dirty pages wait (0: none), uint frame since when the pending level is built
+//(0: none), uint padding, then the mapped pages that no longer show the casters as they are: uint2 bits of the active table, uint2 of
+//the pending one. The active level is what sampling uses, a tile asking for a finer level builds it as pending and swaps once
+//every page it needs is rendered
+#define SHADOW_TILE_HEADER_SIZE_IN_BYTES 48
 #define SHADOW_TILE_HEADER_KEY_OFFSET 0
 #define SHADOW_TILE_HEADER_SERIAL_OFFSET 4
 #define SHADOW_TILE_HEADER_ACTIVE_OFFSET 8
 #define SHADOW_TILE_HEADER_PENDING_OFFSET 12
 #define SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET 16
+#define SHADOW_TILE_HEADER_DIRTY_SINCE_OFFSET 20
+#define SHADOW_TILE_HEADER_DIRTY_OFFSET 32
 
 //persistent page tables: per tile an active and a pending table of SHADOW_MAX_PAGES_PER_TILE uints (page y * 2^L + x)
 #define SHADOW_PAGE_TABLE_ACTIVE 0
@@ -61,38 +65,55 @@
 #define SHADOW_PAGE_OWNER_PAGE_SHIFT 14
 #define SHADOW_PAGE_OWNER_TABLE_SHIFT 20
 
-//pages render priority buckets: the first half for tiles without any backing yet, each half by distance of the nearest receiver
+//the pages a frame could render compete for Realtime.Shadows.PageUpdateBudget in the order of these buckets. The first half are new
+//pages where there is nothing to sample yet, by distance of the tile's nearest receiver. The second half are dirty pages and the
+//pages of finer levels: its first bucket is for the ones that waited long, the others are by distance, and every
+//SHADOW_PRIORITY_AGE_STEP frames of waiting move a page up one
 #define SHADOW_PRIORITY_BUCKETS 32
 #define SHADOW_PRIORITY_DISTANCE_BUCKETS (SHADOW_PRIORITY_BUCKETS / 2)
+#define SHADOW_PRIORITY_AGE_STEP 4
 
-//allocation state, uints: free page count, pressure (last frame failed or ran low), this frame's counters (pages free after the
-//releases, pages requested, allocated, failed, tiles requested, pages released, mapped pages rendered again), the stats of the last
-//finished frame (read back: free, requested, allocated, failed, tiles requested, released, mapped, pool pages, rendered again), then
-//per priority bucket: requested pages, first allocation index, allocation cursor
+//allocation state, uints.
+//Persistent: free page count, pressure (SHADOW_PRESSURE_*), bias subtracted from the requested levels (SHADOW_LEVEL_BIAS_ONE per level).
+//The frame's counters: pages requested, allocated, failed (no free page left), deferred (over the budget), tiles requested, pages
+//released, mapped pages rendered again, dirty pages whose turn has not come (Realtime.Shadows.Stagger).
+//The stats of the last finished frame (read back): free, requested, allocated, failed, tiles requested, released, mapped, pool
+//pages, rendered again, deferred, waiting, level bias.
+//Bucket sums: per bucket the new pages, then per bucket the pages to render again, then a 0. PrefixSumUtility turns them into what
+//comes before each, the last one into the total. Cursors: what the tiles took from each of these so far
 #define SHADOW_ALLOC_FREE_COUNT 0
 #define SHADOW_ALLOC_PRESSURE 1
-#define SHADOW_ALLOC_FREE_AVAILABLE 2
+#define SHADOW_ALLOC_LEVEL_BIAS 2
 #define SHADOW_ALLOC_REQUESTED 3
 #define SHADOW_ALLOC_ALLOCATED 4
 #define SHADOW_ALLOC_FAILED 5
-#define SHADOW_ALLOC_TILES_REQUESTED 6
-#define SHADOW_ALLOC_RELEASED 7
-#define SHADOW_ALLOC_REDRAWN 8
-#define SHADOW_ALLOC_STATS 9
-#define SHADOW_ALLOC_STATS_COUNT 9
-#define SHADOW_ALLOC_BUCKET_COUNTS 20
-#define SHADOW_ALLOC_BUCKET_BASES (SHADOW_ALLOC_BUCKET_COUNTS + SHADOW_PRIORITY_BUCKETS)
-#define SHADOW_ALLOC_BUCKET_CURSORS (SHADOW_ALLOC_BUCKET_BASES + SHADOW_PRIORITY_BUCKETS)
-#define SHADOW_ALLOC_STATE_UINTS (SHADOW_ALLOC_BUCKET_CURSORS + SHADOW_PRIORITY_BUCKETS)
+#define SHADOW_ALLOC_DEFERRED 6
+#define SHADOW_ALLOC_TILES_REQUESTED 7
+#define SHADOW_ALLOC_RELEASED 8
+#define SHADOW_ALLOC_REDRAWN 9
+#define SHADOW_ALLOC_WAITING 10
+#define SHADOW_ALLOC_STATS 11
+#define SHADOW_ALLOC_STATS_COUNT 12
+#define SHADOW_ALLOC_BUCKET_SUMS 24
+#define SHADOW_ALLOC_BUCKET_SUMS_COUNT (2 * SHADOW_PRIORITY_BUCKETS + 1)
+#define SHADOW_ALLOC_BUCKET_CURSORS (SHADOW_ALLOC_BUCKET_SUMS + SHADOW_ALLOC_BUCKET_SUMS_COUNT)
+#define SHADOW_ALLOC_STATE_UINTS (SHADOW_ALLOC_BUCKET_CURSORS + 2 * SHADOW_PRIORITY_BUCKETS)
+
+#define SHADOW_PRESSURE_NONE 0
+#define SHADOW_PRESSURE_LOW 1 //few pages are left
+#define SHADOW_PRESSURE_FAILED 2 //pages were missing last frame
+
+#define SHADOW_LEVEL_BIAS_ONE 16
+#define SHADOW_LEVEL_BIAS_MAX (SHADOW_MAX_TILE_LEVEL * SHADOW_LEVEL_BIAS_ONE)
 
 //pages to render this frame: uint count, 3 uints padding, then uint2 per page (physical page, tile | page in tile << 14 | table << 20)
 #define SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES 16
 #define SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES 8
 
-//per tile and frame, between the allocation passes: uint2 pages needed, uint target table | bucket << 8, uint page count, then the
-//mapped pages to render again because a caster changed there (written by the invalidation): uint2 of the active table, uint2 of the pending one
-#define SHADOW_TILE_SCRATCH_SIZE_IN_BYTES 32
-#define SHADOW_TILE_SCRATCH_DIRTY_OFFSET 16
+//per tile and frame, from the classification to the allocation, page bits: uint2 new pages with nothing to sample there yet, uint2
+//new pages of a finer level, uint4 mapped pages to render again (uint2 of the active table, uint2 of the pending one), then uint
+//table the new pages go to | their bucket << 8 | the finer level's bucket << 16 | the pages to render again's bucket << 24, 3 uints padding
+#define SHADOW_TILE_SCRATCH_SIZE_IN_BYTES 48
 
 //a slice is a SHADOW_POOL_SLICE_SIZE^2 D32 texture, page p of a slice starts at texel (p % axis, p / axis) * SHADOW_PAGE_SIZE
 #define SHADOW_POOL_SLICE_SIZE (SHADOW_POOL_SLICE_PAGES_PER_AXIS * SHADOW_PAGE_SIZE)

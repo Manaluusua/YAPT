@@ -197,7 +197,27 @@ float3 hashToColor(uint h)
 	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f * 0.7f + 0.3f;
 }
 
-//the depth stored at a position on the view's grid (in tiles), false where its tile has no rendered page there
+bool loadShadowDepthInTable(uint tileIndex, uint table, uint levelPlusOne, float2 tileUV, out float depth)
+{
+	depth = DEPTH_FAR;
+	if (levelPlusOne == 0)
+	{
+		return false;
+	}
+	uint pagesPerSide = 1u << (levelPlusOne - 1);
+	float2 inTile = tileUV * pagesPerSide;
+	uint2 page = min((uint2)inTile, pagesPerSide - 1);
+	uint entry = g_shadowPageTables.Load(shadowPageTableAddress(tileIndex, table, page.y * pagesPerSide + page.x));
+	if ((entry & SHADOW_PAGE_ENTRY_RENDERED) == 0)
+	{
+		return false;
+	}
+	depth = loadShadowPageDepth(entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK, inTile - page);
+	return true;
+}
+
+//the depth stored at a position on the view's grid (in tiles), false where its tile has no rendered page there. While a tile
+//builds a finer level, receivers that came into view since only have a page there
 bool loadShadowDepthAtGrid(ShadowViewGPU view, float2 grid, out float depth)
 {
 	depth = DEPTH_FAR;
@@ -207,21 +227,18 @@ bool loadShadowDepthAtGrid(ShadowViewGPU view, float2 grid, out float depth)
 	{
 		return false;
 	}
-	uint levelPlusOne = validActiveLevelPlusOne(loadShadowTileHeader(g_shadowTileHeaders, tile.tileIndex), tile);
-	if (levelPlusOne == 0)
+	ShadowTileHeader header = loadShadowTileHeader(g_shadowTileHeaders, tile.tileIndex);
+	uint activeLevelPlusOne = validActiveLevelPlusOne(header, tile);
+	if (activeLevelPlusOne == 0)
 	{
 		return false;
 	}
-	uint pagesPerSide = 1u << (levelPlusOne - 1);
-	float2 inTile = (grid - gridTile) * pagesPerSide;
-	uint2 page = min((uint2)inTile, pagesPerSide - 1);
-	uint entry = g_shadowPageTables.Load(shadowPageTableAddress(tile.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, page.y * pagesPerSide + page.x));
-	if ((entry & SHADOW_PAGE_ENTRY_RENDERED) == 0)
+	float2 tileUV = grid - gridTile;
+	if (loadShadowDepthInTable(tile.tileIndex, SHADOW_PAGE_TABLE_ACTIVE, activeLevelPlusOne, tileUV, depth))
 	{
-		return false;
+		return true;
 	}
-	depth = loadShadowPageDepth(entry & SHADOW_PAGE_ENTRY_PHYSICAL_MASK, inTile - page);
-	return true;
+	return loadShadowDepthInTable(tile.tileIndex, SHADOW_PAGE_TABLE_PENDING, header.pendingLevelPlusOne, tileUV, depth);
 }
 
 //the fraction of a shadow casting light reaching the surface. The position is pushed along the normal by Realtime.Shadows.NormalBias

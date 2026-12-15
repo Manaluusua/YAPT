@@ -130,6 +130,12 @@ uint validActiveLevelPlusOne(ShadowTileHeader header, ShadowTileLookup lookup)
 	return header.key == lookup.key && header.serial == lookup.serial ? header.activeLevelPlusOne : 0u;
 }
 
+//the level a tile works with when receivers ask for a level: a finer backing is kept, unless the pool is so full that levels are biased
+uint shadowEffectiveLevelPlusOne(uint requestedLevelPlusOne, uint activeLevelPlusOne, uint levelBias)
+{
+	return levelBias != 0 ? requestedLevelPlusOne : max(requestedLevelPlusOne, activeLevelPlusOne);
+}
+
 uint shadowPageTableAddress(uint tileIndex, uint table, uint pageInTile)
 {
 	return tileIndex * SHADOW_TILE_PAGE_TABLES_SIZE_IN_BYTES + table * SHADOW_PAGE_TABLE_SIZE_IN_BYTES + pageInTile * 4;

@@ -14,11 +14,11 @@ namespace YAPT
 	namespace
 	{
 		enum MaintenanceSlots { MAINTENANCE_SLOT_HEADERS, MAINTENANCE_SLOT_TABLES, MAINTENANCE_SLOT_META, MAINTENANCE_SLOT_FREE_STACK, MAINTENANCE_SLOT_STATE, MAINTENANCE_SLOT_COUNT };
-		enum PrepareSlots { PREPARE_SLOT_REQUESTS, PREPARE_SLOT_HEADERS, PREPARE_SLOT_TABLES, PREPARE_SLOT_META, PREPARE_SLOT_FREE_STACK, PREPARE_SLOT_STATE, PREPARE_SLOT_SCRATCH, PREPARE_SLOT_COUNT };
-		enum PrefixSlots { PREFIX_SLOT_STATE, PREFIX_SLOT_RENDER_LIST, PREFIX_SLOT_COUNT };
-		enum AllocateSlots { ALLOCATE_SLOT_SCRATCH, ALLOCATE_SLOT_TABLES, ALLOCATE_SLOT_META, ALLOCATE_SLOT_FREE_STACK, ALLOCATE_SLOT_STATE, ALLOCATE_SLOT_RENDER_LIST, ALLOCATE_SLOT_RENDER_MASKS, ALLOCATE_SLOT_COUNT };
+		enum PrepareSlots { PREPARE_SLOT_REQUESTS, PREPARE_SLOT_HEADERS, PREPARE_SLOT_TABLES, PREPARE_SLOT_META, PREPARE_SLOT_FREE_STACK, PREPARE_SLOT_STATE, PREPARE_SLOT_COUNT };
+		enum InvalidateSlots { INVALIDATE_SLOT_HEADERS, INVALIDATE_SLOT_COUNT };
+		enum ClassifySlots { CLASSIFY_SLOT_REQUESTS, CLASSIFY_SLOT_HEADERS, CLASSIFY_SLOT_TABLES, CLASSIFY_SLOT_STATE, CLASSIFY_SLOT_SCRATCH, CLASSIFY_SLOT_RENDER_LIST, CLASSIFY_SLOT_COUNT };
+		enum AllocateSlots { ALLOCATE_SLOT_SCRATCH, ALLOCATE_SLOT_HEADERS, ALLOCATE_SLOT_TABLES, ALLOCATE_SLOT_META, ALLOCATE_SLOT_FREE_STACK, ALLOCATE_SLOT_STATE, ALLOCATE_SLOT_RENDER_LIST, ALLOCATE_SLOT_RENDER_MASKS, ALLOCATE_SLOT_COUNT };
 		enum FinalizeSlots { FINALIZE_SLOT_STATE, FINALIZE_SLOT_COUNT };
-		enum InvalidateSlots { INVALIDATE_SLOT_HEADERS, INVALIDATE_SLOT_SCRATCH, INVALIDATE_SLOT_COUNT };
 
 		const uint64_t STATS_INTERVAL_IN_FRAMES = 30;
 		const size_t STATS_OFFSET_IN_BYTES = SHADOW_ALLOC_STATS * sizeof(uint32_t);
@@ -54,7 +54,7 @@ namespace YAPT
 		m_sceneResources(sceneResources),
 		m_shadowViews(shadowViews),
 		m_prepareNode(nullptr),
-		m_prefixNode(nullptr),
+		m_classifyNode(nullptr),
 		m_allocateNode(nullptr),
 		m_finalizeNode(nullptr),
 		m_tileScratch(YAPT_NULL_HANDLE),
@@ -90,17 +90,26 @@ namespace YAPT
 	void ShadowAtlasStage::initialize(const InitializeData& data)
 	{
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
-		PostProcessComputePassUtility* passes[] = { &m_initPass, &m_growPass, &m_preparePass, &m_prefixPass, &m_allocatePass, &m_finalizePass, &m_invalidatePass };
-		const char* const pipelines[] = { "realtimeShadowInitPool", "realtimeShadowGrowPool", "realtimeShadowPrepareTiles", "realtimeShadowPrefixBuckets", "realtimeShadowAllocatePages", "realtimeShadowFinalizeAllocation", "realtimeShadowInvalidate" };
+		PostProcessComputePassUtility* passes[] = { &m_initPass, &m_growPass, &m_preparePass, &m_classifyPass, &m_allocatePass, &m_finalizePass, &m_invalidatePass };
+		const char* const pipelines[] = { "realtimeShadowInitPool", "realtimeShadowGrowPool", "realtimeShadowPrepareTiles", "realtimeShadowClassifyPages", "realtimeShadowAllocatePages", "realtimeShadowFinalizeAllocation", "realtimeShadowInvalidate" };
 		for (size_t i = 0; i < (size_t)countOf(passes); ++i)
 		{
 			passes[i]->init(getRenderer(), shaders->getShaderPipeline(pipelines[i]));
 			passes[i]->createPipelineState();
 		}
+		PrefixSumDesc bucketSumsDesc = {};
+		bucketSumsDesc.name = "shadowPriorityBuckets";
+		bucketSumsDesc.maxCount = SHADOW_ALLOC_BUCKET_SUMS_COUNT;
+		bucketSumsDesc.inPlace = true;
+		m_bucketSums.initialize(getRenderer(), bucketSumsDesc);
 
 		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
 		m_maxSlicesVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES);
 		m_retentionVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES);
+		m_pageBudgetVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_PAGE_UPDATE_BUDGET);
+		m_staggerEnableVar = config.getOptionsVariable(RVARNAME_REALTIME_SHADOWS_STAGGER_ENABLE);
+		m_staggerDistanceVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_STAGGER_DISTANCE_PER_FRAME);
+		m_staggerMaxDelayVar = config.getIntVariable(RVARNAME_REALTIME_SHADOWS_STAGGER_MAX_DELAY);
 		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS);
 		m_sliceCount = 1;
 		m_needsInit = true;
@@ -116,11 +125,16 @@ namespace YAPT
 		m_sliceTextures[slice] = Gfx::createTexture(getRenderer()->getGfxHandle(), desc, ResourceStateDescription::defaultInitialResourceState(), name);
 	}
 
+	uint32_t ShadowAtlasStage::getMaxSliceCount() const
+	{
+		return (uint32_t)glm::clamp(m_maxSlicesVar.get(), 1, (int32_t)SHADOW_MAX_POOL_SLICES);
+	}
+
 	//before prepare: applies the slice count of this frame, so the graph can be recompiled for it
 	bool ShadowAtlasStage::needsRecompile()
 	{
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
-		uint32_t maxSlices = (uint32_t)glm::clamp(m_maxSlicesVar.get(), 1, (int32_t)SHADOW_MAX_POOL_SLICES);
+		uint32_t maxSlices = getMaxSliceCount();
 		if (m_sliceCount > maxSlices)
 		{
 			//shrinking moves pages that are in use: start over
@@ -157,7 +171,7 @@ namespace YAPT
 		}
 		{
 			RenderGraphNodeSlotDefinition slotdefs[PREPARE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE),
-				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE) };
+				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
 			m_prepareNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
@@ -165,16 +179,25 @@ namespace YAPT
 				}, this, "shadowPrepareTilesNode");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[PREFIX_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE) };
-			m_prefixNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+			RenderGraphNodeSlotDefinition slotdefs[INVALIDATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE) };
+			m_invalidateNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
-					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
-					stage->executeSingle(stage->m_prefixPass, execContext, false);
-				}, this, "shadowPrefixBucketsNode");
+					static_cast<ShadowAtlasStage*>(usrData)->executeInvalidate(execContext);
+				}, this, "shadowInvalidatePagesNode");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[ALLOCATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ),
-				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[CLASSIFY_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE),
+				storage(ACCESS_FLAGS_WRITE), storage(ACCESS_FLAGS_WRITE) };
+			m_classifyNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
+					stage->executePerTile(stage->m_classifyPass, execContext);
+				}, this, "shadowClassifyPagesNode");
+		}
+		m_bucketSums.createNodes(graph);
+		{
+			RenderGraphNodeSlotDefinition slotdefs[ALLOCATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE),
+				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE) };
 			m_allocateNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
@@ -182,39 +205,38 @@ namespace YAPT
 				}, this, "shadowAllocatePagesNode");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[INVALIDATE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE) };
-			m_invalidateNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
-				{
-					static_cast<ShadowAtlasStage*>(usrData)->executeInvalidate(execContext);
-				}, this, "shadowInvalidatePagesNode");
-		}
-		{
 			RenderGraphNodeSlotDefinition slotdefs[FINALIZE_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE) };
 			m_finalizeNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
-					ShadowAtlasStage* stage = static_cast<ShadowAtlasStage*>(usrData);
-					stage->executeSingle(stage->m_finalizePass, execContext, true);
+					static_cast<ShadowAtlasStage*>(usrData)->executeFinalize(execContext);
 				}, this, "shadowFinalizeAllocationNode");
 		}
 
-		//the tile headers go through ShadowRequestStage between maintenance and prepare, see the connections
+		//the tile headers and the allocation state go through ShadowRequestStage between maintenance and prepare, see the connections
 		graph->createEdge(m_maintenanceNode, MAINTENANCE_SLOT_TABLES, m_prepareNode, PREPARE_SLOT_TABLES);
 		graph->createEdge(m_maintenanceNode, MAINTENANCE_SLOT_META, m_prepareNode, PREPARE_SLOT_META);
 		graph->createEdge(m_maintenanceNode, MAINTENANCE_SLOT_FREE_STACK, m_prepareNode, PREPARE_SLOT_FREE_STACK);
-		graph->createEdge(m_maintenanceNode, MAINTENANCE_SLOT_STATE, m_prepareNode, PREPARE_SLOT_STATE);
-		graph->createEdge(m_prepareNode, PREPARE_SLOT_STATE, m_prefixNode, PREFIX_SLOT_STATE);
+
 		graph->createEdge(m_prepareNode, PREPARE_SLOT_HEADERS, m_invalidateNode, INVALIDATE_SLOT_HEADERS);
-		graph->createEdge(m_prepareNode, PREPARE_SLOT_SCRATCH, m_invalidateNode, INVALIDATE_SLOT_SCRATCH);
-		graph->createEdge(m_invalidateNode, INVALIDATE_SLOT_SCRATCH, m_allocateNode, ALLOCATE_SLOT_SCRATCH);
-		graph->createEdge(m_prepareNode, PREPARE_SLOT_TABLES, m_allocateNode, ALLOCATE_SLOT_TABLES);
+		graph->createEdge(m_invalidateNode, INVALIDATE_SLOT_HEADERS, m_classifyNode, CLASSIFY_SLOT_HEADERS);
+		graph->createEdge(m_prepareNode, PREPARE_SLOT_TABLES, m_classifyNode, CLASSIFY_SLOT_TABLES);
+		graph->createEdge(m_prepareNode, PREPARE_SLOT_STATE, m_classifyNode, CLASSIFY_SLOT_STATE);
+
+		RenderStageConnection sums = m_bucketSums.getInput(PrefixSumUtility::CONNECTION_VALUES);
+		graph->createEdge(m_classifyNode, CLASSIFY_SLOT_STATE, sums.node, sums.slot);
+		sums = m_bucketSums.getOutput(PrefixSumUtility::CONNECTION_SUMS);
+		graph->createEdge(sums.node, sums.slot, m_allocateNode, ALLOCATE_SLOT_STATE);
+
+		graph->createEdge(m_classifyNode, CLASSIFY_SLOT_HEADERS, m_allocateNode, ALLOCATE_SLOT_HEADERS);
+		graph->createEdge(m_classifyNode, CLASSIFY_SLOT_TABLES, m_allocateNode, ALLOCATE_SLOT_TABLES);
+		graph->createEdge(m_classifyNode, CLASSIFY_SLOT_SCRATCH, m_allocateNode, ALLOCATE_SLOT_SCRATCH);
+		graph->createEdge(m_classifyNode, CLASSIFY_SLOT_RENDER_LIST, m_allocateNode, ALLOCATE_SLOT_RENDER_LIST);
 		graph->createEdge(m_prepareNode, PREPARE_SLOT_META, m_allocateNode, ALLOCATE_SLOT_META);
 		graph->createEdge(m_prepareNode, PREPARE_SLOT_FREE_STACK, m_allocateNode, ALLOCATE_SLOT_FREE_STACK);
-		graph->createEdge(m_prefixNode, PREFIX_SLOT_STATE, m_allocateNode, ALLOCATE_SLOT_STATE);
-		graph->createEdge(m_prefixNode, PREFIX_SLOT_RENDER_LIST, m_allocateNode, ALLOCATE_SLOT_RENDER_LIST);
 		graph->createEdge(m_allocateNode, ALLOCATE_SLOT_STATE, m_finalizeNode, FINALIZE_SLOT_STATE);
 
 		//the persistent state carries over to the next frame
-		graph->markSlotUsedAfterGraph(m_prepareNode, PREPARE_SLOT_HEADERS);
+		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_HEADERS);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_TABLES);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_META);
 		graph->markSlotUsedAfterGraph(m_allocateNode, ALLOCATE_SLOT_FREE_STACK);
@@ -241,11 +263,11 @@ namespace YAPT
 			graph->setRenderGraphResourceBuffer(id, m_persistent[i]);
 		}
 
-		RenderGraphResourceId scratchId = m_prepareNode->getRenderGraphResourceIdForSlot(PREPARE_SLOT_SCRATCH);
+		RenderGraphResourceId scratchId = m_classifyNode->getRenderGraphResourceIdForSlot(CLASSIFY_SLOT_SCRATCH);
 		m_tileScratch = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(scratchId).resourceUsage, size_t(SHADOW_MAX_TILES) * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES), "Realtime Shadow Tile Scratch");
 		graph->setRenderGraphResourceBuffer(scratchId, m_tileScratch);
 
-		RenderGraphResourceId renderListId = m_prefixNode->getRenderGraphResourceIdForSlot(PREFIX_SLOT_RENDER_LIST);
+		RenderGraphResourceId renderListId = m_classifyNode->getRenderGraphResourceIdForSlot(CLASSIFY_SLOT_RENDER_LIST);
 		size_t renderListSize = SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + size_t(SHADOW_MAX_POOL_PAGES) * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES;
 		m_renderList = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(renderListId).resourceUsage, renderListSize), "Realtime Shadow Render List");
 		graph->setRenderGraphResourceBuffer(renderListId, m_renderList);
@@ -253,6 +275,8 @@ namespace YAPT
 		RenderGraphResourceId renderMasksId = m_allocateNode->getRenderGraphResourceIdForSlot(ALLOCATE_SLOT_RENDER_MASKS);
 		m_renderMasks = data.renderGraphLifetimeResources->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(renderMasksId).resourceUsage, size_t(SHADOW_MAX_TILES) * SHADOW_TILE_RENDER_MASK_SIZE_IN_BYTES), "Realtime Shadow Tile Render Masks");
 		graph->setRenderGraphResourceBuffer(renderMasksId, m_renderMasks);
+
+		m_bucketSums.onRenderGraphCompiled(data.renderGraphLifetimeResources);
 	}
 
 	void ShadowAtlasStage::shutdown()
@@ -261,7 +285,9 @@ namespace YAPT
 		m_initPass.deinit();
 		m_growPass.deinit();
 		m_preparePass.deinit();
-		m_prefixPass.deinit();
+		m_invalidatePass.deinit();
+		m_classifyPass.deinit();
+		m_bucketSums.shutdown();
 		m_allocatePass.deinit();
 		m_finalizePass.deinit();
 		for (BufferHandle& buffer : m_persistent)
@@ -311,6 +337,10 @@ namespace YAPT
 		m_pushConstants.frameIndex = (uint32_t)getRenderer()->getFrameIndex();
 		m_pushConstants.poolPageCount = getPoolPageCount();
 		m_pushConstants.retentionFrames = (uint32_t)glm::max(m_retentionVar.get(), 0);
+		m_pushConstants.canGrow = m_sliceCount < getMaxSliceCount() ? 1 : 0;
+		m_pushConstants.pageBudget = m_pageBudgetVar.get() > 0 ? (uint32_t)m_pageBudgetVar.get() : ~0u;
+		m_pushConstants.staggerDistance = m_staggerEnableVar.get() != 0 ? m_staggerDistanceVar.get() : 0.f;
+		m_pushConstants.staggerMaxDelay = (uint32_t)glm::max(m_staggerMaxDelayVar.get(), 0);
 
 		BufferViewHandle views[PERSISTENT_COUNT];
 		for (size_t i = 0; i < PERSISTENT_COUNT; ++i)
@@ -340,15 +370,15 @@ namespace YAPT
 			m_growPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
-			DescriptorSetUpdate updates[] = { tileRequests, headers, tables, meta, freeStack, state, tileScratch };
+			DescriptorSetUpdate updates[] = { tileRequests, headers, tables, meta, freeStack, state };
 			m_preparePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
-			DescriptorSetUpdate updates[] = { state, list };
-			m_prefixPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			DescriptorSetUpdate updates[] = { tileRequests, headers, tables, state, list, tileScratch };
+			m_classifyPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
-			DescriptorSetUpdate updates[] = { tables, meta, freeStack, state, list, tileScratch, tileRenderMasks };
+			DescriptorSetUpdate updates[] = { headers, tables, meta, freeStack, state, list, tileScratch, tileRenderMasks };
 			m_allocatePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		{
@@ -358,11 +388,12 @@ namespace YAPT
 		{
 			BufferViewHandle invalidations = m_sceneResources->getShadowInvalidationsView();
 			BufferViewHandle shadowViews = m_shadowViews->getViewsView();
-			DescriptorSetUpdate updates[] = { headers, tileScratch, { 49, 0, 1, DescriptorPtr(&invalidations) }, { 28, 0, 1, DescriptorPtr(&shadowViews) } };
+			DescriptorSetUpdate updates[] = { headers, { 49, 0, 1, DescriptorPtr(&invalidations) }, { 28, 0, 1, DescriptorPtr(&shadowViews) } };
 			m_invalidatePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		m_invalidatePushConstants.invalidationCount = m_sceneResources->getShadowInvalidationCount();
 		m_invalidatePushConstants.viewCount = m_shadowViews->getViewCount();
+		m_bucketSums.update(SHADOW_ALLOC_BUCKET_SUMS_COUNT, SHADOW_ALLOC_BUCKET_SUMS * sizeof(uint32_t), SHADOW_ALLOC_BUCKET_SUMS * sizeof(uint32_t));
 		return {};
 	}
 
@@ -403,13 +434,10 @@ namespace YAPT
 		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, (SHADOW_MAX_TILES + SHADOW_TILE_GROUP_SIZE - 1) / SHADOW_TILE_GROUP_SIZE, 1, 1);
 	}
 
-	void ShadowAtlasStage::executeSingle(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext, bool withPushConstants)
+	void ShadowAtlasStage::executeFinalize(const RenderGraphNodeExecutionContext& execContext)
 	{
-		pass.bindForDispatch(execContext.cmdBuffer);
-		if (withPushConstants)
-		{
-			pass.pushConstants(execContext.cmdBuffer, &m_pushConstants, sizeof(m_pushConstants));
-		}
+		m_finalizePass.bindForDispatch(execContext.cmdBuffer);
+		m_finalizePass.pushConstants(execContext.cmdBuffer, &m_pushConstants, sizeof(m_pushConstants));
 		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, 1, 1, 1);
 	}
 
@@ -418,7 +446,8 @@ namespace YAPT
 		updateStats();
 	}
 
-	//every STATS_INTERVAL_IN_FRAMES the last finished frame's stats are read back: failed allocations grow the pool
+	//every STATS_INTERVAL_IN_FRAMES the last finished frame's stats are read back: failed allocations, or levels that were biased
+	//because of them, grow the pool
 	void ShadowAtlasStage::updateStats()
 	{
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
@@ -442,16 +471,20 @@ namespace YAPT
 			uint32_t tilesRequested = stats[4];
 			uint32_t released = stats[5];
 			uint32_t redrawn = stats[8];
+			uint32_t deferred = stats[9];
+			uint32_t waiting = stats[10];
+			uint32_t levelBias = stats[11];
 			uint32_t mapped = stats[6];
 			uint32_t poolPages = stats[7];
-			if (failed > 0)
+			//with more than a quarter free the bias goes back by itself
+			if (failed > 0 || (levelBias > 0 && freeCount <= poolPages / 4))
 			{
 				m_growRequested = true;
 			}
 			if (m_logStatsVar.get() != 0)
 			{
-				YAPT_LOG_DEBUG("Realtime shadows: %u / %u pool pages mapped (%u free), %u tiles requested, %u pages requested, %u allocated, %u failed, %u released, %u rendered again",
-					mapped, poolPages, freeCount, tilesRequested, requested, allocated, failed, released, redrawn);
+				YAPT_LOG_DEBUG("Realtime shadows: %u / %u pool pages mapped (%u free), %u tiles requested, %u pages requested, %u allocated, %u failed, %u released, %u rendered again, %u over budget, %u waiting, level bias %.2f",
+					mapped, poolPages, freeCount, tilesRequested, requested, allocated, failed, released, redrawn, deferred, waiting, float(levelBias) / SHADOW_LEVEL_BIAS_ONE);
 			}
 		}
 
@@ -488,8 +521,11 @@ namespace YAPT
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS:
 			conn = { m_maintenanceNode, MAINTENANCE_SLOT_HEADERS };
 			break;
+		case SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS:
+			conn = { m_maintenanceNode, MAINTENANCE_SLOT_STATE };
+			break;
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS:
-			conn = { m_prepareNode, PREPARE_SLOT_HEADERS };
+			conn = { m_allocateNode, ALLOCATE_SLOT_HEADERS };
 			break;
 		case SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES:
 			conn = { m_allocateNode, ALLOCATE_SLOT_TABLES };
@@ -515,9 +551,13 @@ namespace YAPT
 		{
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_prepareNode, PREPARE_SLOT_REQUESTS);
+			getGraph()->createEdge(connection.node, connection.slot, m_classifyNode, CLASSIFY_SLOT_REQUESTS);
 			break;
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_prepareNode, PREPARE_SLOT_HEADERS);
+			break;
+		case SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS:
+			getGraph()->createEdge(connection.node, connection.slot, m_prepareNode, PREPARE_SLOT_STATE);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
