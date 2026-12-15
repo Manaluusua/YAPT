@@ -48,6 +48,8 @@ For refactors that must not change the image, `Tests/ImageRegression/image_regre
 
 `Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir <Bin/Config> --backend <api>` swaps every render object's mesh while the new meshes' meshlet builds are still pending, deletes and recreates render objects, and then adds and deletes copies of a large mesh, checking frames and the process's dedicated GPU memory (deleted meshes have to give their memory back).
 
+`Tests/PrefixSum` is a C++ executable built with everything else (target `PrefixSumTest`). `Bin/<Config>/PrefixSumTest.exe [--backend DirectX12|Vulkan]` (both by default) runs `PrefixSumUtility` with every combination of its options and up to 5 million values and compares the buffers it reads back with sums calculated on the CPU. Run it after touching `PrefixSumUtility` or `common/prefixSum.comp`.
+
 ### Assets
 
 Models/textures live outside the repo in `ASSET_PATH`, set by `[paths] asset_path` in `settings.cfg` at the repo root (default `../YAPTAssets`, i.e. a sibling of the repo; relative values resolve against the repo root). A gitignored `settings_local.cfg` with the same layout overrides it per machine. `yapt/settings.py` loads these and exposes `ASSET_PATH` / `resolve_asset_path()`; `Resources` and `SceneLoader` resolve relative paths against `ASSET_PATH` and use absolute paths as is, so scripts pass e.g. `"models/plane.glb"`. The asset folder is laid out as `models/` (single `.glb`s at the top, multi-file glTFs in their own subfolder) and `textures/` (`envmaps/`, per-material subfolders).

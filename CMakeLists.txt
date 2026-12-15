@@ -82,6 +82,9 @@ add_subdirectory(${YAPT_SRC_DIR}/Scene)
 add_subdirectory(${YAPT_SRC_DIR}/AssetLoader)
 add_subdirectory(${YAPT_SRC_DIR}/Python)
 
+##tests
+add_subdirectory(Tests/PrefixSum)
+
 target_link_libraries(YAPT PUBLIC Common Python)
 
 set_target_properties(YAPT PROPERTIES 
