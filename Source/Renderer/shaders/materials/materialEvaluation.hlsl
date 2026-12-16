@@ -65,7 +65,18 @@ struct SurfaceSamplingContext
 {
     SurfaceDefinition surfaceDef;
     PrecalculatedSurfaceData precalculatedSurfaceData;
+#if MATERIAL_FEATURE_PDF
     float samplingProbabilities[LAYER_COUNT];
+#endif
+
+    float getSamplingProbability(uint layer)
+    {
+#if MATERIAL_FEATURE_PDF
+        return samplingProbabilities[layer];
+#else
+        return 0.f;
+#endif
+    }
 };
 
 struct SurfaceEvaluation
@@ -74,6 +85,35 @@ struct SurfaceEvaluation
     float pdf;
     TransmissionType transmissionType;
 };
+
+//clears the parameters of the features that are compiled out, so the code depending on them folds away
+void applyMaterialFeatures(inout SurfaceDefinition surfaceDef)
+{
+#if !MATERIAL_FEATURE_CLEAR_COAT
+    surfaceDef.clearCoatAmount = 0.f;
+#endif
+#if !MATERIAL_FEATURE_SHEEN
+    surfaceDef.sheenAmount = 0.f;
+#endif
+#if !MATERIAL_FEATURE_THIN_FILM
+    surfaceDef.thinFilmThicknessNM = 0.f;
+#endif
+#if !MATERIAL_FEATURE_METALNESS
+    surfaceDef.metalness = 0.f;
+#endif
+#if !MATERIAL_FEATURE_TRANSPARENCY
+    surfaceDef.transparency = 0.f;
+#endif
+#if !MATERIAL_FEATURE_DISPERSION
+    surfaceDef.flags &= ~MaterialMask_Dispersion;
+#endif
+#if !MATERIAL_FEATURE_SUBSURFACE
+    surfaceDef.subsurfaceAmount = 0.f;
+#endif
+#if !MATERIAL_FEATURE_ANISOTROPY
+    surfaceDef.anisotropy = 0.f;
+#endif
+}
 
 float compensateForShadingNormal(float absDotWoShading, float absDotWiShading, float absDotWoGeometry, float absDotWiGeometry)
 {
@@ -150,7 +190,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
 
             if (isDeltaGGX(a2CC) == treatAsDelta)
             {
-                float pdf = coating.pdf(woCoating, wiCoating);
+                float pdf = calculateLayerPDF(coating, woCoating, wiCoating);
                 bool coatingReflected = dot(wo, surfaceDef.geometryNormal) * dot(wi, surfaceDef.geometryNormal) > 0;
                 if (pdf > 0 && coatingReflected)
                 {
@@ -170,7 +210,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     }
                     if(isDeltaGGX(a2CC) == treatAsDelta)
                     {
-                        pdfSum += surface.samplingProbabilities[LAYERIND_COATING_GGX] * pdf;
+                        pdfSum += surface.getSamplingProbability(LAYERIND_COATING_GGX) * pdf;
                     }
                     
                 }
@@ -185,7 +225,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
             ReflectionSheen sheen = ReflectionSheen::init(surfaceDef.sheenColor, surfaceDef.sheenRoughness);
             if (isDeltaSheen(surfaceDef.sheenRoughness) == treatAsDelta)
             {
-                float pdf = sheen.pdf(woBase, wiBase);
+                float pdf = calculateLayerPDF(sheen, woBase, wiBase);
                 if (pdf > 0 && baseReflected)
                 {
                     if (!onlyPDF)
@@ -193,7 +233,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                         weightSum = weightSum + evaluateLayer(sheen, woBase, wiBase, surfaceDef.sheenAmount * energyLeft) * shadingNormalCompensationMultiplierBase * specOcclusion;
                         
                     }
-                    pdfSum += surface.samplingProbabilities[LAYERIND_COATING_SHEEN] * pdf;
+                    pdfSum += surface.getSamplingProbability(LAYERIND_COATING_SHEEN) * pdf;
                 }
             }
             
@@ -213,7 +253,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
             
             if (isDeltaGGX(a2) == treatAsDelta)
             {
-                float pdf = conductor.pdf(woBase, wiBase);
+                float pdf = calculateLayerPDF(conductor, woBase, wiBase);
 
                 if (pdf > 0 && baseReflected)
                 {
@@ -235,7 +275,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     }
                     if (isDeltaGGX(a2) == treatAsDelta)
                     {
-                        pdfSum += surface.samplingProbabilities[LAYERIND_SPEC_CONDUCTOR] * pdf;
+                        pdfSum += surface.getSamplingProbability(LAYERIND_SPEC_CONDUCTOR) * pdf;
                     }
                     
                 }
@@ -264,7 +304,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
             
             if (isDeltaGGX(a2) == treatAsDelta)
             {
-                float pdf = specLayer.pdf(woBase, wiBase);
+                float pdf = calculateLayerPDF(specLayer, woBase, wiBase);
                 if (pdf > 0)
                 {
                     if (!onlyPDF)
@@ -286,7 +326,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     
                     if (isDeltaGGX(a2) == treatAsDelta)
                     {
-                        pdfSum += surface.samplingProbabilities[LAYERIND_SPEC_DIELECTRIC] * pdf;
+                        pdfSum += surface.getSamplingProbability(LAYERIND_SPEC_DIELECTRIC) * pdf;
                     }
                     
                 }
@@ -305,7 +345,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
         if (diffuseAmount > 0 && !treatAsDelta)
         {
             DiffuseLayer diff = DiffuseLayer::init(surfaceDef.albedo, a2);
-            float pdf = diff.pdf(woBase, wiBase);
+            float pdf = calculateLayerPDF(diff, woBase, wiBase);
 
             if (pdf > 0 && baseReflected)
             {
@@ -315,7 +355,7 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     weightSum = weightSum + evaluateLayer(diff, woBase, wiBase, diffuseAmount * energyLeft) * shadingNormalCompensationMultiplierBase * diffOcclusion;
                     energyLeftFromLayer *= diff.getEnergyLeftAfterLayer(woBase, wiBase, diffuseAmount);
                 }
-                pdfSum += surface.samplingProbabilities[LAYERIND_DIFFUSE_REFL] * pdf;
+                pdfSum += surface.getSamplingProbability(LAYERIND_DIFFUSE_REFL) * pdf;
             }
 
         }
@@ -338,10 +378,10 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
         
             float etaR = toIOR / fromIOR;
             SpecularLayer specLayer = SpecularLayer::init(a2, surfaceDef.roughness, etaR, surfaceDef.specularAmount > 0, surfaceDef.transparency > 0);
-            float pdf = specLayer.pdf(woBase, wiBase);
+            float pdf = calculateLayerPDF(specLayer, woBase, wiBase);
             if (pdf > 0 )
             {
-                pdfSum += surface.samplingProbabilities[LAYERIND_SPEC_DIELECTRIC] * pdf;
+                pdfSum += surface.getSamplingProbability(LAYERIND_SPEC_DIELECTRIC) * pdf;
 
                 bool twoSided = isSurfaceTwoSided(surfaceDef.flags);
                 bool wasTransmitted = !twoSided;
@@ -418,6 +458,16 @@ void getPrecalculatedSurfaceData(in SurfaceDefinition surfaceDef, in float curre
     surfaceDataOut.woCoating = woCoating;
 
 
+}
+
+//without sampling probabilities
+SurfaceSamplingContext makeSurfaceEvaluationContext(in SurfaceDefinition surfaceDef, in float currentIOR, in float previousIOR, in float3 wo, in bool triangleHitFrontFace)
+{
+    SurfaceSamplingContext surface = (SurfaceSamplingContext)0;
+    surface.surfaceDef = surfaceDef;
+    applyMaterialFeatures(surface.surfaceDef);
+    getPrecalculatedSurfaceData(surface.surfaceDef, currentIOR, previousIOR, wo, triangleHitFrontFace, surface.precalculatedSurfaceData);
+    return surface;
 }
 
 #endif

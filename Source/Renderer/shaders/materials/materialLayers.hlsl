@@ -223,7 +223,7 @@ struct DiffuseLayer// : MaterialLayer
 	{
 		MaterialColor w;
 
-		if (onSameHemisphere(wo, wi))
+		if (onSameHemisphere(wo, wi) && wi.y >= 0)
 		{
 			w = evaluateDiffuseLambertian(color, roughness2.x, roughness2.y, wo, wi) * abs(wi.y);
 		}
@@ -386,7 +386,7 @@ struct SpecularLayer// : MaterialLayer
 
             w = makeMaterialColor(weight);
         }
-        else
+        else if (allowRefraction)
         {
             float weight = evaluateGGXTransmitted(etaR, roughness2.x, roughness2.y, wo, wi);
             float msbrdf = getEnergyCompensationTranslucent(etaR, wo.y, wi.y, linearRoughness, weight);
@@ -394,6 +394,10 @@ struct SpecularLayer// : MaterialLayer
             weight *= abs(wi.y);
 
             w = makeMaterialColor(weight);
+        }
+        else
+        {
+            w = makeMaterialColor(0);
         }
 
         return w;
@@ -440,6 +444,16 @@ MaterialColor evaluateLayer(in MATERIALTYPE mat, in float3 wo, in float3 wi, in 
 	MaterialColor weight = mat.evaluate(wo, wi);
 	weight = weight * layerWeight;
 	return weight;
+}
+
+template<typename MATERIALTYPE>
+float calculateLayerPDF(in MATERIALTYPE mat, in float3 wo, in float3 wi)
+{
+#if MATERIAL_FEATURE_PDF
+	return mat.pdf(wo, wi);
+#else
+	return 1.f;
+#endif
 }
 
 

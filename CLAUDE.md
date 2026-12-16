@@ -118,6 +118,8 @@ Variables are registered at runtime: Renderer registers its own (`Shared/Rendere
 
 `ShaderLibrary` keeps an ordered list of source roots (Renderer's `shaders/Renderer` first, then each module's as it loads). `loadPipelineDefinitions(json, sourceRoot)` compiles eagerly; a stage's `sourceFile` resolves against its own root first, then the other roots. DXC gets the absolute file path as the source name and every root as `-I`, so an include resolves next to the including file first, then against the roots in order. Cross-folder includes are written root-relative (`"common/x.hlsl"`, `"materials/x.hlsl"`, `"sharedIncludes/x.h"`), and module shader trees use their own top-level folder (`pathtracer/`, `realtime/`) so they never collide with Renderer's. The include graph only points from the modules into Renderer.
 
+`materials/materialEvaluation.hlsl` (`evaluateSurface`) is the material evaluation shared by the path tracer and realtime. The includer provides the color type first: `MaterialColor` from `spectralDistribution.hlsl` (spectral) or `materials/materialColorRGB.hlsl` (`float3`). `materials/materialFeatures.hlsl` lists the `MATERIAL_FEATURE_*` defines that compile parts of it out. They all default to on; a shader that wants only a few layers sets `MATERIAL_FEATURES_DEFAULT=0` and turns on the ones it needs.
+
 ### Threading
 
 - The submitting thread (the Qt main thread, holding the GIL) calls `render()`, `queueRenderPipeline`, `createRenderPipeline` and every registration API; the pipeline and registration calls assert the thread. `render()` waits for the render thread, swaps the pending frame queue into the render frame and wakes the render thread, which records and submits.

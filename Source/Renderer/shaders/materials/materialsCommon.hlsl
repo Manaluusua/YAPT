@@ -510,7 +510,7 @@ float3 nudgeNormal(float3 rayDir, float3 normal, float roughness, float transpar
 void setupSurfaceOrientation(inout SurfaceDefinitionRGB surfaceDef)
 {
 	//add tangent space rotation (could later on optimize out the sin & cos by providing these precalculated on cpu)
-    if (surfaceDef.anisotropyRotation > 0)
+    if (MATERIAL_FEATURE_ANISOTROPY && surfaceDef.anisotropyRotation > 0)
     {
         float rotAngle = surfaceDef.anisotropyRotation * 2 * PI;
         float cosA = cos(rotAngle);

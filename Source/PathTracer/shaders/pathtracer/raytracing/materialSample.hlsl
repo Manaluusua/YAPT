@@ -190,10 +190,8 @@ float3 getSampleDirectionOSForLayer(in SurfaceSamplingContext surface, in uint s
 
 SurfaceSamplingContext makeSurfaceSamplingContext(in SurfaceDefinition surfaceDef, in float currentIOR, in float previousIOR, in float3 woObjSpace, in bool triangleHitFrontFace)
 {
-    SurfaceSamplingContext surface;
-    surface.surfaceDef = surfaceDef;
-    getPrecalculatedSurfaceData(surfaceDef, currentIOR, previousIOR, woObjSpace, triangleHitFrontFace, surface.precalculatedSurfaceData);
-    calculateNormalizedMaterialLayerSamplingProbabilities(surfaceDef, surface.precalculatedSurfaceData, surface.samplingProbabilities);
+    SurfaceSamplingContext surface = makeSurfaceEvaluationContext(surfaceDef, currentIOR, previousIOR, woObjSpace, triangleHitFrontFace);
+    calculateNormalizedMaterialLayerSamplingProbabilities(surface.surfaceDef, surface.precalculatedSurfaceData, surface.samplingProbabilities);
     return surface;
 }
 

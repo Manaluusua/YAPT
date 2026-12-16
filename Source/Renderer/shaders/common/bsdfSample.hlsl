@@ -3,11 +3,16 @@
 #define BSDFSAMPLE_HLSL_INCL
 #include "ggx.hlsl"
 #include "miscBrdf.hlsl"
+#include "materials/materialFeatures.hlsl"
 
 bool isDeltaGGX(float roughness)
 {
+#if MATERIAL_FEATURE_DELTA_LOBES
     float roughnessMin = 0.002;
     return roughness < roughnessMin;
+#else
+    return false;
+#endif
 }
 
 bool isDeltaGGX(float2 roughness)
@@ -17,8 +22,12 @@ bool isDeltaGGX(float2 roughness)
 
 bool isDeltaSheen(float roughness)
 {
+#if MATERIAL_FEATURE_DELTA_LOBES
     float roughnessMin = 0.01;
     return roughness < roughnessMin;
+#else
+    return false;
+#endif
 }
 
 
