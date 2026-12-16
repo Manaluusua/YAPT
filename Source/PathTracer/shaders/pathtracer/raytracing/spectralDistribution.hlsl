@@ -402,6 +402,37 @@ SpectralSamples sqrt(SpectralSamples v)
 	return s;
 }
 
+//color type of the material evaluation (materials/materialEvaluation.hlsl)
+typedef SpectralSamples MaterialColor;
+#define MATERIAL_COLOR_CHANNEL_COUNT 4
 
+MaterialColor makeMaterialColor(float v)
+{
+	MaterialColor c;
+	c.set(v);
+	return c;
+}
+
+void setMaterialColorChannel(inout MaterialColor c, uint channel, float v)
+{
+	c.setInd(channel, v);
+}
+
+float4 materialColorToFloat4(MaterialColor c)
+{
+	return c.toFloat4();
+}
+
+MaterialColor materialColorFromFloat4(float4 v)
+{
+	MaterialColor c;
+	c.fromFloat4(v);
+	return c;
+}
+
+float4 getMaterialWavelengths()
+{
+	return getSpectralSampleLambdas();
+}
 
 #endif

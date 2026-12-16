@@ -9,7 +9,8 @@
 #define MaterialMask_AlphaBlend (1 << 2)
 #define TEX_UNBOUND_INDEX (~0)
 
-struct SurfaceDefinitionRGB
+template<typename Color>
+struct SurfaceDefinitionT
 {
     float3 coatingLayerNormal;
     float specularAmount;
@@ -20,23 +21,23 @@ struct SurfaceDefinitionRGB
     float3 tangent;
     float clearCoatRoughness;
 
-	float3 specular;
+	Color specular;
 	float metalness;
-	float3 albedo;
+	Color albedo;
 	float transparency;
-	float3 absorption;
+	Color absorption;
 	float dielectricIOR;
-	float3 emissive;
+	Color emissive;
 	float roughness;
 	
     float2 cauchysCoeffs;
 	float anisotropy;
 	float anisotropyRotation;
 
-	float3 sheenColor;
+	Color sheenColor;
 	float sheenRoughness;
 	
-	float3 subsurfaceRadius; //already scaled, world units
+	Color subsurfaceRadius; //already scaled, world units
 	float subsurfaceAmount;
 	
     float thinFilmThicknessNM;
@@ -45,6 +46,8 @@ struct SurfaceDefinitionRGB
     uint occlusionSpecDiffPacked;
 	uint flags;
 };
+
+typedef SurfaceDefinitionT<float3> SurfaceDefinitionRGB;
 
 bool isSurfaceTwoSided(uint flags)
 {

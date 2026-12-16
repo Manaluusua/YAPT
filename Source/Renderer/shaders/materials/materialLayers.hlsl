@@ -8,7 +8,7 @@
 interface MaterialLayer
 {
 	float3 sampleWi(float3 wo, float2 rand);
-	SpectralSamples evaluate(float3 wo, float3 wi);
+	MaterialColor evaluate(float3 wo, float3 wi);
 	float pdf(float3 wo, float3 wi);
 	float getEnergyLeftAfterLayer(float3 wo, float3 wi, float layerWeight);
 };
@@ -29,9 +29,9 @@ struct ReflectionDielectric//: MaterialLayer
 		return sampleGGXReflectionDielectric(roughness2.x, roughness2.y, wo, rand);
 	}
 
-	SpectralSamples evaluate(float3 wo, float3 wi)
+	MaterialColor evaluate(float3 wo, float3 wi)
 	{
-		SpectralSamples w;
+		MaterialColor w;
 		
 
 		if (onSameHemisphere(wo, wi))
@@ -54,11 +54,11 @@ struct ReflectionDielectric//: MaterialLayer
 			
 			weight += msbrdf;
 
-			w.set(weight);
+			w = makeMaterialColor(weight);
 		}
 		else
 		{
-			w.set(0);
+			w = makeMaterialColor(0);
 		}
 
 		return w;
@@ -83,7 +83,7 @@ struct ReflectionDielectric//: MaterialLayer
 
 struct ReflectionSheen// : MaterialLayer
 {
-	static ReflectionSheen init(SpectralSamples sheenTint, float r)
+	static ReflectionSheen init(MaterialColor sheenTint, float r)
 	{
 		ReflectionSheen l;
 		l.roughness = r;
@@ -96,9 +96,9 @@ struct ReflectionSheen// : MaterialLayer
 		return sampleSheen(roughness, wo, rand);
 	}
 
-	SpectralSamples evaluate(float3 wo, float3 wi)
+	MaterialColor evaluate(float3 wo, float3 wi)
 	{
-		SpectralSamples w;
+		MaterialColor w;
 
 		if (onSameHemisphere(wo, wi))
 		{
@@ -108,7 +108,7 @@ struct ReflectionSheen// : MaterialLayer
 		}
 		else
 		{
-			w.set(0);
+			w = makeMaterialColor(0);
 		}
 
 		return w;
@@ -126,12 +126,12 @@ struct ReflectionSheen// : MaterialLayer
 	}
 
 	float roughness;
-	SpectralSamples color;
+	MaterialColor color;
 };
 
 struct ReflectionConductor// : MaterialLayer
 {
-	static ReflectionConductor init(SpectralSamples colorIncident, SpectralSamples colorGlancing, float2 a2, float linearRoughness, float fromIOR)
+	static ReflectionConductor init(MaterialColor colorIncident, MaterialColor colorGlancing, float2 a2, float linearRoughness, float fromIOR)
 	{
 		ReflectionConductor l;
 		l.roughness2 = a2;
@@ -147,38 +147,38 @@ struct ReflectionConductor// : MaterialLayer
 		return sampleGGXReflectionConductor(roughness2.x, roughness2.y, wo, rand);
 	}
 
-	SpectralSamples evaluate(float3 wo, float3 wi)
+	MaterialColor evaluate(float3 wo, float3 wi)
 	{
-		SpectralSamples w;
+		MaterialColor w;
 
 		if (onSameHemisphere(wo, wi))
 		{
-			SpectralSamples real;
-			SpectralSamples img;
+			MaterialColor real;
+			MaterialColor img;
 
-			for (uint i = 0; i < 4; ++i)
+			for (uint i = 0; i < MATERIAL_COLOR_CHANNEL_COUNT; ++i)
 			{
 				float2 v = getConductorRefractiveIndexAndExtinctionthroughputSquared(color0[i], color1[i]);
-				real.setInd(i, v.x);
-				img.setInd(i, sqrt(v.y));
+				setMaterialColorChannel(real, i, v.x);
+				setMaterialColorChannel(img, i, sqrt(v.y));
 			}
 
-			SpectralSamples etaR = real / fromIOR;
-			SpectralSamples etaK = img / fromIOR;
+			MaterialColor etaR = real / fromIOR;
+			MaterialColor etaK = img / fromIOR;
 
 			//single scatter
 			w = evaluateGGXReflectionConductor(etaR, etaK, roughness2.x, roughness2.y, wo, wi);
 
 			//multiscatter
 			float3 wm = normalize(wo + wi);
-			SpectralSamples fms = getFmsConductor(etaR, etaK, dot(wo, wm));
-			SpectralSamples msbrdf = getEnergyCompensation(fms, wo.y, wi.y, linearRoughness, w);
+			MaterialColor fms = getFmsConductor(etaR, etaK, dot(wo, wm));
+			MaterialColor msbrdf = getEnergyCompensation(fms, wo.y, wi.y, linearRoughness, w);
 			w = (w + msbrdf) * abs(wi.y);
 
 		}
 		else
 		{
-			w.set(0);
+			w = makeMaterialColor(0);
 		}
 
 		return w;
@@ -197,8 +197,8 @@ struct ReflectionConductor// : MaterialLayer
 	}
 
 
-	SpectralSamples color0;
-	SpectralSamples color1;
+	MaterialColor color0;
+	MaterialColor color1;
 	float2 roughness2;
 	float linearRoughness;
 	float fromIOR;
@@ -206,7 +206,7 @@ struct ReflectionConductor// : MaterialLayer
 
 struct DiffuseLayer// : MaterialLayer
 {
-	static DiffuseLayer init(SpectralSamples color, float2 a2)
+	static DiffuseLayer init(MaterialColor color, float2 a2)
 	{
 		DiffuseLayer l;
 		l.roughness2 = a2;
@@ -219,9 +219,9 @@ struct DiffuseLayer// : MaterialLayer
 		return sampleDiffuseLambertian(roughness2.x, roughness2.y, wo, rand);
 	}
 
-	SpectralSamples evaluate(float3 wo, float3 wi)
+	MaterialColor evaluate(float3 wo, float3 wi)
 	{
-		SpectralSamples w;
+		MaterialColor w;
 
 		if (onSameHemisphere(wo, wi))
 		{
@@ -229,7 +229,7 @@ struct DiffuseLayer// : MaterialLayer
 		}
 		else
 		{
-			w.set(0);
+			w = makeMaterialColor(0);
 		}
 
 		return w;
@@ -247,7 +247,7 @@ struct DiffuseLayer// : MaterialLayer
 		return 1.f - layerWeight;
 	}
 
-	SpectralSamples color;
+	MaterialColor color;
 	float2 roughness2;
 };
 
@@ -269,9 +269,9 @@ struct TransmittedLayer// : MaterialLayer
 		return sampleGGXTransmitted(etaR, roughness2.x, roughness2.y, wo, rand);
 	}
 
-	SpectralSamples evaluate(float3 wo, float3 wi)
+	MaterialColor evaluate(float3 wo, float3 wi)
 	{
-		SpectralSamples w;
+		MaterialColor w;
 
 		if (!onSameHemisphere(wo, wi))
 		{
@@ -281,11 +281,11 @@ struct TransmittedLayer// : MaterialLayer
 			weight += msbrdf;
 			weight *= abs(wi.y);
 
-			w.set(weight);
+			w = makeMaterialColor(weight);
 		}
 		else
 		{
-			w.set(0);
+			w = makeMaterialColor(0);
 		}
 
 		return w;
@@ -359,9 +359,9 @@ struct SpecularLayer// : MaterialLayer
         return sampleDielectric(etaR, roughness2.x, roughness2.y, wo, rand, fresnelSelectionRand, allowReflection, allowRefraction);
     }
 
-    SpectralSamples evaluate(float3 wo, float3 wi)
+    MaterialColor evaluate(float3 wo, float3 wi)
     {
-        SpectralSamples w;
+        MaterialColor w;
 		
 
         if (onSameHemisphere(wo, wi))
@@ -384,7 +384,7 @@ struct SpecularLayer// : MaterialLayer
             weight += msbrdf;
             weight *= abs(wi.y);
 
-            w.set(weight);
+            w = makeMaterialColor(weight);
         }
         else
         {
@@ -393,7 +393,7 @@ struct SpecularLayer// : MaterialLayer
             weight += msbrdf;
             weight *= abs(wi.y);
 
-            w.set(weight);
+            w = makeMaterialColor(weight);
         }
 
         return w;
@@ -435,9 +435,9 @@ struct SpecularLayer// : MaterialLayer
 
 //utilities
 template<typename MATERIALTYPE>
-SpectralSamples evaluateLayer(in MATERIALTYPE mat, in float3 wo, in float3 wi, in float layerWeight)
+MaterialColor evaluateLayer(in MATERIALTYPE mat, in float3 wo, in float3 wi, in float layerWeight)
 {
-	SpectralSamples weight = mat.evaluate(wo, wi);
+	MaterialColor weight = mat.evaluate(wo, wi);
 	weight = weight * layerWeight;
 	return weight;
 }

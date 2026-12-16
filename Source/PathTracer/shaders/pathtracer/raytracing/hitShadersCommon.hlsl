@@ -3,50 +3,12 @@
 
 #include "materials/materialsCommon.hlsl"
 #include "raytraceCommonResources.hlsl"
+#include "materials/materialEvaluation.hlsl"
 #include "pathtracer/postprocess/materialParameterTextures.hlsl"
 
 #define MaterialMask_TwoSided (1 << 0)
 #define MaterialMask_Dispersion (1 << 1)
 #define TEX_UNBOUND_INDEX (~0)
-
-
-struct SurfaceDefinition
-{
-    SpectralSamples specular;
-    SpectralSamples albedo;
-    SpectralSamples absorption;
-    SpectralSamples emissive;
-    SpectralSamples sheenColor;
-    SpectralSamples subsurfaceRadius;
-	
-    float3 coatingLayerNormal;
-    float transparency;
-    float3 baseLayerNormal;
-    float metalness;
-    float3 geometryNormal;
-    float dielectricIOR;
-    float3 tangent;
-    float roughness;
-
-    float2 cauchysCoeffs;
-	float specularAmount;
-	float clearCoatAmount;
-	
-	float clearCoatIOR;
-	float clearCoatRoughness;
-	float anisotropy;
-	float anisotropyRotation;
-	
-    float thinFilmThicknessNM;
-	float sheenRoughness;
-	float sheenAmount;
-	float emissionFocus;
-    float subsurfaceAmount;
-    uint occlusionSpecDiffPacked;
-	uint flags;
-};
-
-
 
 SurfaceDefinition convertSurfaceDefinitionFromRGB(SurfaceDefinitionRGB rgb)
 {
