@@ -117,9 +117,12 @@ namespace YAPT
 
 	void MeshDebugStage::clearPSOs()
 	{
-		for (const auto& pso : m_pipelineStateObjects)
+		for (const PSOEntry& entry : m_pipelineStateObjects)
 		{
-			Gfx::destroyGraphicsPipelineState(getRenderer()->getGfxHandle(), pso.pso);
+			for (GraphicsPipelineStateHandle pso : entry.psos)
+			{
+				Gfx::destroyGraphicsPipelineState(getRenderer()->getGfxHandle(), pso);
+			}
 		}
 		m_pipelineStateObjects.clear();
 		m_meshLayoutToPSOIndex.clear();
@@ -210,9 +213,11 @@ namespace YAPT
 		for (size_t b = 0; b < m_renderObjectBuckets.size(); ++b)
 		{
 			std::vector<size_t>& drawIndices =  m_renderObjectBuckets[b];
-			Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, m_pipelineStateObjects[b].pso);
+			if (drawIndices.empty()) continue;
+			const PSOEntry& psoEntry = m_pipelineStateObjects[b / WINDING_COUNT];
+			Gfx::setGraphicsPipelineState(gfx, execContext.cmdBuffer, psoEntry.psos[b % WINDING_COUNT]);
 			setViewportAndScissor(gfx, execContext.cmdBuffer, m_renderWidth, m_renderHeight);
-			const MeshToVertexInputLayoutMappingUtility& meshMappingUtility = m_pipelineStateObjects[b].vertexBufferMapping;
+			const MeshToVertexInputLayoutMappingUtility& meshMappingUtility = psoEntry.vertexBufferMapping;
 			MeshIndex lastMeshID = InvalidMeshIndex;
 
 			for (size_t i = 0; i < drawIndices.size(); ++i)
@@ -256,7 +261,7 @@ namespace YAPT
 	void MeshDebugStage::sortRenderObjectsToBuckets()
 	{
 		//sort renderobjects to buckets
-		m_renderObjectBuckets.resize(m_pipelineStateObjects.size());
+		m_renderObjectBuckets.resize(m_pipelineStateObjects.size() * WINDING_COUNT);
 		for (size_t i = 0; i < m_renderObjectBuckets.size(); ++i)
 		{
 			m_renderObjectBuckets[i].clear();
@@ -264,10 +269,11 @@ namespace YAPT
 
 		RenderObjectManager& roMngr = getRenderer()->getRenderObjectManager();
 		RenderObjectManager::RenderData* datas = roMngr.getAllRenderData(m_renderDataIndex);
+		const mat4* worldMatrices = roMngr.getAllWorldMatrices();
 		for (size_t i = 0; i < roMngr.getNumberOfObjects(); ++i)
 		{
-			size_t bucketIndex = datas[i].index;
-			m_renderObjectBuckets[bucketIndex].push_back(i);
+			Winding winding = glm::determinant(mat3(worldMatrices[i])) < 0.f ? WINDING_MIRRORED : WINDING_DEFAULT;
+			m_renderObjectBuckets[datas[i].index * WINDING_COUNT + winding].push_back(i);
 
 		}
 	}
@@ -324,7 +330,12 @@ namespace YAPT
 			assert(mappingSuccesfull);
 
 			m_psoDescHelper.setVertexBufferDefinitions(psoEntry.vertexBufferMapping.getVertexBufferDefinitions(), psoEntry.vertexBufferMapping.getNumberOfVertexBufferDefinitions());
-			psoEntry.pso = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), m_psoDescHelper.pipelineDesc);
+			FrontFace& frontFace = m_psoDescHelper.rasterizerStateDescription.frontFace;
+			const FrontFace defaultFrontFace = frontFace;
+			psoEntry.psos[WINDING_DEFAULT] = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), m_psoDescHelper.pipelineDesc);
+			frontFace = defaultFrontFace == FrontFace::COUNTER_CLOCKWISE ? FrontFace::CLOCKWISE : FrontFace::COUNTER_CLOCKWISE;
+			psoEntry.psos[WINDING_MIRRORED] = Gfx::createGraphicsPipelineState(getRenderer()->getGfxHandle(), m_psoDescHelper.pipelineDesc);
+			frontFace = defaultFrontFace;
 			m_psoDescHelper.setVertexBufferDefinitions(nullptr, 0);
 
 			m_meshLayoutToPSOIndex[mesh->getMeshLayoutID()] = m_pipelineStateObjects.size() - 1;

@@ -150,7 +150,7 @@ bool alphaTestPasses(uint instanceIndex, uint primitiveIndex, float2 barycentric
     uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
     float2 uv = fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics);
     float2 uvScale = unpackTextureTransformScale(matEntry.albedoTexIndexAndScale.y);
-    float alpha = g_textures2D[matEntry.albedoTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0).a;
+    float alpha = g_textures2D[NonUniformResourceIndex(matEntry.albedoTexIndexAndScale.x)].SampleLevel(g_colorSampler, uv * uvScale, 0).a;
     return alpha >= matEntry.alphaCutoff;
 }
 

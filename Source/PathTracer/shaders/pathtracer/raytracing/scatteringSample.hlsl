@@ -68,7 +68,7 @@ ScatteringEvent sampleScatteringEvent(in SurfaceSamplingContext surface, in Surf
 ScatteringEvaluation evaluateSubsurfaceEntry(in SurfaceSamplingContext surface, in float3 woOS, in SubsurfaceExitSample exit)
 {
 	ScatteringEvaluation eval;
-	eval.weight = exit.weight * (getSubsurfaceEntryFactor(surface.surfaceDef, surface.precalculatedSurfaceData) * exit.pdfPosition);
+	eval.weight = exit.weight * (getSubsurfaceEntryFactor(surface) * exit.pdfPosition);
 	eval.pdfForward = surface.samplingProbabilities[LAYERIND_SUBSURFACE] * exit.pdfPosition;
 	eval.dispersed = false;
 

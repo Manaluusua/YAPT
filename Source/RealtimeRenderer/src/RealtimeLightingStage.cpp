@@ -43,7 +43,11 @@ namespace YAPT
 			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
 			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
 		};
-		StaticSamplerEntry samplers[] = { {"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
+		StaticSamplerEntry samplers[] =
+		{
+			{"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)},
+			{"g_lutSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_CLAMP)}
+		};
 
 		const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeLighting");
 		m_pass.init(getRenderer(), pipelineInfo, samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
@@ -148,6 +152,8 @@ namespace YAPT
 		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 7));
 		BufferViewHandle poseStates = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 8), rawDesc);
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
+		TextureViewHandle singleScatterAlbedoNoFresnel = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleScatterDirectionalAlbedoNoFresnel();
+		TextureViewHandle singleAndMultiScatterAlbedo = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleAndMultiScatterDirectionalAlbedo();
 		//every array element gets a view, the ones past the pool's slices the first slice's (never read)
 		TextureViewHandle slices[SHADOW_MAX_POOL_SLICES];
 		for (uint32_t slice = 0; slice < SHADOW_MAX_POOL_SLICES; ++slice)
@@ -163,6 +169,8 @@ namespace YAPT
 			{5, 0, 1, DescriptorPtr(&lights)},
 			{6, 0, 1, DescriptorPtr(&materialEntries)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{13, 0, 1, DescriptorPtr(&singleScatterAlbedoNoFresnel)},
+			{15, 0, 1, DescriptorPtr(&singleAndMultiScatterAlbedo)},
 			{27, 0, 1, DescriptorPtr(&visibleLights)},
 			{28, 0, 1, DescriptorPtr(&shadowViews)},
 			{29, 0, 1, DescriptorPtr(&lightShadowViews)},

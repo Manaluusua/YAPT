@@ -83,12 +83,9 @@ float3 getSampleDirectionOSForLayer(in SurfaceSamplingContext surface, in uint s
 	float3 wi = 0;
 	float allowTransmitted = surfaceDef.transparency > 0;
 	
-    float fromIOR = preCalcData.fromIOR;
-    float toIOR = preCalcData.toIOR;
     float3 woBase = preCalcData.woBase;
     float3 woCoating = preCalcData.woCoating;
     float2 a2 = preCalcData.a2;
-    bool exiting = preCalcData.exiting;
     bool isDiffuseBounce = false;
     bool isDeltaDistribution = false;
 	
@@ -128,20 +125,9 @@ float3 getSampleDirectionOSForLayer(in SurfaceSamplingContext surface, in uint s
 	}
 	else if(sampleLayer == LAYERIND_SPEC_DIELECTRIC)
 	{
-        if (hasDispersion(surfaceDef.flags))
-        {
-            if (exiting)
-            {
-                fromIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-            }
-            else
-            {
-                toIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-            }
-        }
-        
-        float etaR = toIOR / fromIOR;
-        SpecularLayer specLayer = SpecularLayer::init(a2, surfaceDef.roughness, etaR, surfaceDef.specularAmount > 0, surfaceDef.transparency > 0);
+        float fromIOR;
+        float toIOR;
+        SpecularLayer specLayer = makeSpecularLayer(surfaceDef, preCalcData, fromIOR, toIOR);
 
         wi = specLayer.sampleWi(woBase, randSampleBrdf, randbsdfSelect);
         wi = mul(wi, preCalcData.toBaseLayerTangentSpace(surfaceDef.tangent));

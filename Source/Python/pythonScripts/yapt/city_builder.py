@@ -194,7 +194,7 @@ class CitySceneBuilder:
             maps = {}
             for kind, fmt in (("albedo", "R8G8B8A8_SRGB"), ("normal", "R8G8B8A8_UNORM"), ("orm", "R8G8B8A8_UNORM")):
                 path = f"{TEXTURE_SET_FOLDER}/{name}/{name}_{kind}.png"
-                maps[kind] = self._resources.load_texture_2D(path, fmt) if os.path.exists(resolve_asset_path(path)) else None
+                maps[kind] = self._resources.load_texture_2D(path, fmt, normal_map=kind == "normal") if os.path.exists(resolve_asset_path(path)) else None
             if maps["albedo"] is None:
                 print(f"[{self._log_tag}] texture set {name} not found (Tools/generate_showcase_textures.py makes it), using plain colours")
                 maps = None

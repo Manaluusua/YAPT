@@ -1,4 +1,7 @@
+#define MATERIAL_TEXTURE_GRADIENTS 1
 #include "realtimeCommon.hlsl"
+#include "materials/materialColorRGB.hlsl"
+#include "materials/materialEvaluation.hlsl"
 #include "realtimeLights.hlsl"
 #include "realtime/shadowCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
@@ -52,12 +55,9 @@ struct Input
 struct LitSurface
 {
 	float3 positionWS;
-	float3 normalWS;
-	float3 albedo;
-	float metalness;
-	float roughness;
-	float occlusion;
-	float3 emissive;
+	float3 normalWS; //interpolated, on the camera's side of the triangle
+	float ambientOcclusion;
+	SurfaceDefinition material; //world space
 };
 
 static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
@@ -93,25 +93,29 @@ bool intersectTrianglePlane(float3 origin, float3 dir, float3 p0, float3 p1, flo
 	return true;
 }
 
-float4 sampleMaterialTexture(uint2 texIndexAndScale, float2 uv, float2 uvDx, float2 uvDy)
+//evaluateSurface needs wo above the shading normals
+float3 bendTowardsView(float3 normal, float3 toViewWS)
 {
-	float2 scale = unpackTextureTransformScale(texIndexAndScale.y);
-	return g_textures2D[NonUniformResourceIndex(texIndexAndScale.x)].SampleGrad(g_colorSampler, uv * scale, uvDx * scale, uvDy * scale);
+	const float MIN_COS_THETA = 1e-3f;
+	float cosTheta = dot(normal, toViewWS);
+	return cosTheta < MIN_COS_THETA ? normalize(normal + toViewWS * (MIN_COS_THETA - cosTheta)) : normal;
 }
 
-LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, float2 uv, float2 uvDx, float2 uvDy, float3 viewDir)
+LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, float3 viewDir)
 {
 	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
 	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
-	MaterialEntryGPU mat = getMaterialEntry(matMeshIndices.x);
+	MaterialEntryGPU matEntry = getMaterialEntry(matMeshIndices.x);
 	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
 	float3x4 objToWorld = transform.getObjToWorld();
+	float3x3 worldToObj = (float3x3)transform.getWorldToObj();
 
 	uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
 	float3 p0;
 	float3 p1;
 	float3 p2;
 	fetchMeshPositions(meshEntry.positionBuffer, indices, p0, p1, p2);
+	float3 normalOS = normalize(cross(p1 - p0, p2 - p0));
 	p0 = mul(objToWorld, float4(p0, 1.f));
 	p1 = mul(objToWorld, float4(p1, 1.f));
 	p2 = mul(objToWorld, float4(p2, 1.f));
@@ -128,50 +132,40 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, float2 uv, floa
 	{
 		geometryNormal = -geometryNormal;
 	}
-	surface.normalWS = geometryNormal;
 	if (isValidPackedBufferInfo(meshEntry.normalBuffer))
 	{
-		float3 normalOS = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
-		//normals transform with the inverse transpose
-		float3 normalWS = normalize(mul(normalOS, (float3x3)transform.getWorldToObj()));
-		surface.normalWS = dot(normalWS, geometryNormal) < 0.f ? -normalWS : normalWS;
+		normalOS = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
+	}
+	//normals transform with the inverse transpose
+	if (dot(mul(normalOS, worldToObj), geometryNormal) < 0.f)
+	{
+		normalOS = -normalOS;
+	}
+	surface.normalWS = normalize(mul(normalOS, worldToObj));
+	float3 tangentOS = abs(normalOS.x) < 0.99f ? float3(1.f, 0.f, 0.f) : float3(0.f, 0.f, 1.f);
+	if (meshHasValidTangents(meshEntry.tangentBuffer))
+	{
+		tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
 	}
 
-	surface.albedo = mat.albedoTransparency.rgb;
-	surface.metalness = mat.specularMetalness.a;
-	surface.roughness = mat.emissiveRoughness.a;
-	surface.occlusion = 1.f;
-	surface.emissive = mat.emissiveRoughness.rgb;
-	if (mat.albedoTexIndexAndScale.x != TEX_UNBOUND_INDEX)
-	{
-		surface.albedo *= sampleMaterialTexture(mat.albedoTexIndexAndScale, uv, uvDx, uvDy).rgb;
-	}
-	if (mat.ormTexIndexAndScale.x != TEX_UNBOUND_INDEX)
-	{
-		float3 orm = sampleMaterialTexture(mat.ormTexIndexAndScale, uv, uvDx, uvDy).rgb;
-		surface.occlusion = orm.x;
-		surface.roughness *= orm.y;
-		surface.metalness *= orm.z;
-	}
-	if (mat.emissiveTexIndexAndScale.x != TEX_UNBOUND_INDEX)
-	{
-		surface.emissive *= sampleMaterialTexture(mat.emissiveTexIndexAndScale, uv, uvDx, uvDy).rgb;
-	}
+	//the normal map is applied in object space like in the path tracer
+	SurfaceDefinition material;
+	fetchSurfaceMaterialParameters(matEntry, material, normalOS, normalOS, normalOS, tangentOS);
+	setupSurfaceOrientation(material);
+	modifySurfaceMaterialParametersWithTextures(matEntry, uv, normalOS, tangentOS, material);
+
+	material.baseLayerNormal = bendTowardsView(normalize(mul(material.baseLayerNormal, worldToObj)), -viewDir);
+	material.coatingLayerNormal = bendTowardsView(surface.normalWS, -viewDir);
+	material.geometryNormal = material.coatingLayerNormal; //the triangle's own would show as facets where the light turns away
+	material.tangent = normalize(mul((float3x3)objToWorld, material.tangent));
+	material.roughness = max(material.roughness, 0.0448f); //MATERIAL_FEATURE_DELTA_LOBES is off, keeps roughness^2 above the isDeltaGGX limit
+
+	//occlusion only affects the ambient light
+	float specularOcclusion;
+	unpackOcclusion(material.occlusionSpecDiffPacked, surface.ambientOcclusion, specularOcclusion);
+	material.occlusionSpecDiffPacked = packOcclusion(1.f, 1.f);
+	surface.material = material;
 	return surface;
-}
-
-float distributionGGX(float NdotH, float a2)
-{
-	float d = NdotH * NdotH * (a2 - 1.f) + 1.f;
-	return a2 / max(PI * d * d, 1e-8f);
-}
-
-//height correlated Smith, includes the 1 / (4 NdotL NdotV) of the microfacet BRDF
-float visibilitySmithGGX(float NdotV, float NdotL, float a2)
-{
-	float v = NdotL * sqrt(NdotV * NdotV * (1.f - a2) + a2);
-	float l = NdotV * sqrt(NdotL * NdotL * (1.f - a2) + a2);
-	return 0.5f / max(v + l, 1e-8f);
 }
 
 uint getVisibleLightCount()
@@ -490,32 +484,27 @@ uint countLightsReaching(float3 positionWS)
 
 float3 shade(LitSurface surface, float3 toViewWS)
 {
-	float3 diffuseColor = surface.albedo * (1.f - surface.metalness);
-	float3 f0 = lerp(float3(0.04f, 0.04f, 0.04f), surface.albedo, surface.metalness);
-	float alpha = max(surface.roughness * surface.roughness, 0.002f);
-	float a2 = alpha * alpha;
-	float3 n = surface.normalWS;
-	float NdotV = max(dot(n, toViewWS), 1e-4f);
+	SurfaceDefinition material = surface.material;
+	SurfaceSamplingContext context = makeSurfaceEvaluationContext(material, 1.f, 1.f, toViewWS, true);
+	SurfaceLayers layers = makeSurfaceLayers(context);
 
-	float3 color = surface.emissive + (diffuseColor + f0) * g_lighting.ambient * surface.occlusion;
+	float3 ambientColor = material.albedo * (1.f - material.metalness) + lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness);
+	float3 color = material.emissive + ambientColor * g_lighting.ambient * surface.ambientOcclusion;
 	uint visibleCount = getVisibleLightCount();
 	for (uint i = 0; i < visibleCount; ++i)
 	{
-		RealtimeLightIncidence incidence = evaluateRealtimeLight(getVisibleLight(i), surface.positionWS);
-		float NdotL = dot(n, incidence.toLightWS);
-		if (NdotL <= 0.f || all(incidence.irradiance <= 0.f))
+		RealtimeLightGPU light = getVisibleLight(i);
+		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
+		bool facesLight = dot(material.baseLayerNormal, incidence.toLightWS) > 0.f && dot(material.geometryNormal, incidence.toLightWS) > 0.f;
+		if (!facesLight || all(incidence.irradiance <= 0.f))
 		{
 			continue;
 		}
-		RealtimeLightGPU light = getVisibleLight(i);
 		if ((light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) != 0)
 		{
 			incidence.irradiance *= shadowVisibility(getVisibleLightIndex(i), light, surface);
 		}
-		float3 h = normalize(toViewWS + incidence.toLightWS);
-		float NdotH = saturate(dot(n, h));
-		float3 specular = distributionGGX(NdotH, a2) * visibilitySmithGGX(NdotV, NdotL, a2) * fresnelSchlick(f0, saturate(dot(toViewWS, h)));
-		color += (diffuseColor * INVPI + specular) * incidence.irradiance * NdotL;
+		color += evaluateSurface(context, layers, toViewWS, incidence.toLightWS, EVALUATE_FLAGS_NONE).weight * incidence.irradiance;
 	}
 	return color;
 }
@@ -523,10 +512,11 @@ float3 shade(LitSurface surface, float3 toViewWS)
 float4 main(Input input) : SV_TARGET
 {
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
-	float2 uv = asfloat(visibility.zw);
 	//the visibility uv's screen derivatives pick the texture mips, taken before any divergence. Wrong at triangle edges
-	float2 uvDx = ddx(uv);
-	float2 uvDy = ddy(uv);
+	MaterialUV uv;
+	uv.uv = asfloat(visibility.zw);
+	uv.uvDx = ddx(uv.uv);
+	uv.uvDy = ddy(uv.uv);
 
 	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
 	bool shadowTilesView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES;
@@ -543,7 +533,7 @@ float4 main(Input input) : SV_TARGET
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
-	LitSurface surface = fetchSurface(visibility.x - 1, visibility.y, uv, uvDx, uvDy, viewDir);
+	LitSurface surface = fetchSurface(visibility.x - 1, visibility.y, uv, viewDir);
 	if (lightCountView)
 	{
 		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);

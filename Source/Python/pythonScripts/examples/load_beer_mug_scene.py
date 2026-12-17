@@ -205,7 +205,7 @@ def planks_material(name, params):
                                 ("nor_gl_4k", "R8G8B8A8_UNORM", mat.setNormalTexture)):
         path = f"{PLANKS}_{suffix}.png"
         if os.path.exists(resolve_asset_path(path)):
-            texture = resources.load_texture_2D(path, fmt)
+            texture = resources.load_texture_2D(path, fmt, normal_map=suffix == "nor_gl_4k")
             if texture is not None:
                 setter(texture, vec2([1.0, 1.0]))
     return mat

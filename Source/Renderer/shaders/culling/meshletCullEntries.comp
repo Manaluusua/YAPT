@@ -79,11 +79,11 @@ void buildMeshletChunks(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIn
 	}
 }
 
-//the meshoptimizer cone test, in object space where the meshlet's cone and sphere live. A mirroring transform flips
-//which side the rasterizer culls, those meshlets are kept
+//the meshoptimizer cone test, in object space where the meshlet's cone and sphere live. Also valid for
+//mirroring transforms, the visibility pass keeps their outside front facing. Flattening ones have no inverse, those meshlets are kept
 bool isMeshletBackfacing(MeshletGPU meshlet, RenderObjectTransformDataGPU transform)
 {
-	if (meshlet.coneCutoff >= 1.f || determinant((float3x3)transform.getObjToWorld()) <= 0.f)
+	if (meshlet.coneCutoff >= 1.f || determinant((float3x3)transform.getObjToWorld()) == 0.f)
 	{
 		return false;
 	}

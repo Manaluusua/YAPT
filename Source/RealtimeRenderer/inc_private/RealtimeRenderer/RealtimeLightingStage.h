@@ -12,8 +12,8 @@ namespace YAPT
 	class ShadowViewManager;
 	class ShadowAtlasStage;
 
-	//shades the visibility target with the visible punctual lights into an HDR target: base color, metalness, roughness and
-	//occlusion of the material, the mesh's interpolated normal, Lambert + GGX, plus a constant ambient and the material's emission.
+	//shades the visibility target with the visible punctual lights into an HDR target: the opaque base of the path tracer's material
+	//evaluation (materials/materialEvaluation.hlsl), plus a constant ambient and the material's emission.
 	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
 	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing, a hard shadow test
 	//against the rendered pages and the pool with its pages' depths, in the ShadowFactor view the share of the light its shadows let through.

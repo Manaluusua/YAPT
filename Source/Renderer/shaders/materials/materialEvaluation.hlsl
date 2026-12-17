@@ -79,6 +79,26 @@ struct SurfaceSamplingContext
     }
 };
 
+//the layers of a surface and the terms that only depend on wo, shared by every wi
+struct SurfaceLayers
+{
+    ReflectionDielectric coating;
+    ReflectionSheen sheen;
+    ReflectionConductor conductor;
+    SpecularLayer specular;
+    DiffuseLayer diffuse;
+    float3x3 toCoatingTangentSpace;
+    float3x3 toBaseTangentSpace;
+    float energyBelowCoating;
+    float energyBelowConductor;
+    float energyBelowSpecular;
+    float specularFromIOR;
+    float specularToIOR;
+    float specOcclusion;
+    float diffOcclusion;
+    bool applyThinFilm;
+};
+
 struct SurfaceEvaluation
 {
     MaterialColor weight;
@@ -120,7 +140,110 @@ float compensateForShadingNormal(float absDotWoShading, float absDotWiShading, f
     return (absDotWoShading * absDotWiGeometry) / (absDotWoGeometry * absDotWiShading);
 }
 
-SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 wo, in float3 wi, in uint evaluateFlags)
+SpecularLayer makeSpecularLayer(in SurfaceDefinition surfaceDef, in PrecalculatedSurfaceData precalculatedSurfData, out float fromIOR, out float toIOR)
+{
+    fromIOR = precalculatedSurfData.fromIOR;
+    toIOR = precalculatedSurfData.toIOR;
+    if (hasDispersion(surfaceDef.flags))
+    {
+        float dispersedIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
+        if (precalculatedSurfData.exiting)
+        {
+            fromIOR = dispersedIOR;
+        }
+        else
+        {
+            toIOR = dispersedIOR;
+        }
+    }
+    return SpecularLayer::init(precalculatedSurfData.a2, surfaceDef.roughness, toIOR / fromIOR, surfaceDef.specularAmount > 0, surfaceDef.transparency > 0);
+}
+
+//The add functions have to be called in this order, they reduce the energy that is left for the layers below
+void addCoatingLayer(inout SurfaceLayers layers, in SurfaceSamplingContext surface)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    layers.coating = ReflectionDielectric::init(calculateRoughnessParams(surfaceDef.clearCoatRoughness, 0.f), surfaceDef.clearCoatRoughness, surfaceDef.clearCoatIOR / surface.precalculatedSurfaceData.fromIOR);
+    layers.energyBelowCoating *= layers.coating.getEnergyLeftAfterLayer(surface.precalculatedSurfaceData.woCoating, surfaceDef.clearCoatAmount);
+}
+
+void addSheenLayer(inout SurfaceLayers layers, in SurfaceSamplingContext surface)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    layers.sheen = ReflectionSheen::init(surfaceDef.sheenColor, surfaceDef.sheenRoughness);
+    layers.energyBelowCoating *= layers.sheen.getEnergyLeftAfterLayer(surface.precalculatedSurfaceData.woBase, surfaceDef.sheenAmount);
+}
+
+void addConductorLayer(inout SurfaceLayers layers, in SurfaceSamplingContext surface)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    layers.conductor = ReflectionConductor::init(surfaceDef.albedo, surfaceDef.specular, surface.precalculatedSurfaceData.a2, surfaceDef.roughness, surface.precalculatedSurfaceData.fromIOR);
+    layers.energyBelowConductor *= layers.conductor.getEnergyLeftAfterLayer(surface.precalculatedSurfaceData.woBase, surfaceDef.metalness);
+}
+
+void addSpecularLayer(inout SurfaceLayers layers, in SurfaceSamplingContext surface, in float specAmount)
+{
+    layers.specular = makeSpecularLayer(surface.surfaceDef, surface.precalculatedSurfaceData, layers.specularFromIOR, layers.specularToIOR);
+    if (specAmount > 0)
+    {
+        layers.energyBelowSpecular *= layers.specular.getEnergyLeftAfterLayer(surface.precalculatedSurfaceData.woBase, specAmount);
+    }
+}
+
+//everything except the layers themselves
+SurfaceLayers initSurfaceLayers(in SurfaceSamplingContext surface)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    float2 a2 = surface.precalculatedSurfaceData.a2;
+    float2 a2CC = calculateRoughnessParams(surfaceDef.clearCoatRoughness, 0.f);
+    float specAmount = (1.f - surfaceDef.metalness) * surfaceDef.specularAmount;
+
+    SurfaceLayers layers = (SurfaceLayers)0;
+    layers.toCoatingTangentSpace = surface.precalculatedSurfaceData.toCoatingLayerTangentSpace(surfaceDef.tangent);
+    layers.toBaseTangentSpace = surface.precalculatedSurfaceData.toBaseLayerTangentSpace(surfaceDef.tangent);
+    unpackOcclusion(surfaceDef.occlusionSpecDiffPacked, layers.diffOcclusion, layers.specOcclusion);
+    layers.applyThinFilm = surfaceDef.thinFilmThicknessNM > 0 && surfaceDef.clearCoatAmount > 0 && (surfaceDef.metalness > 0 || specAmount > 0);
+    layers.applyThinFilm = layers.applyThinFilm && (isDeltaGGX(a2CC) == isDeltaGGX(a2));
+    layers.energyBelowCoating = 1.f;
+    layers.diffuse = DiffuseLayer::init(surfaceDef.albedo, a2);
+    return layers;
+}
+
+SurfaceLayers makeSurfaceLayers(in SurfaceSamplingContext surface)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    float3 woBase = surface.precalculatedSurfaceData.woBase;
+    float dielAmount = 1.f - surfaceDef.metalness;
+    float specAmount = dielAmount * surfaceDef.specularAmount;
+
+    SurfaceLayers layers = initSurfaceLayers(surface);
+    if (surfaceDef.clearCoatAmount > 0)
+    {
+        addCoatingLayer(layers, surface);
+        layers.coating.prepareEvaluation(surface.precalculatedSurfaceData.woCoating);
+    }
+    if (surfaceDef.sheenAmount > 0)
+    {
+        addSheenLayer(layers, surface);
+    }
+    layers.energyBelowConductor = layers.energyBelowCoating;
+    if (surfaceDef.metalness > 0)
+    {
+        addConductorLayer(layers, surface);
+        layers.conductor.prepareEvaluation(woBase);
+    }
+    layers.energyBelowSpecular = layers.energyBelowConductor;
+    if (specAmount > 0 || surfaceDef.transparency * dielAmount > 0)
+    {
+        addSpecularLayer(layers, surface, specAmount);
+        layers.specular.prepareEvaluation(woBase);
+    }
+    return layers;
+}
+
+//layersPrepared (compile time constant): layers = makeSurfaceLayers(surface). Otherwise layers = initSurfaceLayers(surface) and each layer is prepared
+//where it is evaluated, which is faster when there is only one wi
+SurfaceEvaluation evaluateSurfaceLayers(in SurfaceSamplingContext surface, in SurfaceLayers layers, in bool layersPrepared, in float3 wo, in float3 wi, in uint evaluateFlags)
 {
 	SurfaceDefinition surfaceDef = surface.surfaceDef;
 	PrecalculatedSurfaceData precalculatedSurfData = surface.precalculatedSurfaceData;
@@ -132,19 +255,14 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
 	float3 woCoating = precalculatedSurfData.woCoating;
 	float3 woBase = precalculatedSurfData.woBase;
 
-	bool exiting = precalculatedSurfData.exiting;
-	float fromIOR = precalculatedSurfData.fromIOR;
-	float toIOR = precalculatedSurfData.toIOR;
-    
-    float specOcclusion;
-    float diffOcclusion;
-    unpackOcclusion(surfaceDef.occlusionSpecDiffPacked, diffOcclusion, specOcclusion);
+    float specOcclusion = layers.specOcclusion;
+    float diffOcclusion = layers.diffOcclusion;
 
 	MaterialColor weightSum = makeMaterialColor(0.f);
 	float pdfSum = 0.f;
 
-    float3 wiCoating = mul(precalculatedSurfData.toCoatingLayerTangentSpace(surfaceDef.tangent), wi);
-    float3 wiBase = mul(precalculatedSurfData.toBaseLayerTangentSpace(surfaceDef.tangent), wi);
+    float3 wiCoating = mul(layers.toCoatingTangentSpace, wi);
+    float3 wiBase = mul(layers.toBaseTangentSpace, wi);
 
 	wiCoating = normalize(wiCoating);
 	wiBase = normalize(wiBase);
@@ -161,8 +279,6 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
 	
     bool baseReflected = dotWoGeometry * dotWiGeometry > 0;
     bool baseRefracted = dotWoGeometry * dotWiGeometry < 0;
-	float energyLeft = 1.f;
-    float energyLeftFromLayer = 1.f;
 	
     float shadingNormalCompensationMultiplierCoating = lightPath ? compensateForShadingNormal(abs(woCoating.y), abs(wiCoating.y), abs(dotWoGeometry), abs(dotWiGeometry)) : 1.f;
     float shadingNormalCompensationMultiplierBase = lightPath ? compensateForShadingNormal(abs(woBase.y), abs(wiBase.y), abs(dotWoGeometry), abs(dotWiGeometry)) : 1.f;
@@ -177,28 +293,30 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
     float dielAmount = 1.f - surfaceDef.metalness;
     float specAmount = dielAmount * surfaceDef.specularAmount;
     
-    bool applyInference = surfaceDef.thinFilmThicknessNM > 0 && surfaceDef.clearCoatAmount > 0 && (surfaceDef.metalness > 0 || specAmount > 0);
-    applyInference = applyInference && (isDeltaGGX(a2CC) == isDeltaGGX(a2));
     float4 coatingAmplitude = 0;
 	//coating layer (ggx & sheen)
 	{
         if (surfaceDef.clearCoatAmount > 0)
         {
-           
-            float etaR = surfaceDef.clearCoatIOR / fromIOR;
-            ReflectionDielectric coating = ReflectionDielectric::init(a2CC, surfaceDef.clearCoatRoughness, etaR);
-
+            if (!layersPrepared)
+            {
+                addCoatingLayer(layers, surface);
+            }
             if (isDeltaGGX(a2CC) == treatAsDelta)
             {
-                float pdf = calculateLayerPDF(coating, woCoating, wiCoating);
+                float pdf = calculateLayerPDF(layers.coating, woCoating, wiCoating);
                 bool coatingReflected = dot(wo, surfaceDef.geometryNormal) * dot(wi, surfaceDef.geometryNormal) > 0;
                 if (pdf > 0 && coatingReflected)
                 {
                     if (!onlyPDF)
                     {
-                        MaterialColor weight = evaluateLayer(coating, woCoating, wiCoating, surfaceDef.clearCoatAmount * energyLeft) * shadingNormalCompensationMultiplierCoating * specOcclusion;
+                        if (!layersPrepared)
+                        {
+                            layers.coating.prepareEvaluation(woCoating);
+                        }
+                        MaterialColor weight = evaluateLayer(layers.coating, woCoating, wiCoating, surfaceDef.clearCoatAmount) * shadingNormalCompensationMultiplierCoating * specOcclusion;
 
-                        if (applyInference)
+                        if (layers.applyThinFilm)
                         {
                             coatingAmplitude = materialColorToFloat4(weight);
                         }
@@ -215,54 +333,59 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     
                 }
             }
-            
-            energyLeftFromLayer *= coating.getEnergyLeftAfterLayer(woCoating, wiCoating, surfaceDef.clearCoatAmount);
-            
         }
 
         if (surfaceDef.sheenAmount > 0)
         {
-            ReflectionSheen sheen = ReflectionSheen::init(surfaceDef.sheenColor, surfaceDef.sheenRoughness);
+            if (!layersPrepared)
+            {
+                addSheenLayer(layers, surface);
+            }
             if (isDeltaSheen(surfaceDef.sheenRoughness) == treatAsDelta)
             {
-                float pdf = calculateLayerPDF(sheen, woBase, wiBase);
+                float pdf = calculateLayerPDF(layers.sheen, woBase, wiBase);
                 if (pdf > 0 && baseReflected)
                 {
                     if (!onlyPDF)
                     {
-                        weightSum = weightSum + evaluateLayer(sheen, woBase, wiBase, surfaceDef.sheenAmount * energyLeft) * shadingNormalCompensationMultiplierBase * specOcclusion;
+                        weightSum = weightSum + evaluateLayer(layers.sheen, woBase, wiBase, surfaceDef.sheenAmount) * shadingNormalCompensationMultiplierBase * specOcclusion;
                         
                     }
                     pdfSum += surface.getSamplingProbability(LAYERIND_COATING_SHEEN) * pdf;
                 }
             }
-            
-            energyLeftFromLayer *= sheen.getEnergyLeftAfterLayer(woBase, wiBase, surfaceDef.sheenAmount);
         }
     }
 	
-	//reduce energy from coating
-    energyLeft *= energyLeftFromLayer;
-    energyLeftFromLayer = 1.f;
-	
+    if (!layersPrepared)
+    {
+        layers.energyBelowConductor = layers.energyBelowCoating;
+    }
+
 	//spec layer dielelectric & conductor
 	{
         if (surfaceDef.metalness > 0)
         {
-            ReflectionConductor conductor = ReflectionConductor::init(surfaceDef.albedo, surfaceDef.specular, a2, surfaceDef.roughness, fromIOR);
-            
+            if (!layersPrepared)
+            {
+                addConductorLayer(layers, surface);
+            }
             if (isDeltaGGX(a2) == treatAsDelta)
             {
-                float pdf = calculateLayerPDF(conductor, woBase, wiBase);
+                float pdf = calculateLayerPDF(layers.conductor, woBase, wiBase);
 
                 if (pdf > 0 && baseReflected)
                 {
                     if (!onlyPDF)
                     {
-                        MaterialColor weight = evaluateLayer(conductor, woBase, wiBase, surfaceDef.metalness * energyLeft) * shadingNormalCompensationMultiplierBase * specOcclusion;
-                        if (applyInference)
+                        if (!layersPrepared)
                         {
-                            float etaRCoating = surfaceDef.clearCoatIOR / fromIOR;
+                            layers.conductor.prepareEvaluation(woBase);
+                        }
+                        MaterialColor weight = evaluateLayer(layers.conductor, woBase, wiBase, surfaceDef.metalness * layers.energyBelowCoating) * shadingNormalCompensationMultiplierBase * specOcclusion;
+                        if (layers.applyThinFilm)
+                        {
+                            float etaRCoating = layers.coating.etaR;
                             float3 wm = normalize(woCoating + wiCoating);
                             float4 w = materialColorToFloat4(weight);
                             float phaseShift = etaRCoating > 1 ? 0.f : 0.5f; //with metal, always assuming that the substrate (metal) is denser than film
@@ -280,42 +403,36 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     
                 }
             }
-            energyLeftFromLayer *= conductor.getEnergyLeftAfterLayer(woBase, wiBase, surfaceDef.metalness);
         }
 
-        
+        if (!layersPrepared)
+        {
+            layers.energyBelowSpecular = layers.energyBelowConductor;
+        }
         if (specAmount > 0 && baseReflected) //spec reflection
         {
-            if (hasDispersion(surfaceDef.flags))
+            if (!layersPrepared)
             {
-                if (exiting)
-                {
-                    fromIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-                }
-                else
-                {
-                    toIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-                }
+                addSpecularLayer(layers, surface, specAmount);
             }
-        
-            float etaR = toIOR / fromIOR;
-            SpecularLayer specLayer = SpecularLayer::init(a2, surfaceDef.roughness, etaR, surfaceDef.specularAmount > 0, surfaceDef.transparency > 0);
-            
-            
             if (isDeltaGGX(a2) == treatAsDelta)
             {
-                float pdf = calculateLayerPDF(specLayer, woBase, wiBase);
+                float pdf = calculateLayerPDF(layers.specular, woBase, wiBase);
                 if (pdf > 0)
                 {
                     if (!onlyPDF)
                     {
-                        MaterialColor weight = evaluateLayer(specLayer, woBase, wiBase, specAmount * energyLeft) * shadingNormalCompensationMultiplierBase * specOcclusion;
-                        if (applyInference)
+                        if (!layersPrepared)
                         {
-                            float etaRCoating = surfaceDef.clearCoatIOR / fromIOR;
+                            layers.specular.prepareEvaluation(woBase);
+                        }
+                        MaterialColor weight = evaluateLayer(layers.specular, woBase, wiBase, specAmount * layers.energyBelowCoating) * shadingNormalCompensationMultiplierBase * specOcclusion;
+                        if (layers.applyThinFilm)
+                        {
+                            float etaRCoating = surfaceDef.clearCoatIOR / layers.specularFromIOR;
                             float3 wm = normalize(woCoating + wiCoating);
                             float4 w = materialColorToFloat4(weight);
-                            float phaseShift = ((etaRCoating > 1) != (toIOR > surfaceDef.clearCoatIOR)) ? 0.5f : 0.f;
+                            float phaseShift = ((etaRCoating > 1) != (layers.specularToIOR > surfaceDef.clearCoatIOR)) ? 0.5f : 0.f;
                             float4 m = applyThinFilmInference(getMaterialWavelengths(), coatingAmplitude, w, surfaceDef.clearCoatIOR, etaRCoating, phaseShift, dot(woCoating, wm), surfaceDef.thinFilmThicknessNM);
                             weight = materialColorFromFloat4(m);
 
@@ -331,29 +448,22 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                     
                 }
             }
-            energyLeftFromLayer *= specLayer.getEnergyLeftAfterLayer(woBase, wiBase, specAmount);
         }
     }
 	
-    energyLeft *= energyLeftFromLayer;
-    energyLeftFromLayer = 1.f;
-
 	//bottom layer (diffuse and transmittance)
 	{
         //the subsurface share of the diffuse layer is handled by the subsurface event, not here
         float diffuseAmount = (1.f - surfaceDef.transparency) * dielAmount * (1.f - surfaceDef.subsurfaceAmount);
         if (diffuseAmount > 0 && !treatAsDelta)
         {
-            DiffuseLayer diff = DiffuseLayer::init(surfaceDef.albedo, a2);
-            float pdf = calculateLayerPDF(diff, woBase, wiBase);
+            float pdf = calculateLayerPDF(layers.diffuse, woBase, wiBase);
 
             if (pdf > 0 && baseReflected)
             {
                 if (!onlyPDF)
                 {
-                    
-                    weightSum = weightSum + evaluateLayer(diff, woBase, wiBase, diffuseAmount * energyLeft) * shadingNormalCompensationMultiplierBase * diffOcclusion;
-                    energyLeftFromLayer *= diff.getEnergyLeftAfterLayer(woBase, wiBase, diffuseAmount);
+                    weightSum = weightSum + evaluateLayer(layers.diffuse, woBase, wiBase, diffuseAmount * layers.energyBelowSpecular) * shadingNormalCompensationMultiplierBase * diffOcclusion;
                 }
                 pdfSum += surface.getSamplingProbability(LAYERIND_DIFFUSE_REFL) * pdf;
             }
@@ -363,22 +473,16 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
         float transparencyAmount = surfaceDef.transparency * dielAmount;
         if (transparencyAmount > 0 && baseRefracted && (isDeltaGGX(a2) == treatAsDelta)) //spec refraction
         {
+            if (!layersPrepared)
+            {
+                addSpecularLayer(layers, surface, 0.f);
+            }
             if (hasDispersion(surfaceDef.flags))
             {
-                if (exiting)
-                {
-                    fromIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-                }
-                else
-                {
-                    toIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-                }
                 result.transmissionType |= TRANSMISSION_TYPE_DISPERSED;
             }
         
-            float etaR = toIOR / fromIOR;
-            SpecularLayer specLayer = SpecularLayer::init(a2, surfaceDef.roughness, etaR, surfaceDef.specularAmount > 0, surfaceDef.transparency > 0);
-            float pdf = calculateLayerPDF(specLayer, woBase, wiBase);
+            float pdf = calculateLayerPDF(layers.specular, woBase, wiBase);
             if (pdf > 0 )
             {
                 pdfSum += surface.getSamplingProbability(LAYERIND_SPEC_DIELECTRIC) * pdf;
@@ -394,10 +498,10 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
 				    //if transmitted, handle solid angle compression (btdf asymmetry), but only for camera path
                     if (!lightPath)
                     {
-                        solidAngleCompression *= sqr(1.f / etaR);
+                        solidAngleCompression *= sqr(1.f / layers.specular.etaR);
                     }
 				    
-                    result.transmissionType |= exiting ? TRANSMISSION_TYPE_EXITED : TRANSMISSION_TYPE_ENTERED;
+                    result.transmissionType |= precalculatedSurfData.exiting ? TRANSMISSION_TYPE_EXITED : TRANSMISSION_TYPE_ENTERED;
 
                 }
                 else if (twoSided)
@@ -409,7 +513,11 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
                 
                 if (!onlyPDF)
                 {
-                    weightSum = weightSum + evaluateLayer(specLayer, woBase, wiBase, transparencyAmount * energyLeft) * solidAngleCompression * shadingNormalCompensationMultiplierBase * specOcclusion;
+                    if (!layersPrepared)
+                    {
+                        layers.specular.prepareEvaluation(woBase);
+                    }
+                    weightSum = weightSum + evaluateLayer(layers.specular, woBase, wiBase, transparencyAmount * layers.energyBelowConductor) * solidAngleCompression * shadingNormalCompensationMultiplierBase * specOcclusion;
                 }
             }
         }
@@ -418,6 +526,18 @@ SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 w
 	result.pdf = pdfSum;
 	result.weight = weightSum;
 	return result;
+}
+
+//layers = makeSurfaceLayers(surface), for evaluating several directions
+SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in SurfaceLayers layers, in float3 wo, in float3 wi, in uint evaluateFlags)
+{
+    return evaluateSurfaceLayers(surface, layers, true, wo, wi, evaluateFlags);
+}
+
+//for a single direction
+SurfaceEvaluation evaluateSurface(in SurfaceSamplingContext surface, in float3 wo, in float3 wi, in uint evaluateFlags)
+{
+    return evaluateSurfaceLayers(surface, initSurfaceLayers(surface), false, wo, wi, evaluateFlags);
 }
 
 void getPrecalculatedSurfaceData(in SurfaceDefinition surfaceDef, in float currentIOR, in float previousIOR, in float3 wo, in bool triangleHitFrontFace, out PrecalculatedSurfaceData surfaceDataOut)

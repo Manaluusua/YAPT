@@ -226,7 +226,8 @@
 				},
 				{
 					"type": "fragment",
-					"sourceFile": "realtime/realtimeLighting.frag"
+					"sourceFile": "realtime/realtimeLighting.frag",
+					"defines": [ [ "MATERIAL_FEATURES_DEFAULT", "0" ], [ "MATERIAL_FEATURE_METALNESS", "1" ] ]
 				}
 			]
 		},

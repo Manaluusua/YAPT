@@ -349,7 +349,7 @@ def texture_set(name):
         maps = {}
         for kind, fmt in (("albedo", "R8G8B8A8_SRGB"), ("normal", "R8G8B8A8_UNORM"), ("orm", "R8G8B8A8_UNORM"), ("emissive", "R8G8B8A8_SRGB")):
             path = f"{TEXTURE_SET_FOLDER}/{name}/{name}_{kind}.png"
-            maps[kind] = resources.load_texture_2D(path, fmt) if os.path.exists(resolve_asset_path(path)) else None
+            maps[kind] = resources.load_texture_2D(path, fmt, normal_map=kind == "normal") if os.path.exists(resolve_asset_path(path)) else None
         if maps["albedo"] is None:
             print(f"[material_showcase] texture set {name} not found, run Tools/generate_showcase_textures.py")
         _texture_sets[name] = maps

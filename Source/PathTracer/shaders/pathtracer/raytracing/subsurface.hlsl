@@ -27,58 +27,10 @@ float getSubsurfaceLayerWeight(in SurfaceDefinition surfaceDef)
 	return (1.f - surfaceDef.metalness) * (1.f - surfaceDef.transparency) * surfaceDef.subsurfaceAmount;
 }
 
-
-float getEnergyLeftForBaseLayer(in SurfaceDefinition surfaceDef, in PrecalculatedSurfaceData preCalcData)
+float getSubsurfaceEntryFactor(in SurfaceSamplingContext surface)
 {
-	float energyLeft = 1.f;
-	float fromIOR = preCalcData.fromIOR;
-	float toIOR = preCalcData.toIOR;
-
-	if (surfaceDef.clearCoatAmount > 0)
-	{
-		float2 a2CC = calculateRoughnessParams(surfaceDef.clearCoatRoughness, 0.f);
-		ReflectionDielectric coating = ReflectionDielectric::init(a2CC, surfaceDef.clearCoatRoughness, surfaceDef.clearCoatIOR / fromIOR);
-		energyLeft *= coating.getEnergyLeftAfterLayer(preCalcData.woCoating, preCalcData.woCoating, surfaceDef.clearCoatAmount);
-	}
-
-	if (surfaceDef.sheenAmount > 0)
-	{
-		ReflectionSheen sheen = ReflectionSheen::init(surfaceDef.sheenColor, surfaceDef.sheenRoughness);
-		energyLeft *= sheen.getEnergyLeftAfterLayer(preCalcData.woBase, preCalcData.woBase, surfaceDef.sheenAmount);
-	}
-
-	if (surfaceDef.metalness > 0)
-	{
-		energyLeft *= 1.f - surfaceDef.metalness;
-	}
-
-	float specAmount = (1.f - surfaceDef.metalness) * surfaceDef.specularAmount;
-	if (specAmount > 0)
-	{
-		if (hasDispersion(surfaceDef.flags))
-		{
-			if (preCalcData.exiting)
-			{
-				fromIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-			}
-			else
-			{
-				toIOR = getRefractiveIndexForWavelength(surfaceDef.cauchysCoeffs, getHeroSpectralLambda());
-			}
-		}
-		SpecularLayer specLayer = SpecularLayer::init(preCalcData.a2, surfaceDef.roughness, toIOR / fromIOR, true, surfaceDef.transparency > 0);
-		energyLeft *= specLayer.getEnergyLeftAfterLayer(preCalcData.woBase, preCalcData.woBase, specAmount);
-	}
-
-	return energyLeft;
-}
-float getSubsurfaceEntryFactor(in SurfaceDefinition surfaceDef, in PrecalculatedSurfaceData preCalcData)
-{
-	float specOcclusion;
-	float diffOcclusion;
-	unpackOcclusion(surfaceDef.occlusionSpecDiffPacked, diffOcclusion, specOcclusion);
-
-	return getSubsurfaceLayerWeight(surfaceDef) * getEnergyLeftForBaseLayer(surfaceDef, preCalcData) * diffOcclusion;
+	SurfaceLayers layers = makeSurfaceLayers(surface);
+	return getSubsurfaceLayerWeight(surface.surfaceDef) * layers.energyBelowSpecular * layers.diffOcclusion;
 }
 
 

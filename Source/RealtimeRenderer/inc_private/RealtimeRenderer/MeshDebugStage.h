@@ -37,9 +37,17 @@ namespace YAPT
 
 	private:
 
+		//mirroring transforms flip the winding, those objects are drawn with the opposite front face
+		enum Winding
+		{
+			WINDING_DEFAULT,
+			WINDING_MIRRORED,
+			WINDING_COUNT
+		};
+
 		struct PSOEntry
 		{
-			GraphicsPipelineStateHandle pso;
+			GraphicsPipelineStateHandle psos[WINDING_COUNT];
 			MeshToVertexInputLayoutMappingUtility vertexBufferMapping;
 		};
 
@@ -69,7 +77,7 @@ namespace YAPT
 		std::unordered_map< MeshLayoutID, size_t> m_meshLayoutToPSOIndex;
 		std::vector<PSOEntry> m_pipelineStateObjects;
 		std::vector<AttributeSemantic> m_vertexInputSemantics;
-		std::vector<std::vector<size_t>> m_renderObjectBuckets;
+		std::vector<std::vector<size_t>> m_renderObjectBuckets; //WINDING_COUNT per pso entry
 		size_t m_renderDataIndex;
 		uint64_t m_psoRenderPassSignature;
 		bool m_refreshAllRenderObjects;
