@@ -122,16 +122,6 @@ float getMsTransmissionRatio(float etaR, float linearRoughness)
 }
 
 //-------------------------------------- Fms -----------------------------------------------------//
-template<typename T>
-T getFmsConductor(T etaR, T etaK, float cosTheta) 
-{
-#ifdef RECIPROCAL_MULTISCATTER
-    return fresnelDielectricConductor(etaR, etaK, cosTheta); //TODO: proper reciprocal term
-#else    
-	return fresnelDielectricConductor(etaR, etaK, cosTheta);
-#endif
-}
-
 float getFmsDielectric(float etaR, float linearRoughness, float cosTheta)
 {
 #ifdef RECIPROCAL_MULTISCATTER

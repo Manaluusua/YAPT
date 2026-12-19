@@ -63,7 +63,7 @@ float pdfGGXReflectionConductor(in float3 wo, in float3 wi, in float ax, in floa
 }
 
 template<typename T>
-T evaluateGGXReflectionConductor(in T etaR, in T etaK,in float ax ,in float ay, in float3 wo, in float3 wi)
+T evaluateGGXReflectionConductor(in T F, in float ax, in float ay, in float3 wo, in float3 wi)
 {
 	float3 wm = normalize(wo + wi);
 	if(!onSameHemisphere(wo, wi))
@@ -71,7 +71,6 @@ T evaluateGGXReflectionConductor(in T etaR, in T etaK,in float ax ,in float ay, 
 		return (T)0;
 	}
 
-	T F = fresnelDielectricConductor(etaR, etaK, dot(wo, wm));
 	if (isDeltaGGX(float2(ax, ay)))
 	{
         return F / abs(wi.y);

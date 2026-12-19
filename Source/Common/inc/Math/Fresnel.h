@@ -38,7 +38,7 @@ namespace YAPT
         vec3p a2plusb2 = sqrt(t0 * t0 + 4.f * etaReal2 * etaImg2);
         vec3p t1 = a2plusb2 + cosTheta2;
         vec3p a = sqrt(0.5f * (a2plusb2 + t0));
-        vec3p t2 = 2.f * a * cosTheta2;
+        vec3p t2 = 2.f * a * cosTheta;
         vec3p rs = (t1 - t2) / (t1 + t2);
 
         vec3p t3 = cosTheta2 * a2plusb2 + sinTheta2 * sinTheta2;

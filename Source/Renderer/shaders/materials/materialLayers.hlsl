@@ -137,14 +137,17 @@ struct ReflectionConductor// : MaterialLayer
 		l.color0 = colorIncident;
 		l.color1 = colorGlancing;
 		l.fromIOR = fromIOR;
+#if !MATERIAL_SCHLICK_METAL_FRESNEL
 		l.etaR = makeMaterialColor(0);
 		l.etaK = makeMaterialColor(0);
+#endif
 		l.dirAlbedoWo = 0.f;
 		return l;
 	}
 
 	void prepareEvaluation(float3 wo)
 	{
+#if !MATERIAL_SCHLICK_METAL_FRESNEL
 		MaterialColor real;
 		MaterialColor img;
 
@@ -157,7 +160,17 @@ struct ReflectionConductor// : MaterialLayer
 
 		etaR = real / fromIOR;
 		etaK = img / fromIOR;
+#endif
 		dirAlbedoWo = getSSDirectionalAlbedoNoFresnel(abs(wo.y), linearRoughness);
+	}
+
+	MaterialColor fresnel(float cosTheta)
+	{
+#if MATERIAL_SCHLICK_METAL_FRESNEL
+		return fresnelSchlick(color0, color1, cosTheta);
+#else
+		return fresnelDielectricConductor(etaR, etaK, cosTheta);
+#endif
 	}
 
 	float3 sampleWi(float3 wo, float2 rand)
@@ -171,13 +184,15 @@ struct ReflectionConductor// : MaterialLayer
 
 		if (onSameHemisphere(wo, wi))
 		{
+			float3 wm = normalize(wo + wi);
+			MaterialColor F = fresnel(dot(wo, wm));
+
 			//single scatter
-			w = evaluateGGXReflectionConductor(etaR, etaK, roughness2.x, roughness2.y, wo, wi);
+			w = evaluateGGXReflectionConductor(F, roughness2.x, roughness2.y, wo, wi);
 
 			//multiscatter
-			float3 wm = normalize(wo + wi);
-			MaterialColor fms = getFmsConductor(etaR, etaK, dot(wo, wm));
-			MaterialColor msbrdf = getEnergyCompensation(fms, dirAlbedoWo, wi.y, linearRoughness, w);
+			//TODO: proper reciprocal term for RECIPROCAL_MULTISCATTER instead of F
+			MaterialColor msbrdf = getEnergyCompensation(F, dirAlbedoWo, wi.y, linearRoughness, w);
 			w = (w + msbrdf) * abs(wi.y);
 
 		}
@@ -204,8 +219,10 @@ struct ReflectionConductor// : MaterialLayer
 
 	MaterialColor color0;
 	MaterialColor color1;
+#if !MATERIAL_SCHLICK_METAL_FRESNEL
 	MaterialColor etaR;
 	MaterialColor etaK;
+#endif
 	float2 roughness2;
 	float linearRoughness;
 	float fromIOR;

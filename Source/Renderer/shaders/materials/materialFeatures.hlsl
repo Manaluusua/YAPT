@@ -46,6 +46,11 @@
 #define MATERIAL_FEATURE_PDF MATERIAL_FEATURES_DEFAULT
 #endif
 
+//not a feature that is compiled out, so it doesn't follow MATERIAL_FEATURES_DEFAULT
+#ifndef MATERIAL_SCHLICK_METAL_FRESNEL //1: metals blend from albedo to the specular tint with schlick, 0: conductor fresnel with a complex IOR
+#define MATERIAL_SCHLICK_METAL_FRESNEL 0
+#endif
+
 #if MATERIAL_FEATURE_THIN_FILM && !MATERIAL_FEATURE_CLEAR_COAT
 #error "MATERIAL_FEATURE_THIN_FILM needs MATERIAL_FEATURE_CLEAR_COAT"
 #endif
