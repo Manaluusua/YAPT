@@ -7,6 +7,7 @@
 #include <Renderer/Shared/RendererCache.h>
 
 #define NOISE_TEXTURE_DIM 128
+#define MAX_ANISOTROPY 16.f
 
 namespace YAPT
 {
@@ -36,6 +37,8 @@ namespace YAPT
 			return m_linearSamplerClamp;
 		case YAPT::DefaultSamplerType::NEAREST_CLAMP:
 			return m_nearestSamplerClamp;
+		case YAPT::DefaultSamplerType::ANISOTROPIC_REPEAT:
+			return m_anisotropicSamplerRepeat;
 		default:
 			return YAPT_NULL_HANDLE;
 		}
@@ -256,7 +259,12 @@ namespace YAPT
 		desc.magFilter = desc.minFilter = Filter::LINEAR;
 		m_linearSamplerClamp = Gfx::createSampler(m_gfx, desc);
 		desc.addressModeU = desc.addressModeV = desc.addressModeW = SamplerAddressMode::REPEAT;
+		desc.mipmapMode = Filter::LINEAR;
 		m_linearSamplerRepeat = Gfx::createSampler(m_gfx, desc);
+
+		desc.enableAnisotropy = true;
+		desc.maxAnisotropy = MAX_ANISOTROPY;
+		m_anisotropicSamplerRepeat = Gfx::createSampler(m_gfx, desc);
 		
 	}
 
@@ -266,6 +274,7 @@ namespace YAPT
 		Gfx::destroySampler(m_gfx, m_nearestSamplerRepeat);
 		Gfx::destroySampler(m_gfx, m_linearSamplerClamp);
 		Gfx::destroySampler(m_gfx, m_nearestSamplerClamp);
+		Gfx::destroySampler(m_gfx, m_anisotropicSamplerRepeat);
 
 	}
 

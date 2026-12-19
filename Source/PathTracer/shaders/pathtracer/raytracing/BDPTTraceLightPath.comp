@@ -51,7 +51,18 @@ void traceLightRays( uint3 groupId : SV_GroupID,
 		float emissionProfileWeight = lightSample.sample.emissionProfileWeight;
 
 		if (radiance.allSamplesEqual(0.f) || lightPosPDF == 0 || lightDirPDF == 0 || lightSamplePDF == 0)
-        return;
+		{
+			//still counts as a sample, otherwise the remaining paths are weighted too high
+			uint emptyHeaderOffset = reserveLightPathHeader();
+			if (emptyHeaderOffset < (g_lightPathsPerDim.y * g_lightPathsPerDim.x))
+			{
+				LightPathHeader emptyHeader;
+				emptyHeader.offsetAndCount = uint2(INVALID_LIGHT_NODE_INDEX, 0);
+				emptyHeader.sampledWavelength = g_spectralMainSampleWavelength;
+				storeLightPathHeader(emptyHeaderOffset, emptyHeader);
+			}
+			return;
+		}
 	
 		radiance = radiance;
 

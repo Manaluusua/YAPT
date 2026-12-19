@@ -11,7 +11,7 @@ the sets Tools/generate_showcase_textures.py generates into the asset folder:
 
 The objects are spheres by default, set OBJECT_MESH to any other mesh and it is fitted onto the same spots.
 The environment is a generated studio (sky gradient, floor and soft boxes) or a constant gray, see ENV_STYLE.
-A few area lights add sharper highlights on top.
+A few area lights add sharper highlights on top, and a directional light works as the sun.
 Run it via the "run script" action of the app on an empty scene; objects are added, nothing is cleared.
 """
 
@@ -25,7 +25,7 @@ import numpy as np
 from pygltflib import GLTF2, Accessor, Attributes, Buffer, BufferView, Primitive, DATA_URI_HEADER
 from pygltflib import Mesh as GltfMesh, FLOAT, UNSIGNED_INT, SCALAR, VEC2, VEC3, VEC4
 
-from py_yapt import Material, ResourceDimension, ResourceFormat, ResourceUsageBits, vec2, vec3, vec4
+from py_yapt import Light, Material, ResourceDimension, ResourceFormat, ResourceUsageBits, vec2, vec3, vec4
 from yapt.random_shapes import q_axis_angle, q_mul, q_rotate
 from yapt.settings import resolve_asset_path
 
@@ -111,6 +111,12 @@ LIGHTS = [
     ((-240.0, 30.0, 0.0), (0.0, 0.0, 0.0), (200.0, 6.0), (0.35, 0.55, 1.0), 6.0),       # grazing blue strip, left
     ((240.0, 30.0, 0.0), (0.0, 0.0, 0.0), (200.0, 6.0), (1.0, 0.45, 0.15), 12.0),        # grazing orange strip, right
 ]
+
+# directional light, angles as in ENV_SOFTBOXES. The panels block it too, keep their shadows off the groups
+SUN_AZIMUTH = 38.0
+SUN_ELEVATION = 55.0
+SUN_COLOR = (1.0, 0.95, 0.88)
+SUN_IRRADIANCE = 6.0                # on a surface facing the sun, 0 for no sun
 
 # glowing orbs on the filler blocks around the groups: block (row, column), radius, color, radiance
 ORBS = [
@@ -593,6 +599,15 @@ def create_panel_light(name, position, target, size, color, radiance):
     side = normalize(side) if np.linalg.norm(side) > 1e-4 else np.array([1.0, 0.0, 0.0])
     obj.getTransform().setOrientation(vec4(list(quat_from_basis(side, normal, np.cross(side, normal)))))
 
+def create_sun():
+    if SUN_IRRADIANCE <= 0.0:
+        return
+    light = scene.create_light("showcase_sun", Light.LightType.DIRECTIONAL)
+    position = direction_from_angles(SUN_AZIMUTH, SUN_ELEVATION) * 300.0
+    light.getTransform().lookAt(v3(position), vec3([0.0, 0.0, 0.0]), v3(UP))
+    light.setColor(v3(SUN_COLOR))
+    light.setIntensity(SUN_IRRADIANCE)
+
 def create_orb(name, block, radius, color, radiance, tops):
     meshes, _ = resources.load_meshes_from_path("models/Sphere.glb")[0]
     obj = scene.create_render_object(name)
@@ -677,6 +692,7 @@ for r, row in enumerate(GROUP_LAYOUT):
 create_filler_objects(tops, shape)
 for i, light in enumerate(LIGHTS):
     create_panel_light(f"showcase_light_{i}", *light)
+create_sun()
 for i, (block, radius, color, radiance) in enumerate(ORBS):
     create_orb(f"showcase_orb_{i}", block, radius, color, radiance, tops)
 set_camera(CAMERA_POSITION, CAMERA_TARGET)

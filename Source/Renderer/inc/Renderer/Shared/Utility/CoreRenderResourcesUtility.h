@@ -14,7 +14,8 @@ namespace YAPT
         LINEAR_REPEAT,
         NEAREST_REPEAT,
         LINEAR_CLAMP,
-        NEAREST_CLAMP
+        NEAREST_CLAMP,
+        ANISOTROPIC_REPEAT
     };
 
     enum class DefaultBufferType
@@ -93,6 +94,7 @@ namespace YAPT
         SamplerHandle m_nearestSamplerRepeat;
         SamplerHandle m_linearSamplerClamp;
         SamplerHandle m_nearestSamplerClamp;
+        SamplerHandle m_anisotropicSamplerRepeat;
 
         RenderResourcesPool m_postProcessPool;
 

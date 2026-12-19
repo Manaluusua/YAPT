@@ -45,7 +45,7 @@ namespace YAPT
 		};
 		StaticSamplerEntry samplers[] =
 		{
-			{"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)},
+			{"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::ANISOTROPIC_REPEAT)},
 			{"g_lutSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_CLAMP)}
 		};
 
