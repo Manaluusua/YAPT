@@ -60,6 +60,7 @@ typedef uint TransmissionType;
 #define EVALUATE_FLAGS_LIGHT_PATH (1 << 2)
 #define EVALUATE_FLAGS_TREAT_AS_DELTA (1 << 3)
 #define EVALUATE_FLAGS_DONT_PROJECT_SOLID_ANGLE (1 << 4)
+#define EVALUATE_FLAGS_NO_DIFFUSE (1 << 5)
 
 struct SurfaceSamplingContext
 {
@@ -272,6 +273,7 @@ SurfaceEvaluation evaluateSurfaceLayers(in SurfaceSamplingContext surface, in Su
     bool onlyPDF = (evaluateFlags &  EVALUATE_FLAGS_PDF_ONLY) != 0;
     bool lightPath = (evaluateFlags & EVALUATE_FLAGS_LIGHT_PATH) != 0;
     bool treatAsDelta = (evaluateFlags & EVALUATE_FLAGS_TREAT_AS_DELTA) != 0;
+    bool skipDiffuse = (evaluateFlags & EVALUATE_FLAGS_NO_DIFFUSE) != 0;
     bool negateSolidAngleProjection = (evaluateFlags & EVALUATE_FLAGS_DONT_PROJECT_SOLID_ANGLE) != 0;
 	
     float dotWoGeometry = dot(wo, surfaceDef.geometryNormal);
@@ -455,7 +457,7 @@ SurfaceEvaluation evaluateSurfaceLayers(in SurfaceSamplingContext surface, in Su
 	{
         //the subsurface share of the diffuse layer is handled by the subsurface event, not here
         float diffuseAmount = (1.f - surfaceDef.transparency) * dielAmount * (1.f - surfaceDef.subsurfaceAmount);
-        if (diffuseAmount > 0 && !treatAsDelta)
+        if (diffuseAmount > 0 && !treatAsDelta && !skipDiffuse)
         {
             float pdf = calculateLayerPDF(layers.diffuse, woBase, wiBase);
 
@@ -526,6 +528,14 @@ SurfaceEvaluation evaluateSurfaceLayers(in SurfaceSamplingContext surface, in Su
 	result.pdf = pdfSum;
 	result.weight = weightSum;
 	return result;
+}
+
+//layers = makeSurfaceLayers(surface). The diffuse lobe is albedo * this * cos(theta) / PI, EVALUATE_FLAGS_NO_DIFFUSE leaves it out of evaluateSurface
+float getDiffuseLayerWeight(in SurfaceSamplingContext surface, in SurfaceLayers layers)
+{
+    SurfaceDefinition surfaceDef = surface.surfaceDef;
+    float diffuseAmount = (1.f - surfaceDef.transparency) * (1.f - surfaceDef.metalness) * (1.f - surfaceDef.subsurfaceAmount);
+    return diffuseAmount * layers.energyBelowSpecular * layers.diffOcclusion;
 }
 
 //layers = makeSurfaceLayers(surface), for evaluating several directions

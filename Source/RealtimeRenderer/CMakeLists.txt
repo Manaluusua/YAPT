@@ -12,6 +12,8 @@ set(HEADERS
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
 	inc_private/RealtimeRenderer/RealtimeLightData.h
 	inc_private/RealtimeRenderer/RealtimeLightingStage.h
+	inc_private/RealtimeRenderer/SubsurfaceScatteringStage.h
+	inc_private/RealtimeRenderer/LightingCompositeStage.h
 	inc_private/RealtimeRenderer/RealtimeLightCullEntriesStage.h
 	inc_private/RealtimeRenderer/ShadowViewManager.h
 	inc_private/RealtimeRenderer/ShadowRequestStage.h
@@ -31,6 +33,8 @@ set(SOURCE
 	src/DeferredMaterialsStage.cpp
 	src/RealtimeLightData.cpp
 	src/RealtimeLightingStage.cpp
+	src/SubsurfaceScatteringStage.cpp
+	src/LightingCompositeStage.cpp
 	src/RealtimeLightCullEntriesStage.cpp
 	src/ShadowViewManager.cpp
 	src/ShadowRequestStage.cpp

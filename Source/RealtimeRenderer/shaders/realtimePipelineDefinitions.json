@@ -231,6 +231,39 @@
 				}
 			]
 		},
+		"realtimeSubsurfaceBlurHorizontal": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/subsurfaceBlur.comp"
+				}
+			]
+		},
+		"realtimeSubsurfaceBlurVertical": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/subsurfaceBlur.comp",
+					"defines": ["SUBSURFACE_VERTICAL"]
+				}
+			]
+		},
+		"realtimeLightingComposite": {
+			"stages": 
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "postprocess/vertexCommon.vertex",
+					"defines": ["USE_UV_COORDINATES"]
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/lightingComposite.frag"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

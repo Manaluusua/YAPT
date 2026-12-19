@@ -12,8 +12,9 @@ namespace YAPT
 	class ShadowViewManager;
 	class ShadowAtlasStage;
 
-	//shades the visibility target with the visible punctual lights into an HDR target: the opaque base of the path tracer's material
+	//shades the visibility target with the visible punctual lights: the opaque base of the path tracer's material
 	//evaluation (materials/materialEvaluation.hlsl), plus a constant ambient and the material's emission.
+	//The diffuse lighting and the rest go to separate targets (realtime/shadingTargets.hlsl), LightingCompositeStage combines them.
 	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
 	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing, a hard shadow test
 	//against the rendered pages and the pool with its pages' depths, in the ShadowFactor view the share of the light its shadows let through.
@@ -24,7 +25,9 @@ namespace YAPT
 
 		enum RealtimeLightingStageConnection
 		{
-			REALTIMELIGHTING_STAGE_CONNECTION_COLOR, //RGBA16 float
+			REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE, //lighting without the albedo
+			REALTIMELIGHTING_STAGE_CONNECTION_SPECULAR, //everything else, and the debug views' colors
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO, //albedo, diffuse weight and subsurface id
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, //input
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, //input, ShadowRequestStage tile requests
@@ -36,7 +39,8 @@ namespace YAPT
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 //input, + slice index: ShadowRasterStage, one per pool slice
 		};
 
-		static constexpr ResourceFormat ColorFormat = ResourceFormat::RGBA16_SFLOAT;
+		static constexpr ResourceFormat LightingFormat = ResourceFormat::RGBA16_SFLOAT;
+		static constexpr ResourceFormat ShadingInfoFormat = ResourceFormat::RG32_UINT;
 
 		RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas);
 		~RealtimeLightingStage();
@@ -54,6 +58,8 @@ namespace YAPT
 		virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
 
 	private:
+
+		static constexpr uint32_t TargetCount = 3;
 
 		//keep in sync with realtimeLighting.frag
 		struct PushConstants
@@ -77,7 +83,7 @@ namespace YAPT
 		uint32_t m_sliceSlotCount;
 		PostProcessGraphicsPassUtility m_pass;
 		RenderNode* m_node;
-		TextureHandle m_colorTarget;
+		TextureHandle m_targets[TargetCount];
 		FloatVarHandle m_ambientVar;
 		FloatVarHandle m_normalBiasVar;
 		PushConstants m_pushConstants;

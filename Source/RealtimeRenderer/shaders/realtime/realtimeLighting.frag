@@ -3,6 +3,7 @@
 #include "materials/materialColorRGB.hlsl"
 #include "materials/materialEvaluation.hlsl"
 #include "realtimeLights.hlsl"
+#include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
 #include "sharedIncludes/cullingTypes.h"
@@ -482,20 +483,31 @@ uint countLightsReaching(float3 positionWS)
 	return count;
 }
 
-float3 shade(LitSurface surface, float3 toViewWS)
+ShadingTargets makeUnlitTargets(float3 color)
+{
+	ShadingTargets targets;
+	targets.diffuse = 0.f;
+	targets.specular = float4(color, 1.f);
+	targets.info = 0;
+	return targets;
+}
+
+ShadingTargets shade(LitSurface surface, uint instanceIndex, float3 toViewWS)
 {
 	SurfaceDefinition material = surface.material;
 	SurfaceSamplingContext context = makeSurfaceEvaluationContext(material, 1.f, 1.f, toViewWS, true);
 	SurfaceLayers layers = makeSurfaceLayers(context);
 
-	float3 ambientColor = material.albedo * (1.f - material.metalness) + lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness);
-	float3 color = material.emissive + ambientColor * g_lighting.ambient * surface.ambientOcclusion;
+	float ambient = g_lighting.ambient * surface.ambientOcclusion;
+	float3 diffuse = ambient;
+	float3 specular = material.emissive + lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness) * ambient;
 	uint visibleCount = getVisibleLightCount();
 	for (uint i = 0; i < visibleCount; ++i)
 	{
 		RealtimeLightGPU light = getVisibleLight(i);
 		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
-		bool facesLight = dot(material.baseLayerNormal, incidence.toLightWS) > 0.f && dot(material.geometryNormal, incidence.toLightWS) > 0.f;
+		float NdotL = dot(material.baseLayerNormal, incidence.toLightWS);
+		bool facesLight = NdotL > 0.f && dot(material.geometryNormal, incidence.toLightWS) > 0.f;
 		if (!facesLight || all(incidence.irradiance <= 0.f))
 		{
 			continue;
@@ -504,12 +516,24 @@ float3 shade(LitSurface surface, float3 toViewWS)
 		{
 			incidence.irradiance *= shadowVisibility(getVisibleLightIndex(i), light, surface);
 		}
-		color += evaluateSurface(context, layers, toViewWS, incidence.toLightWS, EVALUATE_FLAGS_NONE).weight * incidence.irradiance;
+		diffuse += incidence.irradiance * NdotL * INVPI;
+		specular += evaluateSurface(context, layers, toViewWS, incidence.toLightWS, EVALUATE_FLAGS_NO_DIFFUSE).weight * incidence.irradiance;
 	}
-	return color;
+
+	ShadingInfo info;
+	info.albedo = material.albedo;
+	info.diffuseWeight = getDiffuseLayerWeight(context, layers);
+	bool scatters = info.diffuseWeight > 0.f && material.subsurfaceAmount > 0.f && any(material.subsurfaceRadius > 0.f);
+	info.subsurfaceId = scatters ? instanceIndex + 1 : 0;
+
+	ShadingTargets targets;
+	targets.diffuse = float4(diffuse, 1.f);
+	targets.specular = float4(specular, 1.f);
+	targets.info = packShadingInfo(info);
+	return targets;
 }
 
-float4 main(Input input) : SV_TARGET
+ShadingTargets main(Input input)
 {
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
 	//the visibility uv's screen derivatives pick the texture mips, taken before any divergence. Wrong at triangle edges
@@ -525,26 +549,27 @@ float4 main(Input input) : SV_TARGET
 	float3 insetColor;
 	if (shadowAtlasView && shadowPoolInset(input.pos.xy, insetColor))
 	{
-		return float4(insetColor, 1.f);
+		return makeUnlitTargets(insetColor);
 	}
 	if (visibility.x == 0)
 	{
-		return float4(lightCountView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient, 1.f);
+		return makeUnlitTargets(lightCountView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient);
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
-	LitSurface surface = fetchSurface(visibility.x - 1, visibility.y, uv, viewDir);
+	uint instanceIndex = visibility.x - 1;
+	LitSurface surface = fetchSurface(instanceIndex, visibility.y, uv, viewDir);
 	if (lightCountView)
 	{
-		return float4(lightCountToHeat(countLightsReaching(surface.positionWS)), 1.f);
+		return makeUnlitTargets(lightCountToHeat(countLightsReaching(surface.positionWS)));
 	}
 	if (shadowFactorView)
 	{
-		return float4(shadowFactorDebugColor(surface), 1.f);
+		return makeUnlitTargets(shadowFactorDebugColor(surface));
 	}
 	if (shadowTilesView || shadowAtlasView)
 	{
-		return float4(shadowDebugColor(surface, shadowAtlasView), 1.f);
+		return makeUnlitTargets(shadowDebugColor(surface, shadowAtlasView));
 	}
-	return float4(shade(surface, -viewDir), 1.f);
+	return shade(surface, instanceIndex, -viewDir);
 }

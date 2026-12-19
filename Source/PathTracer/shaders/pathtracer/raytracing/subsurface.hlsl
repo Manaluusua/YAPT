@@ -1,5 +1,8 @@
 #ifndef SUBSURFACE_HLSL_INCL
 #define SUBSURFACE_HLSL_INCL
+
+#include "materials/diffusionProfile.hlsl"
+
 /*
 Subsurface scattering (Christensen-Burley diffusion profile) as a separable BSSRDF: S(po, wo, pi, wi) = entry(po, wo) * Rd(|po - pi|) * Sw(pi, wi)
 A path that takes the subsurface event enters at po and continues from the exit point pi; the edge po -> pi is not a ray and can't be used for connections.
@@ -40,19 +43,7 @@ Rd = albedo * R, with the radius treated as the diffuse mean free path and d = r
 */
 #define SUBSURFACE_SPECTRAL_LANES 4
 #define SUBSURFACE_MAX_PROBE_HITS 8
-#define SUBSURFACE_MIN_D 1e-6f
 #define SUBSURFACE_RMAX_FACTOR 20.7232658f //3 * ln(1000), the 0.999 tail of the slow component
-
-float burleyScale(float albedo)
-{
-	float x = abs(albedo - 0.8f);
-	return 1.85f - albedo + 7.f * x * x * x;
-}
-
-float burleyD(float radius, float albedo)
-{
-	return max(radius, SUBSURFACE_MIN_D) / burleyScale(albedo);
-}
 
 float burleyRMax(float d)
 {

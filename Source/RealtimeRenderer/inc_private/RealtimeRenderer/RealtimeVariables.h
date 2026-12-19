@@ -8,6 +8,9 @@
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES 7
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_ATLAS 8
 #define REALTIME_DEBUG_VIEW_OPTION_SHADOW_FACTOR 9
+#define REALTIME_DEBUG_VIEW_OPTION_DIFFUSE_LIGHTING 10
+#define REALTIME_DEBUG_VIEW_OPTION_SPECULAR 11
+#define REALTIME_DEBUG_VIEW_OPTION_SUBSURFACE_RADIUS 12
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -49,6 +52,10 @@
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
 //constant ambient light, scaled by the material's occlusion
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
+//screen space subsurface scattering, off shades the subsurface share as plain diffuse
+#define RVARNAME_REALTIME_SUBSURFACE_ENABLE "Realtime.Subsurface.Enable"
+//most samples per blur pass, the center included. Kernels covering fewer pixels take fewer
+#define RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT "Realtime.Subsurface.SampleCount"
 
 namespace YAPT
 {

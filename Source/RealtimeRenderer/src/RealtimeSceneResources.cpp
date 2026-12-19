@@ -89,7 +89,8 @@ namespace YAPT
 		constants->clipToWorld = glm::inverse(view.getViewProjectionRaster());
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
 		const vec2& nearFar = view.getNearFar();
-		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.f, 0.f);
+		const mat4& projection = view.getProjection();
+		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.5f * (float)renderResolution.x * glm::abs(projection[0][0]), 0.5f * (float)renderResolution.y * glm::abs(projection[1][1]));
 		vec3 cameraPosition = vec3(glm::inverse(view.getView())[3]);
 		constants->cameraPositionWS = vec4p(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.f);
 		m_viewConstants.flush();

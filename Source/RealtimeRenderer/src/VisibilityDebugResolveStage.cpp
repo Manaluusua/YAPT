@@ -3,6 +3,7 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
+#include <Renderer/Shared/BindlessMaterialManager.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <Renderer/Shared/RenderPipeline/CullingStage.h>
 
@@ -122,6 +123,7 @@ namespace YAPT
 		TextureViewHandle litColorHdr = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 5);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
+		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 		BufferViewHandle meshlets = m_sceneResources->getMeshManager()->getMeshletBufferViewHandle();
 
@@ -130,6 +132,7 @@ namespace YAPT
 			{1, 0, 1, DescriptorPtr(&litColor)},
 			{2, 0, 1, DescriptorPtr(&visibility)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+			{6, 0, 1, DescriptorPtr(&materialEntries)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
 			{8, 0, 1, DescriptorPtr(&meshlets)},
 			{10, 0, 1, DescriptorPtr(&depth)},

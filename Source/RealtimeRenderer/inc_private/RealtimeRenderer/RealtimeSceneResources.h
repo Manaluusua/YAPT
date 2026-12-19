@@ -23,7 +23,7 @@ namespace YAPT
 		mat4p worldToClip;
 		mat4p clipToWorld;
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
-		vec4p nearFar; //xy: near and far plane distance
+		vec4p nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 		vec4p cameraPositionWS;
 	};
 

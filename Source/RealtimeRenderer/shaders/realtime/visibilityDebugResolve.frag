@@ -26,16 +26,6 @@ float3 hashToColor(uint h)
 	return float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.f;
 }
 
-//distance along the view direction from a reversed-Z depth buffer value (1 at the near plane, 0 at the far plane) of
-//the GL style perspective projection
-float depthToViewDistance(float depth, float2 nearFar)
-{
-	float n = nearFar.x;
-	float f = nearFar.y;
-	float zNdc = 1.f - depth * 2.f;
-	return 2.f * f * n / ((f + n) - zNdc * (f - n));
-}
-
 //log scale: white at the near plane, black at the far plane
 float4 depthToDebugColor(float depth)
 {
@@ -51,7 +41,7 @@ float4 depthToDebugColor(float depth)
 
 float4 main(Input input) : SV_TARGET
 {
-	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIT)
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIT || g_resolve.debugView == REALTIME_DEBUG_VIEW_DIFFUSE_LIGHTING || g_resolve.debugView == REALTIME_DEBUG_VIEW_SPECULAR)
 	{
 		return g_litColor.Load(int3(input.pos.xy, 0));
 	}
@@ -91,6 +81,16 @@ float4 main(Input input) : SV_TARGET
 	}
 
 	uint instanceIndex = visibility.x - 1;
+
+	//the material's scattering radius on screen, per color channel: 64 pixels and above are white
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_SUBSURFACE_RADIUS)
+	{
+		float4 radiusAmount = getMaterialEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).x).subsurfaceRadiusAmount;
+		float viewDistance = depthToViewDistance(g_depth.Load(int3(input.pos.xy, 0)), g_realtimeView.nearFar.xy);
+		float3 radiusInPixels = radiusAmount.xyz * getPixelsPerUnit(viewDistance).y;
+		return float4(radiusAmount.w > 0.f ? radiusInPixels / 64.f : 0.f, 1.f);
+	}
+
 	uint primitiveId = visibility.y;
 	float2 uv = asfloat(visibility.zw);
 

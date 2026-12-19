@@ -23,7 +23,7 @@ namespace YAPT
 		m_shadowAtlas(shadowAtlas),
 		m_node(nullptr),
 		m_sliceSlotCount(0),
-		m_colorTarget(YAPT_NULL_HANDLE),
+		m_targets{},
 		m_pushConstants{}
 	{
 
@@ -51,7 +51,7 @@ namespace YAPT
 
 		const ShaderLibrary::ShaderPipelineInfo* pipelineInfo = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeLighting");
 		m_pass.init(getRenderer(), pipelineInfo, samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
-		m_pass.getPipelineStateHelper().setDefaults();
+		m_pass.getPipelineStateHelper().setDefaults(TargetCount);
 
 		m_ambientVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
 		m_debugShadowLightVar = getRenderer()->getConcreteRendererConfiguration().getIntVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT);
@@ -60,16 +60,45 @@ namespace YAPT
 
 	namespace
 	{
-		const size_t SHADOW_SLICE_FIRST_SLOT = 9;
+		enum Slots
+		{
+			SLOT_DIFFUSE,
+			SLOT_SPECULAR,
+			SLOT_SHADING_INFO,
+			SLOT_VISIBILITY,
+			SLOT_VISIBLE_LIGHTS,
+			SLOT_SHADOW_TILE_REQUESTS,
+			SLOT_SHADOW_TILE_HEADERS,
+			SLOT_SHADOW_PAGE_TABLES,
+			SLOT_SHADOW_PAGE_META,
+			SLOT_SHADOW_VIEWS,
+			SLOT_SHADOW_POSE_STATES,
+			SLOT_SHADOW_SLICE_0
+		};
+
 		const uint32_t SHADOW_SLICES_REGISTER = 50;
 	}
 
 	void RealtimeLightingStage::createNodes()
 	{
-		RenderGraphNodeSlotDefinition slotdefs[SHADOW_SLICE_FIRST_SLOT + SHADOW_MAX_POOL_SLICES] =
+		RenderGraphNodeSlotDefinition slotdefs[SLOT_SHADOW_SLICE_0 + SHADOW_MAX_POOL_SLICES] =
 		{
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				ColorFormat,
+				LightingFormat,
+				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
+				ACCESS_FLAGS_READ_WRITE,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				LightingFormat,
+				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
+				ACCESS_FLAGS_READ_WRITE,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ShadingInfoFormat,
 				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
 				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_FRAGMENT,
@@ -93,11 +122,11 @@ namespace YAPT
 		m_sliceSlotCount = m_shadowAtlas->getSliceCount();
 		for (uint32_t slice = 0; slice < m_sliceSlotCount; ++slice)
 		{
-			slotdefs[SHADOW_SLICE_FIRST_SLOT + slice] = RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE,
+			slotdefs[SLOT_SHADOW_SLICE_0 + slice] = RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE,
 				ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT, 1, 1);
 		}
 
-		m_node = getGraph()->createRenderNode(SHADOW_SLICE_FIRST_SLOT + m_sliceSlotCount, slotdefs, []
+		m_node = getGraph()->createRenderNode(SLOT_SHADOW_SLICE_0 + m_sliceSlotCount, slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				static_cast<RealtimeLightingStage*>(usrData)->execute(execContext);
@@ -117,12 +146,15 @@ namespace YAPT
 
 	void RealtimeLightingStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
 	{
-		RenderGraphResourceId renderTargetResId = m_node->getRenderGraphResourceIdForSlot(0);
-		const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(renderTargetResId);
-
-		TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, data.newRenderResolutionWidth, data.newRenderResolutionHeight, 1, 1);
-		m_colorTarget = data.resolutionDependantResourcesPool->requestTexture(textureDesc, "Realtime Lighting Target");
-		getGraph()->setRenderGraphResourceTexture(renderTargetResId, m_colorTarget);
+		const char* const names[TargetCount] = { "Realtime Diffuse Lighting Target", "Realtime Specular Target", "Realtime Shading Info Target" };
+		for (uint32_t i = 0; i < TargetCount; ++i)
+		{
+			RenderGraphResourceId resId = m_node->getRenderGraphResourceIdForSlot(SLOT_DIFFUSE + i);
+			const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(resId);
+			TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, data.newRenderResolutionWidth, data.newRenderResolutionHeight, 1, 1);
+			m_targets[i] = data.resolutionDependantResourcesPool->requestTexture(textureDesc, names[i]);
+			getGraph()->setRenderGraphResourceTexture(resId, m_targets[i]);
+		}
 
 		m_pass.setViewportSize(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
 		m_pass.createPsoIfRenderPassChanged();
@@ -135,7 +167,7 @@ namespace YAPT
 
 	JobHandle RealtimeLightingStage::update(const UpdateData& data)
 	{
-		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), 1);
+		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SLOT_VISIBILITY);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
@@ -144,13 +176,13 @@ namespace YAPT
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 		BufferViewDesc rawDesc;
 		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
-		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 2), rawDesc);
-		BufferViewHandle tileRequests = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 3), rawDesc);
-		BufferViewHandle tileHeaders = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 4), rawDesc);
-		BufferViewHandle pageTables = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 5), rawDesc);
-		BufferViewHandle pageMeta = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 6), rawDesc);
-		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 7));
-		BufferViewHandle poseStates = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), 8), rawDesc);
+		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_VISIBLE_LIGHTS), rawDesc);
+		BufferViewHandle tileRequests = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_TILE_REQUESTS), rawDesc);
+		BufferViewHandle tileHeaders = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_TILE_HEADERS), rawDesc);
+		BufferViewHandle pageTables = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_PAGE_TABLES), rawDesc);
+		BufferViewHandle pageMeta = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_PAGE_META), rawDesc);
+		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_VIEWS));
+		BufferViewHandle poseStates = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_POSE_STATES), rawDesc);
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
 		TextureViewHandle singleScatterAlbedoNoFresnel = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleScatterDirectionalAlbedoNoFresnel();
 		TextureViewHandle singleAndMultiScatterAlbedo = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleAndMultiScatterDirectionalAlbedo();
@@ -158,7 +190,7 @@ namespace YAPT
 		TextureViewHandle slices[SHADOW_MAX_POOL_SLICES];
 		for (uint32_t slice = 0; slice < SHADOW_MAX_POOL_SLICES; ++slice)
 		{
-			slices[slice] = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SHADOW_SLICE_FIRST_SLOT + (slice < m_sliceSlotCount ? slice : 0));
+			slices[slice] = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_SLICE_0 + (slice < m_sliceSlotCount ? slice : 0));
 		}
 
 		DescriptorSetUpdate updates[] = {
@@ -204,9 +236,17 @@ namespace YAPT
 		RenderStageConnection conn;
 		switch (id)
 		{
-		case REALTIMELIGHTING_STAGE_CONNECTION_COLOR:
+		case REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE:
 			conn.node = m_node;
-			conn.slot = 0;
+			conn.slot = SLOT_DIFFUSE;
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SPECULAR:
+			conn.node = m_node;
+			conn.slot = SLOT_SPECULAR;
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO:
+			conn.node = m_node;
+			conn.slot = SLOT_SHADING_INFO;
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
@@ -219,32 +259,32 @@ namespace YAPT
 		switch (id)
 		{
 		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 1);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBILITY);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 2);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBLE_LIGHTS);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 3);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_TILE_REQUESTS);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 4);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_TILE_HEADERS);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 5);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_PAGE_TABLES);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 6);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_PAGE_META);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_VIEWS:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 7);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_VIEWS);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_POSE_STATES:
-			getGraph()->createEdge(connection.node, connection.slot, m_node, 8);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_POSE_STATES);
 			break;
 		default:
 			assert(id >= REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 && id < REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + m_sliceSlotCount && "Stage connection id not recognized");
-			getGraph()->createEdge(connection.node, connection.slot, m_node, SHADOW_SLICE_FIRST_SLOT + (id - REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0));
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_SLICE_0 + (id - REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0));
 		}
 	}
 }

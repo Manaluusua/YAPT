@@ -1,4 +1,4 @@
-from py_yapt import Material, vec4, vec3, vec2
+from py_yapt import Material, Light, vec4, vec3, vec2
 from yapt.utility import *
 from PySide6.QtGui import QQuaternion, QVector3D
 import math
@@ -6,7 +6,7 @@ import math
 #Stanford dragons with the same albedo, from left to right: plain diffuse, full subsurface with a tiny radius (should look like the plain diffuse one),
 #half subsurface, full subsurface and full subsurface with a large radius (soft, translucent, red scattering furthest).
 #The thin horns, claws and spines show the translucency most clearly.
-#The unidirectional and bidirectional integrators should agree.
+#The unidirectional and bidirectional integrators should agree. Realtime scatters on screen only, light passing through thin parts is missing there.
 
 resources = yapt_instance.get_resources()
 renderer = yapt_instance.get_renderer()
@@ -32,13 +32,17 @@ def createGround():
     mat.setRoughness(0.5)
     mat.setAlbedo(v3(0.5, 0.5, 0.5))
 
-def createLight():
-    obj, mesh, mat = createObject("lightPlane", "models/plane.glb", v3(0, 150, 100), 40)
-    mat.setEmission(v3(20, 20, 20))
+def createLight(name, lightType, position, target, color, intensity):
+    light = scene.create_light(name, lightType)
+    light.getTransform().lookAt(v3(*position), v3(*target), v3(0, 1, 0))
+    light.setColor(v3(*color))
+    light.setIntensity(intensity)
+    return light
 
-    #plane normal is +y, tilt it down towards the dragons
-    rot = QQuaternion.fromAxisAndAngle(QVector3D(1, 0, 0), -150)
-    obj.getTransform().setOrientation(vec4([rot.x(), rot.y(), rot.z(), rot.scalar()]))
+def createLights():
+    key = createLight("keyLight", Light.LightType.SPOT, (0, 150, 100), (0, -10, 0), (1.0, 0.95, 0.9), 100000.0)
+    key.setSpotConeAngles(0.7, 0.9)
+    createLight("rimLight", Light.LightType.DIRECTIONAL, (-120, 100, -100), (0, 0, 0), (0.8, 0.9, 1.0), 1.5)
 
 def createDragons():
     #(subsurface amount, radius scale)
@@ -58,8 +62,10 @@ env_map = resources.load_texture_2D("textures/envmaps/photo_studio_loft_hall_4k.
 if(env_map != None):
     renderer.getRendererVariable("World.Skycube").setTexture(env_map)
 
+renderer.getRendererVariable("World.EnvIntensityScale").setFromFloatArray([0.05])
+
 createGround()
-createLight()
+createLights()
 createDragons()
 
 cam_transform = scene.get_main_camera().getTransform()

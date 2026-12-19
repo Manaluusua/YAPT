@@ -10,7 +10,7 @@ struct RealtimeViewConstants
 	float4x4 worldToClip; //raster (reversed-Z) view projection
 	float4x4 clipToWorld;
 	float4 renderResolution; //xy: resolution, zw: 1/resolution
-	float4 nearFar; //xy: near and far plane distance
+	float4 nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 	float4 cameraPositionWS;
 };
 
@@ -25,6 +25,9 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_SHADOW_TILES 7
 #define REALTIME_DEBUG_VIEW_SHADOW_ATLAS 8
 #define REALTIME_DEBUG_VIEW_SHADOW_FACTOR 9
+#define REALTIME_DEBUG_VIEW_DIFFUSE_LIGHTING 10
+#define REALTIME_DEBUG_VIEW_SPECULAR 11
+#define REALTIME_DEBUG_VIEW_SUBSURFACE_RADIUS 12
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase
@@ -32,6 +35,21 @@ struct RealtimeViewConstants
 
 ConstantBuffer<RealtimeViewConstants> g_realtimeView : register(b0, space0);
 StructuredBuffer<MeshletGPU> g_meshlets : register(t8, space0);
+
+//distance along the view direction from a reversed-Z depth buffer value (1 at the near plane, 0 at the far plane) of
+//the GL style perspective projection
+float depthToViewDistance(float depth, float2 nearFar)
+{
+	float n = nearFar.x;
+	float f = nearFar.y;
+	float zNdc = 1.f - depth * 2.f;
+	return 2.f * f * n / ((f + n) - zNdc * (f - n));
+}
+
+float2 getPixelsPerUnit(float viewDistance)
+{
+	return g_realtimeView.nearFar.zw / viewDistance;
+}
 
 //meshlets tile the submesh index range in order, find the one containing the (submesh relative) primitive
 uint findMeshletForPrimitive(MeshEntryGPU meshEntry, uint primitiveIndex)

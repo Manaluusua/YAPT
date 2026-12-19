@@ -15,6 +15,8 @@ namespace YAPT
 	class MeshletCullEntriesStage;
 	class RealtimeLightData;
 	class RealtimeLightingStage;
+	class SubsurfaceScatteringStage;
+	class LightingCompositeStage;
 	class RealtimeLightCullEntriesStage;
 	class ShadowViewManager;
 	class ShadowRequestStage;
@@ -57,6 +59,9 @@ namespace YAPT
 		ShadowRasterStage* m_shadowRasterStage;
 		OptionsVarHandle m_lightCullingVar;
 		RealtimeLightingStage* m_lightingStage;
+		SubsurfaceScatteringStage* m_subsurfaceStage;
+		OptionsVarHandle m_subsurfaceVar;
+		LightingCompositeStage* m_compositeStage;
 		RenderStage* m_tonemapStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};
