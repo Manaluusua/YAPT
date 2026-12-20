@@ -69,7 +69,13 @@ namespace YAPT
 					{
 						if (group == nullptr)
 						{
-							group = new ReadbackGroup(m_renderer.getGfxHandle(), Gfx::acquireFence(m_renderer.getGfxHandle(), FenceType::CPU_GPU_SYNC));
+							FenceHandle fence = Gfx::acquireFence(m_renderer.getGfxHandle(), FenceType::CPU_GPU_SYNC);
+							//without a fence there is no telling when the data is ready
+							if (fence == InvalidFenceHandle)
+							{
+								break;
+							}
+							group = new ReadbackGroup(m_renderer.getGfxHandle(), fence);
 						}
 						textureReadbackDefs.resize(textureReadbackDefs.size() + 1);
 						issueReadback(obj, tex, getMatchingResource(tex), group, textureReadbackDefs.back());
@@ -99,6 +105,8 @@ namespace YAPT
 			readbackDefs.bufferReadbackCount = (uint32_t)bufferReadbackDefs.size();
 
 			Gfx::readback(m_renderer.getGfxHandle(), readbackDefs, GpuDownloadStage::AFTER_RENDER, group->getFenceHandle());
+			//the reference it was created with, from here on the readback objects own it
+			group->Release();
 		}
 	}
 

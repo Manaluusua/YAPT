@@ -100,7 +100,9 @@ namespace YAPT
 			t->semaphores[submission.semaphoresToWaitCount + i] = submission.semaphoresToSignal[i];
 		}
 
-		t->fenceToSignal = submission.fenceToSignal;
+		assert(submission.fenceToSignal == VK_NULL_HANDLE || submission.polledFenceToSignal == nullptr);
+		t->fenceToSignal = submission.polledFenceToSignal != nullptr ? submission.polledFenceToSignal->fence : submission.fenceToSignal;
+		t->polledFenceToSignal = submission.polledFenceToSignal;
 
 
 		m_taskQueue.commit();
@@ -167,6 +169,10 @@ namespace YAPT
 					info.pWaitDstStageMask = waitDstFlags.data();
 
 					vkQueueSubmit(queue, 1, &info, t->fenceToSignal);
+					if (t->polledFenceToSignal != nullptr)
+					{
+						t->polledFenceToSignal->submitted.store(true);
+					}
 
 				}
 				break;

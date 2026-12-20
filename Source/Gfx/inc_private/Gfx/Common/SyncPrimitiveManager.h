@@ -5,6 +5,7 @@
 #include <xxhash.h>
 #include <Gfx/GfxTypes.h>
 #include <common/ArrayIndexAllocator.h>
+#include <Common/Logger.h>
 #include <array>
 
 namespace YAPT
@@ -29,7 +30,11 @@ namespace YAPT
 		FenceHandle acquireFence()
 		{
 			uint32_t index = m_indexAllocators.allocate();
-			if (index == ArrayIndexAllocator::INVALID_INDEX) return InvalidFenceHandle;
+			if (index == ArrayIndexAllocator::INVALID_INDEX)
+			{
+				YAPT_LOG_ERROR("All %u fences are in use", MaxPrimitiveCount);
+				return InvalidFenceHandle;
+			}
 
 			assert(m_creationState[index] != CreationStateInUse);
 

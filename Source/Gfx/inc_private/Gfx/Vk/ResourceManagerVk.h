@@ -8,12 +8,13 @@
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <Gfx/Vk/VkExtensions.h>
 #include <Gfx/Vk/ResourceUtilityVk.h>
+#include <Gfx/Vk/SyncUtilities.h>
 #include <vector>
 #include <assert.h>
 #include <Gfx/Common/SyncPrimitiveManager.h>
 
 #define DEFAULT_UPLOAD_HEAP_SIZE 128 * 1e6 //128mb
-#define DEFAULT_MAX_DOWNLOADS_PER_FRAME 4
+#define DEFAULT_MAX_DOWNLOADS_PER_FRAME 16 //Gfx::readback calls, a realtime pipeline alone makes up to 7
 
 namespace YAPT
 {
@@ -82,7 +83,7 @@ namespace YAPT
 		CommandBufferPoolVk* createCommandBufferPool(size_t numberOfBuffersPerFrame, size_t queueId);
 		void destroyCommandBufferPool(CommandBufferPoolVk* pool);
 
-		VkFence getFence(FenceHandle handle) { return m_primitiveMngr.getFence(handle); }
+		FenceVk* getFence(FenceHandle handle) { return m_primitiveMngr.getFence(handle); }
 
 		const QueueDefinitionVk& getCopyQueue() const { return m_copyQueue; }
 		AccelerationStructureBuilder* getAccelerationStructureBuilder() { return m_accStructBuilder; }
@@ -146,35 +147,32 @@ namespace YAPT
 
 			}
 
-			VkFence createFence()
+			FenceVk* createFence()
 			{
 				VkFenceCreateInfo createInfo;
 				createInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 				createInfo.pNext = nullptr;
 				createInfo.flags = 0;
-				VkFence fence;
-				VkResult res = vkCreateFence(m_device, &createInfo, VK_ALLOC_CB, &fence);
-				assert(checkVkResult(res));
-				return fence;
+				FenceVk* f = new FenceVk;
+				checkVkResult(vkCreateFence(m_device, &createInfo, VK_ALLOC_CB, &f->fence));
+				return f;
 			}
 
-			void destroyFence(VkFence f)
+			void destroyFence(FenceVk* f)
 			{
-				vkDestroyFence(m_device, f, VK_ALLOC_CB);
+				vkDestroyFence(m_device, f->fence, VK_ALLOC_CB);
+				delete f;
 			}
 
-			void resetFence(VkFence f)
+			void resetFence(FenceVk* f)
 			{
-				vkResetFences(m_device, 1, &f);
+				vkResetFences(m_device, 1, &f->fence);
+				f->submitted.store(false);
 			}
 
-			bool isFencePending(VkFence fence)
+			bool isFencePending(FenceVk* f)
 			{
-				VkResult res = vkGetFenceStatus(m_device, fence);
-				if (res == VK_NOT_READY) {
-					return true;
-				}
-				return false;
+				return !f->submitted.load() || vkGetFenceStatus(m_device, f->fence) == VK_NOT_READY;
 			}
 
 		private:
@@ -182,7 +180,7 @@ namespace YAPT
 		};
 
 		static constexpr uint32_t MAX_FENCE_COUNT = 1024;
-		typedef SyncPrimitiveManager<VkFence, SyncImpl, MAX_FENCE_COUNT> PrimitiveManagerVk;
+		typedef SyncPrimitiveManager<FenceVk*, SyncImpl, MAX_FENCE_COUNT> PrimitiveManagerVk;
 
 		void copyViaUploadHeap(VkBuffer handle, uint32_t owningFamilyIndex, size_t offsetInBytes, size_t sizeInBytes, const void* data, GpuUploadStage heapType);
 		void copyViaUploadHeap(BufferHandleVk* buffer, size_t offsetInBytes, size_t sizeInBytes, const void* data, GpuUploadStage heapType);

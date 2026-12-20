@@ -4,9 +4,18 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <vector>
+#include <atomic>
 
 namespace YAPT
 {
+	//a fence other threads poll. vkQueueSubmit needs exclusive access to the VkFence, so it must not be touched from being handed to
+	//the submission thread until submitted is set
+	struct FenceVk
+	{
+		VkFence fence = VK_NULL_HANDLE;
+		std::atomic<bool> submitted = false;
+	};
+
 	class RingSyncUtility
 	{
 	public:

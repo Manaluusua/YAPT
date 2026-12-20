@@ -40,7 +40,7 @@ namespace YAPT
 		VkCommandBuffer beginCopyBatch(VkSemaphore* semaphoresToWait, size_t semaphoresToWaitCount);
 
 
-		VkSemaphore endCopyBatch(VkCommandBuffer cmdBuff, VkFence fenceToSignalAfterCopies);
+		VkSemaphore endCopyBatch(VkCommandBuffer cmdBuff, FenceVk* fenceToSignalAfterCopies);
 
 		//how many batches may be issued between two prepareNextFrame() calls
 		size_t getBatchesPerFrame() const { return m_syncUtilities.size(); }

@@ -3,6 +3,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/CommonVk.h>
+#include <Gfx/Vk/SyncUtilities.h>
 
 #include <thread>
 #include <condition_variable>
@@ -49,6 +50,7 @@ namespace YAPT
 			VkSemaphore* semaphoresToWait = nullptr;
 			size_t semaphoresToWaitCount = 0;
 			VkFence fenceToSignal = VK_NULL_HANDLE;
+			FenceVk* polledFenceToSignal = nullptr; //instead of fenceToSignal
 		};
 
 		SubmissionThreadVk();
@@ -85,6 +87,7 @@ namespace YAPT
 			size_t signalSemaphoreCount;
 			size_t waitSemaphoreCount;
 			VkFence fenceToSignal;
+			FenceVk* polledFenceToSignal;
 			
 			SubmissionThreadVkCallback callback;
 			void* usrData;
