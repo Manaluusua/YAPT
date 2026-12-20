@@ -1,0 +1,97 @@
+#define LIGHT_GRID_BUILD
+#include "realtime/lightGrid.hlsl"
+#include "realtimeLights.hlsl"
+
+//keep in sync with RealtimeLightGridStage::PushConstants
+struct LightGridCullPushConstants
+{
+	uint lightCount;
+	uint cull; //0: every visible light goes into every froxel
+};
+PUSH_CONSTANTS_DECLARE(LightGridCullPushConstants, g_constants);
+
+StructuredBuffer<RealtimeLightGPU> g_lights : register(t5, space0);
+
+//view space, looking along -z
+struct FroxelBounds
+{
+	float3 center;
+	float3 extents;
+	float radius;
+};
+
+FroxelBounds makeFroxelBounds(uint3 froxel)
+{
+	float nearDistance = lightGridSliceDistance(froxel.z);
+	float farDistance = lightGridSliceDistance(froxel.z + 1);
+	float2 resolution = g_realtimeView.renderResolution.xy;
+	//at view distance 1, pixel y points down
+	float2 p0 = (float2(froxel.xy * LIGHT_GRID_TILE_SIZE) - 0.5f * resolution) / g_realtimeView.nearFar.zw * float2(1.f, -1.f);
+	float2 p1 = (float2((froxel.xy + 1) * LIGHT_GRID_TILE_SIZE) - 0.5f * resolution) / g_realtimeView.nearFar.zw * float2(1.f, -1.f);
+	float2 lo = min(p0, p1);
+	float2 hi = max(p0, p1);
+	float3 boundsMin = float3(min(lo * nearDistance, lo * farDistance), -farDistance);
+	float3 boundsMax = float3(max(hi * nearDistance, hi * farDistance), -nearDistance);
+
+	FroxelBounds bounds;
+	bounds.center = (boundsMin + boundsMax) * 0.5f;
+	//padded: rounding can put a position at a slice's border into the neighbouring froxel
+	bounds.extents = (boundsMax - boundsMin) * 0.5f + farDistance * 1e-3f;
+	bounds.radius = length(bounds.extents);
+	return bounds;
+}
+
+bool lightReachesFroxel(RealtimeLightGPU light, FroxelBounds bounds)
+{
+	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	{
+		return true;
+	}
+
+	float range = light.positionRange.w;
+	float3 toCenter = bounds.center - mul(g_realtimeView.worldToView, float4(light.positionRange.xyz, 1.f)).xyz;
+	float3 outside = max(abs(toCenter) - bounds.extents, 0.f);
+	if (dot(outside, outside) > range * range)
+	{
+		return false;
+	}
+	if (light.type == LIGHT_TYPE_SPOT)
+	{
+		//the bounding sphere's center from the cone's side, at most the distance to the cone
+		float3 direction = mul((float3x3)g_realtimeView.worldToView, light.directionCosOuter.xyz);
+		float cosOuter = light.directionCosOuter.w;
+		float sinOuter = sqrt(saturate(1.f - cosOuter * cosOuter));
+		float along = dot(toCenter, direction);
+		float across = length(toCenter - direction * along);
+		return cosOuter * across - sinOuter * along <= bounds.radius;
+	}
+	return true;
+}
+
+[numthreads(LIGHT_GRID_GROUP_SIZE, LIGHT_GRID_GROUP_SIZE, LIGHT_GRID_GROUP_SIZE)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	if (any(dispatchId >= lightGridSize()))
+	{
+		return;
+	}
+
+	FroxelBounds bounds = makeFroxelBounds(dispatchId);
+	uint address = lightGridAddress(dispatchId, g_constants.lightCount);
+	uint visibleCount = getVisibleLightCount(g_constants.lightCount);
+	uint wordCount = lightGridWordCount(visibleCount);
+	for (uint word = 0; word < wordCount; ++word)
+	{
+		uint bits = 0;
+		uint firstSlot = word * LIGHT_GRID_BITS_PER_WORD;
+		uint slotCount = min(visibleCount - firstSlot, LIGHT_GRID_BITS_PER_WORD);
+		for (uint i = 0; i < slotCount; ++i)
+		{
+			if (g_constants.cull == 0 || lightReachesFroxel(g_lights[getVisibleLightIndex(firstSlot + i)], bounds))
+			{
+				bits |= 1u << i;
+			}
+		}
+		g_lightGrid.Store(address + word * 4, bits);
+	}
+}

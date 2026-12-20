@@ -12,10 +12,11 @@ namespace YAPT
 	class ShadowViewManager;
 	class ShadowAtlasStage;
 
-	//shades the visibility target with the visible punctual lights: the opaque base of the path tracer's material
+	//shades the visibility target with the punctual lights of each pixel's froxel (RealtimeLightGridStage): the opaque base of the path tracer's material
 	//evaluation (materials/materialEvaluation.hlsl), plus a constant ambient and the material's emission.
 	//The diffuse lighting and the rest go to separate targets (realtime/shadingTargets.hlsl), LightingCompositeStage combines them.
-	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the ShadowTiles view the
+	//In the LightCount debug view it writes a heat map of the lights reaching each pixel instead, in the FroxelLights view of the lights in
+	//its froxel, in the ShadowTiles view the
 	//requested level and the tile and page borders of a light's shadow tiles, in the ShadowAtlas view their backing, a hard shadow test
 	//against the rendered pages and the pool with its pages' depths, in the ShadowFactor view the share of the light its shadows let through.
 	//Shadow casting lights are sampled from their pages with 2x2 PCF and a normal offset
@@ -30,6 +31,7 @@ namespace YAPT
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO, //albedo, diffuse weight and subsurface id
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, //input
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
+			REALTIMELIGHTING_STAGE_CONNECTION_LIGHT_GRID, //input, RealtimeLightGridStage
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, //input, ShadowRequestStage tile requests
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, //input, ShadowPoseStage
 			REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, //input, ShadowAtlasStage

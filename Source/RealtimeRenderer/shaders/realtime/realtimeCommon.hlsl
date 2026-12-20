@@ -12,6 +12,7 @@ struct RealtimeViewConstants
 	float4 renderResolution; //xy: resolution, zw: 1/resolution
 	float4 nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 	float4 cameraPositionWS;
+	float4x4 worldToView; //looking along -z
 };
 
 //Realtime.DebugView options
@@ -28,6 +29,7 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_DIFFUSE_LIGHTING 10
 #define REALTIME_DEBUG_VIEW_SPECULAR 11
 #define REALTIME_DEBUG_VIEW_SUBSURFACE_RADIUS 12
+#define REALTIME_DEBUG_VIEW_FROXEL_LIGHTS 13
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase

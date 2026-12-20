@@ -72,6 +72,7 @@ namespace YAPT
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
+			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE),
 			RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)
 		};
 		m_markTilesNode = graph->createComputeNode(MARK_SLOT_TILE_HEADERS, markSlotdefs, []
@@ -148,6 +149,7 @@ namespace YAPT
 			size_t nodeIndex = nodes[i]->getSortedIndex();
 			TextureViewHandle depth = graph->getTextureViewFromNodeSlot(nodeIndex, MARK_SLOT_DEPTH);
 			BufferViewHandle visibleLights = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, MARK_SLOT_VISIBLE_LIGHTS));
+			BufferViewHandle lightGrid = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, MARK_SLOT_LIGHT_GRID));
 			BufferViewHandle allocState = getRawView(gfx, graph->getBufferFromNodeSlot(nodeIndex, MARK_SLOT_ALLOC_STATE));
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(&viewConstants)},
@@ -158,6 +160,7 @@ namespace YAPT
 				{29, 0, 1, DescriptorPtr(&lightShadowViews)},
 				{31, 0, 1, DescriptorPtr(&requests)},
 				{36, 0, 1, DescriptorPtr(&allocState)},
+				{58, 0, 1, DescriptorPtr(&lightGrid)},
 				{59, 0, 1, DescriptorPtr(&poseStates)},
 				{32, 0, 1, DescriptorPtr(&tileHeaders)}
 			};
@@ -219,6 +222,10 @@ namespace YAPT
 		case SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS:
 			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_VISIBLE_LIGHTS);
 			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_VISIBLE_LIGHTS);
+			break;
+		case SHADOWREQUEST_STAGE_CONNECTION_LIGHT_GRID:
+			graph->createEdge(connection.node, connection.slot, m_markTilesNode, MARK_SLOT_LIGHT_GRID);
+			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_LIGHT_GRID);
 			break;
 		case SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS:
 			graph->createEdge(connection.node, connection.slot, m_markPagesNode, MARK_SLOT_TILE_HEADERS);

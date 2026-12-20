@@ -67,6 +67,7 @@ namespace YAPT
 			SLOT_SHADING_INFO,
 			SLOT_VISIBILITY,
 			SLOT_VISIBLE_LIGHTS,
+			SLOT_LIGHT_GRID,
 			SLOT_SHADOW_TILE_REQUESTS,
 			SLOT_SHADOW_TILE_HEADERS,
 			SLOT_SHADOW_PAGE_TABLES,
@@ -111,6 +112,7 @@ namespace YAPT
 				SHADERSTAGE_FRAGMENT,
 				1,
 				1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
@@ -177,6 +179,7 @@ namespace YAPT
 		BufferViewDesc rawDesc;
 		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
 		BufferViewHandle visibleLights = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_VISIBLE_LIGHTS), rawDesc);
+		BufferViewHandle lightGrid = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_LIGHT_GRID), rawDesc);
 		BufferViewHandle tileRequests = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_TILE_REQUESTS), rawDesc);
 		BufferViewHandle tileHeaders = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_TILE_HEADERS), rawDesc);
 		BufferViewHandle pageTables = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_PAGE_TABLES), rawDesc);
@@ -210,6 +213,7 @@ namespace YAPT
 			{32, 0, 1, DescriptorPtr(&tileHeaders)},
 			{33, 0, 1, DescriptorPtr(&pageTables)},
 			{34, 0, 1, DescriptorPtr(&pageMeta)},
+			{58, 0, 1, DescriptorPtr(&lightGrid)},
 			{59, 0, 1, DescriptorPtr(&poseStates)},
 			{SHADOW_SLICES_REGISTER, 0, SHADOW_MAX_POOL_SLICES, DescriptorPtr(slices)}
 		};
@@ -263,6 +267,9 @@ namespace YAPT
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBLE_LIGHTS);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_LIGHT_GRID:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_LIGHT_GRID);
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_TILE_REQUESTS);

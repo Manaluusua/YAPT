@@ -12,6 +12,7 @@
 #include <RealtimeRenderer/SubsurfaceScatteringStage.h>
 #include <RealtimeRenderer/LightingCompositeStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
+#include <RealtimeRenderer/RealtimeLightGridStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowRequestStage.h>
 #include <RealtimeRenderer/ShadowPoseStage.h>
@@ -32,6 +33,7 @@ namespace YAPT
 		m_deferredMaterialsStage(nullptr),
 		m_lightCullEntriesStage(nullptr),
 		m_lightCullingStage(nullptr),
+		m_lightGridStage(nullptr),
 		m_shadowRequestStage(nullptr),
 		m_shadowPoseStage(nullptr),
 		m_shadowAtlasStage(nullptr),
@@ -113,6 +115,7 @@ namespace YAPT
 		lightCullingDesc.name = "Realtime Light Culling";
 		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
 		m_lightCullingStage = createCullingStage(lightCullingDesc);
+		m_lightGridStage = new RealtimeLightGridStage(m_sceneResources, m_lightData);
 		m_shadowPoseStage = new ShadowPoseStage(m_shadowViews);
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
 		m_shadowAtlasStage = new ShadowAtlasStage(m_sceneResources, m_shadowViews);
@@ -130,6 +133,7 @@ namespace YAPT
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
+		addRenderStage(m_lightGridStage);
 		addRenderStage(m_shadowPoseStage);
 		addRenderStage(m_shadowRequestStage);
 		addRenderStage(m_shadowAtlasStage);
@@ -162,9 +166,12 @@ namespace YAPT
 
 		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_lightCullEntriesStage->getOutputConnection(RealtimeLightCullEntriesStage::REALTIMELIGHTCULLENTRIES_STAGE_CONNECTION_ENTRIES));
 		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
+		m_lightGridStage->setInputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_LIGHT_GRID, m_lightGridStage->getOutputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_GRID));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_LIGHT_GRID, m_lightGridStage->getOutputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_GRID));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
 		//the tile headers: pool maintenance, the lights' poses, read by the request marking, the allocation, switching to complete poses
 		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_IN, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));

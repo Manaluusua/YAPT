@@ -11,11 +11,14 @@
 #define REALTIME_DEBUG_VIEW_OPTION_DIFFUSE_LIGHTING 10
 #define REALTIME_DEBUG_VIEW_OPTION_SPECULAR 11
 #define REALTIME_DEBUG_VIEW_OPTION_SUBSURFACE_RADIUS 12
+#define REALTIME_DEBUG_VIEW_OPTION_FROXEL_LIGHTS 13
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
 //point and spot lights culled against the frustum and the depth pyramid of the view, directional lights are always visible
 #define RVARNAME_REALTIME_LIGHTS_CULLING "Realtime.Lights.Culling"
+//visible lights culled per froxel of the view, off puts every visible light into every froxel
+#define RVARNAME_REALTIME_LIGHTS_FROXEL_CULLING "Realtime.Lights.FroxelCulling"
 //point and spot light range: the distance where the light's irradiance falls below this
 #define RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF "Realtime.Lights.LuminanceCutoff"
 #define RVARNAME_REALTIME_SHADOWS_ENABLE "Realtime.Shadows.Enable"

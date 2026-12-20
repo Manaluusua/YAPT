@@ -10,10 +10,10 @@ namespace YAPT
 	class RealtimeLightData;
 	class ShadowViewManager;
 
-	//projects the view's depth into the shadow views of the visible shadow casting lights: every tile a receiver lands in requests
-	//the resolution level the receiver's pixel footprint needs (the finest one wins), then marks the pages it touches at that
-	//level, or at the finer level the tile is already backed at. The tile requests (SHADOW_TILE_REQUEST_SIZE_IN_BYTES per slot
-	//of the tile table) are cleared every frame
+	//projects the view's depth into the shadow views of the shadow casting lights in each receiver's froxel (RealtimeLightGridStage):
+	//every tile a receiver lands in requests the resolution level the receiver's pixel footprint needs (the finest one wins), then
+	//marks the pages it touches at that level, or at the finer level the tile is already backed at. The tile requests
+	//(SHADOW_TILE_REQUEST_SIZE_IN_BYTES per slot of the tile table) are cleared every frame
 	class ShadowRequestStage final : public RenderStage
 	{
 	public:
@@ -23,6 +23,7 @@ namespace YAPT
 			SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS,
 			SHADOWREQUEST_STAGE_CONNECTION_DEPTH, //input, the view's final depth
 			SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
+			SHADOWREQUEST_STAGE_CONNECTION_LIGHT_GRID, //input, RealtimeLightGridStage
 			//input and output: the tile headers as the previous frame left them come from ShadowAtlasStage (through ShadowPoseStage), are read here and go back to it
 			SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS,
 			SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE, //input and output the same way, for the bias of the requested levels
@@ -61,6 +62,7 @@ namespace YAPT
 			MARK_SLOT_TILE_REQUESTS,
 			MARK_SLOT_DEPTH,
 			MARK_SLOT_VISIBLE_LIGHTS,
+			MARK_SLOT_LIGHT_GRID,
 			MARK_SLOT_ALLOC_STATE,
 			MARK_SLOT_SHADOW_VIEWS,
 			MARK_SLOT_POSE_STATES,

@@ -3,10 +3,10 @@
 #include "materials/materialColorRGB.hlsl"
 #include "materials/materialEvaluation.hlsl"
 #include "realtimeLights.hlsl"
+#include "realtime/lightGrid.hlsl"
 #include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
-#include "sharedIncludes/cullingTypes.h"
 
 //keep in sync with RealtimeLightingStage::PushConstants
 struct LightingPushConstants
@@ -23,8 +23,6 @@ PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
-//CullingStage visible list: uint count, padding, light index per visible light
-ByteAddressBuffer g_visibleLights : register(t27, space0);
 //ShadowRequestStage tile requests, SHADOW_TILE_REQUEST_SIZE_IN_BYTES per tile
 ByteAddressBuffer g_shadowTileRequests : register(t31, space0);
 //ShadowAtlasStage state after this frame's allocation
@@ -167,21 +165,6 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, 
 	material.occlusionSpecDiffPacked = packOcclusion(1.f, 1.f);
 	surface.material = material;
 	return surface;
-}
-
-uint getVisibleLightCount()
-{
-	return min(g_visibleLights.Load(0), g_lighting.lightCount);
-}
-
-uint getVisibleLightIndex(uint i)
-{
-	return g_visibleLights.Load(CULL_LIST_HEADER_SIZE_IN_BYTES + i * 4);
-}
-
-RealtimeLightGPU getVisibleLight(uint i)
-{
-	return g_realtimeLights[getVisibleLightIndex(i)];
 }
 
 static const float3 SHADOW_LEVEL_COLORS[SHADOW_MAX_TILE_LEVEL + 1] = { float3(0.2f, 0.35f, 1.f), float3(0.2f, 0.9f, 0.3f), float3(1.f, 0.9f, 0.2f), float3(1.f, 0.25f, 0.15f) };
@@ -354,12 +337,13 @@ bool shadowPoolInset(float2 pixel, out float3 color)
 //for a tile without a request). ShadowAtlas: the tile's active level, every page tinted by its physical page, dark red where the
 //page is not rendered, magenta without any backing, a yellow tile border while a finer level is pending.
 //Tile borders dark, page borders darker, shaded by the light's N.L
-float3 shadowDebugColor(LitSurface surface, bool atlasView)
+float3 shadowDebugColor(LitSurface surface, uint2 pixel, bool atlasView)
 {
-	uint visibleCount = getVisibleLightCount();
-	for (uint i = 0; i < visibleCount; ++i)
+	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
+	uint slot;
+	while (nextFroxelLight(lights, slot))
 	{
-		uint lightIndex = getVisibleLightIndex(i);
+		uint lightIndex = getVisibleLightIndex(slot);
 		if (g_lighting.debugShadowLight != ~0u && lightIndex != g_lighting.debugShadowLight)
 		{
 			continue;
@@ -429,14 +413,15 @@ float3 shadowDebugColor(LitSurface surface, bool atlasView)
 
 //ShadowFactor: the share of the direct light reaching the surface that its shadows let through, white to black, weighted by each
 //light's irradiance (only _DEBUG.Shadows.Light when set). Dark blue where no light reaches
-float3 shadowFactorDebugColor(LitSurface surface)
+float3 shadowFactorDebugColor(LitSurface surface, uint2 pixel)
 {
 	float weighted = 0.f;
 	float total = 0.f;
-	uint visibleCount = getVisibleLightCount();
-	for (uint i = 0; i < visibleCount; ++i)
+	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
+	uint slot;
+	while (nextFroxelLight(lights, slot))
 	{
-		uint lightIndex = getVisibleLightIndex(i);
+		uint lightIndex = getVisibleLightIndex(slot);
 		if (g_lighting.debugShadowLight != ~0u && lightIndex != g_lighting.debugShadowLight)
 		{
 			continue;
@@ -469,18 +454,32 @@ float3 lightCountToHeat(uint count)
 }
 
 //the lights whose range and cone reach the surface
-uint countLightsReaching(float3 positionWS)
+uint countLightsReaching(float3 positionWS, uint2 pixel)
 {
 	uint count = 0;
-	uint visibleCount = getVisibleLightCount();
-	for (uint i = 0; i < visibleCount; ++i)
+	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(positionWS), g_lighting.lightCount);
+	uint slot;
+	while (nextFroxelLight(lights, slot))
 	{
-		if (any(evaluateRealtimeLight(getVisibleLight(i), positionWS).irradiance > 0.f))
+		if (any(evaluateRealtimeLight(g_realtimeLights[getVisibleLightIndex(slot)], positionWS).irradiance > 0.f))
 		{
 			++count;
 		}
 	}
 	return count;
+}
+
+//the lights in the surface's froxel, tile borders dark
+float3 froxelLightsDebugColor(float3 positionWS, uint2 pixel)
+{
+	uint count = 0;
+	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(positionWS), g_lighting.lightCount);
+	uint slot;
+	while (nextFroxelLight(lights, slot))
+	{
+		++count;
+	}
+	return lightCountToHeat(count) * (any(pixel % LIGHT_GRID_TILE_SIZE == 0) ? 0.5f : 1.f);
 }
 
 ShadingTargets makeUnlitTargets(float3 color)
@@ -492,7 +491,7 @@ ShadingTargets makeUnlitTargets(float3 color)
 	return targets;
 }
 
-ShadingTargets shade(LitSurface surface, uint instanceIndex, float3 toViewWS)
+ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3 toViewWS)
 {
 	SurfaceDefinition material = surface.material;
 	SurfaceSamplingContext context = makeSurfaceEvaluationContext(material, 1.f, 1.f, toViewWS, true);
@@ -501,10 +500,12 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, float3 toViewWS)
 	float ambient = g_lighting.ambient * surface.ambientOcclusion;
 	float3 diffuse = ambient;
 	float3 specular = material.emissive + lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness) * ambient;
-	uint visibleCount = getVisibleLightCount();
-	for (uint i = 0; i < visibleCount; ++i)
+	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
+	uint slot;
+	while (nextFroxelLight(lights, slot))
 	{
-		RealtimeLightGPU light = getVisibleLight(i);
+		uint lightIndex = getVisibleLightIndex(slot);
+		RealtimeLightGPU light = g_realtimeLights[lightIndex];
 		RealtimeLightIncidence incidence = evaluateRealtimeLight(light, surface.positionWS);
 		float NdotL = dot(material.baseLayerNormal, incidence.toLightWS);
 		bool facesLight = NdotL > 0.f && dot(material.geometryNormal, incidence.toLightWS) > 0.f;
@@ -514,7 +515,7 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, float3 toViewWS)
 		}
 		if ((light.flags & REALTIME_LIGHT_FLAG_CAST_SHADOW) != 0)
 		{
-			incidence.irradiance *= shadowVisibility(getVisibleLightIndex(i), light, surface);
+			incidence.irradiance *= shadowVisibility(lightIndex, light, surface);
 		}
 		diffuse += incidence.irradiance * NdotL * INVPI;
 		specular += evaluateSurface(context, layers, toViewWS, incidence.toLightWS, EVALUATE_FLAGS_NO_DIFFUSE).weight * incidence.irradiance;
@@ -543,6 +544,7 @@ ShadingTargets main(Input input)
 	uv.uvDy = ddy(uv.uv);
 
 	bool lightCountView = g_lighting.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT;
+	bool froxelLightsView = g_lighting.debugView == REALTIME_DEBUG_VIEW_FROXEL_LIGHTS;
 	bool shadowTilesView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES;
 	bool shadowAtlasView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS;
 	bool shadowFactorView = g_lighting.debugView == REALTIME_DEBUG_VIEW_SHADOW_FACTOR;
@@ -553,23 +555,28 @@ ShadingTargets main(Input input)
 	}
 	if (visibility.x == 0)
 	{
-		return makeUnlitTargets(lightCountView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient);
+		return makeUnlitTargets(lightCountView || froxelLightsView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient);
 	}
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
+	uint2 pixel = (uint2)input.pos.xy;
 	uint instanceIndex = visibility.x - 1;
 	LitSurface surface = fetchSurface(instanceIndex, visibility.y, uv, viewDir);
 	if (lightCountView)
 	{
-		return makeUnlitTargets(lightCountToHeat(countLightsReaching(surface.positionWS)));
+		return makeUnlitTargets(lightCountToHeat(countLightsReaching(surface.positionWS, pixel)));
+	}
+	if (froxelLightsView)
+	{
+		return makeUnlitTargets(froxelLightsDebugColor(surface.positionWS, pixel));
 	}
 	if (shadowFactorView)
 	{
-		return makeUnlitTargets(shadowFactorDebugColor(surface));
+		return makeUnlitTargets(shadowFactorDebugColor(surface, pixel));
 	}
 	if (shadowTilesView || shadowAtlasView)
 	{
-		return makeUnlitTargets(shadowDebugColor(surface, shadowAtlasView));
+		return makeUnlitTargets(shadowDebugColor(surface, pixel, shadowAtlasView));
 	}
-	return shade(surface, instanceIndex, -viewDir);
+	return shade(surface, instanceIndex, pixel, -viewDir);
 }

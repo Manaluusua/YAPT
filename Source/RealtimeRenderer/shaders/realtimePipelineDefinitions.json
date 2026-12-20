@@ -47,6 +47,15 @@
 				}
 			]
 		},
+		"realtimeLightGridCull": {
+			"stages": 
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/lightGridCull.comp"
+				}
+			]
+		},
 		"realtimeShadowClearRequests": {
 			"stages": 
 			[

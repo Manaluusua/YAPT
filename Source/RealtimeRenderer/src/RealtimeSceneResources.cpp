@@ -93,6 +93,7 @@ namespace YAPT
 		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.5f * (float)renderResolution.x * glm::abs(projection[0][0]), 0.5f * (float)renderResolution.y * glm::abs(projection[1][1]));
 		vec3 cameraPosition = vec3(glm::inverse(view.getView())[3]);
 		constants->cameraPositionWS = vec4p(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.f);
+		constants->worldToView = view.getView();
 		m_viewConstants.flush();
 	}
 

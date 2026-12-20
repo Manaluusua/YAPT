@@ -25,6 +25,7 @@ namespace YAPT
 		vec4p renderResolution; //xy: resolution, zw: 1/resolution
 		vec4p nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 		vec4p cameraPositionWS;
+		mat4p worldToView;
 	};
 
 	//keep in sync with realtime/shadowInvalidate.comp: a world space box whose shadow pages are rendered again

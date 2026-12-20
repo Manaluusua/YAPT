@@ -18,6 +18,7 @@ namespace YAPT
 	class SubsurfaceScatteringStage;
 	class LightingCompositeStage;
 	class RealtimeLightCullEntriesStage;
+	class RealtimeLightGridStage;
 	class ShadowViewManager;
 	class ShadowRequestStage;
 	class ShadowPoseStage;
@@ -53,6 +54,7 @@ namespace YAPT
 		DeferredMaterialsStage* m_deferredMaterialsStage;
 		RealtimeLightCullEntriesStage* m_lightCullEntriesStage;
 		CullingStage* m_lightCullingStage;
+		RealtimeLightGridStage* m_lightGridStage;
 		ShadowRequestStage* m_shadowRequestStage;
 		ShadowPoseStage* m_shadowPoseStage;
 		ShadowAtlasStage* m_shadowAtlasStage;
