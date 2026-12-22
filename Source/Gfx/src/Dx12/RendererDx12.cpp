@@ -1,5 +1,6 @@
 
 #include <Gfx/Dx12/RendererDx12.h>
+#include <Common/Profiler.h>
 #include <Gfx/Dx12/SwapChainDx12.h>
 #include <Gfx/Dx12/ResourceManagerDx12.h>
 #include <Gfx/Dx12/AccelerationStructureBuilderDx12.h>
@@ -278,6 +279,7 @@ namespace YAPT
 	
 	void RendererDx12::renderBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		UINT64 frameId = m_fenceHelper.getCurrentFrameCount();
 
 		size_t fenceCount = 0;
@@ -295,6 +297,7 @@ namespace YAPT
 
 	void RendererDx12::executeBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		
 		UINT64 frameId = m_fenceHelper.getCurrentFrameCount();
 		size_t fenceCount = 0;
@@ -329,6 +332,7 @@ namespace YAPT
 
 	void RendererDx12::executeEnd()
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_resourceManager->issueWaitForLatestUploads(m_submitThread, SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0);
 		m_lastSubmitId = m_submitThread.submit(SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0, m_submittedCommandLists.data(), m_submittedCommandLists.size());
 		m_submittedCommandLists.clear();

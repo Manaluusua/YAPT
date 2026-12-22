@@ -1,4 +1,5 @@
 #include <Gfx/Vk/SubmissionThreadVk.h>
+#include <Common/Profiler.h>
 #include <assert.h>
 
 namespace YAPT
@@ -168,6 +169,7 @@ namespace YAPT
 					waitDstFlags.resize(t->waitSemaphoreCount, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
 					info.pWaitDstStageMask = waitDstFlags.data();
 
+					YAPT_PROFILE_SCOPE("vkQueueSubmit");
 					vkQueueSubmit(queue, 1, &info, t->fenceToSignal);
 					if (t->polledFenceToSignal != nullptr)
 					{
@@ -197,6 +199,7 @@ namespace YAPT
 
 	void SubmissionThreadVk::threadEntry(SubmissionThreadVk* submission)
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Gfx submission");
 		submission->submitLoop();
 	}
 }

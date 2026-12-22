@@ -5,6 +5,7 @@
 #include <bitset>
 
 #include <Common/JobScheduler.h>
+#include <Common/Profiler.h>
 #include <array>
 
 #if defined(DEBUG) || defined(_DEBUG) 
@@ -553,6 +554,7 @@ namespace YAPT
 
 	void RenderGraphImpl::prepareExecution(JobScheduler* threadPool)
 	{
+		YAPT_PROFILE_FUNCTION();
 		assert(m_executionPhase == ExecutionPhase::IDLE);
 
 		//sync barriers and resource states
@@ -602,6 +604,7 @@ namespace YAPT
 
 	void RenderGraphImpl::recordCommandBuffers(const CommandBufferHandle*& buffersOut, size_t& countOut)
 	{
+		YAPT_PROFILE_FUNCTION();
 		assert(m_executionPhase == ExecutionPhase::PREPARED);
 
 		m_commandBuffersRecording.resize(m_numberOfCmdBuffersPerFrame);

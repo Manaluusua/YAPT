@@ -19,6 +19,7 @@
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
 #include <Common/DynamicLibrary.h>
+#include <Common/Profiler.h>
 
 #define MAX_BINDLESS_TEXTURES_COUNT 0xFFFF
 #define MAX_BINDLESS_BUFFERS_COUNT 0xFFFF
@@ -79,6 +80,7 @@ namespace YAPT
 
 	void CRenderer::render(const RenderParameters& renderParams)
 	{
+		YAPT_PROFILE_FUNCTION();
 		// same as the caller uploading and setting the submeshes right before this call
 		m_meshletBuildService->applyCompleted();
 
@@ -122,6 +124,8 @@ namespace YAPT
 		}
 
 		m_renderWorkerCondition.notify_one();
+
+		YAPT_PROFILE_FRAME();
 	}
 
 
@@ -308,6 +312,7 @@ namespace YAPT
 
 	void CRenderer::waitForRenderThreadIdle()
 	{
+		YAPT_PROFILE_FUNCTION();
 		std::unique_lock<std::mutex> lock(m_renderWorkerMutex);
 		if (m_renderWorkPending)
 		{
@@ -634,6 +639,7 @@ namespace YAPT
 
 	void CRenderer::renderLoop()
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Render");
 		while (true)
 		{
 			{
@@ -662,6 +668,7 @@ namespace YAPT
 
 	void CRenderer::executeFrame()
 	{
+		YAPT_PROFILE_FUNCTION();
 
 		m_perFrameAllocator.reset();
 		m_jobSystem.reset(); //should force flush all jobs?

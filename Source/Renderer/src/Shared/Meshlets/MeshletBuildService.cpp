@@ -1,6 +1,7 @@
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Common/Logger.h>
+#include <Common/Profiler.h>
 #include <algorithm>
 #include <cstring>
 
@@ -66,6 +67,7 @@ namespace YAPT
 
 	void MeshletBuildService::workerLoop()
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Meshlet builder");
 		while (true)
 		{
 			Job* job = nullptr;
@@ -89,6 +91,7 @@ namespace YAPT
 
 	void MeshletBuildService::process(Job& job)
 	{
+		YAPT_PROFILE_FUNCTION();
 		const MeshletBuildInput& input = job.request.input;
 		if (!MeshletBuilder::validateInput(input))
 		{

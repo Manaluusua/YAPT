@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <stdint.h>
 #include <Common/Logger.h>
+#include <Common/Profiler.h>
 
 namespace YAPT
 {
@@ -128,6 +129,7 @@ namespace YAPT
 
 	JobHandle RenderPipelineManager::prepare(const RenderPipeline::PrepareContext& cntx)
 	{
+		YAPT_PROFILE_FUNCTION();
 		processRetiredPipelines(false);
 
 		m_jobHandles.clear();
@@ -158,6 +160,7 @@ namespace YAPT
 
 	JobHandle RenderPipelineManager::update(const RenderPipeline::UpdateContext& cntx)
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_jobHandles.clear();
 		for (size_t i = 0; i < m_frameCount; ++i)
 		{
@@ -180,6 +183,7 @@ namespace YAPT
 
 	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx, const CommandBufferHandle* leadingCommandBuffers, size_t leadingCommandBufferCount)
 	{
+		YAPT_PROFILE_FUNCTION();
 		assert(leadingCommandBufferCount <= MAX_LEADING_COMMAND_BUFFERS);
 		size_t frameCount = m_frameCount;
 		if (m_swapChain != YAPT_NULL_HANDLE)
@@ -217,10 +221,14 @@ namespace YAPT
 			m_jobHandles.push_back(cntx.executeTasksPool->submit([](void* usrData)
 				{
 					ExecuteJob* job = static_cast<ExecuteJob*>(usrData);
+					YAPT_PROFILE_SCOPE("RenderPipeline::execute");
 					job->pipeline->execute(*job->cntx, *job->output);
 				}, &jobs[i]));
 		}
-		m_frame[0].pipeline->execute(cntx, m_frame[0].output);
+		{
+			YAPT_PROFILE_SCOPE("RenderPipeline::execute");
+			m_frame[0].pipeline->execute(cntx, m_frame[0].output);
+		}
 		cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
 
 		uint32_t commandBufferCount = 0;

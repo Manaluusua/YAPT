@@ -2,6 +2,7 @@
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Gfx/GfxApi.h>
+#include <Common/Profiler.h>
 
 namespace YAPT
 {
@@ -30,6 +31,7 @@ namespace YAPT
 
 	void SceneGpuData::update()
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_materials.update();
 		m_meshes.update();
 	}

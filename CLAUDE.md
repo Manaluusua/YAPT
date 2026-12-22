@@ -50,6 +50,10 @@ For refactors that must not change the image, `Tests/ImageRegression/image_regre
 
 `Tests/PrefixSum` is a C++ executable built with everything else (target `PrefixSumTest`). `Bin/<Config>/PrefixSumTest.exe [--backend DirectX12|Vulkan]` (both by default) runs `PrefixSumUtility` with every combination of its options and up to 5 million values and compares the buffers it reads back with sums calculated on the CPU. Run it after touching `PrefixSumUtility` or `common/prefixSum.comp`.
 
+### Profiling
+
+Tracy (`External/tracy`, a submodule pinned to a release tag: `git submodule update --init External/tracy`) is on by default (`YAPT_ENABLE_PROFILER`, `-DYAPT_ENABLE_PROFILER=OFF` removes it). It is built as `TracyClient.dll` so every module shares one profiler, on demand (nothing is collected until a profiler connects) and listening on localhost only. Connect with the Tracy GUI of the same version as the submodule tag. `Common/Profiler.h` has the macros: `YAPT_PROFILE_FUNCTION()`, `YAPT_PROFILE_SCOPE("literal")`, `YAPT_PROFILE_SCOPE_DYNAMIC(runtimeName)`, `YAPT_PROFILE_FRAME()` (once per `CRenderer::render`), `YAPT_PROFILE_SET_THREAD_NAME(name)` and `YAPT_PROFILE_IS_CONNECTED()`; without the option they compile to nothing. Tracy's crash handler is off so the fail fast assert handling stays in charge.
+
 ### Assets
 
 Models/textures live outside the repo in `ASSET_PATH`, set by `[paths] asset_path` in `settings.cfg` at the repo root (default `../YAPTAssets`, i.e. a sibling of the repo; relative values resolve against the repo root). A gitignored `settings_local.cfg` with the same layout overrides it per machine. `yapt/settings.py` loads these and exposes `ASSET_PATH` / `resolve_asset_path()`; `Resources` and `SceneLoader` resolve relative paths against `ASSET_PATH` and use absolute paths as is, so scripts pass e.g. `"models/plane.glb"`. The asset folder is laid out as `models/` (single `.glb`s at the top, multi-file glTFs in their own subfolder) and `textures/` (`envmaps/`, per-material subfolders).

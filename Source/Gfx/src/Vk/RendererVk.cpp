@@ -1,4 +1,5 @@
 #include <Gfx/Vk/RendererVk.h>
+#include <Common/Profiler.h>
 #include <Gfx/Vk/ResourceManagerVk.h>
 #include <Common/Logger.h>
 #include <Common/CommonUtilities.h>
@@ -98,6 +99,7 @@ namespace YAPT
 	}
 	void RendererVk::renderBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		VkSemaphore s = VK_NULL_HANDLE;
 		if (m_syncUtility.getFrameCount() > 0)
 		{
@@ -114,12 +116,14 @@ namespace YAPT
 	}
 	void RendererVk::executeBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_resourceManager->flushFrameUploads();
 		m_resourceManager->prepareDownloads();
 		m_syncUtility.waitForNextFrame();
 	}
 	void RendererVk::executeEnd()
 	{
+		YAPT_PROFILE_FUNCTION();
 		//issue waits for uploads and swapchains before the commandlist submit
 		//TODO: here we are making all commands wait for swapchain images being free. In reality, they are usually only needed at the very end. Should make the rendergraph somehow handle/detect this and break the submission so that the swapchain waits are only for before commandbuffers that need it. Need a mechanism to communicate this tho
 		//also should maybe directly just submit to submitthread or call this differently to emphasize that these are just deferred commandlists to be submitted at the end of RG execution

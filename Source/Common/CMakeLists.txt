@@ -25,6 +25,7 @@ set(HEADERS
 	inc/Common/JobScheduler.h
 	inc/Common/Vector.h
 	inc/Common/Atomic.h
+	inc/Common/Profiler.h
 
 	inc/Math/Math.h
 	inc/Math/MathUtility.h
@@ -72,4 +73,9 @@ target_compile_definitions(Common
 		PUBLIC
 			GLM_FORCE_ALIGNED_GENTYPES
 	)
+
+if(YAPT_ENABLE_PROFILER)
+	target_link_libraries(Common PUBLIC Tracy::TracyClient)
+	target_compile_definitions(Common PUBLIC YAPT_PROFILER_ENABLED)
+endif()
 

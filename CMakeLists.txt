@@ -72,6 +72,23 @@ else()
 endif()
 
 
+#tracy is built as TracyClient.dll so that every module (Common is compiled into each of them) talks to the same profiler
+option(YAPT_ENABLE_PROFILER "Build with the Tracy profiler (Common/Profiler.h macros)" ON)
+if(YAPT_ENABLE_PROFILER)
+	if(NOT EXISTS "${YAPT_EXTERNALS_PATH}/tracy/CMakeLists.txt")
+		message(FATAL_ERROR "External/tracy is missing, run: git submodule update --init External/tracy (or configure with -DYAPT_ENABLE_PROFILER=OFF)")
+	endif()
+	set(TRACY_STATIC OFF)
+	set(TRACY_ENABLE ON)
+	set(TRACY_ON_DEMAND ON)
+	set(TRACY_ONLY_LOCALHOST ON)
+	#keeps the existing assert/abort handling (fail fast, debugger) in charge of crashes
+	set(TRACY_NO_CRASH_HANDLER ON)
+	add_subdirectory(${YAPT_EXTERNALS_DIR}/tracy)
+	target_compile_options(TracyClient PRIVATE /W0 /WX-)
+	set_target_properties(TracyClient PROPERTIES FOLDER External)
+endif()
+
 ##add modules
 add_subdirectory(${YAPT_SRC_DIR}/Common)
 add_subdirectory(${YAPT_SRC_DIR}/Gfx)

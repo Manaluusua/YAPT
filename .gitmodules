@@ -16,3 +16,6 @@
 [submodule "External/meshoptimizer"]
 	path = External/meshoptimizer
 	url = https://github.com/zeux/meshoptimizer.git
+[submodule "External/tracy"]
+	path = External/tracy
+	url = https://github.com/wolfpld/tracy.git
