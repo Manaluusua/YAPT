@@ -17,7 +17,8 @@ using Microsoft::WRL::ComPtr;
 namespace YAPT
 {
 	RendererDx12::RendererDx12(const GfxApiInitConfig& config)
-		:m_config(config)
+		:m_mappedTimestamps(nullptr),
+		m_config(config)
 	{
 
 	}
@@ -234,6 +235,12 @@ namespace YAPT
 		m_submitThread.deinitialize();
 		m_fenceHelper.deinitialize();
 
+		m_timestampResolveLists.clear();
+		m_timestampResolveAllocators.clear();
+		m_timestampReadback = nullptr;
+		m_timestampQueryHeap = nullptr;
+		m_mappedTimestamps = nullptr;
+
 		m_mainGraphicsQueue = nullptr;
 		m_copyQueue = nullptr;
 
@@ -318,6 +325,11 @@ namespace YAPT
 		}
 
 		m_fenceHelper.waitForNextFrameCPU();
+
+		if (m_gpuTimers.isInitialized())
+		{
+			collectGpuTimers();
+		}
 	}
 
 	void RendererDx12::submitCommandLists(CommandBufferHandleDx12* const* buffers, size_t numberOfBuffers)
@@ -333,6 +345,8 @@ namespace YAPT
 	void RendererDx12::executeEnd()
 	{
 		YAPT_PROFILE_FUNCTION();
+		resolveGpuTimers();
+
 		m_resourceManager->issueWaitForLatestUploads(m_submitThread, SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0);
 		m_lastSubmitId = m_submitThread.submit(SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0, m_submittedCommandLists.data(), m_submittedCommandLists.size());
 		m_submittedCommandLists.clear();
@@ -367,5 +381,152 @@ namespace YAPT
 
 	}
 
+
+	double RendererDx12::getGpuNanosecondsPerTick()
+	{
+		UINT64 frequency = 0;
+		checkForDxError(m_mainGraphicsQueue->GetTimestampFrequency(&frequency));
+		return frequency != 0 ? 1e9 / (double)frequency : 0.0;
+	}
+
+	bool RendererDx12::createGpuTimerResources()
+	{
+		uint32_t slotCount = (uint32_t)m_config.pipelineLength;
+		uint32_t queryCount = slotCount * GpuTimerFrameStore::QUERIES_PER_FRAME;
+
+		D3D12_QUERY_HEAP_DESC heapDesc = {};
+		heapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+		heapDesc.Count = queryCount;
+		if (FAILED(m_device->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&m_timestampQueryHeap))))
+		{
+			return false;
+		}
+
+		CD3DX12_HEAP_PROPERTIES heapProps(D3D12_HEAP_TYPE_READBACK);
+		CD3DX12_RESOURCE_DESC bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(queryCount * sizeof(uint64_t));
+		if (FAILED(m_device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&m_timestampReadback))))
+		{
+			return false;
+		}
+
+		//readback buffers can stay mapped, a slot is only read once its frame has completed
+		void* mapped = nullptr;
+		if (FAILED(m_timestampReadback->Map(0, nullptr, &mapped)))
+		{
+			return false;
+		}
+		m_mappedTimestamps = static_cast<const uint64_t*>(mapped);
+
+		m_timestampResolveAllocators.resize(slotCount);
+		m_timestampResolveLists.resize(slotCount);
+		for (uint32_t i = 0; i < slotCount; ++i)
+		{
+			if (FAILED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_timestampResolveAllocators[i]))) ||
+				FAILED(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_timestampResolveAllocators[i].get(), nullptr, IID_PPV_ARGS(&m_timestampResolveLists[i]))))
+			{
+				return false;
+			}
+			checkForDxError(m_timestampResolveLists[i]->Close());
+		}
+
+#ifdef DX12_DEBUGNAMES_ENABLE
+		m_timestampQueryHeap->SetName(L"GPU timer queries");
+		m_timestampReadback->SetName(L"GPU timer readback");
+#endif
+
+		m_gpuTimers.initialize(slotCount);
+		return true;
+	}
+
+	void RendererDx12::setGpuTimersEnabled(bool enabled)
+	{
+		if (enabled && !m_gpuTimers.isInitialized() && !createGpuTimerResources())
+		{
+			YAPT_LOG_ERROR("Failed to create the GPU timer resources, GPU timers stay disabled");
+			m_timestampResolveLists.clear();
+			m_timestampResolveAllocators.clear();
+			m_timestampReadback = nullptr;
+			m_timestampQueryHeap = nullptr;
+			m_mappedTimestamps = nullptr;
+			return;
+		}
+		m_gpuTimers.setEnabled(enabled);
+	}
+
+	GpuTimerId RendererDx12::beginGpuTimer(CommandBufferHandleDx12* buff, const char* name)
+	{
+		uint32_t query;
+		GpuTimerId timer = m_gpuTimers.beginTimer(name, query);
+		if (timer != INVALID_GPU_TIMER)
+		{
+			buff->cmdList->EndQuery(m_timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+		}
+		return timer;
+	}
+
+	void RendererDx12::endGpuTimer(CommandBufferHandleDx12* buff, GpuTimerId timer)
+	{
+		uint32_t query;
+		if (m_gpuTimers.endTimer(timer, query))
+		{
+			buff->cmdList->EndQuery(m_timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+		}
+	}
+
+	bool RendererDx12::getGpuClockCalibration(GpuClockCalibration& calibration)
+	{
+		UINT64 gpuTicks = 0;
+		UINT64 cpuTicks = 0;
+		if (FAILED(m_mainGraphicsQueue->GetClockCalibration(&gpuTicks, &cpuTicks)))
+		{
+			return false;
+		}
+		calibration.gpuTicks = gpuTicks;
+		calibration.cpuQpcTicks = cpuTicks;
+		calibration.nanosecondsPerTick = getGpuNanosecondsPerTick();
+		return true;
+	}
+
+	void RendererDx12::collectGpuTimers()
+	{
+		//the frame that used this slot before has completed (waitForNextFrameCPU)
+		UINT64 frameNumber = m_fenceHelper.getCurrentFrameCount();
+		uint32_t slot = (uint32_t)(frameNumber % m_gpuTimers.getSlotCount());
+		m_gpuTimers.collect(slot, m_mappedTimestamps + m_gpuTimers.getFirstQuery(slot), nullptr, getGpuNanosecondsPerTick());
+		m_gpuTimers.beginFrame(slot, frameNumber);
+	}
+
+	void RendererDx12::resolveGpuTimers()
+	{
+		if (!m_gpuTimers.isInitialized() || m_gpuTimers.getCurrentSlot() == GpuTimerFrameStore::NO_SLOT)
+		{
+			return;
+		}
+		uint32_t slot = m_gpuTimers.getCurrentSlot();
+		uint32_t timerCount = m_gpuTimers.getTimerCount(slot);
+		if (timerCount == 0)
+		{
+			return;
+		}
+
+		ID3D12CommandAllocator* allocator = m_timestampResolveAllocators[slot].get();
+		GraphicsCommandListDx12* cmdList = m_timestampResolveLists[slot].get();
+		checkForDxError(allocator->Reset());
+		checkForDxError(cmdList->Reset(allocator, nullptr));
+
+		uint32_t firstQuery = m_gpuTimers.getFirstQuery(slot);
+		//every resolved query has to be written, the timers that were never ended get an end here and are left out of the results
+		for (uint32_t i = 0; i < timerCount; ++i)
+		{
+			if (!m_gpuTimers.isTimerEnded(slot, i))
+			{
+				cmdList->EndQuery(m_timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, firstQuery + i * 2 + 1);
+			}
+		}
+		cmdList->ResolveQueryData(m_timestampQueryHeap.get(), D3D12_QUERY_TYPE_TIMESTAMP, firstQuery, timerCount * 2, m_timestampReadback.get(), firstQuery * sizeof(uint64_t));
+		checkForDxError(cmdList->Close());
+
+		m_submittedCommandLists.push_back(cmdList);
+	}
 
 }

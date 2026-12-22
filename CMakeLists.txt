@@ -101,6 +101,7 @@ add_subdirectory(${YAPT_SRC_DIR}/Python)
 
 ##tests
 add_subdirectory(Tests/PrefixSum)
+add_subdirectory(Tests/GpuTimers)
 
 target_link_libraries(YAPT PUBLIC Common Python)
 

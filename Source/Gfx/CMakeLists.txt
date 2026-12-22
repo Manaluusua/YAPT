@@ -30,6 +30,7 @@ set(HEADERS
 
 	inc_private/Gfx/Common/SyncPrimitiveManager.h
 	inc_private/Gfx/Common/HandleCast.h
+	inc_private/Gfx/Common/GpuTimerFrameStore.h
 
 	inc_private/Gfx/Utility/ResourceViewPool.h
 	inc_private/Gfx/Utility/ResourceStateTracker.h
@@ -55,6 +56,7 @@ set(SOURCE
 	src/ShaderPipelineReflection.cpp
 
 	src/Common/SyncPrimitiveManager.cpp
+	src/Common/GpuTimerFrameStore.cpp
 
 	src/RenderGraph/RenderGraph.cpp
 	src/RenderGraph/RenderGraphNode.cpp

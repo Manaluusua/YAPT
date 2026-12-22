@@ -31,6 +31,15 @@ namespace YAPT
 			LOAD_DEVICE_PROC(vkCmdBuildAccelerationStructuresKHR);
 		}
 
+		//VK_KHR_calibrated_timestamps or VK_EXT_calibrated_timestamps, whichever the device was created with
+		void loadCalibratedTimestampFuncs(VkInstance instance, VkDevice device, bool khr)
+		{
+			vkGetPhysicalDeviceCalibrateableTimeDomains = reinterpret_cast<PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR>(
+				vkGetInstanceProcAddr(instance, khr ? "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" : "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT"));
+			vkGetCalibratedTimestamps = reinterpret_cast<PFN_vkGetCalibratedTimestampsKHR>(
+				vkGetDeviceProcAddr(device, khr ? "vkGetCalibratedTimestampsKHR" : "vkGetCalibratedTimestampsEXT"));
+		}
+
 
 		//extension functions. For now use expose here, could move these somewhere else or or vk loader 
 		PFN_vkCreateRayTracingPipelinesKHR vkCreateRayTracingPipelinesKHR;
@@ -43,6 +52,9 @@ namespace YAPT
 		PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;
 		PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR;
 		PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
+
+		PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR vkGetPhysicalDeviceCalibrateableTimeDomains = NULL;
+		PFN_vkGetCalibratedTimestampsKHR vkGetCalibratedTimestamps = NULL;
 
 		//dbg
 		PFN_vkCreateDebugReportCallbackEXT vkCreateDebugReportCallbackEXT = NULL;

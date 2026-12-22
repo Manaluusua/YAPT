@@ -88,6 +88,17 @@ GFX_API_FUNCTION(FenceHandle, acquireFence, (GfxApiHandle h, FenceType type), (h
 GFX_API_FUNCTION(FenceState, getFenceState, (GfxApiHandle h, FenceHandle handle), (h, handle))
 GFX_API_FUNCTION(void, freeFence, (GfxApiHandle h, FenceHandle handle), (h, handle))
 GFX_API_FUNCTION(void, readback, (GfxApiHandle h, ReadbackDefinitions& def, GpuDownloadStage stage, FenceHandle fenceToSignal), (h, def, stage, fenceToSignal))
+//GPU timers: a begin and an end timestamp written into a command buffer recorded between executeBegin and executeEnd, from any thread.
+//beginGpuTimer copies the name and returns INVALID_GPU_TIMER while timers are disabled or the frame has no free timers left (endGpuTimer ignores it).
+//getCompletedGpuTimers gives the frame the last executeBegin waited for, valid until the next executeBegin, false if it had no timers.
+//The timers are not ordered (command buffers are recorded in parallel) and a timer that was never ended is left out.
+//setGpuTimersEnabled from the thread that calls executeBegin, or while it is idle
+GFX_API_FUNCTION(void, setGpuTimersEnabled, (GfxApiHandle h, bool enabled), (h, enabled))
+GFX_API_FUNCTION(GpuTimerId, beginGpuTimer, (GfxApiHandle h, CommandBufferHandle buff, const char* name), (h, buff, name))
+GFX_API_FUNCTION(void, endGpuTimer, (GfxApiHandle h, CommandBufferHandle buff, GpuTimerId timer), (h, buff, timer))
+GFX_API_FUNCTION(bool, getCompletedGpuTimers, (GfxApiHandle h, GpuTimerFrameResults& results), (h, results))
+//false when the backend can't correlate the clocks (Vulkan without VK_EXT_calibrated_timestamps)
+GFX_API_FUNCTION(bool, getGpuClockCalibration, (GfxApiHandle h, GpuClockCalibration& calibration), (h, calibration))
 GFX_API_FUNCTION(void, setGraphicsPipelineState, (GfxApiHandle h, CommandBufferHandle buff, GraphicsPipelineStateHandle pso), (h, buff, pso))
 GFX_API_FUNCTION(void, setComputePipelineState, (GfxApiHandle h, CommandBufferHandle buff, ComputePipelineStateHandle pso), (h, buff, pso))
 GFX_API_FUNCTION(void, setRaytracePipelineState, (GfxApiHandle h, CommandBufferHandle buff, RaytracePipelineStateHandle pso), (h, buff, pso))

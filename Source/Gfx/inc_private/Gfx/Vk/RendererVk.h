@@ -6,6 +6,7 @@
 
 #include <Gfx/Vk/SubmissionThreadVk.h>
 #include <Gfx/Vk/SyncUtilities.h>
+#include <Gfx/Common/GpuTimerFrameStore.h>
 
 #include <thread>
 #include <condition_variable>
@@ -107,7 +108,19 @@ namespace YAPT
 		VkExtensions& getVkExtFuncs() { return m_extensionFuncs; }
 		bool isGPUCaptureEnabled() const { return m_gfxConfig.enableGPUDebugCapture; }
 
+		void setGpuTimersEnabled(bool enabled);
+		GpuTimerId beginGpuTimer(VkCommandBuffer buff, const char* name);
+		void endGpuTimer(VkCommandBuffer buff, GpuTimerId timer);
+		bool getCompletedGpuTimers(GpuTimerFrameResults& results) const { return m_gpuTimers.getResults(results); }
+		bool getGpuClockCalibration(GpuClockCalibration& calibration);
+
 	private:
+
+		bool createGpuTimerResources();
+		void collectGpuTimers();
+		uint64_t getTimestampMask() const;
+		double getGpuNanosecondsPerTick() const;
+		void setupCalibratedTimestamps();
 
 		
 
@@ -168,6 +181,15 @@ namespace YAPT
 		VkSemaphore m_pendingDownloadSemaphore;
 
 		ResourceFormat m_selectedSwapChainFormat;
+
+		GpuTimerFrameStore m_gpuTimers;
+		VkQueryPool m_timestampQueryPool;
+		std::vector<uint64_t> m_timestampResults;
+		std::vector<uint64_t> m_timestamps;
+		std::vector<uint8_t> m_timestampAvailability;
+		//the calibrated timestamps extension the device was created with, nullptr without one
+		const char* m_calibratedTimestampsExtension;
+		bool m_qpcCalibrationSupported;
 
 		std::vector<VkCommandBuffer> m_submittedCommandBuffers;
 		std::vector<SwapChainVk*> m_swapChainsToPresent;

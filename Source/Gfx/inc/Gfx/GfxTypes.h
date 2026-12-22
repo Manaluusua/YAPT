@@ -525,6 +525,32 @@ namespace YAPT
 		uint32_t bufferReadbackCount;
 	};
 
+	typedef uint32_t GpuTimerId;
+	constexpr GpuTimerId INVALID_GPU_TIMER = uint32_t(-1);
+
+	struct GpuTimerResult
+	{
+		const char* name;
+		uint64_t beginTicks;
+		uint64_t endTicks;
+	};
+
+	struct GpuTimerFrameResults
+	{
+		uint64_t frameNumber;
+		const GpuTimerResult* timers;
+		size_t timerCount;
+		double nanosecondsPerTick;
+	};
+
+	//a GPU timestamp and the QueryPerformanceCounter value taken at the same moment
+	struct GpuClockCalibration
+	{
+		uint64_t gpuTicks;
+		uint64_t cpuQpcTicks;
+		double nanosecondsPerTick;
+	};
+
 	//forward declarations
 	class RenderGraph;
 	class ShaderPipelineReflection;

@@ -284,6 +284,27 @@ namespace YAPT
 			native(h)->getResourceManager().readback(def, stage, fenceToSignal);
 		}
 
+		void setGpuTimersEnabled(GfxApiHandle h, bool enabled)
+		{
+			native(h)->setGpuTimersEnabled(enabled);
+		}
+		GpuTimerId beginGpuTimer(GfxApiHandle h, CommandBufferHandle buff, const char* name)
+		{
+			return native(h)->beginGpuTimer(native(buff), name);
+		}
+		void endGpuTimer(GfxApiHandle h, CommandBufferHandle buff, GpuTimerId timer)
+		{
+			native(h)->endGpuTimer(native(buff), timer);
+		}
+		bool getCompletedGpuTimers(GfxApiHandle h, GpuTimerFrameResults& results)
+		{
+			return native(h)->getCompletedGpuTimers(results);
+		}
+		bool getGpuClockCalibration(GfxApiHandle h, GpuClockCalibration& calibration)
+		{
+			return native(h)->getGpuClockCalibration(calibration);
+		}
+
 
 		size_t getBufferMinimumAlignment(GfxApiHandle h, ResourceUsage resourceUsage)
 		{

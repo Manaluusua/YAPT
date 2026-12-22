@@ -7,6 +7,7 @@
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
 #include <Gfx/Dx12/FenceHelperDx12.h>
 #include <Gfx/Dx12/SubmissionThreadDx12.h>
+#include <Gfx/Common/GpuTimerFrameStore.h>
 #include <thread>
 #include <condition_variable>
 #include <mutex>
@@ -57,7 +58,18 @@ namespace YAPT
 
 		ID3D12CommandSignature* getDrawCommandSignature(bool indexed, uint32_t strideInBytes);
 		ID3D12CommandSignature* getDispatchCommandSignature() const { return m_dispatchCommandSignature.get(); }
+
+		void setGpuTimersEnabled(bool enabled);
+		GpuTimerId beginGpuTimer(CommandBufferHandleDx12* buff, const char* name);
+		void endGpuTimer(CommandBufferHandleDx12* buff, GpuTimerId timer);
+		bool getCompletedGpuTimers(GpuTimerFrameResults& results) const { return m_gpuTimers.getResults(results); }
+		bool getGpuClockCalibration(GpuClockCalibration& calibration);
 	private:
+
+		bool createGpuTimerResources();
+		void collectGpuTimers();
+		void resolveGpuTimers();
+		double getGpuNanosecondsPerTick();
 
 		bool createDevice();
 		bool createCoreResources();
@@ -90,6 +102,13 @@ namespace YAPT
 
 		std::shared_mutex m_customStrideCommandSignatureMutex;
 		std::unordered_map<uint64_t, RCPtr<ID3D12CommandSignature>> m_customStrideCommandSignatures;
+
+		GpuTimerFrameStore m_gpuTimers;
+		RCPtr<ID3D12QueryHeap> m_timestampQueryHeap;
+		RCPtr<ID3D12Resource> m_timestampReadback;
+		const uint64_t* m_mappedTimestamps;
+		std::vector<RCPtr<ID3D12CommandAllocator>> m_timestampResolveAllocators;
+		std::vector<RCPtr<GraphicsCommandListDx12>> m_timestampResolveLists;
 
 		SubmissionThreadDx12::SubmissionId m_lastSubmitId;
 		GfxApiInitConfig m_config;
