@@ -11,10 +11,15 @@ namespace YAPT
 {
 	struct VkExtensions
 	{
-		void loadExtensionFuncsInstance(VkInstance instance)
+		void loadExtensionFuncsInstance(VkInstance instance, bool debugUtils)
 		{
 			LOAD_INSTANCE_PROC_TO_VAR(vkCreateDebugReportCallbackEXT, vkCreateDebugReportCallbackEXT);
 			LOAD_INSTANCE_PROC_TO_VAR(vkDestroyDebugReportCallbackEXT, vkDestroyDebugReportCallbackEXT);
+			if (debugUtils)
+			{
+				LOAD_INSTANCE_PROC(vkCmdBeginDebugUtilsLabelEXT);
+				LOAD_INSTANCE_PROC(vkCmdEndDebugUtilsLabelEXT);
+			}
 		}
 
 		void loadExtensionFuncsDevice(VkDevice device)
@@ -59,5 +64,8 @@ namespace YAPT
 		//dbg
 		PFN_vkCreateDebugReportCallbackEXT vkCreateDebugReportCallbackEXT = NULL;
 		PFN_vkDestroyDebugReportCallbackEXT vkDestroyDebugReportCallbackEXT = NULL;
+		//VK_EXT_debug_utils, NULL without it
+		PFN_vkCmdBeginDebugUtilsLabelEXT vkCmdBeginDebugUtilsLabelEXT = NULL;
+		PFN_vkCmdEndDebugUtilsLabelEXT vkCmdEndDebugUtilsLabelEXT = NULL;
 	};
 }

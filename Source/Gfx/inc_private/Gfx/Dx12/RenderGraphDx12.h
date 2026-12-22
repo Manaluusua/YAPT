@@ -50,6 +50,8 @@ namespace YAPT
 		virtual RaytraceNode* createRayTraceNodeInternal(const char* name, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions) final;
 		virtual SwapChainNode* createSwapChainNodeInternal(const char* name) final;
 		virtual void executeNodesInternal(RenderGraphNode** nodes, size_t nodeCount, const RenderGraphNodeExecutionContext& context) final;
+		virtual GpuTimerId beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd) final;
+		virtual void endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer) final;
 
 		virtual void resolveResourcesBoundInternal(RenderGraphResourceId id) final;
 		virtual void resolveResourcesEnteringGraphInternal(RenderGraphResourceId id) final;

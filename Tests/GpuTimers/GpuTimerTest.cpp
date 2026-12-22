@@ -1,5 +1,6 @@
 //Checks the Gfx GPU timers: a render graph node writes nested timers (and one that is never ended) every frame, and reads back the
-//timers of the completed frame on the render thread. Timers are off for the first frames, on for a while and off again at the end.
+//timers of the completed frame on the render thread. The render graph wraps the node in a timer named after it. Timers are switched
+//with the _DEBUG.Profiling.GpuTimers variable: off for the first frames, on for a while and off again at the end.
 //
 //    GpuTimerTest.exe                      both backends
 //    GpuTimerTest.exe --backend Vulkan     only one (DirectX12 or Vulkan)
@@ -8,6 +9,8 @@
 
 #include <Renderer/Renderer.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererVariables.h>
+#include <Renderer/RendererConfiguration.h>
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
@@ -29,6 +32,7 @@ namespace YAPT
 	namespace
 	{
 		const char* const PIPELINE_TYPE_NAME = "GpuTimerTest";
+		const char* const NODE_NAME = "GpuTimerTest node";
 		const char* const OUTER_NAME = "GpuTimerTest outer";
 		const char* const UNENDED_NAME = "GpuTimerTest never ended";
 		const uint32_t DISABLED_FRAMES_BEFORE = 5;
@@ -41,7 +45,6 @@ namespace YAPT
 
 		struct FrameObservation
 		{
-			bool timersEnabled;
 			bool timerStarted;
 			bool hadResults;
 		};
@@ -50,7 +53,6 @@ namespace YAPT
 		struct TestContext
 		{
 			std::mutex mutex;
-			bool timersEnabled = false;
 			uint32_t recordedFrames = 0;
 			uint64_t lastResultFrame = 0;
 			bool hasLastResultFrame = false;
@@ -100,12 +102,27 @@ namespace YAPT
 				context.fail("%f nanoseconds per tick", results.nanosecondsPerTick);
 			}
 
+			//the renderer's present pipeline adds timers for its own nodes
+			const GpuTimerResult* node = nullptr;
 			const GpuTimerResult* outer = nullptr;
 			const GpuTimerResult* inner = nullptr;
 			for (size_t i = 0; i < results.timerCount; ++i)
 			{
 				const GpuTimerResult& timer = results.timers[i];
-				if (strcmp(timer.name, OUTER_NAME) == 0)
+				if (timer.name == nullptr || timer.name[0] == '\0')
+				{
+					context.fail("frame %llu has a timer without a name", results.frameNumber);
+					continue;
+				}
+				if (strcmp(timer.name, NODE_NAME) == 0)
+				{
+					if (node != nullptr)
+					{
+						context.fail("frame %llu has the node timer twice", results.frameNumber);
+					}
+					node = &timer;
+				}
+				else if (strcmp(timer.name, OUTER_NAME) == 0)
 				{
 					outer = &timer;
 				}
@@ -130,7 +147,7 @@ namespace YAPT
 				{
 					context.fail("frame %llu has the timer that was never ended", results.frameNumber);
 				}
-				else
+				else if (strncmp(timer.name, "GpuTimerTest", 12) == 0)
 				{
 					context.fail("frame %llu has an unknown timer \"%s\"", results.frameNumber, timer.name);
 				}
@@ -140,14 +157,19 @@ namespace YAPT
 				}
 			}
 
-			if (results.timerCount != 2 || outer == nullptr || inner == nullptr)
+			if (node == nullptr || outer == nullptr || inner == nullptr)
 			{
-				context.fail("frame %llu has %zu timers, expected the outer and the inner one", results.frameNumber, results.timerCount);
+				context.fail("frame %llu has %zu timers, the node%s, outer%s or inner%s timer is missing", results.frameNumber, results.timerCount,
+					node ? "" : " (missing)", outer ? "" : " (missing)", inner ? "" : " (missing)");
 				return;
 			}
 			if (inner->beginTicks < outer->beginTicks || inner->endTicks > outer->endTicks)
 			{
 				context.fail("frame %llu: inner [%llu, %llu] is not inside outer [%llu, %llu]", results.frameNumber, inner->beginTicks, inner->endTicks, outer->beginTicks, outer->endTicks);
+			}
+			if (outer->beginTicks < node->beginTicks || outer->endTicks > node->endTicks)
+			{
+				context.fail("frame %llu: outer [%llu, %llu] is not inside the node [%llu, %llu]", results.frameNumber, outer->beginTicks, outer->endTicks, node->beginTicks, node->endTicks);
 			}
 
 			GpuClockCalibration calibration = {};
@@ -180,7 +202,6 @@ namespace YAPT
 
 			std::lock_guard<std::mutex> lock(context.mutex);
 			FrameObservation observation = {};
-			observation.timersEnabled = context.timersEnabled;
 			checkCompletedTimers(gfx, context, observation);
 
 			//the inner name is built on the stack, the timer has to keep a copy
@@ -215,16 +236,10 @@ namespace YAPT
 			virtual void initialize(const InitializeData& data) override {}
 			virtual void createNodes() override
 			{
-				getGraph()->createComputeNode(0, nullptr, recordTimers, m_context, "GpuTimerTest node");
+				getGraph()->createComputeNode(0, nullptr, recordTimers, m_context, NODE_NAME);
 			}
 			virtual JobHandle prepare(const PrepareData& data) override { return {}; }
-			//on the render thread before executeBegin
-			virtual JobHandle update(const UpdateData& data) override
-			{
-				std::lock_guard<std::mutex> lock(m_context->mutex);
-				Gfx::setGpuTimersEnabled(getRenderer()->getGfxHandle(), m_context->timersEnabled);
-				return {};
-			}
+			virtual JobHandle update(const UpdateData& data) override { return {}; }
 			virtual void beforeExecute(const ExecuteData& data) override {}
 			virtual void shutdown() override {}
 			virtual RenderStageConnection getOutputConnection(size_t id) override { return {}; }
@@ -266,6 +281,11 @@ namespace YAPT
 			renderer->render(params);
 		}
 
+		bool areTimersEnabled(uint32_t frame)
+		{
+			return frame >= DISABLED_FRAMES_BEFORE && frame < DISABLED_FRAMES_BEFORE + ENABLED_FRAMES;
+		}
+
 		bool runTest(Renderer* renderer, TestContext& context)
 		{
 			if (!renderer->registerRenderPipelineType(PIPELINE_TYPE_NAME, createTestPipeline, &context))
@@ -274,14 +294,20 @@ namespace YAPT
 				return false;
 			}
 
+			RendererVariable* variable = renderer->getRendererConfiguration()->getRendererVariable(RVARNAME_PROFILING_GPU_TIMERS);
+			if (variable == nullptr || variable->getType() != RendererVariableType::OPTIONS)
+			{
+				printf("  no options variable %s\n", RVARNAME_PROFILING_GPU_TIMERS);
+				return false;
+			}
+			RenderVariableOptions* timersVariable = static_cast<RenderVariableOptions*>(variable);
+
 			RCPtr<RenderPipeline> pipeline = renderer->createRenderPipeline(PIPELINE_TYPE_NAME);
 			const uint32_t frameCount = DISABLED_FRAMES_BEFORE + ENABLED_FRAMES + DISABLED_FRAMES_AFTER;
 			for (uint32_t i = 0; i < frameCount; ++i)
 			{
-				{
-					std::lock_guard<std::mutex> lock(context.mutex);
-					context.timersEnabled = i >= DISABLED_FRAMES_BEFORE && i < DISABLED_FRAMES_BEFORE + ENABLED_FRAMES;
-				}
+				//applied by the next render call, before the frame records
+				timersVariable->set(areTimersEnabled(i) ? 1 : 0);
 				renderer->queueRenderPipeline(pipeline.get(), {});
 				renderFrame(renderer);
 			}
@@ -303,9 +329,10 @@ namespace YAPT
 				for (uint32_t i = 0; i < frameCount; ++i)
 				{
 					const FrameObservation& frame = context.frames[i];
-					if (frame.timerStarted != frame.timersEnabled)
+					bool enabled = areTimersEnabled(i);
+					if (frame.timerStarted != enabled)
 					{
-						context.fail("frame %u: timers %s but a timer %s", i, frame.timersEnabled ? "enabled" : "disabled", frame.timerStarted ? "began" : "did not begin");
+						context.fail("frame %u: timers %s but a timer %s", i, enabled ? "enabled" : "disabled", frame.timerStarted ? "began" : "did not begin");
 					}
 					//the first frames and the ones a frame pipeline after the timers were turned off have nothing to read
 					bool resultsExpected = i >= DISABLED_FRAMES_BEFORE + pipelineLength && i < DISABLED_FRAMES_BEFORE + ENABLED_FRAMES;

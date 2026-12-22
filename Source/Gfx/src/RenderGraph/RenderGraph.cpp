@@ -642,6 +642,25 @@ namespace YAPT
 		m_executionPhase = ExecutionPhase::RECORDED;
 	}
 
+	GpuTimerId RenderGraphImpl::beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd)
+	{
+		return Gfx::beginGpuTimer(m_gfxHandle, cmd, getNodeMarkerName(node));
+	}
+
+	void RenderGraphImpl::endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer)
+	{
+		if (timer != INVALID_GPU_TIMER)
+		{
+			Gfx::endGpuTimer(m_gfxHandle, cmd, timer);
+		}
+	}
+
+	const char* RenderGraphImpl::getNodeMarkerName(const RenderGraphNode* node)
+	{
+		const char* name = node->getName();
+		return name != nullptr && name[0] != '\0' ? name : "Unnamed node";
+	}
+
 	void RenderGraphImpl::afterSubmit()
 	{
 		assert(m_executionPhase == ExecutionPhase::RECORDED);

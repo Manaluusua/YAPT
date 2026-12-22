@@ -49,6 +49,7 @@ set(HEADERS
 	inc/Renderer/Shared/BindlessMeshManager.h
 	inc/Renderer/Shared/SceneInstanceData.h
 	inc/Renderer/Shared/SceneGpuData.h
+	inc_private/Renderer/Shared/GpuProfiler.h
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
@@ -132,6 +133,7 @@ set(SOURCE
 	src/Shared/BindlessMeshManager.cpp
 	src/Shared/SceneInstanceData.cpp
 	src/Shared/SceneGpuData.cpp
+	src/Shared/GpuProfiler.cpp
 	src/Shared/RendererCache.cpp
 
 	src/Shared/Meshlets/MeshletBuilder.cpp
@@ -185,6 +187,7 @@ generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(Renderer PRIVATE ${SOURCE} ${HEADERS})
 
 target_include_directories(Renderer PUBLIC inc ${SHADER_SHARED_HEADERS})
+target_include_directories(Renderer PRIVATE inc_private)
 target_link_libraries(Renderer PUBLIC Gfx)
 
 #meshoptimizer

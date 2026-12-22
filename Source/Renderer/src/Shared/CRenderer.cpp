@@ -18,6 +18,7 @@
 #include <Renderer/Shared/ReadBackManager.h>
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
+#include <Renderer/Shared/GpuProfiler.h>
 #include <Common/DynamicLibrary.h>
 #include <Common/Profiler.h>
 
@@ -359,6 +360,7 @@ namespace YAPT
 			return false;
 		}
 
+		m_gpuProfiler = new GpuProfiler(m_gfxHandle, config.graphicsBackend);
 		m_rendererCache = new RendererCache(config.cache);
 		m_meshletBuildService = new MeshletBuildService(*m_rendererCache);
 		
@@ -431,6 +433,9 @@ namespace YAPT
 		{
 			Gfx::waitForDeviceIdle(m_gfxHandle);
 		}
+
+		delete m_gpuProfiler;
+		m_gpuProfiler = nullptr;
 
 		if (m_renderPipelineMngr)
 		{
@@ -714,7 +719,16 @@ namespace YAPT
 			m_jobSystem.wait(lightManagerJobs);
 		}
 
+		//only on a change: a failed timer setup logs once
+		bool gpuTimersEnabled = m_gpuTimersVar.get() != 0;
+		if (gpuTimersEnabled != m_gpuTimersEnabled)
+		{
+			Gfx::setGpuTimersEnabled(m_gfxHandle, gpuTimersEnabled);
+			m_gpuTimersEnabled = gpuTimersEnabled;
+		}
+
 		Gfx::executeBegin(m_gfxHandle);
+		m_gpuProfiler->update();
 		if (m_renderPipelineMngr)
 		{
 			RenderPipeline::ExecuteContext execContext;
@@ -761,6 +775,8 @@ namespace YAPT
 		config.registerFloat(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION, 0.f, -10000.f, 10000.f);
 		config.registerFloat(RVARNAME_TONEMAP_EYE_ADAPT_SPEED, 1.f, 0.f, 1000.f);
 		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
+
+		m_gpuTimersVar = config.registerOptions(RVARNAME_PROFILING_GPU_TIMERS, 0, offOn);
 
 		//until the pipelines live in their own modules and register on load
 

@@ -340,10 +340,7 @@ namespace YAPT
 		for (size_t i = 0; i < nodeCount; ++i)
 		{
 			size_t nodeIndex = nodes[i]->getSortedIndex();
-#ifdef USE_PIX
-			uint32_t col = PIX_COLOR_INDEX((BYTE)i);
-			PIXScopedEvent(native(context.cmdBuffer)->cmdList, col, nodes[i]->getName());
-#endif
+			GpuTimerId nodeTimer = beginNodeMarker(nodes[i], context.cmdBuffer);
 			issuePreBarriers(nodeIndex, native(context.cmdBuffer));
 
 			switch (nodes[i]->getType())
@@ -362,8 +359,24 @@ namespace YAPT
 			
 			invokeNodeCallback(nodes[i],context);
 			issuePostBarriers(nodeIndex, native(context.cmdBuffer));
-
+			endNodeMarker(nodes[i], context.cmdBuffer, nodeTimer);
 		}
+	}
+
+	GpuTimerId RenderGraphDx12::beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd)
+	{
+#ifdef USE_PIX
+		PIXBeginEvent(native(cmd)->cmdList, PIX_COLOR_INDEX((BYTE)node->getSortedIndex()), "%s", getNodeMarkerName(node));
+#endif
+		return RenderGraphImpl::beginNodeMarker(node, cmd);
+	}
+
+	void RenderGraphDx12::endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer)
+	{
+		RenderGraphImpl::endNodeMarker(node, cmd, timer);
+#ifdef USE_PIX
+		PIXEndEvent(native(cmd)->cmdList);
+#endif
 	}
 
 	void RenderGraphDx12::createRenderTargetResources()

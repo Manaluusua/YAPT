@@ -18,6 +18,9 @@
 //starting capacity of the meshlet cull entries, grown when a frame needs more (MeshletCullEntriesStage)
 #define RVARNAME_CULLING_MESHLET_ENTRY_BUDGET "Culling.MeshletEntryBudget"
 
+//GPU timers around every render graph node, sent to Tracy as GPU zones while a profiler is connected
+#define RVARNAME_PROFILING_GPU_TIMERS "_DEBUG.Profiling.GpuTimers"
+
 #define RVARNAME_TONEMAP_ENABLE "Tonemap.Enable"
 #define RVARNAME_TONEMAP_TOE "Tonemap.Toe"
 #define RVARNAME_TONEMAP_MID "Tonemap.Mid"

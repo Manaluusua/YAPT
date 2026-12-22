@@ -43,7 +43,8 @@ namespace YAPT
 		m_selectedPhysicalDeviceIndex(-1),
 		m_timestampQueryPool(VK_NULL_HANDLE),
 		m_calibratedTimestampsExtension(nullptr),
-		m_qpcCalibrationSupported(false)
+		m_qpcCalibrationSupported(false),
+		m_debugUtilsEnabled(false)
 	{
 
 	}
@@ -388,6 +389,18 @@ namespace YAPT
 			VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
 		};
 
+		//debug labels around the render graph nodes
+		m_debugUtilsEnabled = false;
+		for (const VkExtensionProperties& extension : availableExtensions)
+		{
+			if (strcmp(extension.extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0)
+			{
+				instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+				m_debugUtilsEnabled = true;
+				break;
+			}
+		}
+
 
 		std::vector <const char*>instanceLayers =
 		{
@@ -620,7 +633,7 @@ namespace YAPT
 
 	void RendererVk::loadExtensionFuncsInstance()
 	{
-		m_extensionFuncs.loadExtensionFuncsInstance(m_instance);
+		m_extensionFuncs.loadExtensionFuncsInstance(m_instance, m_debugUtilsEnabled);
 	}
 
 	void RendererVk::loadExtensionFuncsDevice()

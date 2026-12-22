@@ -280,6 +280,7 @@ namespace YAPT
 		for (size_t i = 0; i < nodeCount; ++i)
 		{
 			size_t nodeIndex = nodes[i]->getSortedIndex();
+			GpuTimerId nodeTimer = beginNodeMarker(nodes[i], context.cmdBuffer);
 			issueBarriers(nodeIndex, native(context.cmdBuffer));
 
 			switch (nodes[i]->getType())
@@ -310,8 +311,32 @@ namespace YAPT
 				endNodeExecution(static_cast<RaytraceNodeVk*>(nodes[i]), context);
 				break;
 			}
+			endNodeMarker(nodes[i], context.cmdBuffer, nodeTimer);
 		}
 
+	}
+
+	GpuTimerId RenderGraphVk::beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd)
+	{
+		const VkExtensions& ext = native(m_gfxHandle)->getVkExtFuncs();
+		if (ext.vkCmdBeginDebugUtilsLabelEXT)
+		{
+			VkDebugUtilsLabelEXT label = {};
+			label.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT;
+			label.pLabelName = getNodeMarkerName(node);
+			ext.vkCmdBeginDebugUtilsLabelEXT(native(cmd), &label);
+		}
+		return RenderGraphImpl::beginNodeMarker(node, cmd);
+	}
+
+	void RenderGraphVk::endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer)
+	{
+		RenderGraphImpl::endNodeMarker(node, cmd, timer);
+		const VkExtensions& ext = native(m_gfxHandle)->getVkExtFuncs();
+		if (ext.vkCmdEndDebugUtilsLabelEXT)
+		{
+			ext.vkCmdEndDebugUtilsLabelEXT(native(cmd));
+		}
 	}
 
 	void RenderGraphVk::fillAttachmentDescription(RenderNode* node, size_t slot, VkImageLayout initialLayout, VkImageLayout finalLayout, VkAttachmentDescription& descOut) const

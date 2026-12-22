@@ -154,6 +154,11 @@ namespace YAPT
 
 		size_t getNumberOfBoundResources(RenderGraphResourceId id) const;
 
+		//around every node, outside of render passes: a GPU timer named after the node, the backends add their debug labels
+		virtual GpuTimerId beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd);
+		virtual void endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer);
+		static const char* getNodeMarkerName(const RenderGraphNode* node);
+
 		//misc
 		inline void invokeNodeCallback(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext)
 		{

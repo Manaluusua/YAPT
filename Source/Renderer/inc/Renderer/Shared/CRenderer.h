@@ -31,6 +31,7 @@ namespace YAPT
 	class ReadbackManager;
 	class RendererCache;
 	class MeshletBuildService;
+	class GpuProfiler;
 
 	using RendererFrameAllocator = ArenaAllocator;
 
@@ -193,5 +194,9 @@ namespace YAPT
 		bool m_shutDownRequested;
 		uint64_t m_viewVersion = 0;
 		IntVarHandle m_renderResolutionVar;
+		OptionsVarHandle m_gpuTimersVar;
+		//render thread only
+		bool m_gpuTimersEnabled = false;
+		GpuProfiler* m_gpuProfiler = nullptr;
 	};
 }

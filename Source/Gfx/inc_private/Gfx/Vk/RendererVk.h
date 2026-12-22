@@ -190,6 +190,7 @@ namespace YAPT
 		//the calibrated timestamps extension the device was created with, nullptr without one
 		const char* m_calibratedTimestampsExtension;
 		bool m_qpcCalibrationSupported;
+		bool m_debugUtilsEnabled;
 
 		std::vector<VkCommandBuffer> m_submittedCommandBuffers;
 		std::vector<SwapChainVk*> m_swapChainsToPresent;

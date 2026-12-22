@@ -89,6 +89,7 @@ namespace YAPT
 		}
 		Gfx::resetCommandPool(gfx, m_accelerationStructureCommands);
 		CommandBufferHandle commands = Gfx::startRecording(gfx, m_accelerationStructureCommands, 0);
+		GpuTimerId timer = Gfx::beginGpuTimer(gfx, commands, "Acceleration structures");
 
 		m_accelerationStructures.updateBottomLevelStructures(commands);
 
@@ -112,6 +113,10 @@ namespace YAPT
 			};
 		m_accelerationStructures.updateTopLevelStructures(commands, assignPerInstanceParams);
 
+		if (timer != INVALID_GPU_TIMER)
+		{
+			Gfx::endGpuTimer(gfx, commands, timer);
+		}
 		Gfx::stopRecording(gfx, commands);
 
 		m_builtMeshVersion = meshVersion;
