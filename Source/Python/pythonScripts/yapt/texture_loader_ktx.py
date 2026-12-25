@@ -132,7 +132,13 @@ class TextureLoader:
             if create_flags is not None
             else KtxTextureCreateFlagBits.LOAD_IMAGE_DATA_BIT
         )
-        return KtxTexture2.create_from_named_file(str(resolved), create_flags=flags)
+        tex = KtxTexture2.create_from_named_file(str(resolved), create_flags=flags)
+
+        # pyktx does not expose the layer count, it is at byte 32 of the KTX2 header (0 when the texture is not an array)
+        with open(resolved, "rb") as file:
+            header = file.read(36)
+        tex.num_layers = max(1, int.from_bytes(header[32:36], "little"))
+        return tex
 
     def load_texture_2d(
         self,
@@ -252,7 +258,7 @@ class TextureLoader:
             if not p.is_file():
                 raise FileNotFoundError(f"3D slice not found: {p}")
 
-        fmt = vk_format or self.default_vk_format
+        fmt = vk_format
         extra = tuple(extra_ktx_args) + transfer_function_args(fmt)
         out = self._cache_path(
             "3d",

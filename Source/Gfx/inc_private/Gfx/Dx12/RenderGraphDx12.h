@@ -31,12 +31,17 @@ namespace YAPT
 			size_t numberOfTransitionBarriers;
 			D3D12_RESOURCE_STATES transitionedToState; //state transitioned to, redundantly stated here
 			bool hasUavBarrier;
-			bool isFirstUsageForResource;
+
+			//subresources no earlier slot in the graph uses, they are transitioned from the state the bound resource enters the graph in
+			std::vector<size_t> firstUsedSubResources;
+			bool isFirstUsageForFullResource;
 		};
-		
+
 		struct GeneralPerResourceTransitionInformation
 		{
-			D3D12_RESOURCE_STATES lastStateInGraph;
+			std::vector<D3D12_RESOURCE_STATES> lastSubResourceStates;
+			std::vector<bool> subResourceUsedInGraph;
+			bool allSubResourcesShareLastState;
 		};
 
 		struct BarriersPerNode
@@ -69,20 +74,18 @@ namespace YAPT
 		void handleClears(RenderGraphNode* node, const RenderGraphNodeExecutionContext& context);
 		void discardTargetIfContentsNotNeeded(RenderNodeDx12* node, size_t slot, GraphicsCommandListDx12* cmdList);
 
-		void fillBarriersForFirstUseInGraph(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to, D3D12_RESOURCE_STATES stateAfter, const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, std::vector<D3D12_RESOURCE_BARRIER>& barriers);
+		static void appendBarriersForFirstUseInGraph(const ResourceStateTrackerDx12& stateTracker, ID3D12Resource* resource, ResourceSlotBarrierDescription& slotDesc);
 
 		void createRenderTargetResources();
 
 		void generateBarriers();
 		void mergeReadOnlyStates();
 		void generateSplitBarriers();
-		D3D12_RESOURCE_STATES getLastStateInGraphInternal(size_t resourceId);
 
 		static D3D12_RESOURCE_STATES getD3D12StateFromResourceUsage(const RenderGraphResourceUsage& usage);
 		static D3D12_RESOURCE_STATES getD3D12StateFromResourceUsage(const ResourceStateDescription& previousState);
 		static bool isUsingFullResource(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to);
 		static void calcUsedSubresourceIndices(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& usage, size_t* indicesOut);
-		static uint32_t calcSubresourceIndex(const RenderGraphResourceDescription& resourceDesc, size_t arrayLayer, size_t mip);
 
 		const bool useSplitBarriers = false;
 
@@ -94,7 +97,6 @@ namespace YAPT
 		size_t m_rtvHeapCapacity;
 		size_t m_dsvHeapCapacity;
 
-		std::vector<D3D12_RESOURCE_STATES> m_scratchSubResourceStates;
 		std::vector<size_t> m_scratchSubResourceIndices;
 		std::vector<size_t> m_scratchSubResourceIndicesToTransition;
 	};

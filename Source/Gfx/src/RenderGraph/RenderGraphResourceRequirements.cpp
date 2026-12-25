@@ -234,7 +234,8 @@ namespace YAPT
 		for (size_t i = 0; i < numberOfOutputEdges; ++i)
 		{
 			const RenderGraphNodeEdge* edge = node->getOutputEdge(slotIndex, i);
-			propagateRenderGraphResourceUsage(edge->toNode, edge->toSlot, sliceOffset, mipOffset, numberOfUsagesDefined);
+			assert(sliceOffset >= edge->toArrayOffset && mipOffset >= edge->toMipOffset);
+			propagateRenderGraphResourceUsage(edge->toNode, edge->toSlot, sliceOffset - edge->toArrayOffset, mipOffset - edge->toMipOffset, numberOfUsagesDefined);
 		}
 	}
 

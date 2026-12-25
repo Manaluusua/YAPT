@@ -10,7 +10,6 @@
 namespace YAPT
 {
 	class CRenderer;
-	class ThreadPool;
 	class LightProxy;
 
 	struct PunctualLightParameters

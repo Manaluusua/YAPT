@@ -11,7 +11,8 @@ namespace YAPT
 		m_renderPassSignature(0),
 		m_psoRenderPassSignature(0),
 		m_viewportWidth(0),
-		m_viewportHeight(0)
+		m_viewportHeight(0),
+		m_externallyOwnedDescSets(0)
 
 	{
 
@@ -165,7 +166,8 @@ namespace YAPT
 
 	PostProcessComputePassUtility::PostProcessComputePassUtility()
 		:m_renderer(nullptr),
-		m_pso(YAPT_NULL_HANDLE)
+		m_pso(YAPT_NULL_HANDLE),
+		m_externallyOwnedDescSets(0)
 	{
 
 	}

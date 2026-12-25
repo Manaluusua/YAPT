@@ -633,7 +633,7 @@ namespace YAPT
 			uint32_t mipSlice = usage.mipOffset + i % usage.resourceDescription.mipCount;
 
 
-			uint32_t subResourceIndex = mipSlice + arraySlice * usage.resourceDescription.mipCount;
+			uint32_t subResourceIndex = calculateSubresourceIndex(mipSlice, arraySlice, resourceDesc.mipCount, resourceDesc.arraySliceCount);
 			indicesOut[i] = (size_t)subResourceIndex;
 		}
 	}

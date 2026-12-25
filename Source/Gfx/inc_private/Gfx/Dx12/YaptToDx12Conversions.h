@@ -260,8 +260,8 @@ namespace YAPT
 
 			YAPT_FORMAT_CONV(BC4_UNORM, DXGI_FORMAT_BC4_UNORM)
 			YAPT_FORMAT_CONV(BC4_SNORM, DXGI_FORMAT_BC4_SNORM)
-			YAPT_FORMAT_CONV(BC6H_UFLOAT, DXGI_FORMAT_BC6H_SF16)
-			YAPT_FORMAT_CONV(BC6H_SFLOAT, DXGI_FORMAT_BC6H_UF16)
+			YAPT_FORMAT_CONV(BC6H_UFLOAT, DXGI_FORMAT_BC6H_UF16)
+			YAPT_FORMAT_CONV(BC6H_SFLOAT, DXGI_FORMAT_BC6H_SF16)
 			YAPT_FORMAT_CONV(BC7_UNORM, DXGI_FORMAT_BC7_UNORM)
 			YAPT_FORMAT_CONV(BC7_UNORM_SRGB, DXGI_FORMAT_BC7_UNORM_SRGB)
 			YAPT_FORMAT_CONV(UNKNOWN, DXGI_FORMAT_UNKNOWN)
@@ -1071,7 +1071,7 @@ namespace YAPT
 			srvOut.TextureCubeArray.MipLevels = (UINT)texViewDesc.mipCount;
 			srvOut.TextureCubeArray.MostDetailedMip = (UINT)texViewDesc.mipOffset;
 			srvOut.TextureCubeArray.First2DArrayFace = (UINT)texViewDesc.arraySliceOffset;
-			srvOut.TextureCubeArray.NumCubes = (UINT)texViewDesc.arraySliceCount;
+			srvOut.TextureCubeArray.NumCubes = (UINT)texViewDesc.arraySliceCount / 6;
 			srvOut.TextureCubeArray.ResourceMinLODClamp = 0.f;
 			break;
 		case YAPT::ResourceDimension::UNDEFINED:

@@ -184,19 +184,19 @@ namespace YAPT
 	{
 		for (size_t i = 0; i < numberOfConnectionSlots; ++i)
 		{
-			std::bitset<sizeof(uint32_t)*8> bits(slotDefinitions->resourceDescription.resourceUsage);
-			if (bits.count() > 1 && slotDefinitions->resourceDescription.resourceUsage != RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE)
+			std::bitset<sizeof(uint32_t)*8> bits(slotDefinitions[i].resourceDescription.resourceUsage);
+			if (bits.count() > 1 && slotDefinitions[i].resourceDescription.resourceUsage != RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE)
 			{
 				YAPT_LOG_FATAL_ERROR("Tried to give a resource more than one usage in node slot %s, %d", __FILE__, __LINE__);
 				return false;
 			}
 
-			if (slotDefinitions->clearFrequency != RenderNodeClearFrequency::NONE)
+			if (slotDefinitions[i].clearFrequency != RenderNodeClearFrequency::NONE)
 			{
 				bool clearAllowed = false;
 				ResourceUsage allowedClearUsages = RESOURCE_USAGE_RENDER_TARGET_TEXTURE | RESOURCE_USAGE_STENCIL_TEXTURE | RESOURCE_USAGE_DEPTH_TEXTURE;
 				
-				if ((slotDefinitions->resourceDescription.resourceUsage & allowedClearUsages) == 0)
+				if ((slotDefinitions[i].resourceDescription.resourceUsage & allowedClearUsages) == 0)
 				{
 					YAPT_LOG_FATAL_ERROR("Tried to clear a resource with usage not compatible with clearing (not rendertarget or depth stencil) in node slot %s, %d", __FILE__, __LINE__);
 					return false;

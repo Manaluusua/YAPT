@@ -56,14 +56,14 @@ class ConvUtility:
 
     def ktx_to_yapt_dimension(ktx_tex, print_debug = False):
         if ktx_tex.is_cubemap:
-            dim = ResourceDimension.TEXTURE_CUBEMAP
+            dim = ResourceDimension.TEXTURE_CUBEMAP_ARRAY if ktx_tex.is_array else ResourceDimension.TEXTURE_CUBEMAP
         else:
             if ktx_tex.num_dimensions == 1:
-                dim = ResourceDimension.TEXTURE_1D
+                dim = ResourceDimension.TEXTURE_1D_ARRAY if ktx_tex.is_array else ResourceDimension.TEXTURE_1D
             elif ktx_tex.num_dimensions == 2:
-                dim = ResourceDimension.TEXTURE_2D
+                dim = ResourceDimension.TEXTURE_2D_ARRAY if ktx_tex.is_array else ResourceDimension.TEXTURE_2D
             elif ktx_tex.num_dimensions == 3:
-                dim = ResourceDimension.TEXTURE_2D
+                dim = ResourceDimension.TEXTURE_3D
             else:
                 raise Exception('unrecognized dimensions')
 

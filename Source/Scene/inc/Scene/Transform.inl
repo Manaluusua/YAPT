@@ -97,7 +97,7 @@ namespace YAPT
     }
     inline void Transform::addScale(const vec3& scale)
     {
-        m_scale = scale;
+        m_scale *= scale;
         setDirty();
     }
 

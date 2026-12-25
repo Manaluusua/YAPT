@@ -74,8 +74,13 @@ namespace YAPT
 		else
 		{
 			assert(subresource < m_statePerSubResource.size());
+			if (m_allSubresourcesShareState)
+			{
+				//the per subresource states are not kept up to date while the state is shared
+				m_statePerSubResource.assign(m_statePerSubResource.size(), m_sharedState);
+				m_allSubresourcesShareState = false;
+			}
 			m_statePerSubResource[subresource] = state;
-			m_allSubresourcesShareState = false;
 		}
 	}
 
