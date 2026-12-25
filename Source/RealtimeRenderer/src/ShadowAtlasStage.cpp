@@ -527,9 +527,6 @@ namespace YAPT
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS:
 			conn = { m_allocateNode, ALLOCATE_SLOT_HEADERS };
 			break;
-		case SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE:
-			conn = { m_finalizeNode, FINALIZE_SLOT_STATE };
-			break;
 		case SHADOWATLAS_STAGE_CONNECTION_TILE_SCRATCH:
 			conn = { m_allocateNode, ALLOCATE_SLOT_SCRATCH };
 			break;

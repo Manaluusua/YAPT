@@ -19,7 +19,6 @@ RWByteAddressBuffer g_poseStates : register(u63, space0); //persistent: the pose
 RWByteAddressBuffer g_frameStates : register(u64, space0); //this frame's, g_shadowPoseStates before the commit
 RWByteAddressBuffer g_tileHeaders : register(u32, space0);
 RWByteAddressBuffer g_tileScratch : register(u38, space0);
-ByteAddressBuffer g_allocState : register(t36, space0); //ShadowAtlasStage, after the allocation
 
 #define SHADOW_NO_POSE 2
 
@@ -101,14 +100,8 @@ void resolvePoses(uint3 dispatchId : SV_DispatchThreadID)
 
 groupshared uint gs_missing;
 
-//not even the coarsest levels fit into the pool next to the pages of the previous pose: they have to go first
-bool isPoolExhausted()
-{
-	return g_allocState.Load(SHADOW_ALLOC_PRESSURE * 4) == SHADOW_PRESSURE_FAILED && g_allocState.Load(SHADOW_ALLOC_LEVEL_BIAS * 4) >= SHADOW_LEVEL_BIAS_MAX;
-}
-
 //one group per view slot, after the allocation: a light's new pose is sampled from this frame on if every page the receivers
-//asked for is rendered (or cannot be), the previous one gives its pages back
+//asked for is rendered (tiles past the rank limit are not missing any), the previous one gives its pages back
 [numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
 void commitPoses(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 {
@@ -143,7 +136,7 @@ void commitPoses(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 		}
 		InterlockedOr(gs_missing, missing);
 		GroupMemoryBarrierWithGroupSync();
-		if (gs_missing == 0 || isPoolExhausted() || g_pose.frameIndex - state.w > SHADOW_POSE_MAX_BUILD_FRAMES)
+		if (gs_missing == 0 || g_pose.frameIndex - state.w > SHADOW_POSE_MAX_BUILD_FRAMES)
 		{
 			for (i = groupIndex; i < tileCount; i += SHADOW_TILE_GROUP_SIZE)
 			{

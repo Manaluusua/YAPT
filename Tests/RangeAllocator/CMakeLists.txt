@@ -1,0 +1,4 @@
+project(RangeAllocatorTest)
+
+add_executable(RangeAllocatorTest RangeAllocatorTest.cpp)
+target_link_libraries(RangeAllocatorTest PRIVATE Common)

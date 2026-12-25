@@ -1,11 +1,11 @@
 #include <Renderer/Shared/MeshManager.h>
 #include <Renderer/Shared/MeshProxy.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 
 namespace YAPT
 {
 	MeshManager::MeshManager(GfxApiHandle gfx)
 		:m_gfx(gfx),
-		m_totalSubmeshCount(0),
 		m_changedMeshes(256)
 	{
 		m_hashState = XXH64_createState();
@@ -23,7 +23,16 @@ namespace YAPT
 	}
 	void MeshManager::meshReleased(MeshProxy* obj)
 	{
-		addToChangedListIfNotAdded(obj);
+		YAPT_RENDERER_CALL();
+		if (obj->_meshState == MeshProxy::MESHSTATE_INCOMPLETE)
+		{
+			//not in the list before it is complete
+			*m_changedMeshes.add(1) = obj;
+		}
+		else
+		{
+			addToChangedListIfNotAdded(obj);
+		}
 		obj->_meshState |= MeshProxy::MESHSTATE_DESTROYED;
 	}
 	 
@@ -50,9 +59,8 @@ namespace YAPT
 				MeshInternal& mesh = m_meshes.getDataEntryWithId(meshImpl->_id);
 				replicateChanges(meshImpl, mesh);
 				m_createdEntries.push_back(meshImpl->_id);
-				m_totalSubmeshCount += meshImpl->getSubmeshCount();
 			}
-			else if ((meshState & MeshProxy::MESHSTATE_MODIFIED) != 0)
+			else if ((meshState & MeshProxy::MESHSTATE_MODIFIED) != 0 && (meshState & MeshProxy::MESHSTATE_DESTROYED) == 0)
 			{
 				MeshInternal& mesh = m_meshes.getDataEntryWithId(meshImpl->_id);
 				replicateChanges(meshImpl, mesh);
@@ -62,7 +70,6 @@ namespace YAPT
 			if ((meshState & MeshProxy::MESHSTATE_DESTROYED) != 0)
 			{
 				m_destroyedEntries.push_back(meshImpl->_id);
-				m_totalSubmeshCount -= meshImpl->getSubmeshCount();
 				delete meshImpl;
 				meshImpl = nullptr;
 			}
@@ -85,6 +92,7 @@ namespace YAPT
 
 	void MeshManager::meshChanged(MeshProxy* obj)
 	{
+		YAPT_RENDERER_CALL();
 		
 		if ((obj->_meshState & MeshProxy::MESHSTATE_INCOMPLETE) != 0)
 		{
@@ -208,10 +216,5 @@ namespace YAPT
 	uint64_t MeshManager::getDeltaBaseVersion() const
 	{
 		return m_version.deltaBase;
-	}
-
-	size_t MeshManager::getTotalSubmeshCount() const
-	{
-		return m_totalSubmeshCount;
 	}
 }

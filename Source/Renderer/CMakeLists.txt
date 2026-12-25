@@ -50,6 +50,7 @@ set(HEADERS
 	inc/Renderer/Shared/SceneInstanceData.h
 	inc/Renderer/Shared/SceneGpuData.h
 	inc_private/Renderer/Shared/GpuProfiler.h
+	inc_private/Renderer/Shared/SyncPointCheck.h
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
@@ -134,6 +135,7 @@ set(SOURCE
 	src/Shared/SceneInstanceData.cpp
 	src/Shared/SceneGpuData.cpp
 	src/Shared/GpuProfiler.cpp
+	src/Shared/SyncPointCheck.cpp
 	src/Shared/RendererCache.cpp
 
 	src/Shared/Meshlets/MeshletBuilder.cpp

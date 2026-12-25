@@ -2,6 +2,7 @@
 #include <Renderer/Shared/CRenderer.h>
 
 #include <Renderer/Shared/TextureImpl.h>
+#include <Common/Logger.h>
 namespace YAPT
 {
 	BindlessTextureManager::BindlessTextureManager(CRenderer* renderer)
@@ -19,7 +20,7 @@ namespace YAPT
 	{
 		deinit();
 
-		m_indexAllocator = new DeferredFreeArrayIndexAllocator(m_renderer->getPipelineLength() + 1, maxNumberOfTextures);
+		m_indexAllocator = new DeferredFreeArrayIndexAllocator(m_renderer->getPipelineLength() + 1, maxNumberOfTextures / 32);
 
 		DescriptorSetLayoutBinding b;
 		b.accessFlags = ACCESS_FLAGS_READ;
@@ -52,7 +53,7 @@ namespace YAPT
 
 	}
 
-	void BindlessTextureManager::textureCreated(TextureImpl* tex)
+	bool BindlessTextureManager::textureCreated(TextureImpl* tex)
 	{
 		TextureViewDesc desc;
 		desc.format = tex->getDesc().format;
@@ -61,17 +62,26 @@ namespace YAPT
 		uint32_t index = addTextureView(handle);
 
 		tex->setBindlessResourceArrayIndex(index);
+		return index != ArrayIndexAllocator::INVALID_INDEX;
 	}	
 	
 	uint32_t BindlessTextureManager::addTextureView(TextureViewHandle texView)
 	{
 		uint32_t index = m_indexAllocator->allocate();
+		if (index == ArrayIndexAllocator::INVALID_INDEX)
+		{
+			YAPT_LOG_ERROR("All bindless texture descriptors are in use");
+			return index;
+		}
 		m_resourceUtility.updateDescriptor(index, texView);
 		return index;
 	}
 	void BindlessTextureManager::removeTextureView(uint32_t index)
 	{
-		m_indexAllocator->free(index);
+		if (index != ArrayIndexAllocator::INVALID_INDEX)
+		{
+			m_indexAllocator->free(index);
+		}
 	}
 	
 	void BindlessTextureManager::textureReleased(TextureImpl* tex)

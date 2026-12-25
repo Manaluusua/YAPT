@@ -2,7 +2,6 @@
 #include <Gfx/Dx12/d3dx12.h>
 #include <Common/RangeAllocator.h>
 #include <deque>
-#include <mutex>
 namespace YAPT
 {
 	class ResourceManagerDx12;
@@ -18,6 +17,7 @@ namespace YAPT
 
 
 		RangeAllocator::Range allocate(size_t count);
+		//release and flushReleasedRanges are not thread safe, allocate is
 		void release(const RangeAllocator::Range& range, size_t releaseFrame);
 
 		void flushReleasedRanges(size_t upToFrame);
@@ -27,7 +27,6 @@ namespace YAPT
 		DescriptorHeapDx12* m_heap;
 		RangeAllocator m_rangeAllocator;
 		std::deque<std::pair<size_t, RangeAllocator::Range>> m_pendingRelease;
-		std::mutex m_mutex;
 
 		std::vector<RangeAllocator::Range> m_tempRangeArray;
 	};

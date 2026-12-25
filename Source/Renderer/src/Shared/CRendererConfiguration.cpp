@@ -1,5 +1,6 @@
 
 #include <Renderer/Shared/CRendererConfiguration.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/Logger.h>
 #include <Math/Math.h>
 #include <limits>
@@ -45,6 +46,7 @@ namespace YAPT
 
 			virtual void set(const T* values) final
 			{
+				YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 				for (uint32_t i = 0; i < m_componentCount; ++i)
 				{
 					m_newVal[i] = glm::clamp(values[i], m_min[i], m_max[i]);
@@ -121,6 +123,7 @@ namespace YAPT
 
 			virtual void set(const RCPtr<T>& val) final
 			{
+				YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 				m_newVal = val;
 				setDirty();
 			}
@@ -185,6 +188,7 @@ namespace YAPT
 
 			virtual void set(const uint32_t val) final
 			{
+				YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 				m_newSelection = val;
 				setDirty();
 			}

@@ -11,11 +11,11 @@ set(HEADERS
 	inc/Common/BubbleArray.h
 	inc/Common/FileSystemPath.h
 	inc/Common/SimpleTaskQueue.h
-	inc/Common/MultiProducerPendingList.h
 	inc/Common/GrowingMultiProducerPendingList.h
 	inc/Common/ArrayIndexAllocator.h
 	inc/Common/DeferredFreeArrayIndexAllocator.h
 	inc/Common/RangeAllocator.h
+	inc/Common/CoalescingRangeAllocator.h
 	inc/Common/StructureOfArrays.h
 	inc/Common/CommonWindowsUtility.h
 	inc/Common/DynamicLibrary.h
@@ -46,6 +46,7 @@ set(SOURCE
 	src/ArrayIndexAllocator.cpp
 	src/DeferredFreeArrayIndexAllocator.cpp
 	src/RangeAllocator.cpp
+	src/CoalescingRangeAllocator.cpp
 	src/ArenaAllocator.cpp
 	src/ChunkedArenaAllocator.cpp
 	src/JobSystem.cpp

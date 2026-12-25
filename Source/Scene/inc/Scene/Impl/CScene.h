@@ -1,8 +1,8 @@
 #pragma once 
 
 #include <Scene/Scene.h>
+#include <Scene/Impl/RefreshQueue.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
 #include <unordered_set>
 namespace YAPT
 {
@@ -23,15 +23,11 @@ namespace YAPT
 		virtual void addSceneListener(SceneListener* l) final;
 		virtual void removeSceneListener(SceneListener* l) final;
 
-		void needsRefresh(CRenderableObject* model);
-		void needsRefresh(CLightObject* light);
-		void cancelRefresh(CLightObject* light);
-
 	protected:
 		Renderer* m_renderer;
 		RCObjectPtr<Camera> m_defaultCamera;
-		std::vector<CRenderableObject*> m_dirtyRenderables;
-		std::vector<CLightObject*> m_dirtyLights;
+		RCObjectPtr<RefreshQueue<CRenderableObject>> m_dirtyRenderables;
+		RCObjectPtr<RefreshQueue<CLightObject>> m_dirtyLights;
 		std::unordered_set<SceneListener*> m_listeners;
 
 		virtual ~CScene();

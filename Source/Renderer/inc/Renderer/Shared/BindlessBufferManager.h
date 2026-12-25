@@ -18,7 +18,7 @@ namespace YAPT
 		void flush();
 
 		void bufferToBeCreated(BufferDesc& d);
-		void bufferCreated(BufferImpl* b);
+		bool bufferCreated(BufferImpl* b);
 		void bufferReleased(BufferImpl* b);
 
 		DescriptorSetLayoutHandle getLayout() const { return m_resourceUtility.getLayout(); }

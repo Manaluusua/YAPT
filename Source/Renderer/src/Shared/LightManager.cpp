@@ -2,6 +2,7 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MaterialManager.h>
 #include <Renderer/Shared/LightProxy.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/JobSystem.h>
 namespace YAPT
 {
@@ -20,6 +21,7 @@ namespace YAPT
 
 	LightProxy* LightManager::createLight(LightType type)
 	{
+		YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 		LightProxy* light = new LightProxy(this, type, m_nextLightId++);
 		light->_lightState = LightProxy::LIGHTSTATE_CREATED;
 		*m_changedLights.add(1) = light;
@@ -28,12 +30,14 @@ namespace YAPT
 
 	void LightManager::lightReleased(LightProxy* light)
 	{
+		YAPT_RENDERER_CALL();
 		addToChangedListIfNotAdded(light);
 		light->_lightState |= LightProxy::LIGHTSTATE_DESTROYED;
 	}
 
 	void LightManager::lightChanged(LightProxy* light)
 	{
+		YAPT_RENDERER_CALL();
 		addToChangedListIfNotAdded(light);
 		light->_lightState |= LightProxy::LIGHTSTATE_MODIFIED;
 	}

@@ -5,6 +5,7 @@
 #include <Renderer/Shared/MeshInternal.h>
 #include <Renderer/Shared/MaterialInternal.h>
 #include <Renderer/Shared/MeshManager.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/CommonUtilities.h>
 #include <Common/JobSystem.h>
 #include <array>
@@ -46,6 +47,7 @@ namespace YAPT
 
 	RenderObjectProxy* RenderObjectManager::createRenderObject()
 	{
+		YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 		RenderObjectProxy* ro = new RenderObjectProxy(this);
 		ro->_renderObjectState = RenderObjectProxy::RENDEROBJECTSTATE_CREATED;
 		m_changedRenderObjects.push_back(ro);
@@ -53,6 +55,7 @@ namespace YAPT
 	}
 	void RenderObjectManager::renderObjectReleased(RenderObjectProxy* obj)
 	{
+		YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 		addToChangedListIfNotAdded(obj);
 		obj->_renderObjectState |= RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED;
 	}
@@ -124,6 +127,7 @@ namespace YAPT
 
 	void RenderObjectManager::renderObjectChanged(RenderObjectProxy* obj)
 	{
+		YAPT_RENDERER_CALL_SUBMITTING_THREAD();
 		addToChangedListIfNotAdded(obj);
 		obj->_renderObjectState |= RenderObjectProxy::RENDEROBJECTSTATE_MODIFIED;
 	}

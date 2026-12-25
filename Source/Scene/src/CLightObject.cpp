@@ -1,12 +1,12 @@
 #include <Scene/Impl/CLightObject.h>
-#include <Scene/Impl/CScene.h>
 #include <Renderer/Renderer.h>
 
 namespace YAPT
 {
-	CLightObject::CLightObject(Renderer* renderer, CScene* scene, LightType type)
-		:m_scene(scene),
-		m_pendingRefresh(false)
+	CLightObject::CLightObject(Renderer* renderer, RefreshQueue<CLightObject>* refreshQueue, LightType type)
+		:m_refreshQueue(refreshQueue),
+		m_pendingRefresh(false),
+		m_refreshSlot(0)
 	{
 		m_light = renderer->createLight(type);
 		m_light->Release();
@@ -18,7 +18,7 @@ namespace YAPT
 	{
 		if (m_pendingRefresh)
 		{
-			m_scene->cancelRefresh(this);
+			m_refreshQueue->cancel(this, m_refreshSlot);
 		}
 	}
 
@@ -28,7 +28,7 @@ namespace YAPT
 		if (!obj->m_pendingRefresh)
 		{
 			obj->m_pendingRefresh = true;
-			obj->m_scene->needsRefresh(obj);
+			obj->m_refreshSlot = obj->m_refreshQueue->add(obj);
 		}
 	}
 

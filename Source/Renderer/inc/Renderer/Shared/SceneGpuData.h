@@ -11,7 +11,8 @@ namespace YAPT
 	class CRenderer;
 
 	//GPU copies of the scene shared by every pipeline, updated once per frame on the render thread before any pipeline prepares.
-	//when the mesh or material version changes, entry indices may move and buffers may be reallocated, so data derived from them has to be rebuilt
+	//a mesh keeps its entry index for its whole life, material entries may move when the material version changes.
+	//both buffers may be reallocated when their version changes, so take their views again
 	class SceneGpuData
 	{
 	public:

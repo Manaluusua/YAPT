@@ -1,5 +1,6 @@
 #include <Renderer/Shared/MaterialManager.h>
 #include <Renderer/Shared/MaterialProxy.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 namespace YAPT
 {
 	MaterialManager::MaterialManager()
@@ -14,6 +15,7 @@ namespace YAPT
 
 	MaterialProxy* MaterialManager::createMaterial()
 	{
+		YAPT_RENDERER_CALL();
 		MaterialProxy* mat = new MaterialProxy(this);
 		mat->_materialState = MaterialProxy::MATERIALSTATE_CREATED;
 		*m_changedMaterials.add(1) = mat;
@@ -21,6 +23,7 @@ namespace YAPT
 	}
 	void MaterialManager::materialReleased(MaterialProxy* obj)
 	{
+		YAPT_RENDERER_CALL();
 		addToChangedListIfNotAdded(obj);
 		obj->_materialState |= MaterialProxy::MATERIALSTATE_DESTROYED;
 	}
@@ -93,6 +96,7 @@ namespace YAPT
 
 	void MaterialManager::materialChanged(MaterialProxy* obj)
 	{
+		YAPT_RENDERER_CALL();
 		addToChangedListIfNotAdded(obj);
 		obj->_materialState |= MaterialProxy::MATERIALSTATE_MODIFIED;
 	}

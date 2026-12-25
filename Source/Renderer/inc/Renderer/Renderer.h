@@ -56,9 +56,15 @@ namespace YAPT
 		virtual bool setRenderOutputToSurface(const WindowSurfaceDefinition& windowSurface) = 0;
 		virtual void resetRenderOutput() = 0;
 
+		//prepare and render are sync points: while one of them runs, no other thread may create, change, upload to or release
+		//anything that belongs to the renderer (dropping the last reference is a release), or request a readback.
+		//In between, buffers, textures, meshes and materials can be created and changed on any thread, one thread per object.
+		//Render objects, variables and the creation of lights are limited to the thread that calls render.
+		//Debug builds assert this.
 		virtual void prepare() = 0;
 		virtual void render(const RenderParameters& renderParams) = 0;
 
+		//createTexture and createBuffer return nullptr when all descriptors are in use
 		virtual Texture* createTexture(const char* name, ResourceDimension dimensions, ResourceFormat format, ResourceUsage resourceUsage, uint32_t width, uint32_t height, uint32_t mips = 1, uint32_t depthOrSlices = 1) = 0;
 		virtual Buffer* createBuffer(const char* name, ResourceUsage resourceUsage, size_t size) = 0;
 

@@ -13,6 +13,7 @@
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <Gfx/Common/SyncPrimitiveManager.h>
 
+#include <memory>
 #include <vector>
 
 
@@ -95,6 +96,14 @@ namespace YAPT
 		void addToPendingDestructionList(Allocation** allocs, size_t allocCount);
 		void addToPendingDestructionList(ID3D12Object** objects, size_t objCount);
 
+		//deletes a resource handle once no queued upload or descriptor update can point to it anymore
+		template<typename T>
+		void deferredDelete(T* object)
+		{
+			std::unique_lock<std::mutex> lock(m_destroyObjectsMutex);
+			m_pendingDeletes[m_destroyPendingListIndex].emplace_back(object, [](void* o) { delete static_cast<T*>(o); });
+		}
+
 		size_t getFrameNumber() const;
 
 		DescriptorHeapDx12* getNonSamplerDescHeap() const;
@@ -104,6 +113,8 @@ namespace YAPT
 		DescriptorHeapAllocatorDx12* getSamplerDescHeapAllocator() const { return m_samplerDescHeapAllocator; }
 
 	private:
+
+		typedef std::unique_ptr<void, void(*)(void*)> DeferredDelete;
 
 		class SyncImpl
 		{
@@ -179,11 +190,11 @@ namespace YAPT
 
 		SubmissionThreadDx12* m_submissionThread;
 
-		//pending destruction lists
+		//pending destruction lists, the mutex guards all of them and the index
 		std::vector<std::vector<RCPtr<ID3D12Object>>> m_pendingDestroyedObjects;
 		std::vector<std::vector<Allocation*>> m_pendingFreedAllocations;
+		std::vector<std::vector<DeferredDelete>> m_pendingDeletes;
 		std::mutex m_destroyObjectsMutex;
-		std::mutex m_freeAllocationsMutex;
 		size_t m_destroyPendingListIndex;
 
 		size_t m_pipelineLength;

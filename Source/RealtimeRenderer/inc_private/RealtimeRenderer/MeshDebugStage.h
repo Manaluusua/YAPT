@@ -80,6 +80,7 @@ namespace YAPT
 		std::vector<std::vector<size_t>> m_renderObjectBuckets; //WINDING_COUNT per pso entry
 		size_t m_renderDataIndex;
 		uint64_t m_psoRenderPassSignature;
+		uint64_t m_lastRenderObjectVersion;
 		bool m_refreshAllRenderObjects;
 		bool m_outputToSwapchain;
 

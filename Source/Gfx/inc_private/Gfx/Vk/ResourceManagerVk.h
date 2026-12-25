@@ -9,6 +9,7 @@
 #include <Gfx/Vk/VkExtensions.h>
 #include <Gfx/Vk/ResourceUtilityVk.h>
 #include <Gfx/Vk/SyncUtilities.h>
+#include <memory>
 #include <vector>
 #include <assert.h>
 #include <Gfx/Common/SyncPrimitiveManager.h>
@@ -123,12 +124,22 @@ namespace YAPT
 
 		inline void deferredFreeAlloc(Allocation alloc)
 		{
-			std::unique_lock<std::mutex> lock(m_pendingFreeLock);
+			std::unique_lock<std::mutex> lock(m_destroyObjectsLock);
 			m_pendingFreeAlloc[m_destroyObjectsIndex].push_back(alloc);
+		}
+
+		//deletes a resource handle once no queued upload or descriptor update can point to it anymore
+		template<typename T>
+		void deferredDelete(T* object)
+		{
+			std::unique_lock<std::mutex> lock(m_destroyObjectsLock);
+			m_pendingDeletes[m_destroyObjectsIndex].emplace_back(object, [](void* o) { delete static_cast<T*>(o); });
 		}
 
 		VkExtensions& getVkExtFuncs() { return m_extensionFuncs; }
 	private:
+
+		typedef std::unique_ptr<void, void(*)(void*)> DeferredDelete;
 
 		typedef void (*DestroyVkResourceCallback)(VkDevice device, const VkExtensions& extensions, char data[32], const VkAllocationCallbacks* alloc);
 
@@ -220,11 +231,11 @@ namespace YAPT
 		VmaAllocator m_allocator;
 
 
-		//pending destruction lists
+		//pending destruction lists, the lock guards all of them and the index
 		std::vector<std::vector<DestroyResourceEntry>> m_pendingDestroyedObjects;
 		std::vector<std::vector<Allocation>> m_pendingFreeAlloc;
+		std::vector<std::vector<DeferredDelete>> m_pendingDeletes;
 		std::mutex m_destroyObjectsLock;
-		std::mutex m_pendingFreeLock;
 		size_t m_destroyObjectsIndex;
 
 	};

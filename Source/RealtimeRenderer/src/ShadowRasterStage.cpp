@@ -68,8 +68,7 @@ namespace YAPT
 		m_chunkCapacity(MIN_CHUNK_CAPACITY),
 		m_cullPushConstants{},
 		m_drawPushConstants{},
-		m_neededReadback(YAPT_NULL_HANDLE),
-		m_neededFence(InvalidFenceHandle)
+		m_nextNeededReadback(0)
 	{
 		for (RenderNode*& node : m_sliceNodes)
 		{
@@ -134,6 +133,12 @@ namespace YAPT
 		m_chunks.init(gfx, "Realtime Shadow Caster Chunks", SHADOW_CASTER_CHUNK_HEADER_SIZE_IN_BYTES, SHADOW_CASTER_CHUNK_SIZE_IN_BYTES, MIN_CHUNK_CAPACITY);
 		m_drawArgs.init(gfx, "Realtime Shadow Draw Args", 0, sizeof(DrawIndirectArguments), SHADOW_DRAW_REGIONS * MIN_REGION_CAPACITY);
 		m_drawRecords.init(gfx, "Realtime Shadow Draw Records", 0, SHADOW_DRAW_RECORD_SIZE_IN_BYTES, SHADOW_DRAW_REGIONS * MIN_REGION_CAPACITY);
+
+		m_neededReadbacks.resize(getRenderer()->getPipelineLength() + 1);
+		for (NeededReadback& readback : m_neededReadbacks)
+		{
+			readback.buffer = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_COPY_DESTINATION, NEEDED_READBACK_SIZE, MemoryType::CPU_MAPPABLE_READBACK), ResourceStateDescription::defaultInitialResourceState(), "Realtime Shadow Needed Draws Readback");
+		}
 
 		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
 		m_constantBiasVar = config.getFloatVariable(RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS);
@@ -307,16 +312,15 @@ namespace YAPT
 		m_chunks.release();
 		m_drawArgs.release();
 		m_drawRecords.release();
-		if (m_neededFence != InvalidFenceHandle)
+		for (NeededReadback& readback : m_neededReadbacks)
 		{
-			Gfx::freeFence(gfx, m_neededFence);
-			m_neededFence = InvalidFenceHandle;
+			if (readback.fence != InvalidFenceHandle)
+			{
+				Gfx::freeFence(gfx, readback.fence);
+			}
+			Gfx::destroyBuffer(gfx, readback.buffer);
 		}
-		if (m_neededReadback != YAPT_NULL_HANDLE)
-		{
-			Gfx::destroyBuffer(gfx, m_neededReadback);
-			m_neededReadback = YAPT_NULL_HANDLE;
-		}
+		m_neededReadbacks.clear();
 	}
 
 	JobHandle ShadowRasterStage::prepare(const PrepareData& data)
@@ -501,70 +505,74 @@ namespace YAPT
 		readBackNeeded();
 	}
 
-	//one readback in flight at a time: the draws each region needed and the caster chunks needed, a few frames old
+	void ShadowRasterStage::growToNeeded(const uint32_t* needed)
+	{
+		bool overflowed = false;
+		uint32_t regionNeeded = 0;
+		for (uint32_t region = 0; region < SHADOW_DRAW_REGIONS; ++region)
+		{
+			regionNeeded = glm::max(regionNeeded, needed[region]);
+		}
+		if (regionNeeded > m_regionCapacity)
+		{
+			uint32_t capacity = growCapacity(regionNeeded);
+			YAPT_LOG_WARNING("Realtime shadows: a pool slice needed %u page draws but only %u fit, growing to %u", regionNeeded, m_regionCapacity, capacity);
+			m_regionCapacity = capacity;
+			overflowed = true;
+		}
+		uint32_t chunksNeeded = needed[SHADOW_DRAW_REGIONS + 1];
+		if (chunksNeeded > m_chunkCapacity)
+		{
+			uint32_t capacity = growCapacity(chunksNeeded);
+			YAPT_LOG_WARNING("Realtime shadows: the casters needed %u meshlet chunks but only %u fit, growing to %u", chunksNeeded, m_chunkCapacity, capacity);
+			m_chunkCapacity = capacity;
+			overflowed = true;
+		}
+		//pages rendered while draws were dropped miss casters and nothing renders them again: start over
+		if (overflowed)
+		{
+			m_shadowViews->invalidateAll();
+		}
+	}
+
+	//the draws each region needed and the caster chunks needed, a few frames old. Every frame is read back: the pages are rendered
+	//once, an overflow in a skipped frame would go unnoticed
 	void ShadowRasterStage::readBackNeeded()
 	{
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
-		if (m_neededFence != InvalidFenceHandle)
+		for (NeededReadback& readback : m_neededReadbacks)
 		{
-			if (Gfx::getFenceState(gfx, m_neededFence) != FenceState::Signaled)
+			if (readback.fence == InvalidFenceHandle || Gfx::getFenceState(gfx, readback.fence) != FenceState::Signaled)
 			{
-				return;
+				continue;
 			}
-			Gfx::freeFence(gfx, m_neededFence);
-			m_neededFence = InvalidFenceHandle;
+			Gfx::freeFence(gfx, readback.fence);
+			readback.fence = InvalidFenceHandle;
 
 			uint32_t needed[NEEDED_READBACK_SIZE / sizeof(uint32_t)];
-			memcpy(needed, Gfx::map(gfx, m_neededReadback, 0, NEEDED_READBACK_SIZE), NEEDED_READBACK_SIZE);
-			Gfx::unmap(gfx, m_neededReadback, 0, 0);
-
-			bool overflowed = false;
-			uint32_t regionNeeded = 0;
-			for (uint32_t region = 0; region < SHADOW_DRAW_REGIONS; ++region)
-			{
-				regionNeeded = glm::max(regionNeeded, needed[region]);
-			}
-			if (regionNeeded > m_regionCapacity)
-			{
-				uint32_t capacity = growCapacity(regionNeeded);
-				YAPT_LOG_WARNING("Realtime shadows: a pool slice needed %u page draws but only %u fit, growing to %u", regionNeeded, m_regionCapacity, capacity);
-				m_regionCapacity = capacity;
-				overflowed = true;
-			}
-			uint32_t chunksNeeded = needed[SHADOW_DRAW_REGIONS + 1];
-			if (chunksNeeded > m_chunkCapacity)
-			{
-				uint32_t capacity = growCapacity(chunksNeeded);
-				YAPT_LOG_WARNING("Realtime shadows: the casters needed %u meshlet chunks but only %u fit, growing to %u", chunksNeeded, m_chunkCapacity, capacity);
-				m_chunkCapacity = capacity;
-				overflowed = true;
-			}
-			//pages rendered while draws were dropped miss casters and nothing renders them again: start over
-			if (overflowed)
-			{
-				m_shadowViews->invalidateAll();
-			}
+			memcpy(needed, Gfx::map(gfx, readback.buffer, 0, NEEDED_READBACK_SIZE), NEEDED_READBACK_SIZE);
+			Gfx::unmap(gfx, readback.buffer, 0, 0);
+			growToNeeded(needed);
 		}
 
-		if (m_neededReadback == YAPT_NULL_HANDLE)
-		{
-			m_neededReadback = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_COPY_DESTINATION, NEEDED_READBACK_SIZE, MemoryType::CPU_MAPPABLE_READBACK), ResourceStateDescription::defaultInitialResourceState(), "Realtime Shadow Needed Draws Readback");
-		}
+		NeededReadback& next = m_neededReadbacks[m_nextNeededReadback];
+		assert(next.fence == InvalidFenceHandle && "its frame can no longer be in flight");
+		m_nextNeededReadback = (m_nextNeededReadback + 1) % m_neededReadbacks.size();
 
 		BufferReadbackDefinition copies[2];
 		copies[0].src = m_drawState;
-		copies[0].dst = m_neededReadback;
+		copies[0].dst = next.buffer;
 		copies[0].def = { 0, 0, SHADOW_DRAW_STATE_CLEAR_ARGS_OFFSET };
 		copies[1].src = m_chunks.getBuffer();
-		copies[1].dst = m_neededReadback;
+		copies[1].dst = next.buffer;
 		copies[1].def = { 0, SHADOW_DRAW_STATE_CLEAR_ARGS_OFFSET, SHADOW_CASTER_CHUNK_HEADER_SIZE_IN_BYTES };
 
 		ReadbackDefinitions defs = {};
 		defs.bufferReadbackDefinitions = copies;
 		defs.bufferReadbackCount = (uint32_t)countOf(copies);
 
-		m_neededFence = Gfx::acquireFence(gfx, FenceType::CPU_GPU_SYNC);
-		Gfx::readback(gfx, defs, GpuDownloadStage::AFTER_RENDER, m_neededFence);
+		next.fence = Gfx::acquireFence(gfx, FenceType::CPU_GPU_SYNC);
+		Gfx::readback(gfx, defs, GpuDownloadStage::AFTER_RENDER, next.fence);
 	}
 
 	RenderStageConnection ShadowRasterStage::getOutputConnection(size_t id)

@@ -9,7 +9,7 @@ namespace YAPT
 	namespace
 	{
 		enum ResolveSlots { RESOLVE_SLOT_HEADERS, RESOLVE_SLOT_POSES, RESOLVE_SLOT_POSE_STATES, RESOLVE_SLOT_VIEWS, RESOLVE_SLOT_FRAME_STATES, RESOLVE_SLOT_COUNT };
-		enum CommitSlots { COMMIT_SLOT_HEADERS, COMMIT_SLOT_SCRATCH, COMMIT_SLOT_VIEWS, COMMIT_SLOT_FRAME_STATES, COMMIT_SLOT_POSES, COMMIT_SLOT_POSE_STATES, COMMIT_SLOT_ALLOC_STATE, COMMIT_SLOT_COUNT };
+		enum CommitSlots { COMMIT_SLOT_HEADERS, COMMIT_SLOT_SCRATCH, COMMIT_SLOT_VIEWS, COMMIT_SLOT_FRAME_STATES, COMMIT_SLOT_POSES, COMMIT_SLOT_POSE_STATES, COMMIT_SLOT_COUNT };
 
 		const size_t VIEWS_SIZE = size_t(SHADOW_MAX_VIEWS) * sizeof(ShadowViewGPU);
 		const size_t STATES_SIZE = size_t(SHADOW_MAX_VIEWS) * SHADOW_POSE_STATE_SIZE_IN_BYTES;
@@ -86,7 +86,7 @@ namespace YAPT
 		}
 		{
 			RenderGraphNodeSlotDefinition slotdefs[COMMIT_SLOT_COUNT] = { storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ),
-				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ) };
+				storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE) };
 			m_commitNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ShadowPoseStage* stage = static_cast<ShadowPoseStage*>(usrData);
@@ -167,7 +167,6 @@ namespace YAPT
 		BufferViewHandle frameStates = getRawView(gfx, m_frameStates);
 		BufferViewHandle headers = getRawView(gfx, graph->getBufferFromNodeSlot(m_commitNode->getSortedIndex(), COMMIT_SLOT_HEADERS));
 		BufferViewHandle scratch = getRawView(gfx, graph->getBufferFromNodeSlot(m_commitNode->getSortedIndex(), COMMIT_SLOT_SCRATCH));
-		BufferViewHandle allocState = getRawView(gfx, graph->getBufferFromNodeSlot(m_commitNode->getSortedIndex(), COMMIT_SLOT_ALLOC_STATE));
 		{
 			DescriptorSetUpdate updates[] = {
 				{32, 0, 1, DescriptorPtr(&headers)},
@@ -183,7 +182,6 @@ namespace YAPT
 			DescriptorSetUpdate updates[] = {
 				{28, 0, 1, DescriptorPtr(&views)},
 				{32, 0, 1, DescriptorPtr(&headers)},
-				{36, 0, 1, DescriptorPtr(&allocState)},
 				{38, 0, 1, DescriptorPtr(&scratch)},
 				{59, 0, 1, DescriptorPtr(&frameStates)},
 				{60, 0, 1, DescriptorPtr(&lightPoses)},
@@ -244,9 +242,6 @@ namespace YAPT
 			break;
 		case SHADOWPOSE_STAGE_CONNECTION_TILE_SCRATCH:
 			getGraph()->createEdge(connection.node, connection.slot, m_commitNode, COMMIT_SLOT_SCRATCH);
-			break;
-		case SHADOWPOSE_STAGE_CONNECTION_ALLOC_STATE:
-			getGraph()->createEdge(connection.node, connection.slot, m_commitNode, COMMIT_SLOT_ALLOC_STATE);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

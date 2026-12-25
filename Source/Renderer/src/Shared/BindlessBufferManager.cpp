@@ -2,6 +2,7 @@
 #include <Renderer/Shared/CRenderer.h>
 
 #include <Renderer/Shared/TextureImpl.h>
+#include <Common/Logger.h>
 namespace YAPT
 {
 	BindlessBufferManager::BindlessBufferManager(CRenderer* renderer)
@@ -20,7 +21,7 @@ namespace YAPT
 	{
 		deinit();
 
-		m_indexAllocator = new DeferredFreeArrayIndexAllocator(m_renderer->getPipelineLength() + 1, maxNumberOfBuffers);
+		m_indexAllocator = new DeferredFreeArrayIndexAllocator(m_renderer->getPipelineLength() + 1, maxNumberOfBuffers / 32);
 
 		DescriptorSetLayoutBinding b;
 		b.accessFlags = ACCESS_FLAGS_READ;
@@ -53,23 +54,32 @@ namespace YAPT
 		d.resourceUsage |= RESOURCE_USAGE_STORAGE_BUFFER;
 	}
 
-	void BindlessBufferManager::bufferCreated(BufferImpl* buff)
+	bool BindlessBufferManager::bufferCreated(BufferImpl* buff)
 	{
 		uint32_t index = m_indexAllocator->allocate();
 		buff->setBindlessResourceArrayIndex(index);
-		 
+		if (index == ArrayIndexAllocator::INVALID_INDEX)
+		{
+			YAPT_LOG_ERROR("All bindless buffer descriptors are in use");
+			return false;
+		}
+
 		BufferViewDesc desc;
 		desc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
 		BufferViewHandle handle = Gfx::getBufferView(m_renderer->getGfxHandle(), buff->getResourceHandle(), desc);
 
 		m_resourceUtility.updateDescriptor(index, handle);
-
+		return true;
 	}	
 	
 	
 	void BindlessBufferManager::bufferReleased(BufferImpl* buff)
 	{
-		m_indexAllocator->free(buff->getBindlessResourceArrayIndex());
+		uint32_t index = buff->getBindlessResourceArrayIndex();
+		if (index != ArrayIndexAllocator::INVALID_INDEX)
+		{
+			m_indexAllocator->free(index);
+		}
 		buff->setBindlessResourceArrayIndex(uint32_t(-1));
 	}
 

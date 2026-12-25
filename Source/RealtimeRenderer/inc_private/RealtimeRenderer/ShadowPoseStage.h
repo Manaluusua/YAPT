@@ -29,7 +29,6 @@ namespace YAPT
 			SHADOWPOSE_STAGE_CONNECTION_POSE_STATES, //output, for the requests
 			SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_ALLOCATED, //input, ShadowAtlasStage after its allocation
 			SHADOWPOSE_STAGE_CONNECTION_TILE_SCRATCH, //input, ShadowAtlasStage
-			SHADOWPOSE_STAGE_CONNECTION_ALLOC_STATE, //input, ShadowAtlasStage
 			SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS, //output, the final ones
 			SHADOWPOSE_STAGE_CONNECTION_POSE_STATES_COMMITTED //output, for sampling
 		};

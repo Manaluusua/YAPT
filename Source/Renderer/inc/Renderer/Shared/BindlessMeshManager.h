@@ -1,4 +1,5 @@
 #pragma once
+#include <Common/CoalescingRangeAllocator.h>
 #include <Common/Vector.h>
 
 #include <Math/Math.h>
@@ -28,6 +29,7 @@ namespace YAPT
 	static_assert(sizeof(MeshEntryGPU) == 96, "MeshEntryGPU must match the HLSL layout");
 
 	class CRenderer;
+	//every mesh keeps its place in the mesh entry and meshlet buffers for its whole life, the meshlets only move when their number changes
 	class BindlessMeshManager
 	{
 	public:
@@ -41,15 +43,33 @@ namespace YAPT
 		BufferViewHandle getBufferViewHandle() const { return m_gpuBuffer.getBufferViewHandle(); }
 		BufferViewHandle getMeshletBufferViewHandle() const { return m_meshletBuffer.getBufferViewHandle(); }
 
-		size_t getEntryIndexForMeshIdAndSubmesh(MeshIndex id, size_t submeshIndex) { return m_meshIDToBufferIndex[id] + submeshIndex; }
+		size_t getEntryIndexForMeshIdAndSubmesh(MeshIndex id, size_t submeshIndex) { return m_meshRanges[id].entries.offset + submeshIndex; }
 
 	private:
+		struct Range
+		{
+			size_t offset = 0;
+			size_t count = 0;
+		};
+
+		struct MeshRanges
+		{
+			Range entries;
+			Range meshlets;
+		};
 
 		void syncMeshStateToGPU();
+		void resizeRange(CoalescingRangeAllocator& allocator, Range& range, size_t count);
+		template<typename T, typename WriteMesh>
+		void uploadMeshes(DynamicSizeGpuBufferHelper<T>& buffer, const char* bufferName, const CoalescingRangeAllocator& allocator, Range MeshRanges::* rangeOfMesh,
+			const MeshIndex* changedMeshes, size_t changedMeshCount, bool writeEverything, const WriteMesh& writeMesh);
+
 		CRenderer* m_renderer;
 		DynamicSizeGpuBufferHelper<MeshEntryGPU> m_gpuBuffer;
 		DynamicSizeGpuBufferHelper<MeshletDefinition> m_meshletBuffer;
-		Vector<size_t> m_meshIDToBufferIndex;
+		CoalescingRangeAllocator m_entryAllocator;
+		CoalescingRangeAllocator m_meshletAllocator;
+		Vector<MeshRanges> m_meshRanges; //by mesh id
 		uint64_t m_syncedVersion = 0;
 	};
 }

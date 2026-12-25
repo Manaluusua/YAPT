@@ -24,28 +24,16 @@ namespace YAPT
 
 	void DescriptorHeapAllocatorDx12::release(const RangeAllocator::Range& range, size_t releaseFrame)
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
 		m_pendingRelease.emplace_back(releaseFrame, range);
 	}
 	void DescriptorHeapAllocatorDx12::flushReleasedRanges(size_t upToFrame)
 	{
+		while (!m_pendingRelease.empty() && m_pendingRelease.front().first <= upToFrame)
 		{
-			std::unique_lock<std::mutex> lock(m_mutex);
-			while (!m_pendingRelease.empty())
-			{
-				if (m_pendingRelease.front().first <= upToFrame)
-				{
-					m_tempRangeArray.push_back(m_pendingRelease.front().second);
-					m_pendingRelease.pop_front();
-				}
-				else
-				{
-					break;
-				}
-			}
+			m_tempRangeArray.push_back(m_pendingRelease.front().second);
+			m_pendingRelease.pop_front();
 		}
-		
-		
+
 		if (m_tempRangeArray.size() > 0)
 		{
 			m_rangeAllocator.free(m_tempRangeArray.data(), m_tempRangeArray.size());

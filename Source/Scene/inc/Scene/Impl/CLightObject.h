@@ -1,17 +1,17 @@
 #pragma once
 
 #include <Scene/LightObject.h>
+#include <Scene/Impl/RefreshQueue.h>
 #include <Common/RCObjectPtr.h>
 
 namespace YAPT
 {
-	class CScene;
 	class Renderer;
 
 	class CLightObject : public LightObject
 	{
 	public:
-		CLightObject(Renderer* renderer, CScene* scene, LightType type);
+		CLightObject(Renderer* renderer, RefreshQueue<CLightObject>* refreshQueue, LightType type);
 		~CLightObject();
 
 		virtual void setType(LightType type) final { m_light->setType(type); }
@@ -35,8 +35,9 @@ namespace YAPT
 	private:
 		static void transformChanged(void* ptr);
 
-		CScene* m_scene;
+		RCObjectPtr<RefreshQueue<CLightObject>> m_refreshQueue;
 		RCObjectPtr<Light> m_light;
 		bool m_pendingRefresh;
+		size_t m_refreshSlot; //only valid while m_pendingRefresh is set
 	};
 }

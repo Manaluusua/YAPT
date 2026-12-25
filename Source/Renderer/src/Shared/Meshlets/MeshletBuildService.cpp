@@ -55,11 +55,7 @@ namespace YAPT
 		m_pendingCount.fetch_add(1);
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
-			if (m_shutDown)
-			{
-				m_completed.push_back(job);
-				return;
-			}
+			assert(!m_shutDown);
 			m_queue.push_back(job);
 		}
 		m_workAvailable.notify_one();
@@ -192,17 +188,15 @@ namespace YAPT
 		}
 		m_workers.clear();
 
-		std::vector<Job*> remaining;
-		{
-			std::lock_guard<std::mutex> lock(m_mutex);
-			remaining.assign(m_queue.begin(), m_queue.end());
-			m_queue.clear();
-			remaining.insert(remaining.end(), m_completed.begin(), m_completed.end());
-			m_completed.clear();
-		}
-		for (Job* job : remaining)
+		for (Job* job : m_queue)
 		{
 			finish(job, false);
 		}
+		m_queue.clear();
+		for (Job* job : m_completed)
+		{
+			finish(job, false);
+		}
+		m_completed.clear();
 	}
 }

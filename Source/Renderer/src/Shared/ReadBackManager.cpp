@@ -12,7 +12,7 @@ namespace YAPT
 
 	ReadbackManager::ReadbackManager(CRenderer& renderer)
 		:m_renderer(renderer),
-		m_freeReadbackObjects(m_renderer.getPipelineLength(), MAX_READBACK_REQUESTS),
+		m_freeReadbackObjects(MAX_READBACK_REQUESTS / 32),
 		m_activeReadbackObjectCount(0),
 		m_newReadbackRequestsCount(0)
 	{
@@ -91,7 +91,7 @@ namespace YAPT
 
 			if (!isValidRequest)
 			{
-				obj.setState(ReadbackState::Failed);
+				obj.setRequestHandled(ReadbackState::Failed);
 			}
 		}
 		m_newReadbackRequestsCount = 0;
@@ -141,12 +141,16 @@ namespace YAPT
 					
 		}
 		m_activeReadbackObjectCount.store(objectsCount);
-		m_freeReadbackObjects.flush();
 	}
 
 	ReadbackHandle ReadbackManager::readback(ReadbackTarget target)
 	{
 		uint32_t index = m_freeReadbackObjects.allocate();
+		if (index == ArrayIndexAllocator::INVALID_INDEX)
+		{
+			YAPT_LOG_ERROR("Too many readbacks at the same time, the limit is %u", MAX_READBACK_REQUESTS);
+			return nullptr;
+		}
 		CReadbackObject& obj = m_readbackObjectPool[index];
 		obj.setIndex(index);
 		obj.setState(ReadbackState::Created);
@@ -202,7 +206,7 @@ namespace YAPT
 
 		obj.setResource(target);
 		obj._readbackGroup = group;
-		obj.markPending();
+		obj.setRequestHandled(ReadbackState::Pending);
 	}
 	void ReadbackManager::issueReadback(CReadbackObject& obj, BufferHandle src, BufferHandle target, ReadbackGroup* group, BufferReadbackDefinition& defOut)
 	{
@@ -216,6 +220,6 @@ namespace YAPT
 
 		obj.setResource(target);
 		obj._readbackGroup = group;
-		obj.markPending();
+		obj.setRequestHandled(ReadbackState::Pending);
 	}
 }

@@ -18,7 +18,7 @@ namespace YAPT
 		void flush();
 
 		void textureToBeCreated(TextureDesc& d);
-		void textureCreated(TextureImpl* tex);
+		bool textureCreated(TextureImpl* tex);
 		void textureReleased(TextureImpl* tex);
 
 		uint32_t addTextureView(TextureViewHandle texView);

@@ -179,6 +179,10 @@ namespace YAPT
 	PyTexture* PyRenderer::createTexture(const char* name, ResourceDimension dimensions, ResourceFormat format, ResourceUsage resourceUsage, uint32_t width, uint32_t height, uint32_t mips, uint32_t depthOrSlices)
 	{
 		Texture* tex = m_renderer->createTexture(name, dimensions, format, resourceUsage, width, height, mips, depthOrSlices);
+		if (tex == nullptr)
+		{
+			throw std::runtime_error("creating the texture failed, see the log");
+		}
 		if (name != nullptr)
 		{
 			tex->setName(name);
@@ -190,6 +194,10 @@ namespace YAPT
 	PyBuffer* PyRenderer::createBuffer(const char* name, ResourceUsage resourceUsage, size_t size)
 	{
 		Buffer* buff = m_renderer->createBuffer(name, resourceUsage, size);
+		if (buff == nullptr)
+		{
+			throw std::runtime_error("creating the buffer failed, see the log");
+		}
 		if (name != nullptr)
 		{
 			buff->setName(name);

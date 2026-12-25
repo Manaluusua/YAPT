@@ -21,6 +21,7 @@ set(HEADERS
 	inc/Scene/Impl/CRenderableObject.h
 	inc/Scene/Impl/CScene.h
 	inc/Scene/Impl/CLightObject.h
+	inc/Scene/Impl/RefreshQueue.h
 )
 
 set(SOURCE

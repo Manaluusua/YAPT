@@ -52,6 +52,7 @@ namespace YAPT
 
 		m_pendingDestroyedObjects.resize(m_pipelineLength + 1);
 		m_pendingFreedAllocations.resize(m_pipelineLength + 1);
+		m_pendingDeletes.resize(m_pipelineLength + 1);
 		m_destroyPendingListIndex = 0;
 
 		m_preFrameUploads = new UploadHelperDx12(*this, submissionThread, assetUploadHeapSize, m_pipelineLength);
@@ -96,6 +97,7 @@ namespace YAPT
 
 		m_primitiveMngr.destroyAllFences();
 
+		m_pendingDeletes.clear();
 		m_pendingDestroyedObjects.clear();
 		for (size_t i = 0; i < m_pendingFreedAllocations.size(); ++i)
 		{
@@ -437,7 +439,7 @@ namespace YAPT
 
 	void ResourceManagerDx12::addToPendingDestructionList(Allocation** allocs, size_t allocCount)
 	{
-		std::unique_lock<std::mutex> lock(m_freeAllocationsMutex);
+		std::unique_lock<std::mutex> lock(m_destroyObjectsMutex);
 		for (size_t i = 0; i < allocCount; ++i)
 		{
 			m_pendingFreedAllocations[m_destroyPendingListIndex].push_back(allocs[i]);
@@ -473,6 +475,7 @@ namespace YAPT
 		{
 			std::unique_lock<std::mutex> lock(m_destroyObjectsMutex);
 			m_destroyPendingListIndex = (m_destroyPendingListIndex + 1) % m_pendingDestroyedObjects.size();;
+			m_pendingDeletes[m_destroyPendingListIndex].clear();
 			m_pendingDestroyedObjects[m_destroyPendingListIndex].clear();
 
 			for (size_t i = 0; i < m_pendingFreedAllocations[m_destroyPendingListIndex].size(); ++i)

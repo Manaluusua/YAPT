@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Scene/RenderableObject.h>
+#include <Scene/Impl/RefreshQueue.h>
 #include <Common/RCObjectPtr.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
@@ -10,7 +11,6 @@
 
 namespace YAPT
 {
-	class CScene;
 	class Renderer;
 	class RenderObject;
 	class CRenderableObject : public RenderableObject
@@ -25,7 +25,7 @@ namespace YAPT
 			CRenderableObjectDirtyFlag_Flags = YAPTBIT(3)
 		};
 
-		CRenderableObject(Renderer* renderer, CScene* scene);
+		CRenderableObject(Renderer* renderer, RefreshQueue<CRenderableObject>* refreshQueue);
 		~CRenderableObject();
 
 		virtual void setMesh(Mesh* mesh) final;
@@ -44,11 +44,12 @@ namespace YAPT
 		static void transformChanged(void* ptr);
 		
 		Renderer* m_renderer;
-		CScene* m_scene;
+		RCObjectPtr<RefreshQueue<CRenderableObject>> m_refreshQueue;
 		RCObjectPtr<RenderObject> m_rendererObject;
 		RCObjectPtr<Mesh> m_mesh;
 		std::vector<RCObjectPtr<Material>> m_materials;
 		uint32_t m_flags;
 		uint32_t m_dirtyMask;
+		size_t m_refreshSlot; //only valid while m_dirtyMask is set
 	};
 }

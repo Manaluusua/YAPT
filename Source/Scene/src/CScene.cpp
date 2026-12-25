@@ -3,7 +3,6 @@
 #include <Scene/Impl/CRenderableObject.h>
 #include <Scene/Impl/CLightObject.h>
 #include <Renderer/Renderer.h>
-#include <algorithm>
 
 namespace YAPT
 {
@@ -17,9 +16,12 @@ namespace YAPT
 	}
 
 	CScene::CScene()
-		:m_defaultCamera(new Camera())
+		:m_defaultCamera(new Camera()),
+		m_dirtyRenderables(new RefreshQueue<CRenderableObject>()),
+		m_dirtyLights(new RefreshQueue<CLightObject>())
 	{
-		m_dirtyRenderables.reserve(256);
+		m_dirtyRenderables->Release();
+		m_dirtyLights->Release();
 	}
 	CScene::~CScene()
 	{
@@ -41,18 +43,8 @@ namespace YAPT
 		}
 
 
-		for (CRenderableObject* model : m_dirtyRenderables)
-		{
-			model->refresh();
-		}
-
-		m_dirtyRenderables.clear();
-
-		for (CLightObject* light : m_dirtyLights)
-		{
-			light->refresh();
-		}
-		m_dirtyLights.clear();
+		m_dirtyRenderables->refreshAll();
+		m_dirtyLights->refreshAll();
 
 		Camera* cam = getMainCamera();
 		RenderParameters renderParams;
@@ -73,7 +65,7 @@ namespace YAPT
 
 	RenderableObject* CScene::createRenderableObject()
 	{
-		return new CRenderableObject(m_renderer, this);
+		return new CRenderableObject(m_renderer, m_dirtyRenderables.get());
 	}
 	SceneObject* CScene::createSceneObject()
 	{
@@ -81,7 +73,7 @@ namespace YAPT
 	}
 	LightObject* CScene::createLightObject(LightType type)
 	{
-		return new CLightObject(m_renderer, this, type);
+		return new CLightObject(m_renderer, m_dirtyLights.get(), type);
 	}
 
 	void CScene::addSceneListener(SceneListener* l)
@@ -91,21 +83,6 @@ namespace YAPT
 	void CScene::removeSceneListener(SceneListener* l)
 	{
 		m_listeners.erase(l);
-	}
-
-	void CScene::needsRefresh(CRenderableObject* model)
-	{
-		m_dirtyRenderables.push_back(model);
-	}
-
-	void CScene::needsRefresh(CLightObject* light)
-	{
-		m_dirtyLights.push_back(light);
-	}
-
-	void CScene::cancelRefresh(CLightObject* light)
-	{
-		m_dirtyLights.erase(std::remove(m_dirtyLights.begin(), m_dirtyLights.end(), light), m_dirtyLights.end());
 	}
 
 }

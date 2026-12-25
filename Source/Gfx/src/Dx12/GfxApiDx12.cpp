@@ -212,14 +212,14 @@ namespace YAPT
 			ResourceManagerDx12& mngr = native(h)->getResourceManager();
 			mngr.addToPendingDestructionList(native(handle)->allocBlock);
 			mngr.addToPendingDestructionList(native(handle)->resource);
-			delete native(handle);
+			mngr.deferredDelete(native(handle));
 		}
 		void destroyBuffer(GfxApiHandle h, BufferHandle handle)
 		{
 			ResourceManagerDx12& mngr = native(h)->getResourceManager();
 			mngr.addToPendingDestructionList(native(handle)->allocBlock);
 			mngr.addToPendingDestructionList(native(handle)->resource);
-			delete native(handle);
+			mngr.deferredDelete(native(handle));
 		}
 
 

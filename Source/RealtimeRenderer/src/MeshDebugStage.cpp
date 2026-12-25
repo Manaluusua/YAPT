@@ -18,7 +18,8 @@ namespace YAPT
 		m_renderMeshesNode(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE),
 		m_descSet(YAPT_NULL_HANDLE),
-		m_psoRenderPassSignature(0)
+		m_psoRenderPassSignature(0),
+		m_lastRenderObjectVersion(0)
 	{
 		  
 	}
@@ -282,36 +283,18 @@ namespace YAPT
 	{
 		RenderObjectManager& roMngr = getRenderer()->getRenderObjectManager();
 		MeshManager& meshMngr = getRenderer()->getMeshManager();
-		if (m_refreshAllRenderObjects)
-		{
-			m_refreshAllRenderObjects = false;
-			MeshIndex* meshes = roMngr.getAllMeshes();
-			RenderObjectManager::RenderData* datas = roMngr.getAllRenderData(m_renderDataIndex);
 
-			for (size_t i = 0; i < roMngr.getNumberOfObjects(); ++i)
-			{
-				MeshInternal* mesh = meshMngr.getMeshInternal(meshes[i]);
-				RenderObjectManager::RenderData& data = datas[i];
-				assignToPSOBucket(mesh, data);
-			}
-		}
-		else
-		{
-			const RenderObjectId* ids;
-			size_t count;
-			roMngr.getCreatedEntries(ids, count);
-			for (size_t i = 0; i < count; ++i)
-			{
-				assignToPSOBucket(meshMngr.getMeshInternal(roMngr.getMeshForId(ids[i])), *roMngr.getRenderDataForId(ids[i],m_renderDataIndex));
-			}
+		const uint64_t version = roMngr.getVersion();
+		if (!m_refreshAllRenderObjects && version == m_lastRenderObjectVersion) return;
+		m_refreshAllRenderObjects = false;
+		m_lastRenderObjectVersion = version;
 
-			roMngr.getModifiedEntries(ids, count);
-			for (size_t i = 0; i < count; ++i)
-			{
-				assignToPSOBucket(meshMngr.getMeshInternal(roMngr.getMeshForId(ids[i])), *roMngr.getRenderDataForId(ids[i], m_renderDataIndex));
-			}
+		MeshIndex* meshes = roMngr.getAllMeshes();
+		RenderObjectManager::RenderData* datas = roMngr.getAllRenderData(m_renderDataIndex);
+		for (size_t i = 0; i < roMngr.getNumberOfObjects(); ++i)
+		{
+			assignToPSOBucket(meshMngr.getMeshInternal(meshes[i]), datas[i]);
 		}
-		
 	}
 
 	void MeshDebugStage::assignToPSOBucket(MeshInternal* mesh, RenderObjectManager::RenderData& data)
@@ -338,9 +321,8 @@ namespace YAPT
 			frontFace = defaultFrontFace;
 			m_psoDescHelper.setVertexBufferDefinitions(nullptr, 0);
 
-			m_meshLayoutToPSOIndex[mesh->getMeshLayoutID()] = m_pipelineStateObjects.size() - 1;
-			
-
+			data.index = m_pipelineStateObjects.size() - 1;
+			m_meshLayoutToPSOIndex[mesh->getMeshLayoutID()] = data.index;
 		}
 		
 	}

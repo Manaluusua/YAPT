@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Common/Vector.h>
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
@@ -77,6 +78,12 @@ namespace YAPT
 			PSO_COUNT
 		};
 
+		struct NeededReadback
+		{
+			BufferHandle buffer = YAPT_NULL_HANDLE;
+			FenceHandle fence = InvalidFenceHandle;
+		};
+
 		void executeViewWork(const RenderGraphNodeExecutionContext& execContext);
 		void executeCull(const RenderGraphNodeExecutionContext& execContext);
 		void executeBuild(const RenderGraphNodeExecutionContext& execContext);
@@ -84,6 +91,7 @@ namespace YAPT
 		void recreatePsos();
 		void destroyPsos();
 		void readBackNeeded();
+		void growToNeeded(const uint32_t* needed);
 
 		RealtimeSceneResources* m_sceneResources;
 		ShadowViewManager* m_shadowViews;
@@ -125,7 +133,7 @@ namespace YAPT
 		FloatVarHandle m_directionalSlopeBiasVar;
 		FloatVarHandle m_localSlopeBiasVar;
 
-		BufferHandle m_neededReadback;
-		FenceHandle m_neededFence;
+		Vector<NeededReadback> m_neededReadbacks; //ring, one more than there are frames in flight
+		size_t m_nextNeededReadback;
 	};
 }

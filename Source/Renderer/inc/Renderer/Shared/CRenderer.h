@@ -87,11 +87,11 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE RenderObjectManager& getRenderObjectManager();
 
 		void textureToBeCreated(TextureDesc& desc);
-		void textureCreated(TextureImpl* t);
+		bool textureCreated(TextureImpl* t);
 		void textureReleased(TextureImpl* t);
 
 		void bufferToBeCreated(BufferDesc& desc);
-		void bufferCreated(BufferImpl* t);
+		bool bufferCreated(BufferImpl* t);
 		void bufferReleased(BufferImpl* t);
 
 		RENDERER_MODULE_INTERFACE BindlessTextureManager* getTextureManager();

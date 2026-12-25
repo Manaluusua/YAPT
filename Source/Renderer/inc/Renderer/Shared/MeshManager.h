@@ -50,8 +50,6 @@ namespace YAPT
 		//version the created/modified/destroyed lists apply on top of
 		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
 
-		RENDERER_MODULE_INTERFACE size_t getTotalSubmeshCount() const;
-
 	private:
 		void meshChanged(MeshProxy* obj);
 		void addToChangedListIfNotAdded(MeshProxy* obj);
@@ -72,7 +70,6 @@ namespace YAPT
 		GrowingMultiProducerPendingList<MeshProxy*> m_changedMeshes;
 
 		XXH64_state_t* m_hashState;
-		size_t m_totalSubmeshCount;
 		ChangeVersion m_version;
 	};
 }

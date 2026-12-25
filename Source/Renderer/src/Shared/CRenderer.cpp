@@ -19,6 +19,7 @@
 #include <Renderer/Shared/RendererCache.h>
 #include <Renderer/Shared/Meshlets/MeshletBuildService.h>
 #include <Renderer/Shared/GpuProfiler.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/DynamicLibrary.h>
 #include <Common/Profiler.h>
 
@@ -34,6 +35,7 @@ namespace
 	template<typename T>
 	void commitChangesFunc(void* ptr)
 	{
+		YAPT_RENDERER_INTERNAL_WORK();
 		static_cast<T*>(ptr)->commitChanges();
 	}
 }
@@ -74,6 +76,7 @@ namespace YAPT
 	//ICRenderer
 	void CRenderer::prepare()
 	{
+		YAPT_SYNC_POINT();
 		Gfx::prepare(m_gfxHandle);
 	}
 
@@ -81,6 +84,7 @@ namespace YAPT
 
 	void CRenderer::render(const RenderParameters& renderParams)
 	{
+		YAPT_SYNC_POINT();
 		YAPT_PROFILE_FUNCTION();
 		// same as the caller uploading and setting the submeshes right before this call
 		m_meshletBuildService->applyCompleted();
@@ -106,6 +110,10 @@ namespace YAPT
 
 		Gfx::renderBegin(m_gfxHandle);
 
+		//before the commits: they can release the last reference to a buffer or texture whose descriptor is still waiting to be written
+		m_textureManager->flush();
+		m_bufferManager->flush();
+
 		JobHandle replicateChangesHandles[6];
 		replicateChangesHandles[0] = m_jobSystem.submit(commitChangesFunc<MeshManager>, m_meshMngr);
 		replicateChangesHandles[1] = m_jobSystem.submit(commitChangesFunc<MaterialManager>, m_materialMngr);
@@ -113,9 +121,6 @@ namespace YAPT
 		replicateChangesHandles[3] = m_jobSystem.submit(commitChangesFunc<ReadbackManager>, m_readbackManager);
 		replicateChangesHandles[4] = m_jobSystem.submit(commitChangesFunc<CRendererConfiguration>, &m_rendererConfig);
 		replicateChangesHandles[5] = m_jobSystem.submit(commitChangesFunc<LightManager>, m_lightManager);
-		
-		m_textureManager->flush();
-		m_bufferManager->flush();
 
 		m_jobSystem.wait(m_jobSystem.submit(nullptr, nullptr, replicateChangesHandles, countOf(replicateChangesHandles)));
 
@@ -327,6 +332,7 @@ namespace YAPT
 
 		assert(m_gfxHandle == YAPT_NULL_HANDLE);
 		m_submittingThread = std::this_thread::get_id();
+		YAPT_SET_SUBMITTING_THREAD();
 
 		const wchar_t* gfxModuleName = config.graphicsBackend == GraphicsBackend::Vulkan ? L"GfxVk.dll" : L"GfxDx12.dll";
 		HMODULE gfxModule = loadLibraryNextToModule(reinterpret_cast<const void*>(&createRenderer), gfxModuleName);
@@ -413,6 +419,9 @@ namespace YAPT
 	void CRenderer::deinit()
 	{
 		if (m_gfxHandle == YAPT_NULL_HANDLE) return;
+
+		//the frame being recorded still needs the job system
+		waitForRenderThreadIdle();
 
 		if (m_meshletBuildService)
 		{
@@ -536,6 +545,7 @@ namespace YAPT
 
 	Texture* CRenderer::createTexture(const char* name, ResourceDimension dimensions, ResourceFormat format, ResourceUsage resourceUsage, uint32_t width, uint32_t height, uint32_t mips, uint32_t depthOrSlices)
 	{
+		YAPT_RENDERER_CALL();
 		TextureDesc desc(dimensions, format, resourceUsage, width, height, mips, depthOrSlices, MemoryType::DEFAULT);
 		textureToBeCreated(desc);
 
@@ -544,13 +554,18 @@ namespace YAPT
 		TextureHandle texHandle = Gfx::createTexture(getGfxHandle(), tex->getDesc(), state, name);
 		tex->setResourceHandle(texHandle);
 
-		textureCreated(tex);
+		if (!textureCreated(tex))
+		{
+			tex->Release();
+			return nullptr;
+		}
 
 		return tex;
 	}
 
 	Buffer* CRenderer::createBuffer(const char* name, ResourceUsage resourceUsage, size_t size)
 	{
+		YAPT_RENDERER_CALL();
 		BufferDesc desc(resourceUsage, size, MemoryType::DEFAULT);
 		bufferToBeCreated(desc);
 
@@ -559,13 +574,18 @@ namespace YAPT
 		BufferHandle bufHandle = Gfx::createBuffer(getGfxHandle(), buf->getDesc(), state, name);
 		buf->setResourceHandle(bufHandle);
 
-		bufferCreated(buf);
+		if (!bufferCreated(buf))
+		{
+			buf->Release();
+			return nullptr;
+		}
 
 		return buf;
 	}
 
 	ReadbackHandle CRenderer::readback(ReadbackTarget target)
 	{
+		YAPT_RENDERER_CALL();
 		return m_readbackManager->readback(target);
 
 	}
@@ -599,6 +619,7 @@ namespace YAPT
 
 	void CRenderer::buildMeshletsAsync(const MeshletAsyncBuildRequest& request)
 	{
+		YAPT_RENDERER_CALL();
 		m_meshletBuildService->submit(request);
 	}
 
@@ -612,9 +633,9 @@ namespace YAPT
 		m_textureManager->textureToBeCreated(d);
 	}
 
-	void CRenderer::textureCreated(TextureImpl* t)
+	bool CRenderer::textureCreated(TextureImpl* t)
 	{
-		m_textureManager->textureCreated(t);
+		return m_textureManager->textureCreated(t);
 	}
 
 	void CRenderer::textureReleased(TextureImpl* t)
@@ -627,9 +648,9 @@ namespace YAPT
 		m_bufferManager->bufferToBeCreated(d);
 	}
 
-	void CRenderer::bufferCreated(BufferImpl* t)
+	bool CRenderer::bufferCreated(BufferImpl* t)
 	{
-		m_bufferManager->bufferCreated(t);
+		return m_bufferManager->bufferCreated(t);
 	}
 
 	void CRenderer::bufferReleased(BufferImpl* t)
@@ -644,6 +665,7 @@ namespace YAPT
 
 	void CRenderer::renderLoop()
 	{
+		YAPT_RENDERER_INTERNAL_WORK();
 		YAPT_PROFILE_SET_THREAD_NAME("Render");
 		while (true)
 		{

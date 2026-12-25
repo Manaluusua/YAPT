@@ -60,7 +60,10 @@ namespace YAPT
 	{
 		if (m_shutDown) return;
 
-		m_shutDown = true;
+		{
+			std::lock_guard<std::mutex> lock(m_workAvailableMutex);
+			m_shutDown = true;
+		}
 		m_workAvailableCV.notify_all();
 		for (auto& worker : m_workers)
 		{
@@ -199,20 +202,21 @@ namespace YAPT
 		Job& job = m_jobs[jobIndex];
 
 		WaiterNode* node = completeAndGetWaiters(job.waiters);
-		if (node != completedSentinel())
-		{
-			while (node != nullptr)
-			{
-				onDependencySatisfied(node->jobIndex);
-				node = node->next;
-			}
-		}
+		assert(node != completedSentinel());
 
 		{
 			std::unique_lock<std::mutex> lock(job.waitMutex);
 			job.hasCompleted.store(true);
 		}
 		job.waitCV.notify_all();
+
+		//once the last waiter is released, reset() can hand out this job and its nodes again
+		while (node != nullptr)
+		{
+			WaiterNode* next = node->next;
+			onDependencySatisfied(node->jobIndex);
+			node = next;
+		}
 	}
 
 
@@ -221,6 +225,10 @@ namespace YAPT
 		size_t slot = m_readyHead.fetch_add(1) % m_readyQueueSize;
 		m_readyQueue[slot].store(packReadyEntry(m_currentGeneration, jobIndex), std::memory_order_release);
 
+		//without the lock a worker between its check and its sleep would miss the notify
+		{
+			std::lock_guard<std::mutex> lock(m_workAvailableMutex);
+		}
 		m_workAvailableCV.notify_one();
 	}
 

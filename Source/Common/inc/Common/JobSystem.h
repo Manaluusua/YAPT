@@ -81,6 +81,6 @@ namespace YAPT
 		std::condition_variable m_workAvailableCV;
 
 		size_t m_maxJobs;
-		bool m_shutDown = false;
+		std::atomic<bool> m_shutDown{ false };
 	};
 }

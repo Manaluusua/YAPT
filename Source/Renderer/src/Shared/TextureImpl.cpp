@@ -1,5 +1,6 @@
 #include <Renderer/Shared/TextureImpl.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/SyncPointCheck.h>
 namespace YAPT
 {
 
@@ -13,6 +14,7 @@ namespace YAPT
 	}
 	TextureImpl::~TextureImpl()
 	{
+		YAPT_RENDERER_CALL();
 		if (m_texHandle != YAPT_NULL_HANDLE)
 		{
 			m_renderer->textureReleased(this);
@@ -34,6 +36,7 @@ namespace YAPT
 
 	void TextureImpl::upload(uint32_t mipOffset, uint32_t arrayOffset, uint32_t mipCount, uint32_t arrayCount, const TextureDataDefinition* textureDataDefinitions)
 	{
+		YAPT_RENDERER_CALL();
 		Gfx::uploadTexture(m_renderer->getGfxHandle(), m_texHandle, arrayOffset, arrayCount, mipOffset, mipCount, textureDataDefinitions, GpuUploadStage::BEFORE_RENDER);
 	}
 

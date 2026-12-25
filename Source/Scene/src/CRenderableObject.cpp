@@ -1,23 +1,26 @@
 #include <Scene/Impl/CRenderableObject.h>
-#include <Scene/Impl/CScene.h>
 #include <Renderer/Renderer.h>
 
 namespace YAPT
 {
 	
 
-	CRenderableObject::CRenderableObject(Renderer* renderer, CScene* scene)
-		:m_scene(scene),
+	CRenderableObject::CRenderableObject(Renderer* renderer, RefreshQueue<CRenderableObject>* refreshQueue)
+		:m_refreshQueue(refreshQueue),
 		m_renderer(renderer),
 		m_rendererObject(nullptr),
 		m_flags(RENDEROBJECT_FLAGS_DEFAULT),
-		m_dirtyMask(0)
+		m_dirtyMask(0),
+		m_refreshSlot(0)
 	{
 		getTransform().setDirtyCallback(CRenderableObject::transformChanged, this);
 	}
 	CRenderableObject::~CRenderableObject()
 	{
-
+		if (m_dirtyMask != 0)
+		{
+			m_refreshQueue->cancel(this, m_refreshSlot);
+		}
 	}
 
 	void CRenderableObject::setMesh(Mesh* mesh)
@@ -59,7 +62,7 @@ namespace YAPT
 	{
 		if (m_dirtyMask == 0)
 		{
-			m_scene->needsRefresh(this);
+			m_refreshSlot = m_refreshQueue->add(this);
 		}
 		m_dirtyMask |= reason;
 	}

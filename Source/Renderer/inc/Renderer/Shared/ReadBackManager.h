@@ -3,7 +3,7 @@
 #include <Renderer/ReadbackHandle.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/GfxApi.h>
-#include <Common/DeferredFreeArrayIndexAllocator.h>
+#include <Common/ArrayIndexAllocator.h>
 #include <atomic>
 
 namespace YAPT
@@ -143,32 +143,14 @@ namespace YAPT
 
 		void setState(ReadbackState state)
 		{
-			ReadbackState currentState = m_state.load();
-			if (state == ReadbackState::Ready && currentState == ReadbackState::Pending)
-			{
-				while (currentState == ReadbackState::Pending)
-				{
-					ReadbackState expected = ReadbackState::Pending;
-					if (m_state.compare_exchange_weak(expected, ReadbackState::Ready, std::memory_order_acq_rel))
-					{
-						break;
-					}
-					currentState = m_state.load();
-				}
-				
-			}
-			else
-			{
-				m_state.store(state);
-			}
-			
+			m_state.store(state);
 		}
 
-		//released while the render thread was issuing it: stays Freed, commitChanges frees the resource that was just attached
-		void markPending()
+		//released while the render thread was handling it: stays Freed, commitChanges frees the slot and the resource that was just attached
+		void setRequestHandled(ReadbackState state)
 		{
 			ReadbackState expected = ReadbackState::Created;
-			m_state.compare_exchange_strong(expected, ReadbackState::Pending, std::memory_order_acq_rel);
+			m_state.compare_exchange_strong(expected, state, std::memory_order_acq_rel);
 		}
 
 		void setIndex(uint32_t index)
@@ -278,7 +260,7 @@ namespace YAPT
 		
 
 		CRenderer& m_renderer;
-		DeferredFreeArrayIndexAllocator m_freeReadbackObjects;
+		ArrayIndexAllocator m_freeReadbackObjects;
 		CReadbackObject m_readbackObjectPool[MAX_READBACK_REQUESTS];
 		uint32_t m_activeReadbackObjects[MAX_READBACK_REQUESTS];
 		uint32_t m_newReadbackRequests[MAX_READBACK_REQUESTS];

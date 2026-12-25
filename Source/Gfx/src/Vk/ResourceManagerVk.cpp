@@ -37,6 +37,7 @@ namespace YAPT
 		//after a frame's own work and only the next frame waits for them
 		m_pendingDestroyedObjects.resize(pipelineLength + 1);
 		m_pendingFreeAlloc.resize(pipelineLength + 1);
+		m_pendingDeletes.resize(pipelineLength + 1);
 		vkGetPhysicalDeviceMemoryProperties(physicalDevice, &m_memoryProps);
 
 		//init vma
@@ -80,34 +81,28 @@ namespace YAPT
 
 		m_primitiveMngr.destroyAllFences();
 
-		//destroy pending list
+		//first, the destructors add the views to the lists below
+		for (std::vector<DeferredDelete>& deletes : m_pendingDeletes)
 		{
-			std::unique_lock<std::mutex> lock(m_destroyObjectsLock);
-			for (size_t i = 0; i < m_pendingDestroyedObjects.size(); ++i)
-			{
-				std::vector<DestroyResourceEntry>& destroyList = m_pendingDestroyedObjects[i];
-				for (size_t k = 0; k < destroyList.size(); ++k)
-				{
-					destroyList[k].cb(m_device, m_extensionFuncs, destroyList[k].data, VK_ALLOC_CB);
-				}
-				destroyList.clear();
-			}
-
+			deletes.clear();
 		}
 
-		//destroy pending list
+		for (std::vector<DestroyResourceEntry>& destroyList : m_pendingDestroyedObjects)
 		{
-			std::unique_lock<std::mutex> lock(m_pendingFreeLock);
-			for (size_t i = 0; i < m_pendingFreeAlloc.size(); ++i)
+			for (DestroyResourceEntry& entry : destroyList)
 			{
-				std::vector<Allocation>& freeList = m_pendingFreeAlloc[i];
-				for (size_t k = 0; k < freeList.size(); ++k)
-				{
-					vmaFreeMemory(m_allocator, freeList[k]);
-				}
-				freeList.clear();
+				entry.cb(m_device, m_extensionFuncs, entry.data, VK_ALLOC_CB);
 			}
+			destroyList.clear();
+		}
 
+		for (std::vector<Allocation>& freeList : m_pendingFreeAlloc)
+		{
+			for (Allocation alloc : freeList)
+			{
+				vmaFreeMemory(m_allocator, alloc);
+			}
+			freeList.clear();
 		}
 		logLeakedAllocations();
 		vmaDestroyAllocator(m_allocator);
@@ -156,10 +151,12 @@ namespace YAPT
 
 		//hand the fences that were freed while still pending back to the allocator
 		m_primitiveMngr.syncPendingFree();
+		//runs outside of the lock, the destructors take it to destroy the views
+		std::vector<DeferredDelete> deletes;
 		{
-			//the render thread destroys resources while this runs, so the slot is advanced under the same locks it is
+			//the render thread destroys resources while this runs, so the slot is advanced under the same lock it is
 			//flushed under, nothing can land in it in between
-			std::scoped_lock lock(m_destroyObjectsLock, m_pendingFreeLock);
+			std::unique_lock<std::mutex> lock(m_destroyObjectsLock);
 			m_destroyObjectsIndex = (m_destroyObjectsIndex + 1) % m_pendingDestroyedObjects.size();
 
 			std::vector<DestroyResourceEntry>& destroyList = m_pendingDestroyedObjects[m_destroyObjectsIndex];
@@ -175,8 +172,9 @@ namespace YAPT
 				vmaFreeMemory(m_allocator, freeList[k]);
 			}
 			freeList.clear();
+
+			deletes.swap(m_pendingDeletes[m_destroyObjectsIndex]);
 		}
-		
 	}
 	void ResourceManagerVk::flushPreFrameUploads(VkSemaphore semaphoreToWaitBeforeUploads)
 	{
@@ -587,13 +585,13 @@ namespace YAPT
 	void ResourceManagerVk::destroyBuffer(BufferHandleVk* handle)
 	{
 		destroyBufferVk(handle->buffer, handle->alloc);
-		delete handle;
+		deferredDelete(handle);
 	}
 
 	void ResourceManagerVk::destroyTexture(TextureHandleVk* handle)
 	{
 		destroyTextureVk(handle->image, handle->alloc);
-		delete handle;
+		deferredDelete(handle);
 	}
 
 	bool ResourceManagerVk::createBufferVk(const VkBufferCreateInfo& desc, const VmaAllocationCreateInfo& allocInfo, uint32_t owningQueueFamily, VkBuffer* buffOut, Allocation* allocOut, VmaAllocationInfo* infoOut)

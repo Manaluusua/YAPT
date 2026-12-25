@@ -12,7 +12,7 @@
 #define SHADOW_MAX_TILE_LEVEL 3
 #define SHADOW_MAX_PAGES_PER_TILE_SIDE (1 << SHADOW_MAX_TILE_LEVEL)
 #define SHADOW_MAX_PAGES_PER_TILE (SHADOW_MAX_PAGES_PER_TILE_SIDE * SHADOW_MAX_PAGES_PER_TILE_SIDE)
-#define SHADOW_MAX_TILES 16384
+#define SHADOW_MAX_TILES 32768
 #define SHADOW_MAX_VIEWS 4096
 
 //orthographic clipmap level of a directional light: tiles are world aligned squares in light space, addressed toroidally
@@ -41,9 +41,10 @@
 //persistent tile header: uint key, uint serial, uint active level + 1 (0: no backing), uint pending level + 1 (0: none), uint frame
 //it was last requested in, uint frame since when dirty pages wait (0: none), uint frame since when the pending level is built
 //(0: none), uint frame since when the pose the tile belongs to is being rendered (0: it is not, see ShadowPoseStage), then the mapped pages that no longer show the casters as they are: uint2 bits of the active table, uint2 of
-//the pending one. The active level is what sampling uses, a tile asking for a finer level builds it as pending and swaps once
-//every page it needs is rendered. Serial 0 gives the backing back
-#define SHADOW_TILE_HEADER_SIZE_IN_BYTES 48
+//the pending one, then uint distance of the nearest receiver when it was last requested (float bits), 3 uints padding. The active
+//level is what sampling uses, a tile asking for a finer level builds it as pending and swaps once every page it needs is rendered.
+//Serial 0 gives the backing back
+#define SHADOW_TILE_HEADER_SIZE_IN_BYTES 64
 #define SHADOW_TILE_HEADER_KEY_OFFSET 0
 #define SHADOW_TILE_HEADER_SERIAL_OFFSET 4
 #define SHADOW_TILE_HEADER_ACTIVE_OFFSET 8
@@ -52,6 +53,7 @@
 #define SHADOW_TILE_HEADER_DIRTY_SINCE_OFFSET 20
 #define SHADOW_TILE_HEADER_POSE_SINCE_OFFSET 28
 #define SHADOW_TILE_HEADER_DIRTY_OFFSET 32
+#define SHADOW_TILE_HEADER_DISTANCE_OFFSET 48
 
 //persistent page tables: per tile an active and a pending table of SHADOW_MAX_PAGES_PER_TILE uints (page y * 2^L + x)
 #define SHADOW_PAGE_TABLE_ACTIVE 0
@@ -68,12 +70,12 @@
 #define SHADOW_MAX_POOL_SLICES 8
 #define SHADOW_MAX_POOL_PAGES (SHADOW_MAX_POOL_SLICES * SHADOW_POOL_SLICE_PAGES)
 
-//physical page metadata: uint owner (SHADOW_PAGE_OWNER_FREE or tile | page in tile << 14 | table << 20), uint frame it was mapped in
+//physical page metadata: uint owner (SHADOW_PAGE_OWNER_FREE or tile | page in tile << 15 | table << 21), uint frame it was mapped in
 #define SHADOW_PAGE_META_SIZE_IN_BYTES 8
 #define SHADOW_PAGE_OWNER_FREE 0xFFFFFFFFu
-#define SHADOW_PAGE_OWNER_TILE_MASK 0x3FFFu
-#define SHADOW_PAGE_OWNER_PAGE_SHIFT 14
-#define SHADOW_PAGE_OWNER_TABLE_SHIFT 20
+#define SHADOW_PAGE_OWNER_TILE_MASK 0x7FFFu
+#define SHADOW_PAGE_OWNER_PAGE_SHIFT 15
+#define SHADOW_PAGE_OWNER_TABLE_SHIFT 21
 
 //the pages a frame could render compete for Realtime.Shadows.PageUpdateBudget in the order of these buckets. The first half are new
 //pages where there is nothing to sample yet, by distance of the tile's nearest receiver. The second half are dirty pages, the
@@ -83,29 +85,40 @@
 #define SHADOW_PRIORITY_DISTANCE_BUCKETS (SHADOW_PRIORITY_BUCKETS / 2)
 #define SHADOW_PRIORITY_AGE_STEP 4
 
+//when not even the coarsest levels fit into the pool, the tiles with the nearest receivers get the pages: ranks by distance, an
+//octave from SHADOW_RANK_NEAREST on has 2^SHADOW_RANK_BITS of them. What a tile holds does not count, so the result does not depend
+//on which tile asked first
+#define SHADOW_RANK_BITS 5
+#define SHADOW_RANK_NEAREST 0.5f
+#define SHADOW_RANKS 512
+
 //allocation state, uints.
-//Persistent: free page count, pressure (SHADOW_PRESSURE_*), bias subtracted from the requested levels (SHADOW_LEVEL_BIAS_ONE per level).
+//Persistent: free page count, pressure (SHADOW_PRESSURE_*), bias subtracted from the requested levels (SHADOW_LEVEL_BIAS_ONE per
+//level), first rank that gets no pages (0: all ranks get them).
 //The frame's counters: pages requested, allocated, failed (no free page left), deferred (over the budget), tiles requested, pages
 //released, mapped pages rendered again, dirty pages whose turn has not come (Realtime.Shadows.Stagger).
 //The stats of the last finished frame (read back): free, requested, allocated, failed, tiles requested, released, mapped, pool
 //pages, rendered again, deferred, waiting, level bias.
-//Bucket sums: per bucket the new pages, then per bucket the pages to render again, then a 0. PrefixSumUtility turns them into what
-//comes before each, the last one into the total. Cursors: what the tiles took from each of these so far
+//Bucket sums: per bucket the new pages, then per bucket the pages to render again, then per rank the pages its tiles need, then a 0.
+//PrefixSumUtility turns them into what comes before each, the last one into the total. Cursors: what the tiles took from each of
+//the buckets so far
 #define SHADOW_ALLOC_FREE_COUNT 0
 #define SHADOW_ALLOC_PRESSURE 1
 #define SHADOW_ALLOC_LEVEL_BIAS 2
-#define SHADOW_ALLOC_REQUESTED 3
-#define SHADOW_ALLOC_ALLOCATED 4
-#define SHADOW_ALLOC_FAILED 5
-#define SHADOW_ALLOC_DEFERRED 6
-#define SHADOW_ALLOC_TILES_REQUESTED 7
-#define SHADOW_ALLOC_RELEASED 8
-#define SHADOW_ALLOC_REDRAWN 9
-#define SHADOW_ALLOC_WAITING 10
-#define SHADOW_ALLOC_STATS 11
+#define SHADOW_ALLOC_RANK_LIMIT 3
+#define SHADOW_ALLOC_REQUESTED 4
+#define SHADOW_ALLOC_ALLOCATED 5
+#define SHADOW_ALLOC_FAILED 6
+#define SHADOW_ALLOC_DEFERRED 7
+#define SHADOW_ALLOC_TILES_REQUESTED 8
+#define SHADOW_ALLOC_RELEASED 9
+#define SHADOW_ALLOC_REDRAWN 10
+#define SHADOW_ALLOC_WAITING 11
+#define SHADOW_ALLOC_STATS 12
 #define SHADOW_ALLOC_STATS_COUNT 12
 #define SHADOW_ALLOC_BUCKET_SUMS 24
-#define SHADOW_ALLOC_BUCKET_SUMS_COUNT (2 * SHADOW_PRIORITY_BUCKETS + 1)
+#define SHADOW_ALLOC_RANK_SUMS (SHADOW_ALLOC_BUCKET_SUMS + 2 * SHADOW_PRIORITY_BUCKETS)
+#define SHADOW_ALLOC_BUCKET_SUMS_COUNT (2 * SHADOW_PRIORITY_BUCKETS + SHADOW_RANKS + 1)
 #define SHADOW_ALLOC_BUCKET_CURSORS (SHADOW_ALLOC_BUCKET_SUMS + SHADOW_ALLOC_BUCKET_SUMS_COUNT)
 #define SHADOW_ALLOC_STATE_UINTS (SHADOW_ALLOC_BUCKET_CURSORS + 2 * SHADOW_PRIORITY_BUCKETS)
 
@@ -116,7 +129,7 @@
 #define SHADOW_LEVEL_BIAS_ONE 16
 #define SHADOW_LEVEL_BIAS_MAX (SHADOW_MAX_TILE_LEVEL * SHADOW_LEVEL_BIAS_ONE)
 
-//pages to render this frame: uint count, 3 uints padding, then uint2 per page (physical page, tile | page in tile << 14 | table << 20)
+//pages to render this frame: uint count, 3 uints padding, then uint2 per page (physical page, tile | page in tile << 15 | table << 21)
 #define SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES 16
 #define SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES 8
 
