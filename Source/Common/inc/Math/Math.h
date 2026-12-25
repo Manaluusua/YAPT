@@ -36,6 +36,12 @@ namespace YAPT
 	typedef glm::vec<2, int, glm::packed_highp> ivec2p;
 	typedef glm::vec<3, int, glm::packed_highp> ivec3p;
 	typedef glm::vec<4, int, glm::packed_highp> ivec4p;
+
+	//rows of an affine matrix, the last row (0, 0, 0, 1) is left out. glm matrices are stored by column
+	struct mat3x4p
+	{
+		vec4p rows[3];
+	};
 	
 	constexpr vec3 s_worldForward(0.f, 0.f, -1.f);
 	constexpr vec3 s_worldUp(0.f, 1.0f, 0.f);

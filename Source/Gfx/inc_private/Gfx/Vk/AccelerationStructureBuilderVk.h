@@ -12,7 +12,7 @@ namespace YAPT
 	{
 	public:
 
-		AccelerationStructureBuilder(ResourceManagerVk& resMngr);
+		AccelerationStructureBuilder(ResourceManagerVk& resMngr, VkPhysicalDevice physicalDevice);
 		~AccelerationStructureBuilder();
 
 		void allocateBottomLevelAccelerationStructures( const BottomLevelAccelerationStructureDefinition* definitions,  BottomLevelAccelerationStructure** blasArrayOut, size_t numberOfDefinitions);
@@ -25,12 +25,18 @@ namespace YAPT
 
 	private:
 
+		template<typename AccelerationStructure>
+		void build(VkCommandBuffer cmdList, AccelerationStructure** structures, size_t numberOfStructures);
+
 		void freeScratch();
 		void allocateScratch(VkDeviceSize sizeInBytes);
 		void ensureScratch(VkDeviceSize sizeInBytes);
 
 		ResourceManagerVk& m_resourceMngr;
 		SimpleBufferAllocationUtility m_scratchBuffer;
+		VkDeviceSize m_scratchAlignment;
+		VkDeviceAddress m_scratchAddress;
+		VkDeviceSize m_scratchSize;
 	};
 }
 

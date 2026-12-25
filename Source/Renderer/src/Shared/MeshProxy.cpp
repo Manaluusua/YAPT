@@ -3,6 +3,7 @@
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <Renderer/Shared/Meshlets/MeshletBuilder.h>
 #include <Common/Logger.h>
+#include <utility>
 
 
 namespace YAPT
@@ -15,10 +16,17 @@ namespace YAPT
 		resetRequirements(numberOfVertexBufferLayouts, submeshCount, true);
 		m_data.numberOfVertices = numberOfVertices;
 
-		AttributeSemantic positionSemantic(AttributeSemanticName::POSITION);
-		AttributeSemantic tangentSemantic(AttributeSemanticName::TANGENT);
-		AttributeSemantic normalSemantic(AttributeSemanticName::NORMAL);
-		AttributeSemantic uvSemantic(AttributeSemanticName::TEXCOORD);
+		const std::pair<AttributeSemantic, AttributeMapping*> mappings[] =
+		{
+			{ { AttributeSemanticName::POSITION, 0 }, &m_data.position0 },
+			{ { AttributeSemanticName::NORMAL, 0 }, &m_data.normal0 },
+			{ { AttributeSemanticName::TANGENT, 0 }, &m_data.tangent0 },
+			{ { AttributeSemanticName::TEXCOORD, 0 }, &m_data.uv0 },
+			{ { AttributeSemanticName::JOINTS, 0 }, &m_data.joints0 },
+			{ { AttributeSemanticName::WEIGHTS, 0 }, &m_data.weights0 },
+			{ { AttributeSemanticName::JOINTS, 1 }, &m_data.joints1 },
+			{ { AttributeSemanticName::WEIGHTS, 1 }, &m_data.weights1 },
+		};
 
 		m_data.vertexBufferConfigurations.resize(numberOfVertexBufferLayouts);
 		for (uint32_t i = 0; i < numberOfVertexBufferLayouts; ++i)
@@ -33,25 +41,14 @@ namespace YAPT
 				m_data.vertexBufferConfigurations[i].attributes.push_back(layout.attributes[attInd]);
 				uint32_t attributeOffset = layout.attributes[attInd].offset == Attribute::INFER_OFFSET_FROM_LAYOUT ? totalSizeOfAttributes : layout.attributes[attInd].offset;
 				m_data.vertexBufferConfigurations[i].offsetFromVertexStart.push_back(attributeOffset);
-				if (layout.attributes[attInd].semantic == positionSemantic)
+				AttributeSemantic semantic = layout.attributes[attInd].semantic;
+				for (const auto& [mappedSemantic, mapping] : mappings)
 				{
-					m_data.position0.bufferIndex = i;
-					m_data.position0.attributeIndex = attInd;
-				}
-				else if (layout.attributes[attInd].semantic == tangentSemantic)
-				{
-					m_data.tangent0.bufferIndex = i;
-					m_data.tangent0.attributeIndex = attInd;
-				}
-				else if (layout.attributes[attInd].semantic == normalSemantic)
-				{
-					m_data.normal0.bufferIndex = i;
-					m_data.normal0.attributeIndex = attInd;
-				}
-				else if (layout.attributes[attInd].semantic == uvSemantic)
-				{
-					m_data.uv0.bufferIndex = i;
-					m_data.uv0.attributeIndex = attInd;
+					if (semantic == mappedSemantic)
+					{
+						mapping->bufferIndex = i;
+						mapping->attributeIndex = attInd;
+					}
 				}
 				int offsetDelta = attributeOffset - totalSizeOfAttributes;
 				totalSizeOfAttributes += offsetDelta + getFormatSizeInBytes(layout.attributes[attInd].format);

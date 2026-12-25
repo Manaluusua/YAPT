@@ -57,7 +57,7 @@ namespace YAPT
 		m_preFrameUploads = new UploadHelperVk(*this, submissionThread, size_t(DEFAULT_UPLOAD_HEAP_SIZE), pipelineLength);
 		m_duringFrameUploads = new UploadHelperVk(*this, submissionThread, size_t(DEFAULT_UPLOAD_HEAP_SIZE), pipelineLength);
 		m_afterRenderDownloads = new DownloadHelperVk(*this, submissionThread, pipelineLength, DEFAULT_MAX_DOWNLOADS_PER_FRAME);
-		m_accStructBuilder = new AccelerationStructureBuilder(*this);
+		m_accStructBuilder = new AccelerationStructureBuilder(*this, physicalDevice);
 		m_lastSignaledSemaphore = VK_NULL_HANDLE;
 
 		

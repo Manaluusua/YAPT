@@ -55,6 +55,8 @@ namespace YAPT
 		if (tryToParseSemantic(string, "NORMAL", AttributeSemanticName::NORMAL, semanticOut)) return true;
 		if (tryToParseSemantic(string, "TANGENT", AttributeSemanticName::TANGENT, semanticOut)) return true;
 		if (tryToParseSemantic(string, "TEXCOORD", AttributeSemanticName::TEXCOORD, semanticOut)) return true;
+		if (tryToParseSemantic(string, "JOINTS", AttributeSemanticName::JOINTS, semanticOut)) return true;
+		if (tryToParseSemantic(string, "WEIGHTS", AttributeSemanticName::WEIGHTS, semanticOut)) return true;
 
 		
 

@@ -11,6 +11,7 @@ namespace YAPT
 		const MeshLayoutInfo& info = mesh->getLayoutInfo();
 		const VertexBufferConfiguration& vertexBufferConfig = info.vertexBufferConfigurations[info.position0.bufferIndex];
 		const MeshBufferBinding& vBuffer = mesh->getVertexBuffer(info.position0.bufferIndex);
+		const MeshBufferBinding& iBuffer = mesh->getIndexBuffer();
 
 		for (size_t i = 0; i < mesh->getSubmeshCount(); ++i)
 		{
@@ -21,11 +22,11 @@ namespace YAPT
 			geom.vertexBufferOffsetInBytes = vBuffer.offsetInBytes + sm.vertexOffset * vertexBufferConfig.stride + vertexBufferConfig.offsetFromVertexStart[info.position0.attributeIndex];
 			geom.vertexFormat = vertexBufferConfig.attributes[info.position0.attributeIndex].format;
 			geom.indexCount = sm.indexCount;
-			geom.indexBufferOffsetInBytes = sm.indexOffset * getFormatSizeInBytes(mesh->getIndexBufferFormat());
+			geom.indexBufferOffsetInBytes = iBuffer.offsetInBytes + sm.indexOffset * getFormatSizeInBytes(mesh->getIndexBufferFormat());
 			geom.indexFormat = mesh->getIndexBufferFormat();
 
 			geom.vertexBuffer = vBuffer.buffer->getResourceHandle();
-			geom.indexBuffer = mesh->getIndexBuffer().buffer->getResourceHandle();
+			geom.indexBuffer = iBuffer.buffer->getResourceHandle();
 
 			geom.worldMatrixBuffer = YAPT_NULL_HANDLE;
 			geom.worldMatrixBufferOffsetInBytes = 0;

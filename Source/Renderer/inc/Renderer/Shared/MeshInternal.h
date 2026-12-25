@@ -40,6 +40,10 @@ namespace YAPT
 		AttributeMapping normal0;
 		AttributeMapping tangent0;
 		AttributeMapping uv0;
+		AttributeMapping joints0;
+		AttributeMapping weights0;
+		AttributeMapping joints1;
+		AttributeMapping weights1;
 	};
 
 	struct MeshBufferBinding

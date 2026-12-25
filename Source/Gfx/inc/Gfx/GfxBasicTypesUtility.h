@@ -161,6 +161,14 @@ namespace YAPT
 		{
 			return AttributeSemanticName::COLOR;
 		}
+		else if (strcmp(str, "JOINTS") == 0)
+		{
+			return AttributeSemanticName::JOINTS;
+		}
+		else if (strcmp(str, "WEIGHTS") == 0)
+		{
+			return AttributeSemanticName::WEIGHTS;
+		}
 		else
 		{
 			return AttributeSemanticName::UNKNOWN;
@@ -181,6 +189,10 @@ namespace YAPT
 			return "TANGENT";
 		case YAPT::AttributeSemanticName::COLOR:
 			return "COLOR";
+		case YAPT::AttributeSemanticName::JOINTS:
+			return "JOINTS";
+		case YAPT::AttributeSemanticName::WEIGHTS:
+			return "WEIGHTS";
 		default:
 			return nullptr;
 		}

@@ -136,43 +136,11 @@ uint3 fetchIndices(uint2 indexBuffer, uint primIndex)
 
 	if (indexBufferStride == 2) //stride of 2 means 16 bit indices
 	{
-		int ind = (primIndex / 2) * 3;
-		int odd = primIndex & 0x1;
-
-		if (extraOffset > 0)
-		{
-			if (odd != 0)
-			{
-				ind += 1;
-				odd = 0;
-			}
-			else
-			{
-				odd += 1;
-			}
-		}
-
-		if (odd != 0)
-		{
-            uint val0 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load((ind + indexBufferOffset + 1) << 2);
-            uint val1 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load((ind + indexBufferOffset + 2) << 2);
-
-			indices.x = val0 >> 16;
-			indices.y = val1 & 0xFFFF;
-			indices.z = val1 >> 16;
-		}
-		else
-		{
-            uint val0 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load((ind + indexBufferOffset) << 2);
-            uint val1 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load((ind + indexBufferOffset + 1) << 2);
-
-			indices.x = val0 & 0xFFFF;
-			indices.y = val0 >> 16;
-			indices.z = val1 & 0xFFFF;
-		}
-
-		
-
+		uint first = primIndex * 3 + (extraOffset >> 1);
+		uint dword = indexBufferOffset + (first >> 1);
+		uint val0 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load(dword << 2);
+		uint val1 = g_buffersRaw[NonUniformResourceIndex(indexBufferIndex)].Load((dword + 1) << 2);
+		indices = (first & 1) != 0 ? uint3(val0 >> 16, val1 & 0xFFFF, val1 >> 16) : uint3(val0 & 0xFFFF, val0 >> 16, val1 & 0xFFFF);
 	}
 	else
 	{
