@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/BufferImpl.h>
+#include <Renderer/CommonDefines.h>
 #include <Common/RCObjectPtr.h>
 #include <vector>
 #include <Gfx/GfxApi.h>
@@ -56,27 +57,32 @@ namespace YAPT
 		void setVertexBuffer(size_t bufferIndex, BufferImpl* buffer, size_t offsetInBytes);
 		void setIndexBuffer(BufferImpl* buffer, size_t offsetInBytes);
 
-		const MeshBufferBinding& getVertexBuffer(size_t index) const;
-		const MeshBufferBinding& getIndexBuffer() const;
+		RENDERER_MODULE_INTERFACE const MeshBufferBinding& getVertexBuffer(size_t index) const;
+		RENDERER_MODULE_INTERFACE const MeshBufferBinding& getIndexBuffer() const;
 
-		const MeshLayoutInfo& getLayoutInfo() const;
+		RENDERER_MODULE_INTERFACE const MeshLayoutInfo& getLayoutInfo() const;
 
-		size_t getSubmeshCount() const { return m_SubmeshRanges.size(); }
-		const SubmeshDefinition& getSubmesh(size_t subMeshIndex) const
-		{ 
+		RENDERER_MODULE_INTERFACE size_t getSubmeshCount() const;
+		RENDERER_MODULE_INTERFACE const SubmeshDefinition& getSubmesh(size_t subMeshIndex) const;
+		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets);
+
+		// Always at least one meshlet per submesh.
+		const std::vector<MeshletDefinition>& getSubmeshMeshlets(size_t subMeshIndex) const
+		{
 			assert(subMeshIndex < getSubmeshCount());
-			return m_SubmeshRanges[subMeshIndex];
-		}
-		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range)
-		{ 
-			assert(subMeshIndex < getSubmeshCount());
-			m_SubmeshRanges[subMeshIndex] = range;
+			return m_submeshMeshlets[subMeshIndex];
 		}
 
-		MeshLayoutID getMeshLayoutID() const { return m_meshLayoutId; }
+		//the submesh's meshlets as uploaded, SubmeshDefinition::meshletCount is not kept
+		RENDERER_MODULE_INTERFACE size_t getSubmeshMeshletCount(size_t subMeshIndex) const;
 
-		ResourceFormat getIndexBufferFormat() const { return m_indexFormat; }
-		MeshIndex getID() const { return m_id; }
+		void updateBounds();
+		RENDERER_MODULE_INTERFACE const AABB& getBounds() const;
+
+		RENDERER_MODULE_INTERFACE MeshLayoutID getMeshLayoutID() const;
+
+		RENDERER_MODULE_INTERFACE ResourceFormat getIndexBufferFormat() const;
+		RENDERER_MODULE_INTERFACE MeshIndex getID() const;
 
 	private:
 		
@@ -85,6 +91,8 @@ namespace YAPT
 		std::vector<MeshBufferBinding> m_vertexBuffers;
 		MeshBufferBinding m_indexBuffer;
 		std::vector<SubmeshDefinition> m_SubmeshRanges;
+		std::vector<std::vector<MeshletDefinition>> m_submeshMeshlets;
+		AABB m_bounds;
 		MeshLayoutID m_meshLayoutId;
 		ResourceFormat m_indexFormat;
 		const MeshIndex m_id;

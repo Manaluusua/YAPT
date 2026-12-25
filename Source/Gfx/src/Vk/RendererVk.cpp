@@ -1,8 +1,10 @@
 #include <Gfx/Vk/RendererVk.h>
+#include <Common/Profiler.h>
 #include <Gfx/Vk/ResourceManagerVk.h>
 #include <Common/Logger.h>
 #include <Common/CommonUtilities.h>
 #include <Gfx/Vk/SwapChainVk.h>
+#include <string.h>
 
 #define ENABLE_VK_DEBUG_LAYERS
 #define PRINT_AVAILABLE_INSTANCE_EXTENSIONS
@@ -38,7 +40,11 @@ namespace YAPT
 		m_surface(VK_NULL_HANDLE),
 		m_resourceManager(nullptr),
 		m_pendingDownloadSemaphore(VK_NULL_HANDLE),
-		m_selectedPhysicalDeviceIndex(-1)
+		m_selectedPhysicalDeviceIndex(-1),
+		m_timestampQueryPool(VK_NULL_HANDLE),
+		m_calibratedTimestampsExtension(nullptr),
+		m_qpcCalibrationSupported(false),
+		m_debugUtilsEnabled(false)
 	{
 
 	}
@@ -61,6 +67,12 @@ namespace YAPT
 
 		m_syncUtility.deinitialize();
 		m_downloadSyncUtility.deinitialize();
+
+		if (m_timestampQueryPool != VK_NULL_HANDLE)
+		{
+			vkDestroyQueryPool(m_device, m_timestampQueryPool, VK_ALLOC_CB);
+			m_timestampQueryPool = VK_NULL_HANDLE;
+		}
 
 		if (m_device != VK_NULL_HANDLE)
 		{
@@ -98,6 +110,7 @@ namespace YAPT
 	}
 	void RendererVk::renderBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		VkSemaphore s = VK_NULL_HANDLE;
 		if (m_syncUtility.getFrameCount() > 0)
 		{
@@ -114,12 +127,19 @@ namespace YAPT
 	}
 	void RendererVk::executeBegin()
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_resourceManager->flushFrameUploads();
 		m_resourceManager->prepareDownloads();
 		m_syncUtility.waitForNextFrame();
+
+		if (m_gpuTimers.isInitialized())
+		{
+			collectGpuTimers();
+		}
 	}
 	void RendererVk::executeEnd()
 	{
+		YAPT_PROFILE_FUNCTION();
 		//issue waits for uploads and swapchains before the commandlist submit
 		//TODO: here we are making all commands wait for swapchain images being free. In reality, they are usually only needed at the very end. Should make the rendergraph somehow handle/detect this and break the submission so that the swapchain waits are only for before commandbuffers that need it. Need a mechanism to communicate this tho
 		//also should maybe directly just submit to submitthread or call this differently to emphasize that these are just deferred commandlists to be submitted at the end of RG execution
@@ -216,7 +236,7 @@ namespace YAPT
 	}
 
 
-	void RendererVk::submitCommandLists(CommandBufferHandle* buffers, size_t numberOfBuffers)
+	void RendererVk::submitCommandLists(const VkCommandBuffer* buffers, size_t numberOfBuffers)
 	{
 		m_submittedCommandBuffers.reserve(m_submittedCommandBuffers.size() + numberOfBuffers);
 		for (size_t i = 0; i < numberOfBuffers; ++i)
@@ -266,6 +286,7 @@ namespace YAPT
 		if (success)
 		{
 			loadExtensionFuncsDevice();
+			setupCalibratedTimestamps();
 
 			SubmissionThreadVk::Configuration submitThreadConfig;
 			std::vector<VkQueue> queues[COMMANDQUEUETYPE_COUNT];
@@ -367,6 +388,18 @@ namespace YAPT
 			VK_KHR_SURFACE_EXTENSION_NAME,
 			VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
 		};
+
+		//debug labels around the render graph nodes
+		m_debugUtilsEnabled = false;
+		for (const VkExtensionProperties& extension : availableExtensions)
+		{
+			if (strcmp(extension.extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0)
+			{
+				instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+				m_debugUtilsEnabled = true;
+				break;
+			}
+		}
 
 
 		std::vector <const char*>instanceLayers =
@@ -600,7 +633,7 @@ namespace YAPT
 
 	void RendererVk::loadExtensionFuncsInstance()
 	{
-		m_extensionFuncs.loadExtensionFuncsInstance(m_instance);
+		m_extensionFuncs.loadExtensionFuncsInstance(m_instance, m_debugUtilsEnabled);
 	}
 
 	void RendererVk::loadExtensionFuncsDevice()
@@ -695,6 +728,40 @@ namespace YAPT
 			extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 		}
 
+		//optional, lets the GPU timers be put on the CPU timeline
+		{
+			VkPhysicalDevice physicalDevice = m_physicalDeviceInfos.devices[config.selectedPhysicalDeviceIndex];
+			uint32_t availableCount = 0;
+			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableCount, nullptr);
+			std::vector<VkExtensionProperties> available(availableCount);
+			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableCount, available.data());
+
+			auto isAvailable = [&available](const char* name)
+			{
+				for (const VkExtensionProperties& p : available)
+				{
+					if (strcmp(p.extensionName, name) == 0)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+			if (isAvailable(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME))
+			{
+				m_calibratedTimestampsExtension = VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME;
+			}
+			else if (isAvailable(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME))
+			{
+				m_calibratedTimestampsExtension = VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME;
+			}
+			if (m_calibratedTimestampsExtension)
+			{
+				extensions.push_back(m_calibratedTimestampsExtension);
+			}
+		}
+
 		VkDeviceCreateInfo devInfo = {};
 		devInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 		devInfo.enabledExtensionCount = (uint32_t)extensions.size();
@@ -746,8 +813,14 @@ namespace YAPT
 		f.baseFeatures.features.shaderInt64 = VK_TRUE;
 		f.baseFeatures.features.multiDrawIndirect = VK_TRUE;
 		f.baseFeatures.features.drawIndirectFirstInstance = VK_TRUE;
+		//shadow pages clip their draws to the page with SV_ClipDistance
+		f.baseFeatures.features.shaderClipDistance = VK_TRUE;
+		f.baseFeatures.features.samplerAnisotropy = VK_TRUE;
 
 
+
+		//Vk 1.1 features: BaseInstance/BaseVertex (SV_StartInstanceLocation/SV_StartVertexLocation)
+		f.physicalDeviceVk11Features.shaderDrawParameters = VK_TRUE;
 
 		//Vk 1.2 features
 		f.physicalDeviceVk12Features.bufferDeviceAddress = VK_TRUE;
@@ -772,6 +845,8 @@ namespace YAPT
 		f.physicalDeviceVk12Features.descriptorBindingPartiallyBound = VK_TRUE;
 		f.physicalDeviceVk12Features.descriptorBindingVariableDescriptorCount = VK_TRUE;
 		f.physicalDeviceVk12Features.runtimeDescriptorArray = VK_TRUE;
+		//GPU timer queries are reset on the host
+		f.physicalDeviceVk12Features.hostQueryReset = VK_TRUE;
 
 		//accstruct
 		f.accelerationStructureFeatures.accelerationStructure = VK_TRUE;
@@ -798,10 +873,14 @@ namespace YAPT
 			features.baseFeatures.features.shaderStorageImageReadWithoutFormat &&
 			features.baseFeatures.features.multiDrawIndirect &&
 			features.baseFeatures.features.drawIndirectFirstInstance &&
+			features.baseFeatures.features.shaderClipDistance &&
+			features.baseFeatures.features.samplerAnisotropy &&
+			features.physicalDeviceVk11Features.shaderDrawParameters &&
 			features.physicalDeviceVk12Features.drawIndirectCount &&
 			features.rayQueryFeatures.rayQuery &&
 			features.rayTracePipelineFeatures.rayTracingPipeline &&
 			features.physicalDeviceVk12Features.bufferDeviceAddress &&
+			features.physicalDeviceVk12Features.hostQueryReset &&
 			(features.rayTracePipelineFeatures.rayTracingPipelineShaderGroupHandleCaptureReplay || !gpuCaptureEnabled)
 			)
 		{
@@ -810,4 +889,162 @@ namespace YAPT
 		return false;
 
 	}
+
+	void RendererVk::setupCalibratedTimestamps()
+	{
+		m_qpcCalibrationSupported = false;
+		if (!m_calibratedTimestampsExtension)
+		{
+			return;
+		}
+
+		bool khr = strcmp(m_calibratedTimestampsExtension, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME) == 0;
+		m_extensionFuncs.loadCalibratedTimestampFuncs(m_instance, m_device, khr);
+		if (!m_extensionFuncs.vkGetPhysicalDeviceCalibrateableTimeDomains || !m_extensionFuncs.vkGetCalibratedTimestamps)
+		{
+			return;
+		}
+
+		uint32_t domainCount = 0;
+		m_extensionFuncs.vkGetPhysicalDeviceCalibrateableTimeDomains(getPhysicalDevice(), &domainCount, nullptr);
+		std::vector<VkTimeDomainKHR> domains(domainCount);
+		m_extensionFuncs.vkGetPhysicalDeviceCalibrateableTimeDomains(getPhysicalDevice(), &domainCount, domains.data());
+
+		bool hasDevice = false;
+		bool hasQpc = false;
+		for (VkTimeDomainKHR domain : domains)
+		{
+			hasDevice |= domain == VK_TIME_DOMAIN_DEVICE_KHR;
+			hasQpc |= domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
+		}
+		m_qpcCalibrationSupported = hasDevice && hasQpc;
+	}
+
+	uint64_t RendererVk::getTimestampMask() const
+	{
+		uint32_t validBits = m_graphicsQueue.props.timestampValidBits;
+		return validBits >= 64 ? ~uint64_t(0) : (uint64_t(1) << validBits) - 1;
+	}
+
+	double RendererVk::getGpuNanosecondsPerTick() const
+	{
+		return (double)getPhysicalDeviceInfo().deviceProperties2.properties.limits.timestampPeriod;
+	}
+
+	bool RendererVk::createGpuTimerResources()
+	{
+		if (m_graphicsQueue.props.timestampValidBits == 0)
+		{
+			YAPT_LOG_WARNING("The graphics queue does not support timestamps, GPU timers stay disabled");
+			return false;
+		}
+
+		uint32_t slotCount = (uint32_t)m_gfxConfig.pipelineLength;
+		uint32_t queryCount = slotCount * GpuTimerFrameStore::QUERIES_PER_FRAME;
+
+		VkQueryPoolCreateInfo info{};
+		info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+		info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+		info.queryCount = queryCount;
+		if (vkCreateQueryPool(m_device, &info, VK_ALLOC_CB, &m_timestampQueryPool) != VK_SUCCESS)
+		{
+			YAPT_LOG_ERROR("Failed to create the GPU timer query pool, GPU timers stay disabled");
+			m_timestampQueryPool = VK_NULL_HANDLE;
+			return false;
+		}
+		vkResetQueryPool(m_device, m_timestampQueryPool, 0, queryCount);
+
+		m_gpuTimers.initialize(slotCount);
+		return true;
+	}
+
+	void RendererVk::setGpuTimersEnabled(bool enabled)
+	{
+		if (enabled && !m_gpuTimers.isInitialized() && !createGpuTimerResources())
+		{
+			return;
+		}
+		m_gpuTimers.setEnabled(enabled);
+	}
+
+	//bottom of pipe for both, so the timers of consecutive work do not overlap
+	GpuTimerId RendererVk::beginGpuTimer(VkCommandBuffer buff, const char* name)
+	{
+		uint32_t query;
+		GpuTimerId timer = m_gpuTimers.beginTimer(name, query);
+		if (timer != INVALID_GPU_TIMER)
+		{
+			vkCmdWriteTimestamp(buff, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_timestampQueryPool, query);
+		}
+		return timer;
+	}
+
+	void RendererVk::endGpuTimer(VkCommandBuffer buff, GpuTimerId timer)
+	{
+		uint32_t query;
+		if (m_gpuTimers.endTimer(timer, query))
+		{
+			vkCmdWriteTimestamp(buff, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_timestampQueryPool, query);
+		}
+	}
+
+	bool RendererVk::getGpuClockCalibration(GpuClockCalibration& calibration)
+	{
+		if (!m_qpcCalibrationSupported)
+		{
+			return false;
+		}
+
+		VkCalibratedTimestampInfoKHR infos[2]{};
+		infos[0].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR;
+		infos[0].timeDomain = VK_TIME_DOMAIN_DEVICE_KHR;
+		infos[1].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR;
+		infos[1].timeDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR;
+		uint64_t timestamps[2] = {};
+		uint64_t maxDeviation = 0;
+		if (m_extensionFuncs.vkGetCalibratedTimestamps(m_device, 2, infos, timestamps, &maxDeviation) != VK_SUCCESS)
+		{
+			return false;
+		}
+
+		calibration.gpuTicks = timestamps[0] & getTimestampMask();
+		calibration.cpuQpcTicks = timestamps[1];
+		calibration.nanosecondsPerTick = getGpuNanosecondsPerTick();
+		return true;
+	}
+
+	void RendererVk::collectGpuTimers()
+	{
+		//the frame that used this slot before was waited for when the previous frame ended
+		size_t frameNumber = m_syncUtility.getFrameCount();
+		uint32_t slot = (uint32_t)(frameNumber % m_gpuTimers.getSlotCount());
+		uint32_t queryCount = m_gpuTimers.getTimerCount(slot) * 2;
+
+		const uint64_t* timestamps = nullptr;
+		if (queryCount > 0)
+		{
+			uint32_t firstQuery = m_gpuTimers.getFirstQuery(slot);
+			m_timestampResults.resize(queryCount * 2);
+			VkResult res = vkGetQueryPoolResults(m_device, m_timestampQueryPool, firstQuery, queryCount, m_timestampResults.size() * sizeof(uint64_t), m_timestampResults.data(),
+				2 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+
+			if (res == VK_SUCCESS || res == VK_NOT_READY)
+			{
+				uint64_t mask = getTimestampMask();
+				m_timestamps.resize(queryCount);
+				m_timestampAvailability.resize(queryCount);
+				for (uint32_t i = 0; i < queryCount; ++i)
+				{
+					m_timestamps[i] = m_timestampResults[i * 2] & mask;
+					m_timestampAvailability[i] = m_timestampResults[i * 2 + 1] != 0 ? 1 : 0;
+				}
+				timestamps = m_timestamps.data();
+			}
+			vkResetQueryPool(m_device, m_timestampQueryPool, firstQuery, queryCount);
+		}
+
+		m_gpuTimers.collect(slot, timestamps, m_timestampAvailability.data(), getGpuNanosecondsPerTick());
+		m_gpuTimers.beginFrame(slot, frameNumber);
+	}
+
 }

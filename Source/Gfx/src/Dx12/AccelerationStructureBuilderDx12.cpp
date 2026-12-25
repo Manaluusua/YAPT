@@ -60,7 +60,7 @@ namespace YAPT
 
 	}
 
-	void AccelerationStructureBuilder::allocateBottomLevelAccelerationStructures(const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureHandle* blasArrayOut)
+	void AccelerationStructureBuilder::allocateBottomLevelAccelerationStructures(const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureDx12** blasArrayOut)
 	{
 		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS accStructureBuildFlags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
 
@@ -87,13 +87,13 @@ namespace YAPT
 
 				const AccelerationStructureGeometryDefinition& geomDef = geomDefs[geometryDefIndex];
 
-				BufferHandleDx12* vBuffer = static_cast<BufferHandleDx12*>(geomDef.vertexBuffer);
-				BufferHandleDx12* iBuffer = static_cast<BufferHandleDx12*>(geomDef.indexBuffer);
+				BufferHandleDx12* vBuffer = native(geomDef.vertexBuffer);
+				BufferHandleDx12* iBuffer = native(geomDef.indexBuffer);
 
 				D3D12_GPU_VIRTUAL_ADDRESS transformAddress = NULL;
 				if (geomDef.worldMatrixBuffer)
 				{
-					transformAddress = static_cast<BufferHandleDx12*>(geomDef.worldMatrixBuffer)->resource->GetGPUVirtualAddress();
+					transformAddress = native(geomDef.worldMatrixBuffer)->resource->GetGPUVirtualAddress();
 					transformAddress += geomDef.worldMatrixBufferOffsetInBytes;
 				}
 
@@ -144,7 +144,7 @@ namespace YAPT
 		}
 
 	}
-	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfDefinitions)
+	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, BottomLevelAccelerationStructureDx12** blasArray, size_t numberOfDefinitions)
 	{
 		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS accStructureBuildFlags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
 
@@ -170,13 +170,13 @@ namespace YAPT
 
 				const AccelerationStructureGeometryDefinition& geomDef = geomDefs[geometryDefIndex];
 
-				BufferHandleDx12* vBuffer = static_cast<BufferHandleDx12*>(geomDef.vertexBuffer);
-				BufferHandleDx12* iBuffer = static_cast<BufferHandleDx12*>(geomDef.indexBuffer);
+				BufferHandleDx12* vBuffer = native(geomDef.vertexBuffer);
+				BufferHandleDx12* iBuffer = native(geomDef.indexBuffer);
 
 				D3D12_GPU_VIRTUAL_ADDRESS transformAddress = NULL;
 				if (geomDef.worldMatrixBuffer)
 				{
-					transformAddress = static_cast<BufferHandleDx12*>(geomDef.worldMatrixBuffer)->resource->GetGPUVirtualAddress();
+					transformAddress = native(geomDef.worldMatrixBuffer)->resource->GetGPUVirtualAddress();
 					transformAddress += geomDef.worldMatrixBufferOffsetInBytes;
 				}
 
@@ -255,7 +255,7 @@ namespace YAPT
 		cmdList->ResourceBarrier(static_cast<UINT>(uavBarriers.size()), uavBarriers.data());
 	}
 
-	void AccelerationStructureBuilder::destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
+	void AccelerationStructureBuilder::destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructureDx12** structures, size_t numberOfStructures)
 	{
 		for (size_t i = 0; i < numberOfStructures; ++i)
 		{
@@ -266,7 +266,7 @@ namespace YAPT
 	}
 
 
-	void AccelerationStructureBuilder::allocateTopLevelAccelerationStructures(const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureHandle* tlasArray)
+	void AccelerationStructureBuilder::allocateTopLevelAccelerationStructures(const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureDx12** tlasArray)
 	{
 		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS accStructureBuildFlags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
 
@@ -325,7 +325,7 @@ namespace YAPT
 			tlasArray[tlasGroupIndex] = tlasStruct;
 		}
 	}
-	void AccelerationStructureBuilder::buildTopLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, TopLevelAccelerationStructureHandle* tlasArray, size_t numberOfDefinitions)
+	void AccelerationStructureBuilder::buildTopLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, TopLevelAccelerationStructureDx12** tlasArray, size_t numberOfDefinitions)
 	{
 		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS accStructureBuildFlags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
 
@@ -378,7 +378,7 @@ namespace YAPT
 					instanceDataDstPtr->InstanceContributionToHitGroupIndex = instanceDef.hitGroupShaderTableOffset;
 					instanceDataDstPtr->Flags = instanceDef.forceNonOpaque ? D3D12_RAYTRACING_INSTANCE_FLAG_FORCE_NON_OPAQUE : D3D12_RAYTRACING_INSTANCE_FLAG_NONE;
 					memcpy(instanceDataDstPtr->Transform, instanceDef.instanceToWorld, sizeof(instanceDataDstPtr->Transform));
-					instanceDataDstPtr->AccelerationStructure = instanceDef.blas->accelerationStructure->GetGPUVirtualAddress();
+					instanceDataDstPtr->AccelerationStructure = native(instanceDef.blas)->accelerationStructure->GetGPUVirtualAddress();
 					instanceDataDstPtr->InstanceMask = instanceDef.instanceMask;
 
 					++instanceDataDstPtr;
@@ -449,7 +449,7 @@ namespace YAPT
 
 
 
-	void AccelerationStructureBuilder::destroyTopLevelAccelerationStructures(TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
+	void AccelerationStructureBuilder::destroyTopLevelAccelerationStructures(TopLevelAccelerationStructureDx12** structures, size_t numberOfStructures)
 	{
 		for (size_t i = 0; i < numberOfStructures; ++i)
 		{

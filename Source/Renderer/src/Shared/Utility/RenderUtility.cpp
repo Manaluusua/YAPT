@@ -1,7 +1,33 @@
 #include <Renderer/Shared/Utility/RenderUtility.h>
+#include <assert.h>
+#include <vector>
 #include <algorithm>
 namespace YAPT
 {
+	MeshToVertexInputLayoutMappingUtility::MeshToVertexInputLayoutMappingUtility()
+	{
+	}
+	MeshToVertexInputLayoutMappingUtility::~MeshToVertexInputLayoutMappingUtility()
+	{
+	}
+
+	MeshToVertexInputLayoutMappingUtility::MeshToVertexInputLayoutMappingUtility(MeshToVertexInputLayoutMappingUtility&&) noexcept = default;
+	MeshToVertexInputLayoutMappingUtility& MeshToVertexInputLayoutMappingUtility::operator=(MeshToVertexInputLayoutMappingUtility&&) noexcept = default;
+
+	const VertexBufferDefinition* MeshToVertexInputLayoutMappingUtility::getVertexBufferDefinitions() const
+	{
+		return m_vertexBufferDefs.data();
+	}
+	size_t MeshToVertexInputLayoutMappingUtility::getNumberOfVertexBufferDefinitions() const
+	{
+		return m_vertexBufferDefs.size();
+	}
+	size_t MeshToVertexInputLayoutMappingUtility::getBufferIndexForDefinitionAtIndex(size_t index) const
+	{
+		assert(index < m_vertexBufferDefinitionToBufferIndexMapping.size());
+		return m_vertexBufferDefinitionToBufferIndexMapping[index];
+	}
+
 	//MeshToVertexInputLayoutMappingUtility Impl
 	bool MeshToVertexInputLayoutMappingUtility::generateMapping(const MeshLayoutInfo& info, AttributeSemantic* attributesToMap, size_t numberOfAttributes)
 	{

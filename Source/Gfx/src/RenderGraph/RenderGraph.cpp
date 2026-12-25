@@ -1,10 +1,11 @@
-#include <Gfx/RenderGraph/RenderGraph.h>
+#include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 
 #include <algorithm>
 #include <bitset>
 
-#include <Common/JobSystem.h>
+#include <Common/JobScheduler.h>
+#include <Common/Profiler.h>
 #include <array>
 
 #if defined(DEBUG) || defined(_DEBUG) 
@@ -13,7 +14,7 @@
 
 namespace YAPT
 {
-	RenderGraph::RenderGraph(GfxApiHandle h)
+	RenderGraphImpl::RenderGraphImpl(GfxApiHandle h)
 		:m_gfxHandle(h),
 		m_cmdBufferPool(YAPT_NULL_HANDLE),
 		m_numberOfCmdBuffersPerFrame(0),
@@ -23,7 +24,7 @@ namespace YAPT
 
 	}
 
-	RenderGraph::~RenderGraph()
+	RenderGraphImpl::~RenderGraphImpl()
 	{
 		m_resourceRequirements.reset();
 
@@ -32,7 +33,7 @@ namespace YAPT
 		Gfx::destroyCommandBufferPool(m_gfxHandle, m_cmdBufferPool);
 	}
 
-	void RenderGraph::destroyNodesAndEdges()
+	void RenderGraphImpl::destroyNodesAndEdges()
 	{
 		for (size_t i = 0; i < m_nodes.size(); ++i)
 		{
@@ -44,7 +45,7 @@ namespace YAPT
 		m_graphArena.reset();
 	}
 
-	void RenderGraph::reset()
+	void RenderGraphImpl::reset()
 	{
 		assert(m_executionPhase == ExecutionPhase::IDLE);
 
@@ -53,7 +54,7 @@ namespace YAPT
 	}
 
 
-	RenderNode* RenderGraph::createRenderNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
+	RenderNode* RenderGraphImpl::createRenderNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
 	{
 #ifdef ENABLE_GRAPH_SANITY_CHECKS
 		assert(areRenderGraphNodeDefinitionsSane(numberOfConnectionSlots, slotDefinitions));
@@ -63,7 +64,7 @@ namespace YAPT
 		registerNode(node);
 		return node;
 	}
-	ComputeNode* RenderGraph::createComputeNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
+	ComputeNode* RenderGraphImpl::createComputeNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
 	{
 #ifdef ENABLE_GRAPH_SANITY_CHECKS
 		assert(!containsRenderTargets(numberOfConnectionSlots, slotDefinitions));
@@ -74,7 +75,7 @@ namespace YAPT
 		registerNode(node);
 		return node;
 	}
-	RaytraceNode* RenderGraph::createRayTraceNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
+	RaytraceNode* RenderGraphImpl::createRayTraceNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
 	{
 #ifdef ENABLE_GRAPH_SANITY_CHECKS
 		assert(!containsRenderTargets(numberOfConnectionSlots, slotDefinitions));
@@ -86,7 +87,7 @@ namespace YAPT
 		return node;
 	}
 
-	GenericExecuteNode* RenderGraph::createGenericExecuteNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
+	GenericExecuteNode* RenderGraphImpl::createGenericExecuteNode(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions, RenderGraphNodeExecutionCallback callback, void* usrData, const char* name)
 	{
 #ifdef ENABLE_GRAPH_SANITY_CHECKS
 		assert(!containsRenderTargets(numberOfConnectionSlots, slotDefinitions));
@@ -98,26 +99,26 @@ namespace YAPT
 		return node;
 	}
 
-	SwapChainNode* RenderGraph::createSwapChainNode(const char* name)
+	SwapChainNode* RenderGraphImpl::createSwapChainNode(const char* name)
 	{
 		SwapChainNode* sn = createSwapChainNodeInternal(name);
 		registerCustomNode(sn);
 		return sn;
 	}
 
-	void RenderGraph::registerNode(RenderGraphNode* node)
+	void RenderGraphImpl::registerNode(RenderGraphNode* node)
 	{
 		node->setCreationIndex(m_nodes.size());
 		m_nodes.push_back(node);
 	}
 
-	void RenderGraph::registerCustomNode(CustomNode* node)
+	void RenderGraphImpl::registerCustomNode(CustomNode* node)
 	{
 		registerNode(node);
 		m_customNodes.push_back(node);
 	}
 
-	bool RenderGraph::containsRenderTargets(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	bool RenderGraphImpl::containsRenderTargets(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 	{
 		for (size_t i = 0; i < numberOfConnectionSlots; ++i)
 		{
@@ -130,7 +131,7 @@ namespace YAPT
 		return false;
 	}
 
-	bool RenderGraph::createEdge(RenderGraphNode* fromNode, size_t fromSlot, RenderGraphNode* toNode, size_t toSlot, uint32_t toArrayOffset, uint32_t toMipOffset)
+	bool RenderGraphImpl::createEdge(RenderGraphNode* fromNode, size_t fromSlot, RenderGraphNode* toNode, size_t toSlot, uint32_t toArrayOffset, uint32_t toMipOffset)
 	{
 #ifdef ENABLE_GRAPH_SANITY_CHECKS
 		if (!isEdgeValid(fromNode, fromSlot, toNode, toSlot, toArrayOffset, toMipOffset))
@@ -156,7 +157,7 @@ namespace YAPT
 		return true;
 	}
 
-	bool RenderGraph::isEdgeValid(RenderGraphNode* fromNode, size_t fromSlot, RenderGraphNode* toNode, size_t toSlot, size_t toArrayOffset, size_t toMipOffset)
+	bool RenderGraphImpl::isEdgeValid(RenderGraphNode* fromNode, size_t fromSlot, RenderGraphNode* toNode, size_t toSlot, size_t toArrayOffset, size_t toMipOffset)
 	{
 
 		if (fromNode == toNode)
@@ -179,23 +180,23 @@ namespace YAPT
 		return true;
 	}
 
-	bool RenderGraph::areRenderGraphNodeDefinitionsSane(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	bool RenderGraphImpl::areRenderGraphNodeDefinitionsSane(size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 	{
 		for (size_t i = 0; i < numberOfConnectionSlots; ++i)
 		{
-			std::bitset<sizeof(uint32_t)*8> bits(slotDefinitions->resourceDescription.resourceUsage);
-			if (bits.count() > 1 && slotDefinitions->resourceDescription.resourceUsage != RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE)
+			std::bitset<sizeof(uint32_t)*8> bits(slotDefinitions[i].resourceDescription.resourceUsage);
+			if (bits.count() > 1 && slotDefinitions[i].resourceDescription.resourceUsage != RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE)
 			{
 				YAPT_LOG_FATAL_ERROR("Tried to give a resource more than one usage in node slot %s, %d", __FILE__, __LINE__);
 				return false;
 			}
 
-			if (slotDefinitions->clearFrequency != RenderNodeClearFrequency::NONE)
+			if (slotDefinitions[i].clearFrequency != RenderNodeClearFrequency::NONE)
 			{
 				bool clearAllowed = false;
 				ResourceUsage allowedClearUsages = RESOURCE_USAGE_RENDER_TARGET_TEXTURE | RESOURCE_USAGE_STENCIL_TEXTURE | RESOURCE_USAGE_DEPTH_TEXTURE;
 				
-				if ((slotDefinitions->resourceDescription.resourceUsage & allowedClearUsages) == 0)
+				if ((slotDefinitions[i].resourceDescription.resourceUsage & allowedClearUsages) == 0)
 				{
 					YAPT_LOG_FATAL_ERROR("Tried to clear a resource with usage not compatible with clearing (not rendertarget or depth stencil) in node slot %s, %d", __FILE__, __LINE__);
 					return false;
@@ -210,22 +211,29 @@ namespace YAPT
 	}
 
 
-	RenderGraphResourceId RenderGraph::getRenderGraphResourceIdUsedInSlot(size_t nodeIndex, size_t slot) const
+	RenderGraphResourceId RenderGraphImpl::getRenderGraphResourceIdUsedInSlot(size_t nodeIndex, size_t slot) const
 	{
 		return m_resourceRequirements.getRenderGraphResourceIndex(nodeIndex, slot);
 	}
 
-	const RenderGraphResourceDescription& RenderGraph::getRenderGraphResourceDescription(RenderGraphResourceId id) const
+	const RenderGraphResourceDescription& RenderGraphImpl::getRenderGraphResourceDescription(RenderGraphResourceId id) const
 	{
 		return m_resourceRequirements.getRenderGraphResourceDescription(id);
 	}
 
-	void RenderGraph::markExtraUsageFlagsForResource(RenderGraphResourceId id, ResourceUsage usage)
+	void RenderGraphImpl::markExtraUsageFlagsForResource(RenderGraphResourceId id, ResourceUsage usage)
 	{
 		m_resourceRequirements.addExtraUsageFlagsforResource(id, usage);
 	}
 
-	void RenderGraph::setRenderGraphResourceBuffers(RenderGraphResourceId id, BufferHandle* handles, size_t handleCount)
+	void RenderGraphImpl::markSlotUsedAfterGraph(RenderGraphNode* node, size_t slot)
+	{
+		assert(slot < node->m_numberOfSlots);
+		RenderGraphNodeSlotDefinition& def = node->m_slotDefinitions[slot];
+		def.flags = (RenderGraphNodeSlotFlags)(def.flags | RGNS_FLAG_ALWAYS_REQUIRE_STORE);
+	}
+
+	void RenderGraphImpl::setRenderGraphResourceBuffers(RenderGraphResourceId id, BufferHandle* handles, size_t handleCount)
 	{
 		if (getRenderGraphResourceDescription(id).resourceDimensions != ResourceDimension::BUFFER)
 		{
@@ -249,7 +257,7 @@ namespace YAPT
 		
 	}
 
-	void RenderGraph::getBuffersForResourceId(RenderGraphResourceId id, const BufferHandle*& handles, size_t& handleCount)
+	void RenderGraphImpl::getBuffersForResourceId(RenderGraphResourceId id, const BufferHandle*& handles, size_t& handleCount)
 	{
 		const RenderGraphResourceBindings& bindings = m_boundRenderGraphResources[id];
 		if (bindings.type == BoundResourceType::BUFFER)
@@ -263,7 +271,7 @@ namespace YAPT
 			handleCount = 0;
 		}
 	}
-	void RenderGraph::getTexturesForResourceId(RenderGraphResourceId id, const TextureHandle*& handles, size_t& handleCount)
+	void RenderGraphImpl::getTexturesForResourceId(RenderGraphResourceId id, const TextureHandle*& handles, size_t& handleCount)
 	{
 		const RenderGraphResourceBindings& bindings = m_boundRenderGraphResources[id];
 		if (bindings.type == BoundResourceType::TEXTURE)
@@ -278,12 +286,12 @@ namespace YAPT
 		}
 	}
 
-	bool RenderGraph::isResourceBoundThisFrame(RenderGraphResourceId id) const
+	bool RenderGraphImpl::isResourceBoundThisFrame(RenderGraphResourceId id) const
 	{
 		return m_boundRenderGraphResources[id].boundInThisFrame;
 	}
 	 
-	void RenderGraph::setRenderGraphResourceTextures(RenderGraphResourceId id, TextureHandle* handles, size_t handleCount)
+	void RenderGraphImpl::setRenderGraphResourceTextures(RenderGraphResourceId id, TextureHandle* handles, size_t handleCount)
 	{
 		if (getRenderGraphResourceDescription(id).resourceDimensions == ResourceDimension::BUFFER)
 		{
@@ -320,7 +328,7 @@ namespace YAPT
 		
 	}
 
-	BufferHandle* RenderGraph::getBuffersFromNodeSlot(size_t nodeIndex, size_t slot, size_t& countOut)
+	BufferHandle* RenderGraphImpl::getBuffersFromNodeSlot(size_t nodeIndex, size_t slot, size_t& countOut)
 	{
 		assert(nodeIndex < m_resourceDataPerNodeSlot.size());
 		assert(slot < m_resourceDataPerNodeSlot[nodeIndex].resourceViewPerSlot.size());
@@ -335,7 +343,7 @@ namespace YAPT
 		return view.bufferHandles.data();
 
 	}
-	TextureViewHandle* RenderGraph::getTextureViewsFromNodeSlot(size_t nodeIndex, size_t slot, size_t& countOut)
+	TextureViewHandle* RenderGraphImpl::getTextureViewsFromNodeSlot(size_t nodeIndex, size_t slot, size_t& countOut)
 	{
 		assert(nodeIndex < m_resourceDataPerNodeSlot.size());
 		assert(slot < m_resourceDataPerNodeSlot[nodeIndex].resourceViewPerSlot.size());
@@ -351,7 +359,7 @@ namespace YAPT
 	}
 
 
-	void RenderGraph::createTextureViewDesc(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& usage, TextureViewDesc& textureViewDescOut)
+	void RenderGraphImpl::createTextureViewDesc(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& usage, TextureViewDesc& textureViewDescOut)
 	{
 		textureViewDescOut.format = usage.resourceDescription.resourceFormat;
 		textureViewDescOut.dimensions = usage.resourceDescription.resourceDimensions;
@@ -362,7 +370,7 @@ namespace YAPT
 		textureViewDescOut.resourceUsage = usage.resourceDescription.resourceUsage;
 	}
 
-	bool RenderGraph::isUsingFullResource(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to) const
+	bool RenderGraphImpl::isUsingFullResource(const RenderGraphResourceDescription& resourceDesc, const RenderGraphResourceUsage& to) const
 	{
 
 		bool isFullResource = to.mipOffset == 0
@@ -374,13 +382,13 @@ namespace YAPT
 		return isFullResource;
 	}
 
-	const ResourceStateDescription& RenderGraph::getLastStateForResource(RenderGraphResourceId resourceId)
+	const ResourceStateDescription& RenderGraphImpl::getLastStateForResource(RenderGraphResourceId resourceId)
 	{
 		return m_lastStateInGraph[resourceId];
 	}
 
 
-	void RenderGraph::compile()
+	void RenderGraphImpl::compile()
 	{
 		assert(m_executionPhase == ExecutionPhase::IDLE);
 
@@ -463,7 +471,7 @@ namespace YAPT
 	}
 
 
-	void RenderGraph::createNodeSchedule()
+	void RenderGraphImpl::createNodeSchedule()
 	{
 		size_t nodeCount = getNodeCount();
 		size_t groupCount = m_numberOfCmdBuffersPerFrame;
@@ -515,7 +523,7 @@ namespace YAPT
 		}
 	}
 
-	void RenderGraph::beginExecution()
+	void RenderGraphImpl::beginExecution()
 	{
 		for (CustomNode* cNode : m_customNodes)
 		{
@@ -523,7 +531,7 @@ namespace YAPT
 		}
 	}
 
-	void RenderGraph::setupScheduling(size_t numberOfCommandBuffers)
+	void RenderGraphImpl::setupScheduling(size_t numberOfCommandBuffers)
 	{
 		if (m_cmdBufferPool == YAPT_NULL_HANDLE || m_cmdBufferPoolSize != numberOfCommandBuffers)
 		{
@@ -544,8 +552,9 @@ namespace YAPT
 
 	}
 
-	void RenderGraph::prepareExecution(JobSystem* threadPool)
+	void RenderGraphImpl::prepareExecution(JobScheduler* threadPool)
 	{
+		YAPT_PROFILE_FUNCTION();
 		assert(m_executionPhase == ExecutionPhase::IDLE);
 
 		//sync barriers and resource states
@@ -557,7 +566,7 @@ namespace YAPT
 			auto barriersJob = [](void* usrData)
 			{
 				ResolveBarriersJob* j = static_cast<ResolveBarriersJob*>(usrData);
-				RenderGraph* rg = j->rg;
+				RenderGraphImpl* rg = j->rg;
 
 				while (true)
 				{
@@ -593,8 +602,9 @@ namespace YAPT
 		m_executionPhase = ExecutionPhase::PREPARED;
 	}
 
-	void RenderGraph::recordCommandBuffers(const CommandBufferHandle*& buffersOut, size_t& countOut)
+	void RenderGraphImpl::recordCommandBuffers(const CommandBufferHandle*& buffersOut, size_t& countOut)
 	{
+		YAPT_PROFILE_FUNCTION();
 		assert(m_executionPhase == ExecutionPhase::PREPARED);
 
 		m_commandBuffersRecording.resize(m_numberOfCmdBuffersPerFrame);
@@ -632,7 +642,26 @@ namespace YAPT
 		m_executionPhase = ExecutionPhase::RECORDED;
 	}
 
-	void RenderGraph::afterSubmit()
+	GpuTimerId RenderGraphImpl::beginNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd)
+	{
+		return Gfx::beginGpuTimer(m_gfxHandle, cmd, getNodeMarkerName(node));
+	}
+
+	void RenderGraphImpl::endNodeMarker(RenderGraphNode* node, CommandBufferHandle cmd, GpuTimerId timer)
+	{
+		if (timer != INVALID_GPU_TIMER)
+		{
+			Gfx::endGpuTimer(m_gfxHandle, cmd, timer);
+		}
+	}
+
+	const char* RenderGraphImpl::getNodeMarkerName(const RenderGraphNode* node)
+	{
+		const char* name = node->getName();
+		return name != nullptr && name[0] != '\0' ? name : "Unnamed node";
+	}
+
+	void RenderGraphImpl::afterSubmit()
 	{
 		assert(m_executionPhase == ExecutionPhase::RECORDED);
 
@@ -643,7 +672,7 @@ namespace YAPT
 		m_executionPhase = ExecutionPhase::IDLE;
 	}
 
-	void RenderGraph::endExecution()
+	void RenderGraphImpl::endExecution()
 	{
 		for (CustomNode* cNode : m_customNodes)
 		{
@@ -656,7 +685,7 @@ namespace YAPT
 		}
 	}
 
-	void RenderGraph::afterRenderGraphSubmit()
+	void RenderGraphImpl::afterRenderGraphSubmit()
 	{
 		for (CustomNode* cNode : m_customNodes)
 		{
@@ -664,7 +693,7 @@ namespace YAPT
 		}
 	}
 
-	void RenderGraph::sortNodes()
+	void RenderGraphImpl::sortNodes()
 	{
 		const size_t nodeCount = m_nodes.size();
 
@@ -732,16 +761,16 @@ namespace YAPT
 		m_nodes.swap(m_sortScratchSorted);
 	}
 
-	size_t RenderGraph::getNumberOfBoundResources(RenderGraphResourceId id) const
+	size_t RenderGraphImpl::getNumberOfBoundResources(RenderGraphResourceId id) const
 	{
 		BoundResourceType type = m_boundRenderGraphResources[id].type;
 		size_t handleCount = 0;
 		switch (type)
 		{
-		case YAPT::RenderGraph::BoundResourceType::BUFFER:
+		case YAPT::RenderGraphImpl::BoundResourceType::BUFFER:
 			handleCount = m_boundRenderGraphResources[id].bufferHandles.size();
 			break;
-		case YAPT::RenderGraph::BoundResourceType::TEXTURE:
+		case YAPT::RenderGraphImpl::BoundResourceType::TEXTURE:
 			handleCount = m_boundRenderGraphResources[id].textureHandles.size();
 			break;
 		default:
@@ -751,15 +780,15 @@ namespace YAPT
 		return handleCount;
 	}
 	
-	void RenderGraph::resolveResourcesBound(RenderGraphResourceId id)
+	void RenderGraphImpl::resolveResourcesBound(RenderGraphResourceId id)
 	{
 		resolveResourcesBoundInternal(id);
 	}
-	void RenderGraph::resolveResourcesEnteringGraph(RenderGraphResourceId id)
+	void RenderGraphImpl::resolveResourcesEnteringGraph(RenderGraphResourceId id)
 	{
 		resolveResourcesEnteringGraphInternal(id);
 	}
-	void RenderGraph::setResourcesStateAfterGraph(RenderGraphResourceId id)
+	void RenderGraphImpl::setResourcesStateAfterGraph(RenderGraphResourceId id)
 	{
 		setResourcesStateAfterGraphInternal(id);
 	}

@@ -1,8 +1,10 @@
-from py_yapt import Renderer, RendererCache, ivec2
+from py_yapt import Renderer, RendererCache, ivec2, loadPathTracerModule, loadRealtimeModule
 from yapt.main_window import MainWindow
 from yapt.resources import Resources
 from yapt.scene_wrapper import SceneWrapper
 from yapt.screenshot_controller import ScreenshotController
+from yapt.render_pipeline_selector import RenderPipelineSelector
+from yapt.settings import CACHE_PATH, GRAPHICS_BACKEND
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QTimer, QDateTime
 import sys
@@ -13,11 +15,20 @@ class Application:
     def __init__(self):
         self._qapp = QApplication(sys.argv)
         self._main_window = MainWindow(self)
-        renderer_cache = RendererCache.getDefaultRendererCache()
+        renderer_cache = RendererCache.getDefaultRendererCache(str(CACHE_PATH))
         self._renderer = Renderer()
-        self._renderer.init(
-            renderer_cache, self._main_window.get_render_area_widget().winId(), False
-        )
+        if not self._renderer.init(
+            renderer_cache, self._main_window.get_render_area_widget().winId(), False, GRAPHICS_BACKEND
+        ):
+            raise RuntimeError(f"failed to initialize the renderer with the {GRAPHICS_BACKEND} backend")
+        print(f"renderer: {GRAPHICS_BACKEND} backend")
+        #load order is the order of the RenderPipeline options
+        if not loadPathTracerModule(self._renderer):
+            print("failed to load the path tracer module")
+        if not loadRealtimeModule(self._renderer):
+            print("failed to load the realtime renderer module")
+        #after every module registered its pipeline types
+        self._pipeline_selector = RenderPipelineSelector(self._renderer)
         self._scene = SceneWrapper(self._renderer)
         self._resources = Resources(self._renderer)
 
@@ -50,6 +61,8 @@ class Application:
         self._resources = None
         self._scene.shutdown()
         self._scene = None
+        self._pipeline_selector.shutdown()
+        self._pipeline_selector = None
         gc.collect()
 
         self._renderer.resetRenderOutput()
@@ -65,6 +78,15 @@ class Application:
 
     def get_scene(self):
         return self._scene
+
+    def get_pipeline_selector(self):
+        return self._pipeline_selector
+
+    def set_scene_input_locked(self, locked):
+        self._main_window.set_scene_input_locked(locked)
+
+    def is_scene_input_locked(self):
+        return self._main_window.is_scene_input_locked()
 
     def get_camera_controller(self):
         return self._scene.get_camera_controller()
@@ -112,6 +134,8 @@ class Application:
 
         current_time = QDateTime.currentMSecsSinceEpoch()
         dt = (current_time - self._last_update_ms) * 1e-3;
+        #queued for the render call inside the scene update
+        self._pipeline_selector.queue()
         self._scene.update(dt);
         self._last_update_ms = current_time;
         self.notify_tick_listeners(dt)

@@ -8,6 +8,7 @@ namespace YAPT
 {
 	RenderPipelineBase::RenderPipelineBase()
 		:m_gfxHandle(YAPT_NULL_HANDLE),
+		m_swapChain(YAPT_NULL_HANDLE),
 		m_graph(nullptr),
 		m_renderer(nullptr),
 		m_renderResolutionWidth(0),
@@ -23,7 +24,6 @@ namespace YAPT
 	}
 	RenderPipelineBase::~RenderPipelineBase()
 	{
-
 	}
 
 
@@ -84,6 +84,7 @@ namespace YAPT
 		{
 			m_stages[i]->createNodes();
 		}
+		m_declaredOutputs.clear();
 		connectStages();
 
 		m_graph->compile();
@@ -91,6 +92,14 @@ namespace YAPT
 
 		m_namedTextureMappings.clear();
 		m_namedBufferMappings.clear();
+		for (const DeclaredOutput& output : m_declaredOutputs)
+		{
+			size_t nodeIndex = output.node->getSortedIndex();
+			RenderGraphResourceId resId = m_graph->getRenderGraphResourceIdUsedInSlot(nodeIndex, output.slot);
+			//copied for readback, sampled by the present pipeline
+			m_graph->markExtraUsageFlagsForResource(resId, RESOURCE_USAGE_COPY_SOURCE | RESOURCE_USAGE_SAMPLED_TEXTURE);
+			setNamedResourceMapping(output.namedTexture, nodeIndex, output.slot);
+		}
 		afterRenderGraphCompiled();
 
 		RenderStage::RenderGraphLifetimeData data;
@@ -139,7 +148,7 @@ namespace YAPT
 		m_jobsToWait.clear();
 		m_jobsToWait.reserve(m_stages.size());
 		RenderStage::PrepareData stagePrepareContext;
-		stagePrepareContext.swapChain = cntx.swapChain;
+		stagePrepareContext.swapChain = m_swapChain;
 		stagePrepareContext.prepareTasksPool = cntx.prepareTasksPool;
 		for (size_t i = 0; i < m_stages.size(); ++i)
 		{
@@ -206,12 +215,22 @@ namespace YAPT
 		const CommandBufferHandle* buffers = nullptr;
 		size_t bufferCount = 0;
 		m_graph->recordCommandBuffers(buffers, bufferCount);
-		output.commandBuffers.insert(output.commandBuffers.end(), buffers, buffers + bufferCount);
+		output.commandBuffers.append(buffers, bufferCount);
 	}
 
 	void RenderPipelineBase::afterSubmit()
 	{
 		m_graph->afterSubmit();
+		for (size_t i = 0; i < m_stages.size(); ++i)
+		{
+			m_stages[i]->afterSubmit();
+		}
+	}
+
+	void RenderPipelineBase::setOutput(NamedRenderPipelineTexture tex, const RenderStageConnection& connection)
+	{
+		m_graph->markSlotUsedAfterGraph(connection.node, connection.slot);
+		m_declaredOutputs.push_back({ tex, connection.node, connection.slot });
 	}
 
 	void RenderPipelineBase::addRenderStage(RenderStage* stage)
@@ -237,7 +256,7 @@ namespace YAPT
 	{
 		for (size_t i = 0; i < m_namedTextureMappings.size(); ++i)
 		{
-			const NamedRenderPipelineTextureMapping& mapping = m_namedTextureMappings[i];
+			const NamedTextureMapping& mapping = m_namedTextureMappings[i];
 			if (mapping.namedTexture == tex)
 			{
 				RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(mapping.nodeIndex, mapping.slotIndex);
@@ -251,7 +270,7 @@ namespace YAPT
 	{
 		for (size_t i = 0; i < m_namedBufferMappings.size(); ++i)
 		{
-			const NamedRenderPipelineBufferMapping& mapping = m_namedBufferMappings[i];
+			const NamedBufferMapping& mapping = m_namedBufferMappings[i];
 			if (mapping.namedBuffer == buff)
 			{
 				RenderGraphResourceId resId = getRenderGraph()->getRenderGraphResourceIdUsedInSlot(mapping.nodeIndex, mapping.slotIndex);

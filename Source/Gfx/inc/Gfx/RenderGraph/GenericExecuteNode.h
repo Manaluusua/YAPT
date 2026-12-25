@@ -5,14 +5,15 @@
 namespace YAPT
 {
 	class RenderGraph;
+	class RenderGraphImpl;
 	class GenericExecuteNode : public CustomNode
 	{
-		friend class RenderGraph;
+		friend class RenderGraphImpl;
 	public:
 
 
 	protected:
-		GenericExecuteNode(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		GenericExecuteNode(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~GenericExecuteNode();
 	};
 }

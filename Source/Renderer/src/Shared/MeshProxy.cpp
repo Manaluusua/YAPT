@@ -1,6 +1,8 @@
 #include <Renderer/Shared/MeshProxy.h>
 #include <Renderer/Shared/MeshManager.h>
 #include <Gfx/GfxBasicTypesUtility.h>
+#include <Renderer/Shared/Meshlets/MeshletBuilder.h>
+#include <Common/Logger.h>
 
 
 namespace YAPT
@@ -67,6 +69,7 @@ namespace YAPT
 
 		m_vertexBuffers.resize(numberOfVertexBufferLayouts);
 		m_submeshes.resize(submeshCount);
+		m_submeshMeshlets.resize(submeshCount);
 	}
 	MeshProxy::~MeshProxy()
 	{
@@ -76,7 +79,34 @@ namespace YAPT
 	void MeshProxy::setSubmesh(size_t submeshIndex, const SubmeshDefinition& def)
 	{
 		assert(submeshIndex < m_submeshes.size());
-		m_submeshes[submeshIndex] = def;
+		SubmeshDefinition& dst = m_submeshes[submeshIndex];
+		std::vector<MeshletDefinition>& meshlets = m_submeshMeshlets[submeshIndex];
+		dst = def;
+		dst.meshlets = nullptr;
+		dst.meshletCount = 0;
+		meshlets.clear();
+
+		if (def.meshletCount > 0)
+		{
+			if (MeshletBuilder::meshletsTileRange(def.meshlets, def.meshletCount, def.indexCount))
+			{
+				meshlets.assign(def.meshlets, def.meshlets + def.meshletCount);
+				AABB bounds = AABB::createEmpty();
+				for (const MeshletDefinition& m : meshlets)
+				{
+					if (m.triangleCount > 0)
+					{
+						bounds.encapsulate(AABB(vec3(m.boundsMin), vec3(m.boundsMax)));
+					}
+				}
+				dst.bounds = bounds.isEmpty() ? AABB(vec3(0.f), vec3(0.f)) : bounds;
+			}
+			else
+			{
+				assert(!"meshlets must tile the submesh index range");
+				YAPT_LOG_ERROR("Submesh %zu: meshlets don't tile its index range, using a single meshlet", submeshIndex);
+			}
+		}
 		submeshRangeSet(submeshIndex);
 		m_mngr->meshChanged(this);
 	}

@@ -1,0 +1,31 @@
+#ifndef YAPT_SHARED_SIMPLERTRENDERPIPELINE_H
+#define YAPT_SHARED_SIMPLERTRENDERPIPELINE_H
+
+#include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
+#include <Gfx/RenderGraph/RenderGraph.h>
+#include <PathTracer/PathTraceStage.h>
+#include <Renderer/Shared/RenderPipeline/TonemapStage.h>
+
+
+namespace YAPT
+{
+	class PathTracerPipeline : public RenderPipelineBase
+	{
+	public:
+		PathTracerPipeline(PathTraceStage::PathIntegratorType type);
+		virtual ~PathTracerPipeline();
+		virtual void initialize(const InitializeContext& cntx) final;
+		virtual void shutdown() final;
+		virtual JobHandle update(const UpdateContext& cntx) final;
+
+	protected:
+		virtual void createStages() override;
+		virtual void connectStages() override;
+
+		PathTraceStage::PathIntegratorType m_pathTraceType;
+
+		PathTraceStage* m_pathTraceStage;
+		RenderStage* m_tonemapStage;
+	};
+}
+#endif

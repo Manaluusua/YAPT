@@ -37,4 +37,8 @@ namespace YAPT
 		Gfx::uploadTexture(m_renderer->getGfxHandle(), m_texHandle, arrayOffset, arrayCount, mipOffset, mipCount, textureDataDefinitions, GpuUploadStage::BEFORE_RENDER);
 	}
 
+	uint32_t TextureImpl::getBindlessResourceArrayIndex() const
+	{
+		return m_bindlessArrayIndex;
+	}
 }

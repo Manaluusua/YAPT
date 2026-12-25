@@ -1,6 +1,7 @@
 from py_yapt import Renderer, ResourceUsageBits, ResourceDimension, VertexBufferLayout, MeshAttribute, ResourceFormat, AttributeSemanticName, Mesh
 from yapt.conversions import ConvUtility
 from pathlib import Path
+from yapt.settings import MESHLET_MODES
 
 from pygltflib import GLTF2
 import numpy as np
@@ -84,6 +85,7 @@ class MeshUtility:
             return -y, x, 0
     
 
+
 class MeshLoader:
     def __init__(self, renderer):
         self._renderer = renderer
@@ -140,66 +142,8 @@ class MeshLoader:
         elif(accessor.componentType == 5126):
             return np.float32
 
-    def _extract_data_from_accessor(self, gltf, accessor_index):
-        accessor = gltf.accessors[accessor_index]
-
-        buffer_view = gltf.bufferViews[accessor.bufferView]
-        buff = gltf.buffers[buffer_view.buffer]
-
-        data = gltf.get_data_from_buffer_uri(buff.uri)
-
-        comp_size_bytes = self._get_component_size_in_bytes(accessor)
-        component_count = self._get_component_count(accessor)
-        entry_count = accessor.count
-        dtype = self._get_component_numpy_dtype(accessor)
-
-        element_size = comp_size_bytes * component_count
-        byte_stride = buffer_view.byteStride if getattr(buffer_view, "byteStride", None) else element_size
-
-        start = (buffer_view.byteOffset or 0) + (accessor.byteOffset or 0)
-
-        view = np.ndarray(
-            shape=(entry_count, component_count),
-            dtype=dtype,
-            buffer=data,
-            offset=start,
-            strides=(byte_stride, comp_size_bytes),
-        )
-
-        data_array = np.ascontiguousarray(view)
-        if component_count == 1:
-            data_array = data_array.reshape(-1)
-
-        return (entry_count, component_count, comp_size_bytes, data_array)
-
-    def _try_prim_array_merge(self, prim_data_arr, checkValidity = True):
-
-        if prim_data_arr == None or len(prim_data_arr) == 0:
-            return None
-
-        if len(prim_data_arr) == 1:
-            return prim_data_arr[0][3]
-
-        if checkValidity:
-            first = prim_data_arr[0]
-            for data in prim_data_arr:
-
-                if first[1] != data[1] or first[2] != data[2]:
-                    print(f"ignoring primitive, unexpected data layout")
-                    print(f"{first[1]}, {first[2]}")
-                    print(f"{data[1]}, {data[2]}")
-                    return None
-
-        return np.concatenate([t[3] for t in prim_data_arr])
-        
-
-   
-    def _validate_mesh(self, mesh_name, gltf_mesh, require_similar_layout):
+    def _validate_mesh(self, mesh_name, gltf_mesh):
         ##validate that mesh contains at least positions, normals and tangents
-        first_attributes = None
-        if require_similar_layout:
-            first_attributes = {k for k, v in vars(gltf_mesh.primitives[0].attributes).items() if v is not None}
-
         for primitive in gltf_mesh.primitives:
             if primitive.indices is None:
                 print(f"could not load mesh {mesh_name}, no indices present")
@@ -214,16 +158,6 @@ class MeshLoader:
                 print(f"could not load mesh {mesh_name}, no tangents present")
                 return False
 
-            if require_similar_layout:
-                comp_attributes = {k for k, v in vars(primitive.attributes).items() if v is not None}
-                same_attr_layout = first_attributes == comp_attributes
-
-                if not same_attr_layout:
-                    print(f"could not load mesh {mesh_name}, primitives don't share same input layout'")
-                    print(first_attributes)
-                    print(comp_attributes)
-                    return False
-
         return True
 
     def _collect_indexed_attribute_names(self, attributes, prefix):
@@ -232,166 +166,6 @@ class MeshLoader:
             if k.startswith(prefix) and getattr(attributes, k) is not None
         ]
         return sorted(names, key=lambda s: int(s.split("_")[1]))
-
-    def _build_interleaved_buffer(self, attr_specs, attr_data, vertex_count):
-        offsets = []
-        sizes = []
-        offset = 0
-        for fmt, sem, sem_idx, dtype, comp_count in attr_specs:
-            attr_size = np.dtype(dtype).itemsize * comp_count
-            offsets.append(offset)
-            sizes.append(attr_size)
-            offset += attr_size
-        stride = offset
-
-        buf = np.zeros((vertex_count, stride), dtype=np.uint8)
-        mesh_attrs = []
-        for i, (fmt, sem, sem_idx, dtype, comp_count) in enumerate(attr_specs):
-            attr_off = offsets[i]
-            attr_size = sizes[i]
-            data = np.ascontiguousarray(attr_data[i], dtype=dtype)
-            data_bytes = data.view(np.uint8).reshape(vertex_count, attr_size)
-            buf[:, attr_off:attr_off + attr_size] = data_bytes
-            mesh_attrs.append(MeshAttribute(fmt, sem, sem_idx, attr_off))
-
-        return buf, VertexBufferLayout(mesh_attrs, stride)
-
-    def _create_and_upload_layout_optimized(self, gltf, mesh_name, gltf_mesh, verbose):
-        first_attrs = gltf_mesh.primitives[0].attributes
-        texcoord_names = self._collect_indexed_attribute_names(first_attrs, "TEXCOORD_")
-        color_names = self._collect_indexed_attribute_names(first_attrs, "COLOR_")
-
-        #go through each primitive and append the data (need to offset indices to get submesh ranges)
-        #GLTF primitives are not really submeshes: add logic to group meshes into submeshes when possible and otherwise create as many meshes as needed. For now return "mesh list" and mapping from primitive but just return one mesh
-        faces_array =  []
-        vertices_array = []
-        normals_array = []
-        tangents_array = []
-        texcoords_arrays = {n: [] for n in texcoord_names}
-        colors_arrays = {n: [] for n in color_names}
-
-        for primitive in gltf_mesh.primitives:
-            if primitive.indices is not None:
-                faces = self._extract_data_from_accessor(gltf, primitive.indices)
-                faces_array.append(faces)
-        
-            if primitive.attributes.POSITION is not None:
-                vertices = self._extract_data_from_accessor(gltf, primitive.attributes.POSITION)
-                vertices_array.append(vertices)
-        
-            if primitive.attributes.NORMAL is not None:
-                normals = self._extract_data_from_accessor(gltf, primitive.attributes.NORMAL)
-                normals_array.append(normals)
-            
-            if primitive.attributes.TANGENT is not None:
-                tangents = self._extract_data_from_accessor(gltf, primitive.attributes.TANGENT)
-                tangents_array.append(tangents)
-
-            for n in texcoord_names:
-                accessor_idx = getattr(primitive.attributes, n)
-                texcoords_arrays[n].append(self._extract_data_from_accessor(gltf, accessor_idx))
-
-            for n in color_names:
-                accessor_idx = getattr(primitive.attributes, n)
-                colors_arrays[n].append(self._extract_data_from_accessor(gltf, accessor_idx))
-
-        #primitives of the same mesh can mix 16 and 32 bit indices: promote everything to 32 bit in that case
-        if len({f[2] for f in faces_array}) > 1:
-            faces_array = [(f[0], f[1], 4, f[3].astype(np.uint32)) for f in faces_array]
-
-        faces = self._try_prim_array_merge(faces_array)
-        vertices = self._try_prim_array_merge(vertices_array)
-        normals = self._try_prim_array_merge(normals_array)
-        tangents = self._try_prim_array_merge(tangents_array)
-        texcoords = {n: self._try_prim_array_merge(texcoords_arrays[n]) for n in texcoord_names}
-        colors = {n: self._try_prim_array_merge(colors_arrays[n]) for n in color_names}
-
-        texcoord_names = [n for n in texcoord_names if texcoords.get(n) is not None]
-        color_names = [n for n in color_names if colors.get(n) is not None]
-
-        if vertices is None:
-            print(f"could not load mesh {mesh_name}, missing vertex positions")
-            return None
-
-        if faces is None:
-            print(f"could not load mesh {mesh_name}, could not merge primitive indices")
-            return None
-
-        if normals is None:
-            print(f"could not load mesh {mesh_name}, missing vertex normals")
-            return None
-
-        #if tangents is None and texcoords:
-            #print(f"Warning: mesh {mesh_name} does not contain tangents. Recalculating them (this might be slow)")
-            #tangents = MeshUtility.calculate_tangents(vertices, faces, texcoords[texcoord_names[0]], normals) #TODO: need to handle submeshes, uncomment when done
-
-        if tangents is None:
-            print(f"could not load mesh {mesh_name}, missing vertex tangents (and no UVs to recalculate them)")
-            return None
-
-        layout = []
-        buffers = []
-        ##TODO: should we change indices to 32 bit if we deem that they can't address all the vertices? for now use what is in gltf
-        use16BitIndices = faces.itemsize == 2  #len(vertices) < 0xFFFF
-        vertex_count = len(vertices)
-        usage = ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.VERTEX_BUFFER | ResourceUsageBits.ACCELERATION_STRUCTURE_BUILD_INPUT
-
-        layout.append(VertexBufferLayout([MeshAttribute(ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.POSITION, 0)], VertexBufferLayout.STRIDE_TIGHTLY_PACKED))
-        buffers.append(self._create_and_upload_buffer(f"{mesh_name}_positions", usage, vertices, np.float32))
-
-        required_specs = [
-            (ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.NORMAL, 0, np.float32, 3),
-            (ResourceFormat.RGBA32_SFLOAT, AttributeSemanticName.TANGENT, 0, np.float32, 4),
-        ]
-        required_data = [normals, tangents]
-        required_buf, required_layout = self._build_interleaved_buffer(required_specs, required_data, vertex_count)
-        layout.append(required_layout)
-        buffers.append(self._create_and_upload_buffer(f"{mesh_name}_attrs", usage, required_buf, None))
-
-        if texcoord_names or color_names:
-            extra_specs = []
-            extra_data = []
-            for n in texcoord_names:
-                idx = int(n.split("_")[1])
-                extra_specs.append((ResourceFormat.RG32_SFLOAT, AttributeSemanticName.TEXCOORD, idx, np.float32, 2))
-                extra_data.append(texcoords[n])
-            for n in color_names:
-                idx = int(n.split("_")[1])
-                extra_specs.append((ResourceFormat.RGBA8_UINT, AttributeSemanticName.COLOR, idx, np.uint8, 4))
-                extra_data.append(colors[n])
-
-            extra_buf, extra_layout = self._build_interleaved_buffer(extra_specs, extra_data, vertex_count)
-            layout.append(extra_layout)
-            buffers.append(self._create_and_upload_buffer(f"{mesh_name}_uv_color", usage, extra_buf, None))
-
-        indices = self._create_and_upload_buffer(f"{mesh_name}_indices", ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.INDEX_BUFFER | ResourceUsageBits.ACCELERATION_STRUCTURE_BUILD_INPUT, faces, np.uint16 if use16BitIndices else np.uint32)
-
-        submesh_count = len(faces_array)
-
-        mesh = self._renderer.createMesh(mesh_name, layout, len(vertices), submesh_count, use16BitIndices) 
-
-        for i in range(len(buffers)):
-            mesh.setVertexBuffer(i, buffers[i], 0)
-
-        mesh.setIndexBuffer(indices, 0)
-
-        vertex_offset = 0
-        index_offset = 0
-        submesh_index = 0
-        for submesh in faces_array:
-            index_count = submesh[0]
-
-            boundsMin, boundsMax = Mesh.calculateBoundsFromVertexBuffer(vertices.ctypes.data, faces.ctypes.data, index_offset, index_count, vertex_offset, 3 * 4, use16BitIndices)
-
-            mesh.setSubmesh(submesh_index, index_offset, index_count, vertex_offset, boundsMin, boundsMax)
-            
-            vertex_offset += vertices_array[submesh_index][0]
-            index_offset += index_count
-            submesh_index += 1
-
-
-        return ([mesh], tuple((0, i) for i in range(0, submesh_count)))
-
 
     #(componentCount, accessor.componentType, normalized) -> ResourceFormat
     _ACCESSOR_FORMAT_MAP = {
@@ -578,11 +352,28 @@ class MeshLoader:
             "max_vertex_extent": 0,
         }
 
-    def _create_and_upload_as_is(self, gltf, mesh_name, gltf_mesh, cache, verbose):
+    def _claim_index_range(self, cache, indices_accessor, pos_accessor_index):
+        #meshlets reorder the triangles of an index range in place: only the first position accessor using a range may do it
+        key = ("meshlet_index_range", indices_accessor.bufferView, indices_accessor.byteOffset or 0, indices_accessor.count)
+        owner = cache.setdefault(key, pos_accessor_index)
+        return owner == pos_accessor_index
+
+    def _build_meshlets_sync(self, submesh, index_buffer):
+        index_offset, index_count, vertex_offset, _, _, src = submesh
+        result = self._renderer.buildMeshlets(src["index_ptr"], index_count, src["use16BitIndices"],
+                                              src["position_ptr"], src["position_stride"], src["vertex_count"], ResourceFormat.RGB32_SFLOAT)
+        if result is None:
+            return None
+        reordered = np.frombuffer(result.getIndices(), dtype=np.uint8)
+        index_size = 2 if src["use16BitIndices"] else 4
+        index_buffer.upload(index_offset * index_size, reordered.size, reordered.ctypes.data, 0)
+        return result
+
+    def _create_and_upload_as_is(self, gltf, mesh_name, gltf_mesh, cache, verbose, meshlet_mode):
         #primitives that share the same underlying bufferViews (vertex + index, same formats/strides)
-        #become submeshes of one Mesh - addressed via setSubmesh's vertexOffset/indexOffset - matching
-        #the optimized version's contract without repacking any data. Primitives with an incompatible
-        #layout (different buffers, formats, or attribute set) start a new Mesh/group instead.
+        #become submeshes of one Mesh, addressed via setSubmesh's vertexOffset/indexOffset, without
+        #repacking any data. Primitives with an incompatible layout (different buffers, formats,
+        #or attribute set) start a new Mesh/group instead.
         usage = (ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.VERTEX_BUFFER |
                   ResourceUsageBits.INDEX_BUFFER | ResourceUsageBits.ACCELERATION_STRUCTURE_BUILD_INPUT)
 
@@ -627,10 +418,27 @@ class MeshLoader:
             position_ptr = self._get_accessor_data_ptr(gltf, cache, pos_accessor)
             index_ptr = self._get_accessor_data_ptr(gltf, cache, indices_accessor)
 
-            boundsMin, boundsMax = Mesh.calculateBoundsFromVertexBuffer(
-                position_ptr, index_ptr, 0, index_count, 0, position_stride, matched_group["use16BitIndices"])
+            use_meshlets = (meshlet_mode != "off"
+                            and pos_accessor.componentType == 5126 and pos_accessor.type == "VEC3"
+                            and self._claim_index_range(cache, indices_accessor, attrs.POSITION))
 
-            matched_group["submeshes"].append((index_offset, index_count, vertex_offset, boundsMin, boundsMax))
+            boundsMin, boundsMax = None, None
+            meshlet_source = None
+            if use_meshlets:
+                meshlet_source = {
+                    "index_ptr": index_ptr,
+                    "position_ptr": position_ptr,
+                    "position_stride": position_stride,
+                    "vertex_count": pos_accessor.count,
+                    "use16BitIndices": matched_group["use16BitIndices"],
+                    "keep_alive": (self._get_raw_buffer_data(gltf, cache, gltf.bufferViews[pos_accessor.bufferView].buffer),
+                                   self._get_raw_buffer_data(gltf, cache, gltf.bufferViews[indices_accessor.bufferView].buffer)),
+                }
+            else:
+                boundsMin, boundsMax = Mesh.calculateBoundsFromVertexBuffer(
+                    position_ptr, index_ptr, 0, index_count, 0, position_stride, matched_group["use16BitIndices"])
+
+            matched_group["submeshes"].append((index_offset, index_count, vertex_offset, boundsMin, boundsMax, meshlet_source))
             matched_group["prim_indices"].append(prim_index)
 
         meshes = []
@@ -645,9 +453,28 @@ class MeshLoader:
                 mesh.setVertexBuffer(i, buf, 0)
             mesh.setIndexBuffer(group["index_buffer"], 0)
 
-            for submesh_index, (index_offset, index_count, vertex_offset, boundsMin, boundsMax) in enumerate(group["submeshes"]):
-                mesh.setSubmesh(submesh_index, index_offset, index_count, vertex_offset, boundsMin, boundsMax)
+            index_buffer = group["index_buffer"]
+            for submesh_index, submesh in enumerate(group["submeshes"]):
+                index_offset, index_count, vertex_offset, boundsMin, boundsMax, src = submesh
                 prim_map[group["prim_indices"][submesh_index]] = (mesh_index, submesh_index)
+
+                if src is None:
+                    mesh.setSubmesh(submesh_index, index_offset, index_count, vertex_offset, boundsMin, boundsMax)
+                elif meshlet_mode == "async":
+                    index_size = 2 if src["use16BitIndices"] else 4
+                    self._renderer.buildMeshletsAsync(mesh, submesh_index, index_offset, vertex_offset,
+                                                      index_buffer, index_offset * index_size,
+                                                      src["index_ptr"], index_count, src["use16BitIndices"],
+                                                      src["position_ptr"], src["position_stride"], src["vertex_count"], ResourceFormat.RGB32_SFLOAT,
+                                                      keep_alive=src["keep_alive"])
+                else:
+                    result = self._build_meshlets_sync(submesh, index_buffer)
+                    if result is not None:
+                        mesh.setSubmeshWithMeshlets(submesh_index, index_offset, index_count, vertex_offset, result)
+                    else:
+                        boundsMin, boundsMax = Mesh.calculateBoundsFromVertexBuffer(
+                            src["position_ptr"], src["index_ptr"], 0, index_count, 0, src["position_stride"], src["use16BitIndices"])
+                        mesh.setSubmesh(submesh_index, index_offset, index_count, vertex_offset, boundsMin, boundsMax)
 
             meshes.append(mesh)
 
@@ -655,15 +482,15 @@ class MeshLoader:
 
     def _create_and_upload_from_gltf_impl(self, gltf, mesh_name, gltf_mesh, cache, verbose, **kwargs):
 
-        optimize_layout = kwargs.get("optimize_layout")
+        meshlet_mode = kwargs.get("meshlet_mode") or "off"
+        if meshlet_mode not in MESHLET_MODES:
+            print(f"unknown meshlet mode {meshlet_mode}, not building meshlets")
+            meshlet_mode = "off"
 
-        if not self._validate_mesh(mesh_name, gltf_mesh, optimize_layout):
+        if not self._validate_mesh(mesh_name, gltf_mesh):
             return None
 
-        if optimize_layout:
-            return self._create_and_upload_layout_optimized(gltf, mesh_name, gltf_mesh, verbose)
-        else:
-            return self._create_and_upload_as_is(gltf, mesh_name, gltf_mesh, cache, verbose)
+        return self._create_and_upload_as_is(gltf, mesh_name, gltf_mesh, cache, verbose, meshlet_mode)
 
     def _create_and_upload_buffer(self, name, usage, data, forceType):
 

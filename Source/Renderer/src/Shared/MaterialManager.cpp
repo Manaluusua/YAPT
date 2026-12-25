@@ -33,10 +33,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 		m_alphaMaskChanged = false;
-		MaterialProxy** proxies = m_changedMaterials.getAll();
-		for (size_t i = 0; i < m_changedMaterials.count(); ++i)
+		for (MaterialProxy* mat : m_changedMaterials.getAll())
 		{
-			MaterialProxy* mat = proxies[i];
 			size_t matState = mat->_materialState;
 			//check cornercase of being created and destroyed in the same frame
 			if ((matState & MaterialProxy::MATERIALSTATE_CREATED) != 0 && (matState & MaterialProxy::MATERIALSTATE_DESTROYED) != 0)
@@ -79,6 +77,11 @@ namespace YAPT
 		}
 
 		m_changedMaterials.clear();
+		m_version.commit(hasChanges());
+		if (m_alphaMaskChanged)
+		{
+			++m_alphaMaskVersion;
+		}
 	}
 
 
@@ -114,5 +117,52 @@ namespace YAPT
 
 		return matIndex;
 	}
-	
+
+	void MaterialManager::getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
+
+	void MaterialManager::getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void MaterialManager::getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t MaterialManager::getHighestAllocatedIndex() const
+	{
+		return m_materials.getHighestIndexAllocated();
+	}
+
+	size_t MaterialManager::getActiveEntriesCount() const
+	{
+		return m_materials.getNumberOfActiveEntries();
+	}
+
+	bool MaterialManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	uint64_t MaterialManager::getVersion() const
+	{
+		return m_version.current;
+	}
+
+	uint64_t MaterialManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
+	}
+
+	uint64_t MaterialManager::getAlphaMaskVersion() const
+	{
+		return m_alphaMaskVersion;
+	}
 }

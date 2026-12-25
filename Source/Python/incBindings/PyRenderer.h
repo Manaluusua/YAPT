@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+#include <string>
 #include <PyBindingsCommon.h>
 #include <Common/RCObjectPtr.h>
 #include <PyRendererVar.h>
@@ -15,6 +17,8 @@ namespace YAPT
 	class PyBuffer;
 	class PyMaterial;
 	class PyReadbackObject;
+	class PyMeshletBuildResult;
+	class PyRenderPipeline;
 
 	class PyRenderer
 	{
@@ -24,7 +28,8 @@ namespace YAPT
 		PyRenderer();
 		~PyRenderer();
 
-		void init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace);
+		//backend is "DirectX12" or "Vulkan", false when the backend dll or the device fails to load
+		bool init(PyRendererCache* cache, uintptr_t windowHandle, bool enableGPUTrace, const std::string& backend);
 		void shutdown();
 		
 		void setRenderOutputToSurface(size_t width, size_t height, uintptr_t windowHandle);
@@ -38,8 +43,21 @@ namespace YAPT
 
 		std::shared_ptr<PyReadbackObject> readback(ReadbackTarget target);
 
+		std::shared_ptr<PyMeshletBuildResult> buildMeshlets(uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat);
+		void buildMeshletsAsync(std::shared_ptr<PyMesh> mesh, size_t submeshIndex, size_t indexOffset, size_t vertexOffset, PyBuffer* indexBuffer, size_t indexBufferOffsetInBytes,
+			uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat, pybind11::object keepAlive);
+		bool hasPendingMeshletBuilds() const;
+
 		PyRendererVar getRendererVariable(const char* varName);
 		std::vector<const char*> getAllRendererVariableNames();
+
+		PyRendererVar registerOptionsVariable(const char* name, uint32_t defaultOption, const std::vector<std::string>& options);
+		PyRendererVar registerFloatVariable(const char* name, const std::vector<float>& defaultValue, const std::vector<float>& min, const std::vector<float>& max);
+		PyRendererVar registerIntVariable(const char* name, const std::vector<int32_t>& defaultValue, const std::vector<int32_t>& min, const std::vector<int32_t>& max);
+
+		std::vector<const char*> getRegisteredRenderPipelineTypes();
+		std::shared_ptr<PyRenderPipeline> createRenderPipeline(const char* typeName);
+		void queueRenderPipeline(const std::shared_ptr<PyRenderPipeline>& pipeline, int32_t order, bool isOutput);
 
 		inline Renderer* getRenderer() { return m_renderer; }
 	private:

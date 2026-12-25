@@ -2,6 +2,8 @@
 #define YAPT_SHARED_TONEMAPSTAGE_H
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <Gfx/RenderGraph/ComputeNode.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
@@ -16,7 +18,7 @@ namespace YAPT
 		{
 			TONEMAP_STAGE_CONNECTION_COLOR
 		};
-		TonemapStage(bool outputDirectlyToSwapchain);
+		TonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat);
 		~TonemapStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -101,7 +103,24 @@ namespace YAPT
 		uint32_t m_renderHeight;
 
 		bool m_outputToSwapchain;
+		ResourceFormat m_outputFormat;
 		bool m_isFirstRun;
+
+		struct RendererVars
+		{
+			FloatVarHandle toe;
+			FloatVarHandle mid;
+			FloatVarHandle shoulder;
+			OptionsVarHandle useAutoExposure;
+			FloatVarHandle manualExposure;
+			FloatVarHandle eyeAdaptSpeed;
+			FloatVarHandle exposureCompensation;
+			OptionsVarHandle enable;
+		};
+		RendererVars m_rendererVars;
 	};
+
+	//stages are created and destroyed inside the Renderer module
+	RENDERER_MODULE_INTERFACE RenderStage* createTonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat = ResourceFormat::RGBA8_SRGB);
 }
 #endif

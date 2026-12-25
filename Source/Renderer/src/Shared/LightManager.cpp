@@ -20,7 +20,7 @@ namespace YAPT
 
 	LightProxy* LightManager::createLight(LightType type)
 	{
-		LightProxy* light = new LightProxy(this, type);
+		LightProxy* light = new LightProxy(this, type, m_nextLightId++);
 		light->_lightState = LightProxy::LIGHTSTATE_CREATED;
 		*m_changedLights.add(1) = light;
 		return light;
@@ -49,11 +49,10 @@ namespace YAPT
 	void LightManager::commitChanges()
 	{
 		m_punctualLightsChanged = m_changedLights.count() > 0;
+		uint64_t newVersion = m_punctualLightVersion + 1;
 
-		LightProxy** proxies = m_changedLights.getAll();
-		for (size_t i = 0; i < m_changedLights.count(); ++i)
+		for (LightProxy* light : m_changedLights.getAll())
 		{
-			LightProxy* light = proxies[i];
 			size_t state = light->_lightState;
 			bool created = (state & LightProxy::LIGHTSTATE_CREATED) != 0;
 			bool destroyed = (state & LightProxy::LIGHTSTATE_DESTROYED) != 0;
@@ -80,12 +79,14 @@ namespace YAPT
 				continue;
 			}
 
+			light->m_changeVersion = newVersion;
 			light->_lightState = LightProxy::LIGHTSTATE_NOCHANGES;
 		}
 		m_changedLights.clear();
 
 		if (m_punctualLightsChanged)
 		{
+			m_punctualLightVersion = newVersion;
 			m_punctualLightsPacked.resize(m_punctualLights.size());
 			for (size_t i = 0; i < m_punctualLights.size(); ++i)
 			{
@@ -104,6 +105,9 @@ namespace YAPT
 		dst.intensity = src->m_color * glm::max(0.f, src->m_intensity);
 		dst.cosInnerAngle = glm::cos(src->m_spotInnerAngle);
 		dst.cosOuterAngle = glm::cos(src->m_spotOuterAngle);
+		dst.castShadow = src->m_castShadow ? 1 : 0;
+		dst.lightId = src->m_lightId;
+		dst.changeVersion = src->m_changeVersion;
 	}
 
 	JobHandle LightManager::update(JobSystem& pool, JobHandle deps)
@@ -137,7 +141,7 @@ namespace YAPT
 				const MaterialPerSubmeshArray& materialsPerSubmesh = item->materials[index];
 
 
-				for (size_t sm = 0; sm < materialsPerSubmesh.materials.size(); ++sm)
+				for (size_t sm = 0; sm < materialsPerSubmesh.size(); ++sm)
 				{
 					MaterialIndex matID = materialsPerSubmesh.getMaterialIDForSubmeshIndex(sm);
 					const MaterialParameters& matParams = item->matMngr->getMaterialInternal(matID)->getMaterialParams();
@@ -205,5 +209,32 @@ namespace YAPT
 		}
 
 		m_lightReferencesCacheValid = true;
+	}
+
+	const LightManager::LightReference* LightManager::getAllLightReferences() const
+	{
+		checkLightCacheValid();
+		return m_lightReferencesCache.data();
+	}
+
+	size_t LightManager::getLightReferenceCount() const
+	{
+		checkLightCacheValid();
+		return m_lightReferencesCache.size();
+	}
+
+	const PunctualLightParameters* LightManager::getAllPunctualLights() const
+	{
+		return m_punctualLightsPacked.data();
+	}
+
+	size_t LightManager::getPunctualLightCount() const
+	{
+		return m_punctualLightsPacked.size();
+	}
+
+	uint64_t LightManager::getPunctualLightVersion() const
+	{
+		return m_punctualLightVersion;
 	}
 }

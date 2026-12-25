@@ -18,7 +18,7 @@ namespace YAPT
 		freeScratch();
 	}
 
-	void AccelerationStructureBuilder::allocateBottomLevelAccelerationStructures(const BottomLevelAccelerationStructureDefinition* definitions, BottomLevelAccelerationStructureHandle* blasArrayOut, size_t numberOfDefinitions)
+	void AccelerationStructureBuilder::allocateBottomLevelAccelerationStructures(const BottomLevelAccelerationStructureDefinition* definitions, BottomLevelAccelerationStructure** blasArrayOut, size_t numberOfDefinitions)
 	{
 
 		for (size_t blasInd = 0; blasInd < numberOfDefinitions; ++blasInd)
@@ -31,7 +31,7 @@ namespace YAPT
 
 
 	}
-	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList, BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfStructures)
+	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList, BottomLevelAccelerationStructure** blasArray, size_t numberOfStructures)
 	{
 		std::vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo;
 		std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges;
@@ -85,7 +85,7 @@ namespace YAPT
 	}
 
 
-	void AccelerationStructureBuilder::destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
+	void AccelerationStructureBuilder::destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructure** structures, size_t numberOfStructures)
 	{
 		for (size_t blasInd = 0; blasInd < numberOfStructures; ++blasInd)
 		{
@@ -95,7 +95,7 @@ namespace YAPT
 	}
 
 
-	void AccelerationStructureBuilder::allocateTopLevelAccelerationStructures(const TopLevelAccelerationStructureDefinition* definitions, TopLevelAccelerationStructureHandle* tlasArrayOut, size_t numberOfDefinitions)
+	void AccelerationStructureBuilder::allocateTopLevelAccelerationStructures(const TopLevelAccelerationStructureDefinition* definitions, TopLevelAccelerationStructure** tlasArrayOut, size_t numberOfDefinitions)
 	{
 		for (size_t blasInd = 0; blasInd < numberOfDefinitions; ++blasInd)
 		{
@@ -108,7 +108,7 @@ namespace YAPT
 	}
 
 
-	void AccelerationStructureBuilder::buildTopLevelAccelerationStructures(VkCommandBuffer cmdList, TopLevelAccelerationStructureHandle* tlasArray, size_t numberOfStructures)
+	void AccelerationStructureBuilder::buildTopLevelAccelerationStructures(VkCommandBuffer cmdList, TopLevelAccelerationStructure** tlasArray, size_t numberOfStructures)
 	{
 		std::vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo;
 		std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges;
@@ -158,7 +158,7 @@ namespace YAPT
 		flush(batchOffset, numberOfStructures - batchOffset);
 	}
 
-	void AccelerationStructureBuilder::destroyTopLevelAccelerationStructures(TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
+	void AccelerationStructureBuilder::destroyTopLevelAccelerationStructures(TopLevelAccelerationStructure** structures, size_t numberOfStructures)
 	{
 		for (size_t tlasInd = 0; tlasInd < numberOfStructures; ++tlasInd)
 		{

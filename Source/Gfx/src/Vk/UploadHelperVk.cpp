@@ -209,10 +209,9 @@ namespace YAPT
 
 		const VkImageLayout copyLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 
-		Allocation* pendingUnmaps = m_pendingUnmaps.getAll();
-		for (size_t i = 0; i < m_pendingUnmaps.count(); ++i)
+		for (Allocation& alloc : m_pendingUnmaps.getAll())
 		{
-			m_resMngr.unmap(pendingUnmaps[i]);
+			m_resMngr.unmap(alloc);
 		}
 
 		if (m_pendingBufferUploads.count() == 0 && m_pendingTextureUploads.count() == 0) return false;
@@ -223,16 +222,11 @@ namespace YAPT
 		clearBarriers();
 
 
-		TextureUpload* textureUploadsList = m_pendingTextureUploads.getAll();
-		BufferUpload* bufferUploadsList = m_pendingBufferUploads.getAll();
-
 		//image barriers
 		{
 
-			for (size_t i = 0; i < m_pendingTextureUploads.count(); ++i)
+			for (const TextureUpload& info : m_pendingTextureUploads.getAll())
 			{
-				const TextureUpload& info = textureUploadsList[i];
-
 				for (uint32_t copyDescIndex = 0; copyDescIndex < info.copyDescs.size(); ++copyDescIndex)
 				{
 					const VkBufferImageCopy& copyDesc = info.copyDescs[copyDescIndex];
@@ -243,9 +237,8 @@ namespace YAPT
 
 		//buffer barriers
 		{
-			for (size_t i = 0; i < m_pendingBufferUploads.count(); ++i)
+			for (const BufferUpload& info : m_pendingBufferUploads.getAll())
 			{
-				const BufferUpload& info = bufferUploadsList[i];
 				addBarriersForBufferCopy(info.dstBuffer, info.dstBufferQueueFamilyIndex, info.copyDesc.dstOffset, info.copyDesc.size);
 			}
 
@@ -257,9 +250,8 @@ namespace YAPT
 		{
 
 			//copy
-			for (size_t i = 0; i < m_pendingBufferUploads.count(); ++i)
+			for (const BufferUpload& info : m_pendingBufferUploads.getAll())
 			{
-				const BufferUpload& info = bufferUploadsList[i];
 				vkCmdCopyBuffer(cmdBuff, info.srcBuffer, info.dstBuffer, 1, &info.copyDesc);
 			}
 
@@ -269,9 +261,8 @@ namespace YAPT
 		{
 
 			//issue texture copies
-			for (size_t i = 0; i < m_pendingTextureUploads.count(); ++i)
+			for (const TextureUpload& info : m_pendingTextureUploads.getAll())
 			{
-				const TextureUpload& info = textureUploadsList[i];
 				vkCmdCopyBufferToImage(cmdBuff, info.srcBuffer, info.dstImage->image, copyLayout, (uint32_t)info.copyDescs.size(), info.copyDescs.data());
 			}
 		}

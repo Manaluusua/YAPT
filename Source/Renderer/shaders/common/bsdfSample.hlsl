@@ -3,11 +3,16 @@
 #define BSDFSAMPLE_HLSL_INCL
 #include "ggx.hlsl"
 #include "miscBrdf.hlsl"
+#include "materials/materialFeatures.hlsl"
 
 bool isDeltaGGX(float roughness)
 {
+#if MATERIAL_FEATURE_DELTA_LOBES
     float roughnessMin = 0.002;
     return roughness < roughnessMin;
+#else
+    return false;
+#endif
 }
 
 bool isDeltaGGX(float2 roughness)
@@ -17,8 +22,12 @@ bool isDeltaGGX(float2 roughness)
 
 bool isDeltaSheen(float roughness)
 {
+#if MATERIAL_FEATURE_DELTA_LOBES
     float roughnessMin = 0.01;
     return roughness < roughnessMin;
+#else
+    return false;
+#endif
 }
 
 
@@ -54,7 +63,7 @@ float pdfGGXReflectionConductor(in float3 wo, in float3 wi, in float ax, in floa
 }
 
 template<typename T>
-T evaluateGGXReflectionConductor(in T etaR, in T etaK,in float ax ,in float ay, in float3 wo, in float3 wi)
+T evaluateGGXReflectionConductor(in T F, in float ax, in float ay, in float3 wo, in float3 wi)
 {
 	float3 wm = normalize(wo + wi);
 	if(!onSameHemisphere(wo, wi))
@@ -62,7 +71,6 @@ T evaluateGGXReflectionConductor(in T etaR, in T etaK,in float ax ,in float ay, 
 		return (T)0;
 	}
 
-	T F = fresnelDielectricConductor(etaR, etaK, dot(wo, wm));
 	if (isDeltaGGX(float2(ax, ay)))
 	{
         return F / abs(wi.y);

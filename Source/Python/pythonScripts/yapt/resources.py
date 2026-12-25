@@ -3,7 +3,7 @@ from yapt.conversions import ConvUtility
 from yapt.mesh_utils import MeshUtility, MeshLoader
 from pathlib import Path
 from yapt.texture_loader_ktx import TextureLoader, KtxToolInvocationError
-from yapt.settings import resolve_asset_path, OPTIMIZE_MESH_LAYOUT
+from yapt.settings import resolve_asset_path, MESHLET_MODE
 from cffi import FFI
 ffi = FFI()
 
@@ -19,16 +19,17 @@ class Resources:
         self._textures = {}
         self._texture_min_alpha = {}
         self._meshes = {}
-        self._optimize_mesh_layout = OPTIMIZE_MESH_LAYOUT
+        self._meshlet_mode = MESHLET_MODE
 
     def clear(self):
         self._textures = None
         self._meshes = None
 
     #relative paths are resolved against ASSET_PATH (see yapt/settings.py), absolute ones are used as is
-    def load_texture_2D(self, tex_path, fmt, verbose = False):
+    #normal_map renormalizes the generated mips of a tangent space normal map
+    def load_texture_2D(self, tex_path, fmt, verbose = False, normal_map = False):
         tex_path = resolve_asset_path(tex_path)
-        return self._load_texture_internal(tex_path, verbose, self._tex_loader.load_texture_2d, source=tex_path, vk_format=fmt)
+        return self._load_texture_internal(tex_path, verbose, self._tex_loader.load_texture_2d, source=tex_path, vk_format=fmt, normal_map=normal_map)
 
     #smallest alpha (0..1) in the top mip of a loaded RGBA8 2D texture, None if unknown (other formats / not loaded)
     def get_texture_min_alpha(self, tex_path):
@@ -36,10 +37,12 @@ class Resources:
  
     def load_texture_cube(self, tex_path, fmt, faces, verbose = False):
         tex_path = resolve_asset_path(tex_path)
+        faces = [resolve_asset_path(face) for face in faces]
         return self._load_texture_internal(tex_path, verbose, self._tex_loader.load_texture_cube,faces=faces, vk_format=fmt)
  
-    def load_texture_cube(self, tex_path, fmt, slices, verbose = False):
+    def load_texture_3d(self, tex_path, fmt, slices, verbose = False):
         tex_path = resolve_asset_path(tex_path)
+        slices = [resolve_asset_path(slice_path) for slice_path in slices]
         return self._load_texture_internal(tex_path, verbose, self._tex_loader.load_texture_3d, slices=slices, vk_format=fmt)
 
     def load_meshes_from_path(self, mesh_path, verbose = False):
@@ -49,18 +52,18 @@ class Resources:
         gltf = GLTF2().load(path_str)
         return self.load_meshes_from_gltf(gltf, path_str, verbose)
 
-    #True: repack vertex data into one interleaved layout per mesh (slow), False: upload the gltf buffer views as is
-    def get_optimize_mesh_layout(self):
-        return self._optimize_mesh_layout
+    #"async": meshlets are built in the background and meshes appear once done, "sync": built while loading, "off": no meshlets
+    def get_meshlet_mode(self):
+        return self._meshlet_mode
 
-    def set_optimize_mesh_layout(self, enabled):
-        self._optimize_mesh_layout = bool(enabled)
+    def set_meshlet_mode(self, mode):
+        self._meshlet_mode = mode
 
     def load_meshes_from_gltf(self, gltf, cache_name, verbose = False):
 
-        #meshes loaded with the other layout mode are not reused, so toggling the mode and reloading takes effect
-        optimize_layout = self._optimize_mesh_layout
-        cache_key = (cache_name, optimize_layout)
+        #meshes loaded with another meshlet mode are not reused, so toggling the mode and reloading takes effect
+        meshlet_mode = self._meshlet_mode
+        cache_key = (cache_name, meshlet_mode)
         if cache_key in self._meshes:
             print(f"found mesh {cache_name} from cache, reusing")
             return self._meshes[cache_key]
@@ -71,7 +74,7 @@ class Resources:
         cache = {}
         for gltf_mesh in gltf.meshes:
             name = gltf_mesh.name
-            meshes, prim_map = self._mesh_loader.create_and_upload_from_gltf(gltf, name, gltf_mesh, cache, verbose, optimize_layout = optimize_layout)
+            meshes, prim_map = self._mesh_loader.create_and_upload_from_gltf(gltf, name, gltf_mesh, cache, verbose, meshlet_mode = meshlet_mode)
             results.append((meshes, prim_map))
 
         self._meshes[cache_key] = results
@@ -112,7 +115,7 @@ class Resources:
  
     def _store_min_alpha(self, path_str, ktx_tex):
         #lets alpha testing be skipped for textures that are opaque anyway
-        if ktx_tex.vk_format.name not in ("VK_FORMAT_R8G8B8A8_SRGB", "VK_FORMAT_R8G8B8A8_UNORM") or ktx_tex.num_faces * ktx_tex.base_depth != 1:
+        if ktx_tex.vk_format.name not in ("VK_FORMAT_R8G8B8A8_SRGB", "VK_FORMAT_R8G8B8A8_UNORM") or ktx_tex.num_layers * ktx_tex.num_faces * ktx_tex.base_depth != 1:
             return
         texel_count = ktx_tex.base_width * ktx_tex.base_height
         data = np.frombuffer(ktx_tex.data(), dtype=np.uint8, count=texel_count * 4, offset=ktx_tex.image_offset(0, 0, 0))
@@ -120,29 +123,27 @@ class Resources:
 
     def _create_and_upload_texture_ktx(self, name, ktx_tex, verbose):
         width, height = ktx_tex.base_width, ktx_tex.base_height
-        faces_slices = ktx_tex.num_faces * ktx_tex.base_depth
-        layers = 1
-        if hasattr(ktx_tex, "num_layers"):
-            layers = ktx_tex.num_layers
+        depth, layers, faces = ktx_tex.base_depth, ktx_tex.num_layers, ktx_tex.num_faces
         levels = ktx_tex.num_levels
 
         dim = ConvUtility.ktx_to_yapt_dimension(ktx_tex, verbose)
         form = ConvUtility.vk_to_yapt_format(ktx_tex.vk_format, verbose)
         
         if verbose:
-            print(f"texture dimension: w: {width}, h: {height}, faces_slices: {faces_slices}, layers: {layers}, levels: {levels}, format: {ktx_tex.vk_format.name}, dim: {dim.name}")
+            print(f"texture dimension: w: {width}, h: {height}, depth: {depth}, layers: {layers}, faces: {faces}, levels: {levels}, format: {ktx_tex.vk_format.name}, dim: {dim.name}")
         
         
         
-        tex =  self._renderer.createTexture(name, dim, form, ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.SAMPLED_TEXTURE, width, height, levels, layers * faces_slices)
+        tex =  self._renderer.createTexture(name, dim, form, ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.SAMPLED_TEXTURE, width, height, levels, depth * layers * faces)
         uint_ptr = int(ffi.cast("uintptr_t", ffi.from_buffer(ktx_tex.data()))) #should maybe just accept the cffi buffer?
         
         for level in range(0, levels):
             for layer in range(0, layers):
-                for face_slice in range(0, faces_slices):
+                for face in range(0, faces):
+                    #all depth slices of a 3D texture are uploaded at once
                     row_pitch = ktx_tex.row_pitch(level)
-                    offset = ktx_tex.image_offset(level, layer, face_slice)
-                    tex.upload(level, layer * face_slice, 1, 1, row_pitch, uint_ptr, int(offset))
+                    offset = ktx_tex.image_offset(level, layer, face)
+                    tex.upload(level, layer * faces + face, 1, 1, row_pitch, uint_ptr, int(offset))
         
         return tex
 

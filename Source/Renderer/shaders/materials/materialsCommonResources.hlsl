@@ -1,10 +1,11 @@
 #ifndef MATERIALS_COMMON_RESOURCES_HLSL_INCL
 #define MATERIALS_COMMON_RESOURCES_HLSL_INCL
 
-#include "../globalDefinitions.hlsl"
-#include "../sharedIncludes/lightTypes.h"
-#include "../common/commonMath.hlsl"
-#include "../common/random.hlsl"
+#include "globalDefinitions.hlsl"
+#include "sharedIncludes/lightTypes.h"
+#include "sharedIncludes/meshletTypes.h"
+#include "common/commonMath.hlsl"
+#include "common/random.hlsl"
 
 //TODO: pack
 struct MaterialEntryGPU
@@ -45,7 +46,28 @@ struct MeshEntryGPU
 	uint2 tangentBuffer;
 	uint2 uvBuffer;
 	uint indexCount;
+	uint meshletOffset;
+	uint meshletCount;
 	uint pad0;
+	uint pad1;
+	uint pad2;
+	float3 boundsMin;
+	uint pad3;
+	float3 boundsMax;
+	uint pad4;
+};
+
+//one entry of the meshlet buffer, matches MeshletDefinition on the C++ side
+struct MeshletGPU
+{
+	float3 boundsMin;
+	uint firstIndex; //relative to the submesh index range
+	float3 boundsMax;
+	uint triangleCount;
+	float3 sphereCenter;
+	float sphereRadius;
+	float3 coneAxis;
+	float coneCutoff;
 };
 
 struct LightEntryGPU

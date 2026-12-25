@@ -16,6 +16,7 @@ namespace YAPT
 		virtual const TextureLoadInfo& getTextureInfo() final;
 		virtual const SubTextureLoadInfo& getSubTextureInfo(uint32_t mip, uint32_t arraySlice) final;
 		virtual const void* getData(uint32_t mip, uint32_t arraySliceOrDepth) final;
+		virtual const char* getMetadata(const char* key) final;
 		virtual void release() final;
 
 		static void storeTexture(const char* path, const TextureStoreInfo& info);

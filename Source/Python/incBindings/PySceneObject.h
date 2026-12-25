@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <Common/RCObjectPtr.h>
 #include <PyBindingsCommon.h>
 #include <Scene/Scene.h>

@@ -37,7 +37,7 @@ def find_repo_root():
 
 REPO_ROOT = find_repo_root()
 CONFIG = os.environ.get("YAPT_CONFIG", "Debug")
-#YAPT_BIN_DIR points at another build tree's Build/Bin/<Config>, e.g. the smoke test's per backend builds
+#YAPT_BIN_DIR points at another build tree's Build/Bin/<Config>, e.g. the smoke test's build. YAPT_GRAPHICS_BACKEND picks the backend (yapt/settings.py)
 BIN_DIR = Path(os.environ["YAPT_BIN_DIR"]).resolve() if os.environ.get("YAPT_BIN_DIR") else REPO_ROOT / "Build" / "Bin" / CONFIG
 SCRIPTS_DIR = REPO_ROOT / "Source" / "Python" / "pythonScripts"
 TEST_DIR = Path(__file__).resolve().parent
@@ -91,7 +91,11 @@ disable_crt_dialogs()
 
 # ---------------------------------------------------------------- frame capture
 
+import py_yapt
 from py_yapt import ReadbackTarget, ReadbackState
+
+#asserts and aborts on the render thread would otherwise deadlock in the exit handlers instead of exiting
+py_yapt.enableFailFastOnAssert(3)
 from yapt.screenshot_writer import FORMAT_LAYOUTS, _read_pixels
 
 
@@ -147,6 +151,8 @@ class TestHarness:
         os.chdir(BIN_DIR.parent)
 
         self._app = Application()
+        #stray clicks or key presses in the window would move the camera and change the captures
+        self._app.set_scene_input_locked(True)
         self._window = self._app._main_window
         self._window.resize(width, height)
         self._window.show()
@@ -177,7 +183,18 @@ class TestHarness:
             source = source.replace(old, new)
         context = {"yapt_instance": self._app}
         exec(source, context, context)
+        self.wait_for_meshlet_builds()
         return context
+
+    def wait_for_meshlet_builds(self, timeout_s=120):
+        """Pump the event loop until meshes waiting on background meshlet builds have been added to the scene."""
+        end = time.monotonic() + timeout_s
+        while self._renderer.hasPendingMeshletBuilds():
+            if time.monotonic() > end:
+                raise HarnessError(f"meshlet builds still pending after {timeout_s}s")
+            self.process_events(0.05)
+        #results are applied by the next render call
+        self.process_events(0.1)
 
     def resize(self, width, height):
         self._window.resize(width, height)
@@ -194,9 +211,11 @@ class TestHarness:
             qt_app.processEvents()
             time.sleep(0.002)
 
+    PIPELINES_BY_INDEX = ["BPT", "BPT_WITH_NEE", "BDPT", "DBG_Normals", "DBG_Tangents", "DBG_UV", "Realtime (WIP)"]
+
     def set_pipeline(self, index):
-        """0 = BPT, 1 = BPT_WITH_NEE, 2 = BDPT, 3.. = debug pipelines."""
-        self._renderer.getRendererVariable("RenderPipeline").setSelectedOption(index)
+        """0 = BPT, 1 = BPT_WITH_NEE, 2 = BDPT, 3.. = debug pipelines. Selected by name, the option order follows module load order."""
+        self.set_option("RenderPipeline", self.PIPELINES_BY_INDEX[index])
 
     # ------------------------------------------------ renderer variables
 

@@ -2,7 +2,7 @@
 #define YAPT_SHARED_RENDERGRAPHNODE_H
 
 #include "RenderGraphCommon.h"
-#include <Common/ChunkedArenaAllocator.h>
+#include <assert.h>
 
 namespace YAPT
 {
@@ -70,10 +70,12 @@ namespace YAPT
 	typedef void(*RenderGraphNodeExecutionCallback)(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData);
 
 	class RenderGraph;
+	class RenderGraphImpl;
+	class ChunkedArenaAllocator;
 
 	class RenderGraphNode
 	{
-		friend class RenderGraph;
+		friend class RenderGraphImpl;
 		friend class RenderGraphResourceRequirements;
 	public:
 
@@ -92,18 +94,23 @@ namespace YAPT
 		size_t getNumberOfSlots() const { return m_numberOfSlots; }
 		Type getType() const { return m_type; }
 
-		RenderGraph* getGraph() { return m_graph; }
+		//virtual, Gfx exports nothing but its entry point
+		virtual RenderGraph* getGraph();
 
 		const RenderGraphNodeSlotDefinition& getNodeSlotResourceDefinition(size_t slot) const;
 		
-		size_t getNumberOfInputEdges(size_t slot) const;
+		size_t getNumberOfInputEdges(size_t slot) const
+		{
+			assert(slot < getNumberOfSlots());
+			return m_slotConnections[slot].inCount;
+		}
 		const RenderGraphNodeEdge* getInputEdge(size_t slot, size_t inputEdgeIndex) const;
 		size_t getNumberOfOutputEdges(size_t slot) const;
 		const RenderGraphNodeEdge* getOutputEdge(size_t slot, size_t outputEdgeIndex) const;
 
 		size_t getSortedIndex() const { return m_sortedIndex; }
 
-		RenderGraphResourceId getRenderGraphResourceIdForSlot(size_t slotIndex);
+		virtual RenderGraphResourceId getRenderGraphResourceIdForSlot(size_t slotIndex);
 
 		const char* getName() const { return m_name; }
 
@@ -123,7 +130,7 @@ namespace YAPT
 		};
 
 
-		RenderGraphNode(Type type, const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderGraphNode(Type type, const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderGraphNode();
 
 		void setCallback(RenderGraphNodeExecutionCallback callback, void* usrData);
@@ -142,7 +149,7 @@ namespace YAPT
 		virtual void renderGraphCompilationComplete() {}
 
 		const Type m_type;
-		RenderGraph* m_graph;
+		RenderGraphImpl* m_graph;
 
 		RenderGraphNodeSlotDefinition* m_slotDefinitions;
 		SlotEdges* m_slotConnections;

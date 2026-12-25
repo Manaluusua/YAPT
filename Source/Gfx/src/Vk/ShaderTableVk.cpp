@@ -7,7 +7,7 @@
 
 namespace YAPT
 {
-	ShaderTableVk* ShaderTableVk::createShaderTable(RendererVk* renderer, RaytracePipelineStateHandle pso, size_t numberOfRayGenShaders, size_t numberOfMissShaders, size_t numberOfHitGroups)
+	ShaderTableVk* ShaderTableVk::createShaderTable(RendererVk* renderer, RaytracePipelineStateVk* pso, size_t numberOfRayGenShaders, size_t numberOfMissShaders, size_t numberOfHitGroups)
 	{
 		
 		return new ShaderTableVk(renderer, pso, numberOfRayGenShaders, numberOfMissShaders, numberOfHitGroups);
@@ -19,7 +19,7 @@ namespace YAPT
 		releaseBuffer();
 	}
 
-	ShaderTableVk::ShaderTableVk(RendererVk* renderer, RaytracePipelineStateHandle pso, size_t numberOfRayGenShaders, size_t numberOfMissShaders, size_t numberOfHitGroups)
+	ShaderTableVk::ShaderTableVk(RendererVk* renderer, RaytracePipelineStateVk* pso, size_t numberOfRayGenShaders, size_t numberOfMissShaders, size_t numberOfHitGroups)
 		:m_renderer(*renderer),
 		m_pso(*pso)
 	{

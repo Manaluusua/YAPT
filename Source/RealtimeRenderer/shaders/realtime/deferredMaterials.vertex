@@ -1,0 +1,46 @@
+#include "realtimeCommon.hlsl"
+
+struct VertexInput
+{
+	DrawParameters draw; //firstInstance = instance index, firstVertex = first index of the drawn meshlet (submesh relative)
+};
+
+struct VertexOutput
+{
+	float4 position : SV_Position;
+	nointerpolation uint instanceIndex : TEXCOORD0;
+	nointerpolation uint primitiveIndex : TEXCOORD1;
+	float2 uv : TEXCOORD2;
+};
+
+VertexOutput main(VertexInput input)
+{
+	uint instanceIndex = getDrawStartInstance(input.draw);
+	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
+	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
+
+	uint submeshVertexId = getDrawVertexIndex(input.draw);
+	uint primitiveIndex = submeshVertexId / 3;
+	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
+	float3x4 objToWorld = transform.getObjToWorld();
+
+	//a mirroring transform flips the winding, reversing the vertex order keeps the outside front facing
+	uint corner = submeshVertexId % 3;
+	if (determinant((float3x3)objToWorld) < 0.f)
+	{
+		corner = 2 - corner;
+	}
+	uint vertexIndex = fetchIndices(meshEntry.indexBuffer, primitiveIndex)[corner];
+
+	float3 positionOS = fetchMeshVertexPosition(meshEntry.positionBuffer, vertexIndex);
+	float2 uv = meshHasValidUVs(meshEntry.uvBuffer) ? fetchMeshVertexUV(meshEntry.uvBuffer, vertexIndex) : float2(0.f, 0.f);
+
+	float3 positionWS = mul(objToWorld, float4(positionOS, 1.f));
+
+	VertexOutput output;
+	output.position = mul(g_realtimeView.worldToClip, float4(positionWS, 1.f));
+	output.instanceIndex = instanceIndex;
+	output.primitiveIndex = primitiveIndex;
+	output.uv = uv;
+	return output;
+}

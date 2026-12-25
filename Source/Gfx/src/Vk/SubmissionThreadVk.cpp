@@ -1,4 +1,5 @@
 #include <Gfx/Vk/SubmissionThreadVk.h>
+#include <Common/Profiler.h>
 #include <assert.h>
 
 namespace YAPT
@@ -100,7 +101,9 @@ namespace YAPT
 			t->semaphores[submission.semaphoresToWaitCount + i] = submission.semaphoresToSignal[i];
 		}
 
-		t->fenceToSignal = submission.fenceToSignal;
+		assert(submission.fenceToSignal == VK_NULL_HANDLE || submission.polledFenceToSignal == nullptr);
+		t->fenceToSignal = submission.polledFenceToSignal != nullptr ? submission.polledFenceToSignal->fence : submission.fenceToSignal;
+		t->polledFenceToSignal = submission.polledFenceToSignal;
 
 
 		m_taskQueue.commit();
@@ -166,7 +169,12 @@ namespace YAPT
 					waitDstFlags.resize(t->waitSemaphoreCount, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
 					info.pWaitDstStageMask = waitDstFlags.data();
 
+					YAPT_PROFILE_SCOPE("vkQueueSubmit");
 					vkQueueSubmit(queue, 1, &info, t->fenceToSignal);
+					if (t->polledFenceToSignal != nullptr)
+					{
+						t->polledFenceToSignal->submitted.store(true);
+					}
 
 				}
 				break;
@@ -191,6 +199,7 @@ namespace YAPT
 
 	void SubmissionThreadVk::threadEntry(SubmissionThreadVk* submission)
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Gfx submission");
 		submission->submitLoop();
 	}
 }

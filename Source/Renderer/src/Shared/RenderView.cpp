@@ -49,6 +49,11 @@ namespace YAPT
 		return m_projectionPlatform;
 	}
 
+	const mat4& RenderView::getViewProjectionRaster() const
+	{
+		return m_viewProjRaster;
+	}
+
 	void RenderView::setNearFar(const vec2& nearFar)
 	{
 		m_nearFar = nearFar;
@@ -62,8 +67,9 @@ namespace YAPT
 	{
 		m_viewProjEngine = m_projectionEngine * m_viewEngine;
 
-		m_projectionPlatform = fromCommonNDCtoPlatformSpecificNDC() * m_projectionEngine;
-		m_viewProjPlatform = fromCommonNDCtoPlatformSpecificNDC() * m_viewProjEngine;
+		m_projectionPlatform = fromCommonNDCtoPlatformSpecificNDC(m_gfx) * m_projectionEngine;
+		m_viewProjPlatform = fromCommonNDCtoPlatformSpecificNDC(m_gfx) * m_viewProjEngine;
+		m_viewProjRaster = fromCommonNDCtoPlatformReversedZNDC(m_gfx) * m_viewProjEngine;
 
 	}
 
@@ -99,7 +105,7 @@ namespace YAPT
 		for (size_t i = 0; i < numberOfJobs; ++i)
 		{
 			CalculateMVPWorkItem& item = m_calculateMVPWorkItems[i];
-			item.viewProj = m_viewProjPlatform;
+			item.viewProj = m_viewProjRaster;
 			item.mvpArray = m_renderObjectMVPs.data() + offset;
 			item.worldMatrixArray = wMat + offset;
 			item.count = min(operationsPerJob, count - offset);
@@ -132,5 +138,15 @@ namespace YAPT
 			memcpy(data + m_gpuData.getAlignedEntrySize() * i, &m_renderObjectMVPs[i], sizeof(PerObjectPerViewGPUData));
 		}
 		m_gpuData.unmap();
+	}
+
+	BufferViewHandle RenderView::getMVPBufferView() const
+	{
+		return m_gpuData.getBufferViewHandle();
+	}
+
+	size_t RenderView::getMVPBufferPerEntrySize() const
+	{
+		return m_gpuData.getAlignedEntrySize();
 	}
 }

@@ -1,6 +1,8 @@
 #include <Common/JobSystem.h>
 #include <Common/Logger.h>
+#include <Common/Profiler.h>
 #include <cassert>
+#include <cstdio>
 
 namespace YAPT
 {
@@ -252,6 +254,12 @@ namespace YAPT
 
 	void JobSystem::workerEntry(JobSystem* self)
 	{
+#ifdef YAPT_PROFILER_ENABLED
+		static std::atomic<uint32_t> workerCount = 0;
+		char name[32];
+		snprintf(name, sizeof(name), "Job worker %u", workerCount.fetch_add(1));
+		YAPT_PROFILE_SET_THREAD_NAME(name);
+#endif
 		self->workerLoop();
 	}
 

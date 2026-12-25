@@ -130,10 +130,9 @@ namespace YAPT
 		}
 
 		//unmap any pending unmaps
-		ID3D12Resource** pendingUnmaps = m_pendingUnmaps.getAll();
-		for (size_t i = 0; i < m_pendingUnmaps.count(); ++i)
+		for (ID3D12Resource* resource : m_pendingUnmaps.getAll())
 		{
-			pendingUnmaps[i]->Unmap(0, nullptr);
+			resource->Unmap(0, nullptr);
 		}
 		m_pendingUnmaps.clear();
 
@@ -150,13 +149,9 @@ namespace YAPT
 		allocator->Reset();
 		m_commandList->Reset(allocator, nullptr);
 
-		UploadUtility::TextureDataInfo* textureUploadsList = m_pendingTextureUploads.getAll();
-		UploadUtility::BufferDataInfo* bufferUploadsList = m_pendingBufferUploads.getAll();
-
 		//issue buffer copies
-		for (size_t i = 0; i < m_pendingBufferUploads.count(); ++i)
+		for (const UploadUtility::BufferDataInfo& info : m_pendingBufferUploads.getAll())
 		{
-			const UploadUtility::BufferDataInfo& info = bufferUploadsList[i];
 			m_commandList->CopyBufferRegion(
 				info.dstBuffer, info.dstOffset,
 				info.srcBuffer, info.srcOffset,
@@ -166,9 +161,8 @@ namespace YAPT
 		
 
 		//issue texture copies
-		for (size_t i = 0; i < m_pendingTextureUploads.count(); ++i)
+		for (const UploadUtility::TextureDataInfo& info : m_pendingTextureUploads.getAll())
 		{
-			const UploadUtility::TextureDataInfo& info = textureUploadsList[i];
 			m_commandList->CopyTextureRegion(&info.dstLocation, info.dstX, info.dstY, info.dstZ, &info.srcLocation, nullptr);
 		}
 		

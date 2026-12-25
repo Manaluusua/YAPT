@@ -1,6 +1,9 @@
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
+#include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
+#include <Gfx/GfxApi.h>
 #include <limits>
+#include <assert.h>
 namespace YAPT
 {
 	
@@ -58,7 +61,7 @@ namespace YAPT
 	}
 	void fillDefaults(DepthStencilStateDescription& desc)
 	{
-		desc.depthCompareOp = CompareOp::LESS_OR_EQUAL;
+		desc.depthCompareOp = DEPTH_COMPARE_NEARER_OR_EQUAL;
 		
 		desc.stencilFront.failOp = StencilOp::KEEP;
 		desc.stencilFront.passOp = StencilOp::KEEP;
@@ -143,7 +146,7 @@ namespace YAPT
 		desc.mipLodBias = 0;
 	}
 
-	void fillShaderModuleCreateInfo(const ShaderLoader::ShaderModuleInfo& from, ShaderStageCreateInfo& to)
+	void fillShaderModuleCreateInfo(const ShaderLibrary::ShaderModuleInfo& from, ShaderStageCreateInfo& to)
 	{
 		to.entryPoint = from.entryPoint;
 		to.shaderModule = from.handle;
@@ -151,16 +154,26 @@ namespace YAPT
 	}
 
 
-	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLoader::ShaderPipelineInfo* info)
+	void setViewportAndScissor(GfxApiHandle gfx, CommandBufferHandle commandBuffer, uint32_t width, uint32_t height)
 	{
-		shaderStages.resize(info->shaderModules.size());
-		for (size_t i = 0; i < info->shaderModules.size(); ++i)
+		ViewPort viewport;
+		ScissorRect scissor;
+		fillDefaults(&viewport, &scissor, 1, (float)width, (float)height);
+		Gfx::setViewports(gfx, commandBuffer, &viewport, 1);
+		Gfx::setScissors(gfx, commandBuffer, &scissor, 1);
+	}
+
+	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setupShaderStages(const ShaderLibrary::ShaderPipelineInfo* info)
+	{
+		size_t stageCount = info->shaderModuleCount;
+		shaderStages.resize(stageCount);
+		for (size_t i = 0; i < stageCount; ++i)
 		{
 			fillShaderModuleCreateInfo(info->shaderModules[i], shaderStages[i]);
 		}
 
 		pipelineDesc.shaderStages = shaderStages.data();
-		pipelineDesc.numberOfShaderStages = (uint32_t)shaderStages.size();
+		pipelineDesc.numberOfShaderStages = (uint32_t)stageCount;
 
 		return *this;
 	}
@@ -172,13 +185,10 @@ namespace YAPT
 		return *this;
 	}
 
-	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(float width, float height, uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
+	GraphicsPipelineStateDescHelper& GraphicsPipelineStateDescHelper::setDefaults(uint32_t blendTargetsCount, bool blendEnable, uint32_t viewPortCount)
 	{
 		blendTargetDescriptions.resize(blendTargetsCount);
-		viewports.resize(viewPortCount);
-		scissors.resize(viewPortCount);
 
-		fillDefaults(viewports.data(), scissors.data(), viewPortCount, width, height);
 		fillDefaults(blendTargetDescriptions.data(), blendTargetsCount, blendEnable);
 
 		fillDefaults(blendStateDescription);
@@ -187,20 +197,20 @@ namespace YAPT
 		fillDefaults(multisampleState);
 
 		blendStateDescription.blendTargetDescriptions = blendTargetDescriptions.data();
-		blendStateDescription.numberOfBlendTargets = (uint32_t)blendTargetDescriptions.size();
+		blendStateDescription.numberOfBlendTargets = blendTargetsCount;
 
 		pipelineDesc.blendStateDescription = &blendStateDescription;
 		pipelineDesc.depthStencilState = &depthStencilState;
 		pipelineDesc.rasterizerStateDescription = &rasterizerStateDescription;
 		pipelineDesc.multisampleState = &multisampleState;
 
-		pipelineDesc.viewports = viewports.data();
-		pipelineDesc.scissors = scissors.data();
+		pipelineDesc.viewports = nullptr;
+		pipelineDesc.scissors = nullptr;
 		pipelineDesc.numberOfViewportsAndScissors = viewPortCount;
 
 		pipelineDesc.primitivetopology = PrimitiveTopology::TRIANGLELIST;
 		pipelineDesc.tesselationPatchControlPointCount = 0;
-		pipelineDesc.dynamicPipelineStates = DYNAMIC_PIPELINESTATE_NONE;
+		pipelineDesc.dynamicPipelineStates = DYNAMIC_PIPELINESTATE_VIEWPORT | DYNAMIC_PIPELINESTATE_SCISSOR;
 		
 		return *this;
 	}

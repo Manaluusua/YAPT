@@ -2,27 +2,33 @@
 #define YAPT_SHARED_GFXTYPES_H
 
 #include <Gfx/GfxBasicTypes.h>
+#include <Gfx/GfxHandles.h>
 
 #include <Gfx/WindowSurfaceDefinition.h>
 #include <assert.h>
-#ifdef RENDERER_DX12
-#include <Gfx/Dx12/PlatformtypesDx12.h>
-#elif RENDERER_VK
-#include <Gfx/Vk/PlatformtypesVk.h>
-#endif
 
-#define YAPT_NULL_HANDLE nullptr
 #define YAPT_NULL_INDEX size_t(-1)
 
 #define MAX_NUMBER_OF_ALLOWED_BINDINGPOINT_ALIASES 10
 #define HIGHEST_UNIQUE_DESCSET_INDEX 9999
 #define BINDINGPOINT_ALIAS_MULTIPLE (HIGHEST_UNIQUE_DESCSET_INDEX + 1)
 
+//a pipeline layout has at most one push constant block, visible to every shader stage. Shaders declare it with
+//PUSH_CONSTANTS_DECLARE (globalDefinitions.hlsl), which puts it at b0 in this space on DX12
+#define MAX_PUSH_CONSTANT_SIZE_IN_BYTES 128
+#define PUSH_CONSTANT_REGISTER_SPACE HIGHEST_UNIQUE_DESCSET_INDEX
+
 
 namespace YAPT
 {
 
 
+
+	struct GfxApiConventions
+	{
+		//clip space +y points down (Vulkan), up otherwise (DirectX)
+		bool clipSpaceYPointsDown;
+	};
 
 	struct GfxApiInitConfig
 	{
@@ -84,6 +90,15 @@ namespace YAPT
 	{
 		const char* name;
 		const char* value;
+	};
+
+	struct ShaderCompileOptions
+	{
+		//searched in order after the including file's own folder
+		const char* const* includeDirectories = nullptr;
+		size_t includeDirectoryCount = 0;
+		//compiled as shader model 6.<shaderModelMinor>, e.g. 8 for SV_StartInstanceLocation
+		uint32_t shaderModelMinor = 5;
 	};
 
 	struct ShaderStageCreateInfo 
@@ -218,21 +233,6 @@ namespace YAPT
 		SamplerHandle* staticSamplers;
 	};
 
-	struct PushConstantRange
-	{
-		size_t offset;
-		size_t count;
-		ShaderStages shaderStages;
-	};
-
-	struct PushContantDefinition
-	{
-		size_t shaderSpace;
-		size_t bindingSlot;
-		size_t numberOfRanges;
-		PushConstantRange* ranges;
-	};
-
 	struct DescriptorSetLayoutDescription
 	{
 		DescriptorSetLayoutBinding* bindings;
@@ -313,9 +313,10 @@ namespace YAPT
 
 	struct PipelineLayoutDescription
 	{
-		DescriptorSetLayoutHandle* descSetLayouts;
+		const DescriptorSetLayoutHandle* descSetLayouts;
 		size_t numberOfDescSetLayouts;
-		PushContantDefinition* pushConstants;
+		//0 for none, otherwise a multiple of 4 up to MAX_PUSH_CONSTANT_SIZE_IN_BYTES
+		uint32_t pushConstantSizeInBytes;
 	};
 
 	struct ComputePipelineStateDesc
@@ -392,6 +393,7 @@ namespace YAPT
 		RasterizerStateDescription* rasterizerStateDescription;
 		MultisampleStateDescription* multisampleState;
 		
+		//either may be null when its state is dynamic, the count still applies
 		ViewPort* viewports;
 		ScissorRect* scissors;
 		size_t numberOfViewportsAndScissors;
@@ -508,12 +510,45 @@ namespace YAPT
 		uint32_t firstInstance;
 	};
 
+	struct DispatchIndirectArguments
+	{
+		uint32_t threadGroupCountX;
+		uint32_t threadGroupCountY;
+		uint32_t threadGroupCountZ;
+	};
+
 	struct ReadbackDefinitions
 	{
 		TextureReadbackDefinition* textureReadbackDefinitions;
 		BufferReadbackDefinition* bufferReadbackDefinitions;
 		uint32_t textureReadbackCount;
 		uint32_t bufferReadbackCount;
+	};
+
+	typedef uint32_t GpuTimerId;
+	constexpr GpuTimerId INVALID_GPU_TIMER = uint32_t(-1);
+
+	struct GpuTimerResult
+	{
+		const char* name;
+		uint64_t beginTicks;
+		uint64_t endTicks;
+	};
+
+	struct GpuTimerFrameResults
+	{
+		uint64_t frameNumber;
+		const GpuTimerResult* timers;
+		size_t timerCount;
+		double nanosecondsPerTick;
+	};
+
+	//a GPU timestamp and the QueryPerformanceCounter value taken at the same moment
+	struct GpuClockCalibration
+	{
+		uint64_t gpuTicks;
+		uint64_t cpuQpcTicks;
+		double nanosecondsPerTick;
 	};
 
 	//forward declarations

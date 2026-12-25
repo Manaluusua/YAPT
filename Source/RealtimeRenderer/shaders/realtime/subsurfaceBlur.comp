@@ -1,0 +1,129 @@
+#include "realtimeCommon.hlsl"
+#include "shadingTargets.hlsl"
+#include "subsurfaceTypes.h"
+#include "materials/diffusionProfile.hlsl"
+#include "sharedIncludes/depthConventions.h"
+
+//One pass of the separable subsurface blur: horizontal, or vertical with SUBSURFACE_VERTICAL. The kernel is the Burley profile integrated
+//along the other axis, a(x) = (K0(|x|/d) + K0(|x|/(3d))) / (4 pi d), so a straight lighting edge scatters like with the full profile.
+//Only pixels with a subsurface id are written
+
+struct SubsurfaceKernel
+{
+	float4 cdf[SUBSURFACE_KERNEL_CDF_SIZE / 4]; //share of a(x) inside |x| < t * d, entry i at t = SUBSURFACE_KERNEL_EXTENT * (i / (size - 1))^2
+};
+ConstantBuffer<SubsurfaceKernel> g_kernel : register(b1, space0);
+
+//keep in sync with SubsurfaceScatteringStage::PushConstants
+struct SubsurfaceBlurPushConstants
+{
+	uint maxSamplesPerSide; //besides the center
+};
+PUSH_CONSTANTS_DECLARE(SubsurfaceBlurPushConstants, g_blur);
+
+Texture2D<float4> g_lighting : register(t2, space0);
+Texture2D<uint2> g_shadingInfo : register(t5, space0);
+Texture2D<float> g_depth : register(t10, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_output : register(u26, space0);
+#ifdef SUBSURFACE_VERTICAL
+Texture2D<float4> g_unscattered : register(t27, space0);
+static const int2 BLUR_AXIS = int2(0, 1);
+#else
+static const int2 BLUR_AXIS = int2(1, 0);
+#endif
+
+float3 loadKernelCdf(uint3 i)
+{
+	return float3(g_kernel.cdf[i.x / 4][i.x % 4], g_kernel.cdf[i.y / 4][i.y % 4], g_kernel.cdf[i.z / 4][i.z % 4]);
+}
+
+//per color channel, t in units of d
+float3 kernelCdf(float3 t)
+{
+	float3 x = sqrt(saturate(t / SUBSURFACE_KERNEL_EXTENT)) * (SUBSURFACE_KERNEL_CDF_SIZE - 1);
+	uint3 i = min((uint3)x, SUBSURFACE_KERNEL_CDF_SIZE - 2);
+	return lerp(loadKernelCdf(i), loadKernelCdf(i + 1), x - i);
+}
+
+//more samples for kernels covering more pixels, too large gaps between them show as a grid
+uint getSamplesPerSide(float extentInPixels)
+{
+	const float PIXELS_PER_SAMPLE = 8.f;
+	const float MIN_SAMPLES = 8.f;
+	uint count = (uint)ceil(max(extentInPixels / PIXELS_PER_SAMPLE, min(extentInPixels, MIN_SAMPLES)));
+	return clamp(count, 1, g_blur.maxSamplesPerSide);
+}
+
+//distance of a sample from the center, relative to the kernel's extent
+float sampleOffset(float i, uint samplesPerSide)
+{
+	float x = i / samplesPerSide;
+	return x * x;
+}
+
+[numthreads(SUBSURFACE_BLUR_GROUP_SIZE, SUBSURFACE_BLUR_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	int2 pixel = dispatchId.xy;
+	int2 resolution = (int2)g_realtimeView.renderResolution.xy;
+	if (any(pixel >= resolution))
+	{
+		return;
+	}
+	ShadingInfo info = unpackShadingInfo(g_shadingInfo.Load(int3(pixel, 0)));
+	if (info.subsurfaceId == 0)
+	{
+		return;
+	}
+
+	float4 radiusAmount = getMaterialEntry(getMaterialAndMeshIndicesForInstance(info.subsurfaceId - 1).x).subsurfaceRadiusAmount;
+	float3 d = float3(burleyD(radiusAmount.x, info.albedo.x), burleyD(radiusAmount.y, info.albedo.y), burleyD(radiusAmount.z, info.albedo.z));
+	float extent = SUBSURFACE_KERNEL_EXTENT * max(d.x, max(d.y, d.z));
+
+	float viewDistance = depthToViewDistance(g_depth.Load(int3(pixel, 0)), g_realtimeView.nearFar.xy);
+	float pixelsPerUnit = dot(getPixelsPerUnit(viewDistance), (float2)BLUR_AXIS);
+
+	float3 center = g_lighting.Load(int3(pixel, 0)).rgb;
+	float3 result = center;
+	if (extent * pixelsPerUnit >= 0.5f)
+	{
+		uint samplesPerSide = getSamplesPerSide(extent * pixelsPerUnit);
+
+		//every sample stands for the interval between the midpoints to its neighbours
+		float innerEdge = 0.5f * sampleOffset(1, samplesPerSide) * extent;
+		float3 innerCdf = kernelCdf(innerEdge / d);
+		float3 weightSum = innerCdf;
+		float3 sum = center * innerCdf;
+		for (uint i = 1; i <= samplesPerSide; ++i)
+		{
+			float offset = sampleOffset(i, samplesPerSide) * extent;
+			float outerEdge = i < samplesPerSide ? 0.5f * (sampleOffset(i, samplesPerSide) + sampleOffset(i + 1, samplesPerSide)) * extent : extent;
+			float3 outerCdf = kernelCdf(outerEdge / d);
+			float3 sideWeight = 0.5f * (outerCdf - innerCdf);
+			innerCdf = outerCdf;
+
+			int2 pixelOffset = BLUR_AXIS * (int)round(min(offset * pixelsPerUnit, 16384.f));
+			for (int side = -1; side <= 1; side += 2)
+			{
+				int2 samplePixel = pixel + side * pixelOffset;
+				if (any(samplePixel < 0) || any(samplePixel >= resolution) || g_shadingInfo.Load(int3(samplePixel, 0)).y != info.subsurfaceId)
+				{
+					continue;
+				}
+				//how much the slow exponential of the profile loses over the extra distance
+				float depthDifference = depthToViewDistance(g_depth.Load(int3(samplePixel, 0)), g_realtimeView.nearFar.xy) - viewDistance;
+				float extraDistance = sqrt(offset * offset + depthDifference * depthDifference) - offset;
+				float3 weight = sideWeight * exp(-extraDistance / (3.f * d));
+				sum += g_lighting.Load(int3(samplePixel, 0)).rgb * weight;
+				weightSum += weight;
+			}
+		}
+		result = sum / weightSum;
+	}
+
+#ifdef SUBSURFACE_VERTICAL
+	result = lerp(g_unscattered.Load(int3(pixel, 0)).rgb, result, radiusAmount.w);
+#endif
+	g_output[pixel] = float4(result, 1.f);
+}

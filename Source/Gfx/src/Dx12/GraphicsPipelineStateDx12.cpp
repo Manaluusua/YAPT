@@ -6,7 +6,7 @@ namespace YAPT
 {
 	GraphicsPipelineStateDx12::GraphicsPipelineStateDx12(ResourceManagerDx12& resMngr, const GraphicsPipelineStateDesc& desc)
 		:m_resMngr(resMngr),
-		m_layout(desc.pipelineLayout)
+		m_layout(native(desc.pipelineLayout))
 
 	{
 		//assign without incrementing the counter
@@ -25,12 +25,12 @@ namespace YAPT
 		fillRasterizerDesc(*desc.rasterizerStateDescription, desc.multisampleState->sampleCount != SampleCount::SAMPLE_COUNT_1, graphicsStateDesc.RasterizerState);
 		fillDepthStencilDesc(*desc.depthStencilState, graphicsStateDesc.DepthStencilState);
 
-		graphicsStateDesc.NumRenderTargets = desc.renderPass->renderTargetCount;
+		graphicsStateDesc.NumRenderTargets = native(desc.renderPass)->renderTargetCount;
 		for (size_t i = 0; i < 8; ++i)
 		{
 			if (i < graphicsStateDesc.NumRenderTargets)
 			{
-				graphicsStateDesc.RTVFormats[i] = desc.renderPass->rtvFormats[i];
+				graphicsStateDesc.RTVFormats[i] = native(desc.renderPass)->rtvFormats[i];
 			}
 			else
 			{
@@ -38,7 +38,7 @@ namespace YAPT
 			}
 			
 		}
-		graphicsStateDesc.DSVFormat = desc.renderPass->dsvFormat;
+		graphicsStateDesc.DSVFormat = native(desc.renderPass)->dsvFormat;
 
 		graphicsStateDesc.IBStripCutValue = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
 		graphicsStateDesc.SampleMask = (UINT)desc.multisampleState->sampleMask;
@@ -50,29 +50,31 @@ namespace YAPT
 		graphicsStateDesc.CachedPSO.pCachedBlob = nullptr;
 		graphicsStateDesc.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
 
-		//vp&scissors
-		m_viewPorts.resize(desc.numberOfViewportsAndScissors);
-		m_scissors.resize(desc.numberOfViewportsAndScissors);
-		for (size_t i = 0; i < desc.numberOfViewportsAndScissors; ++i)
+		//static states, applied when the pso is bound
+		m_dynamicStates = desc.dynamicPipelineStates;
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_VIEWPORT) == 0)
 		{
-			D3D12_VIEWPORT& destVp = m_viewPorts[i];
-			D3D12_RECT& destScissors = m_scissors[i];
-
-			const ViewPort& srcVp = desc.viewports[i];
-			const ScissorRect& srcScissors = desc.scissors[i];
-
-			destVp.Width = srcVp.width;
-			destVp.Height = srcVp.height;
-			destVp.TopLeftX = srcVp.x;
-			destVp.TopLeftY = srcVp.y;
-			destVp.MinDepth = srcVp.minDepth;
-			destVp.MaxDepth = srcVp.maxDepth;
-
-			destScissors.left = srcScissors.x;
-			destScissors.right = srcScissors.x + srcScissors.width;
-			destScissors.top = srcScissors.y;
-			destScissors.bottom = srcScissors.y + srcScissors.height;
+			assert(desc.viewports != nullptr);
+			m_viewPorts.resize(desc.numberOfViewportsAndScissors);
+			for (size_t i = 0; i < desc.numberOfViewportsAndScissors; ++i)
+			{
+				yaptViewportToDx12(desc.viewports[i], m_viewPorts[i]);
+			}
 		}
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_SCISSOR) == 0)
+		{
+			assert(desc.scissors != nullptr);
+			m_scissors.resize(desc.numberOfViewportsAndScissors);
+			for (size_t i = 0; i < desc.numberOfViewportsAndScissors; ++i)
+			{
+				yaptScissorToDx12(desc.scissors[i], m_scissors[i]);
+			}
+		}
+		for (size_t i = 0; i < 4; ++i)
+		{
+			m_blendFactor[i] = desc.blendStateDescription->blendConstants[i];
+		}
+		m_stencilReference = desc.depthStencilState->stencilFront.reference;
 
 		//input layout
 		size_t totalNumberOfVertexAttributes = 0;
@@ -125,13 +127,27 @@ namespace YAPT
 
 	}
 
-	void GraphicsPipelineStateDx12::bind(CommandBufferHandle cmdBuffer)
+	void GraphicsPipelineStateDx12::bind(CommandBufferHandleDx12* cmdBuffer)
 	{
 		cmdBuffer->cmdList->SetPipelineState(m_pipelineState.get());
 		cmdBuffer->cmdList->SetGraphicsRootSignature(m_signature.get());
 		cmdBuffer->cmdList->IASetPrimitiveTopology(m_topology);
-		cmdBuffer->cmdList->RSSetScissorRects((UINT)m_scissors.size() , m_scissors.data());
-		cmdBuffer->cmdList->RSSetViewports((UINT)m_viewPorts.size(), m_viewPorts.data());
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_SCISSOR) == 0)
+		{
+			cmdBuffer->cmdList->RSSetScissorRects((UINT)m_scissors.size(), m_scissors.data());
+		}
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_VIEWPORT) == 0)
+		{
+			cmdBuffer->cmdList->RSSetViewports((UINT)m_viewPorts.size(), m_viewPorts.data());
+		}
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_BLEND_CONSTANTS) == 0)
+		{
+			cmdBuffer->cmdList->OMSetBlendFactor(m_blendFactor);
+		}
+		if ((m_dynamicStates & DYNAMIC_PIPELINESTATE_STENCIL_REFERENCE) == 0)
+		{
+			cmdBuffer->cmdList->OMSetStencilRef(m_stencilReference);
+		}
 		cmdBuffer->boundLayout = m_layout.get();
 
 		cmdBuffer->boundPSO = this;

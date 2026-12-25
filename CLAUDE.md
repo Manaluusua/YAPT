@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Git
+
+Only read-only git commands (`status`, `diff`, `log`, `show`, `branch --list`, ...) are allowed unless the user explicitly says otherwise. In particular:
+
+- Never create branches, git worktrees or other workspaces (including starting sessions in their own worktree) without asking first and getting an explicit yes.
+- Never commit, amend, merge, rebase, reset, stash, push or delete branches without the user's explicit permission. Leave changes uncommitted in the working tree for the user to review and commit.
+
 ## Project overview
 
 YAPT ("Yet Another Path Tracer") is a C++17 real-time/offline GPU path tracer with a bidirectional path tracing (BDPT) integrator, supporting both DirectX 12 and Vulkan backends behind a common abstraction layer. The C++ core is driven and inspected through a Python/Qt front-end via pybind11 bindings — `main.cpp` itself does almost nothing except boot an embedded Python interpreter and hand off to a bootstrap script.
@@ -16,9 +23,9 @@ cmake --build Build --config Debug
 ```
 
 - vcpkg is auto-bootstrapped via `FetchContent` if not already on `PATH`; it provides Vulkan/Ktx/etc. dependencies. First configure can take a while.
-- Graphics backend is chosen via the `GRAPHICS_API` cache variable in `Source/Gfx/CMakeLists.txt`: `DirectX12` (default) or `Vulkan`. Set with `-DGRAPHICS_API=Vulkan` at configure time; this defines `RENDERER_DX12`/`RENDERER_VK` for the whole `Gfx` target.
+- Both graphics backends are built, as `GfxDx12.dll` and `GfxVk.dll` (`-DYAPT_GFX_BUILD_DX12=OFF` / `-DYAPT_GFX_BUILD_VULKAN=OFF` skip one). `RENDERER_DX12`/`RENDERER_VK` are defined only inside the matching backend target. The backend is picked at startup, not at configure time: `[render] backend` in `settings.cfg` (`DirectX12` by default), overridden by the `YAPT_GRAPHICS_BACKEND` environment variable.
 - `Source/Python/CMakeLists.txt` requires Python3 + pip and will `pip install` `pybind11`, `pyside6`, `pygltflib`, `pyktx` into the environment during configure.
-- All binaries/DLLs land in `Build/Bin/<Config>/`; shaders are copied to `Build/Bin/<Config>/shaders/` and Python scripts run from `Source/Python/pythonScripts/` (see `Source/Python/pythonScripts/.vscode/launch.json` for a debug entry point).
+- All binaries/DLLs land in `Build/Bin/<Config>/`. Each module copies its shaders to `Build/Bin/shaders/<Module>/` (shared by all configs; the folder is wiped before every copy, so a moved shader can't be picked up from a stale copy). Python scripts run from `Source/Python/pythonScripts/` (see `Source/Python/pythonScripts/.vscode/launch.json` for a debug entry point).
 - There are no unit tests or lint targets; the smoke test below is the regression check for C++/shader changes.
 
 ### Running
@@ -33,9 +40,23 @@ Don't run the smoke test yourself. When a change touches C++ or shader code, sug
 python Tests/Smoke/run_smoke_tests.py
 ```
 
-It builds DirectX12 and Vulkan into their own trees (`Build/SmokeTest/DirectX12`, `Build/SmokeTest/Vulkan`; the first build of each is a full build, after that they are incremental), then runs `Tests/Smoke/smoke_test.py` once per backend in its own process. The smoke test loads `examples/load_random_shapes_scene.py` with a fixed seed, switches between BPT / BPT_WITH_NEE / BDPT, resizes the window (including a burst of rapid resizes), reads back a frame after every step to check that rendering is still alive at the right resolution, and then shuts down. A crash, failed assert, hang or failed check fails that backend. `--backends Vulkan`, `--skip-build` and `--config Release` narrow it down. Captures and the renderer's `OutputDebugString` log go to `Tests/Smoke/results/<api>/`; the last log lines are printed on failure.
+It builds one tree with both backends (`Build/SmokeTest/All`; the first build is a full build, after that it is incremental), then runs `Tests/Smoke/smoke_test.py --backend <api>` once per backend in its own process. The smoke test loads `examples/load_random_shapes_scene.py` with a fixed seed, switches between BPT / BPT_WITH_NEE / BDPT, resizes the window (including a burst of rapid resizes), reads back a frame after every step to check that rendering is still alive at the right resolution, and then shuts down. A crash, failed assert, hang or failed check fails that backend. `--backends Vulkan`, `--skip-build` and `--config Release` narrow it down. Captures and the renderer's `OutputDebugString` log go to `Tests/Smoke/results/<api>/`; the last log lines are printed on failure.
 
-The app runs fine from an agent shell this way: the harness (`Tests/IntegratorCompare/yapt_harness.py`) boots the `Application` from plain `python` against a build's `Bin/<Config>` (`YAPT_BIN_DIR`), and switches debug CRT assert dialogs to stderr so a failed `assert` exits with code 3 instead of hanging on a modal box. The Vulkan backend logs any VMA allocations still alive at shutdown by name before VMA asserts on them.
+The app runs fine from an agent shell this way: the harness (`Tests/IntegratorCompare/yapt_harness.py`) boots the `Application` from plain `python` against a build's `Bin/<Config>` (`YAPT_BIN_DIR`, backend from `YAPT_GRAPHICS_BACKEND`), starts with scene input locked, and switches debug CRT assert dialogs to stderr so a failed `assert` exits with code 3 instead of hanging on a modal box. `py_yapt.enableFailFastOnAssert(3)` makes that hold on every thread: an assert, CRT error or `abort()` ends the process with `TerminateProcess` (a normal exit from the render thread deadlocks in the atexit handlers). The Vulkan backend logs any VMA allocations still alive at shutdown by name before VMA asserts on them.
+
+For refactors that must not change the image, `Tests/ImageRegression/image_regression.py` renders a fixed scene with every pipeline until `_DEBUG.Accumulation.MaxFrames`: `capture --bin-dir <Bin/Config> --backend <api> --out <folder>` before and after the change, then `compare <before> <after>`. The captures are gitignored, so take the baseline from the commit you start from.
+
+`Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir <Bin/Config> --backend <api>` swaps every render object's mesh while the new meshes' meshlet builds are still pending, deletes and recreates render objects, and then adds and deletes copies of a large mesh, checking frames and the process's dedicated GPU memory (deleted meshes have to give their memory back).
+
+`Tests/PrefixSum` is a C++ executable built with everything else (target `PrefixSumTest`). `Bin/<Config>/PrefixSumTest.exe [--backend DirectX12|Vulkan]` (both by default) runs `PrefixSumUtility` with every combination of its options and up to 5 million values and compares the buffers it reads back with sums calculated on the CPU. Run it after touching `PrefixSumUtility` or `common/prefixSum.comp`.
+
+### Profiling
+
+Tracy (`External/tracy`, a submodule pinned to a release tag: `git submodule update --init External/tracy`) is on by default (`YAPT_ENABLE_PROFILER`, `-DYAPT_ENABLE_PROFILER=OFF` removes it). It is built as `TracyClient.dll` so every module shares one profiler, on demand (nothing is collected until a profiler connects) and listening on localhost only. Connect with the Tracy GUI of the same version as the submodule tag. `Common/Profiler.h` has the macros: `YAPT_PROFILE_FUNCTION()`, `YAPT_PROFILE_SCOPE("literal")`, `YAPT_PROFILE_SCOPE_DYNAMIC(runtimeName)`, `YAPT_PROFILE_FRAME()` (once per `CRenderer::render`), `YAPT_PROFILE_SET_THREAD_NAME(name)` and `YAPT_PROFILE_IS_CONNECTED()`; without the option they compile to nothing. Tracy's crash handler is off so the fail fast assert handling stays in charge.
+
+GPU timers (`GfxApiFunctions.inl`): `beginGpuTimer(h, cmd, name)` / `endGpuTimer` write timestamps into command buffers recorded between `executeBegin` and `executeEnd`, from any thread, while `setGpuTimersEnabled` is on (called from the render thread or while it is idle). Each frame slot has room for 2048 timers (`GpuTimerFrameStore`, shared by both backends). `getCompletedGpuTimers` returns the frame the last `executeBegin` waited for, unordered, and `getGpuClockCalibration` pairs a GPU timestamp with a QPC value (DX12 always, Vulkan with `VK_KHR/EXT_calibrated_timestamps`). Vulkan writes both timestamps at bottom of pipe and resets the queries on the host (`hostQueryReset` is a required feature). `Bin/<Config>/GpuTimerTest.exe [--backend DirectX12|Vulkan]` (target `GpuTimerTest`) checks them; run it after touching the timers.
+
+The render graph wraps every node in a timer named after it (barriers included; PIX events on DX12, `VK_EXT_debug_utils` labels on Vulkan when the instance has the extension), and `SceneGpuData` times its acceleration structure build. `_DEBUG.Profiling.GpuTimers` (OFF by default) turns the timers on; while a Tracy profiler is connected, `GpuProfiler` (`Renderer/inc_private`) sends each completed frame to Tracy as zones of a calibrated GPU context ("GPU DirectX12" / "GPU Vulkan"), nested by their times, and recalibrates once a second. Without a calibration it logs a warning and sends nothing.
 
 ### Assets
 
@@ -46,19 +67,23 @@ Models/textures live outside the repo in `ASSET_PATH`, set by `[paths] asset_pat
 ### Module dependency graph
 
 ```
-Common  →  Gfx  →  Renderer  →  Scene ─┐
-                                AssetLoader ─┤
-                                             Python (embed) → py_yapt (pybind11 module) → pythonScripts (PySide6 GUI)
+Common  →  Gfx (headers)  →  Renderer  →  Scene ────────────┐
+                                ┆         AssetLoader ──────┤
+            GfxDx12.dll / GfxVk.dll       PathTracer ───────┤
+            (loaded at runtime)           RealtimeRenderer ─┤
+                                                            Python (embed) → py_yapt (pybind11 module) → pythonScripts (PySide6 GUI)
 ```
 
-Each module is its own CMake target/subdirectory under `Source/` with its own `CMakeLists.txt`, public headers under `inc/<Module>/`, and implementation under `src/`:
+Each module is its own CMake target/subdirectory under `Source/` with its own `CMakeLists.txt`, public headers under `inc/<Module>/`, headers only the module itself sees under `inc_private/<Module>/` (a PRIVATE include dir), and implementation under `src/`:
 
-- **Common** — static lib. Allocators (`ArenaAllocator`, `ArrayIndexAllocator`, `RangeAllocator`, ...), containers (`TightlyPackedArray`, `BubbleArray`, `StructureOfArrays`, `RingBuffer`), threading (`ThreadPool`, `JobSystem`), the intrusive refcounting base (`RCObject`/`RCObjectPtr`), logging (`Logger.h`), and `Math/` (GLM-based vector/matrix types, BRDF math, Sobol sampling tables). No dependency on any other YAPT module.
-- **Gfx** — static lib. The graphics-API abstraction layer: a handle-based C-style API (`GfxApi.h`, opaque `*Handle` types) plus a `RenderGraph` (nodes for compute/raytrace/swapchain/custom passes) built on top of it. Backend implementations live in parallel `Dx12/` and `Vk/` subfolders (headers in `inc/Gfx/Dx12`, `inc/Gfx/Vk`; sources in `src/Dx12`, `src/Vk`) and only one is compiled in per `GRAPHICS_API` setting.
-- **Renderer** (shared/dynamic lib) — the actual path tracer built on `Gfx`. Public interface in `inc/Renderer/*.h` (`Renderer`, `Mesh`, `Texture`, `Material`, `RenderObject`); implementation under `Shared/` (backend-agnostic, e.g. `CRenderer`, `MeshManager`, `MaterialManager`, `RenderObjectManager`, bindless resource managers, `LightManager`). Render passes are composed as a `RenderPipeline` of `RenderStage`s (see `Shared/RenderPipeline/`), with the main integrator in `Shared/RenderPipeline/PathTracer/` (`PathTracerPipeline`, forward/backward path integrator substages, BDPT). HLSL shaders live in `Renderer/shaders/` (`raytracing/`, `postprocess/`, `materials/`, `common/`), compiled via DXC; pipeline layouts/shader groupings are declared in the `*PipelineDefinitions.json` files in that folder.
+- **Common** — static lib, compiled into every module. Allocators (`ArenaAllocator`, `ArrayIndexAllocator`, `RangeAllocator`, ...), containers (`Vector<T, InlineCapacity>`, `TightlyPackedArray`, `BubbleArray`, `StructureOfArrays`, `RingBuffer`), `Atomic<T>`, threading (`JobSystem` behind the `JobScheduler` interface), `DynamicLibrary.h` (load a DLL next to the calling module), the intrusive refcounting base (`RCObject`/`RCObjectPtr`), logging (`Logger.h`), and `Math/` (GLM-based vector/matrix types, BRDF math, Sobol sampling tables). No dependency on any other YAPT module.
+- **Gfx** — the graphics-API abstraction layer: a handle-based C-style API (`GfxApi.h`, opaque `*Handle` types from `GfxHandles.h`) plus a `RenderGraph` (nodes for compute/raytrace/swapchain/custom passes) built on top of it. The `Gfx` CMake target is headers only; the backends are two DLLs built from the shared sources plus `src/Dx12` or `src/Vk` (private headers in `inc_private/Gfx/Dx12`, `inc_private/Gfx/Vk`), see "Gfx backends" below.
+- **Renderer** (shared/dynamic lib) — the policy-free host the pipelines run in. Public interface in `inc/Renderer/*.h` (`Renderer`, `Mesh`, `Texture`, `Material`, `RenderObject`, `RenderPipeline`); implementation under `Shared/` (backend-agnostic: `CRenderer`, `MeshManager`, `MaterialManager`, `RenderObjectManager`, bindless resource managers, `LightManager`, `SceneGpuData`, `ShaderLibrary`, `CRendererConfiguration`). It owns the pipeline framework (`RenderPipelineBase`, `RenderStage`, `RenderPipelineManager` in `Shared/RenderPipeline/`), the common stages (tonemap, copy, swapchain, the internal `PresentPipeline`) and the utilities pipelines build on. Its shaders (`shaders/`: `common/`, `materials/`, `postprocess/`, `sharedIncludes/`) and `postProcessPipelineDefinitions.json` cover only those stages.
+- **PathTracer** (shared/dynamic lib) — the path tracer: `PathTracerPipeline`, `PathTraceStage`, the backward / bidirectional path integrator substages, sample combining and denoising. Its only public header is `PathTracer/PathTracerModule.h` (`loadPathTracerModule(Renderer*)`), which registers its variables, shaders (`shaders/pathtracer/`, `pathTracerPipelineDefinitions.json`) and the `BPT`, `BPT_WITH_NEE` and `BDPT` pipeline types.
+- **RealtimeRenderer** (shared/dynamic lib) — the realtime (visibility buffer + deferred materials) pipeline and the raster debug views. `RealtimeRenderer/RealtimeRendererModule.h` (`loadRealtimeModule(Renderer*)`) registers `DBG_Normals`, `DBG_Tangents`, `DBG_UV` and `Realtime (WIP)`; shaders in `shaders/realtime/` (`realtimePipelineDefinitions.json`, `toolsPipelineDefinitions.json`).
 - **Scene** (shared/dynamic lib) — scene graph: `Scene`, `SceneObject`/`RenderableObject`, `Transform`, `Camera`. Depends on `Renderer` (renderable objects wrap `Renderer` resources).
 - **AssetLoader** (shared/dynamic lib) — glTF (via `tinygltf`) and texture (via `Ktx`) loading, plus a default disk-based `RendererCacheProvider` implementation. Depends on `Renderer`.
-- **Python** — an embedded-Python host module (`Python` target) plus a separate pybind11 extension module `py_yapt` (`incBindings`/`srcBindings`) that exposes `Renderer`, `Scene`, `AssetLoader` etc. to Python. `Source/Python/pythonScripts/yapt/` is the actual application (Qt main window, camera controller, material/inspector views); `default_bootstrap.py` is the entry point invoked by `main.cpp`.
+- **Python** — an embedded-Python host module (`Python` target) plus a separate pybind11 extension module `py_yapt` (`incBindings`/`srcBindings`) that exposes `Renderer`, `Scene`, `AssetLoader`, render pipelines and the module loaders (`loadPathTracerModule`, `loadRealtimeModule`) to Python. `Source/Python/pythonScripts/yapt/` is the actual application (Qt main window, camera controller, material/inspector views); `default_bootstrap.py` is the entry point invoked by `main.cpp`. `app.py` initializes the renderer with the configured backend, loads PathTracer then RealtimeRenderer (that order is the order of the `RenderPipeline` options), and `render_pipeline_selector.py` owns the `RenderPipeline` variable and queues the selected pipeline each frame.
 
 ### Public interface / implementation split
 
@@ -67,6 +92,61 @@ Nearly every module follows the same pattern: an abstract interface class with n
 GPU/engine objects that need shared ownership derive from `Common/RCObject.h` (intrusive refcount, `AddRef`/`Release`) and are held via `RCObjectPtr<T>` (aliased `RCPtr<T>`), not `std::shared_ptr`.
 
 `Gfx`'s own API (`GfxApi.h`) is a free-function, opaque-handle C-style API rather than an object interface (`createTexture(GfxApiHandle h, ...)`, `destroyTexture(GfxApiHandle h, TextureHandle)`, etc.) — this is intentional since it must be trivially bridgeable across the Dx12/Vk backend split.
+
+### Gfx backends
+
+- `Gfx/GfxApiFunctions.inl` is the single X-macro list of the API (`GFX_API_FUNCTION(returnType, name, (params), (args))`, every function takes the `GfxApiHandle` first). It generates `struct GfxApiTable` (one function pointer each) and the inline `Gfx::` wrappers, which call `h->api->name(h, ...)`. `GfxApiHandle_T` is `{ const GfxApiTable* api; void* backend; }`, so any module holding a handle calls the backend that created it. Overloads and default arguments can't live in the table: those entries are `GFX_API_FUNCTION_CUSTOM` with unique table names (`getTextureDesc`, `mapBuffer`, ...) and hand-written wrappers in `GfxApi.h`. Adding a function means adding it to the list and implementing it in both `GfxApiDx12.cpp` and `GfxApiVk.cpp` (`namespace GfxBackend`); bump `GFX_API_VERSION` when the table or a type it passes changes.
+- Each backend DLL exports one C function, `yaptCreateGfxApi(GFX_API_VERSION, sizeof(GfxApiTable), config)`, which refuses mismatched versions. The node classes are not exported (methods called from outside Gfx are virtual or inline).
+- `CRenderer::initialize` loads `GfxDx12.dll` or `GfxVk.dll` from its own folder (`RendererInitializeConfig::graphicsBackend`) and frees it after `destroyGfxApiHandle`; a missing DLL or entry point is a logged error and `initialize` returns false (`Renderer.init(...)` returns `False` in Python).
+- DXC is loaded at runtime too: the Windows SDK `dxcompiler.dll` (+ `dxil.dll`) for DX12, and the Vulkan SDK's `dxcompiler.dll` (SPIR-V codegen) copied in as `dxcompiler_vk.dll` for Vulkan, so both fit in one `Bin` folder.
+
+### Module boundaries: no STL
+
+No STL type crosses a DLL boundary (Gfx↔Renderer, Renderer↔{PathTracer, RealtimeRenderer, Scene, AssetLoader, py_yapt}, Scene↔py_yapt), so modules don't depend on being built with the same STL. What may cross: pointer + count, `const char*`, fixed-size arrays, PODs, handles, `Common/Vector.h`, `Common/Atomic.h` and abstract interfaces. Exported classes are one of:
+
+1. **Opaque, only used through a pointer by other modules** (`CRenderer`, the managers, `CRendererConfiguration`, `RenderView`, `ShaderLibrary`, ...): may keep private STL members, but export individual methods (`<MODULE>_MODULE_INTERFACE` on each method, never the whole class), every method another module calls is out of line (an inline getter bakes the STL member layout into the caller), no STL in signatures, and other modules never construct, embed, derive from or `sizeof` them. They are listed in `Tools/abi_allowlist.txt`.
+2. **Derived from or held by value in another module** (`RenderPipelineBase`, `RenderStage`, the utility helpers): no STL members (use `Vector`/`Atomic`/fixed arrays), methods out of line.
+3. **Header-only templates/inline code**: may use STL internally but never hand an STL object to another module.
+
+An object is freed by the module that allocated it (virtual destructors for polymorphic types, `createX`/`destroyX` pairs otherwise). `Vector` uses `malloc`/`free`, which all modules share through the dynamic UCRT. Module-internal headers go in `inc_private/<Module>`. Run `python Tools/check_abi_headers.py` (or `--module X`) after touching public headers; C4251 stays enabled.
+
+### Render pipelines
+
+- A pipeline is a `RenderPipeline` (public, `RCObject`); implementations derive from `RenderPipelineBase` and compose `RenderStage`s. Modules register pipeline types with `Renderer::registerRenderPipelineType(name, factory, userData)`; `createRenderPipeline(name)` returns an `RCPtr`.
+- Every frame the submitting thread calls `queueRenderPipeline(pipeline, {order, isOutput})` before `render()`; nothing queued means nothing runs. The output pipeline declares its result with `RenderPipelineBase::setOutput` as an RGBA8_SRGB `FinalColor` at render resolution, and the renderer-owned `PresentPipeline` copies it to the swapchain (black when there is no output). Readback reads the output pipeline's `FinalColor`.
+- The manager lazily `initialize`s pipelines it hasn't seen, runs `prepare` in queue order then the present, runs `update`/`prepareExecute` serially (graphs hand resource states to the next), records `execute` in parallel, and submits once. Scene acceleration structures are built once per frame by `SceneGpuData` (enabled by the first pipeline that calls `requestAccelerationStructures()`) and submitted ahead of the pipelines.
+- A pipeline whose only remaining reference is the renderer's is retired at the next handover and shut down once the frames it was recorded into have completed, so switching never waits for the device. Python drops its pipelines before `renderer.shutdown()`.
+- Change detection uses monotonic version counters (`getViewVersion`, the managers' versions): a consumer stores the last version it saw, so a pipeline that skipped frames still sees the change.
+
+### Renderer variables
+
+Variables are registered at runtime: Renderer registers its own (`Shared/RendererVariables.h`: render resolution, world, tonemap, `_DEBUG.Accumulation.*`), each module registers its own when it loads (`PathTracerVariables.h`, `RealtimeVariables.h`), and Python can register more (`registerOptionsVariable`/`registerFloatVariable`/`registerIntVariable`; registering an existing name with the same type returns the existing variable, with another type it logs an error, returns nullptr in C++ and raises `RuntimeError` in Python). `CRendererConfiguration::registerFloat/Int/Options/Texture/Buffer` return typed handles (`FloatVarHandle`, ...) that stages cache and read on the render thread, so there are no per-frame name lookups. There is no unregister; variables live until shutdown. Variable names are used by the Python UI and the tests, so keep them stable.
+
+### Shaders
+
+`ShaderLibrary` keeps an ordered list of source roots (Renderer's `shaders/Renderer` first, then each module's as it loads). `loadPipelineDefinitions(json, sourceRoot)` compiles eagerly; a stage's `sourceFile` resolves against its own root first, then the other roots. DXC gets the absolute file path as the source name and every root as `-I`, so an include resolves next to the including file first, then against the roots in order. Cross-folder includes are written root-relative (`"common/x.hlsl"`, `"materials/x.hlsl"`, `"sharedIncludes/x.h"`), and module shader trees use their own top-level folder (`pathtracer/`, `realtime/`) so they never collide with Renderer's. The include graph only points from the modules into Renderer.
+
+`materials/materialEvaluation.hlsl` (`evaluateSurface`) is the material evaluation shared by the path tracer and realtime. The includer provides the color type first: `MaterialColor` from `spectralDistribution.hlsl` (spectral) or `materials/materialColorRGB.hlsl` (`float3`). `materials/materialFeatures.hlsl` lists the `MATERIAL_FEATURE_*` defines that compile parts of it out. They all default to on; a shader that wants only a few layers sets `MATERIAL_FEATURES_DEFAULT=0` and turns on the ones it needs. `MATERIAL_SCHLICK_METAL_FRESNEL` (default 0, not tied to `MATERIAL_FEATURES_DEFAULT`) replaces the metals' complex IOR Fresnel with Schlick from albedo to the specular tint; `realtimeLighting.frag` turns it on. To evaluate several directions for one `wo` (realtime lights), call `makeSurfaceLayers` once and pass the result to `evaluateSurface`; the overload without it is for a single direction (path tracer). `realtimeLighting.frag` uses the opaque base only (metalness on, the rest off in `realtimePipelineDefinitions.json`) and sets `MATERIAL_TEXTURE_GRADIENTS` so the shared material fetch picks mips from the uv derivatives.
+
+### Realtime light culling
+
+Lights are culled in two steps. `m_lightCullingStage` (a `CullingStage` over the lights' AABBs) tests them against the frustum and the depth pyramid and writes one visible list. `RealtimeLightGridStage` then divides the view into froxels (64x64 pixel tiles, 32 exponential depth slices, `realtime/lightGridTypes.h`) and writes a bitmask per froxel over the slots of that list. The grid covers the whole depth range, not only the visible surfaces, so transparent surfaces can use it too.
+
+A pass that needs the lights at a position takes the visible list (t27) and the grid (t58) as inputs, includes `realtime/lightGrid.hlsl` and loops with `beginFroxelLights` / `nextFroxelLight`. `shadowMarkRequests.comp` instead ORs the mask words over the wave, so that its lanes handle the same light together and merge their atomics. `Realtime.Lights.FroxelCulling` OFF puts every visible light into every froxel, which must not change the image. The `FroxelLights` debug view shows the lights listed per froxel, `LightCount` the ones reaching the pixel. `examples/load_many_lights_scene.py` is the test scene.
+
+### Realtime shading outputs and subsurface scattering
+
+`realtimeLighting.frag` writes three targets (`realtime/shadingTargets.hlsl`): diffuse lighting without the albedo, everything else ("specular": specular, emission, sky, and the colors of the debug views it draws), and a packed info target with the albedo, the diffuse weight and a subsurface id (0, or instance index + 1). `LightingCompositeStage` combines them as `specular + albedo * diffuseWeight * diffuse` before tonemapping. A pass that works on diffuse lighting goes between the two, reads it without the albedo and writes it without the albedo.
+
+`SubsurfaceScatteringStage` is such a pass: a horizontal and a vertical compute blur (`realtime/subsurfaceBlur.comp`) with the Burley profile integrated along the other axis, scaled per pixel and color channel by `burleyD` from `materials/diffusionProfile.hlsl`, which the path tracer uses too. It only writes pixels with a subsurface id, the composite takes the unscattered diffuse for the others, and samples from other instances are rejected. `Realtime.Subsurface.SampleCount` is the maximum, kernels that cover fewer pixels take fewer samples. Straight lighting edges match the full profile, but small bright spots get a faint cross because the profile is not separable. Light passing through thin parts only exists in the path tracer. `examples/load_subsurface_test_scene.py` is the test scene for both.
+
+Storage textures that are not RGBA32F need `[[vk::image_format("...")]]` in HLSL, otherwise the Vulkan validation layer reports a format mismatch.
+
+### Threading
+
+- The submitting thread (the Qt main thread, holding the GIL) calls `render()`, `queueRenderPipeline`, `createRenderPipeline` and every registration API; the pipeline and registration calls assert the thread. `render()` waits for the render thread, swaps the pending frame queue into the render frame and wakes the render thread, which records and submits.
+- Registration (variables, shader roots and definitions, pipeline types) waits for the render thread to go idle first, so the variable map and shader library are never changed while it runs. Calling a registration API from the render thread (e.g. from a pipeline's `initialize`) would deadlock.
+- Only the submitting thread drops queue references, so a pipeline's final `Release()` never happens on the render thread.
 
 ## Coding conventions
 

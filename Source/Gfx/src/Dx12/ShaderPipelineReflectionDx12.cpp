@@ -6,7 +6,7 @@ namespace YAPT
 {
 
 	ShaderPipelineReflectionDx12::ShaderPipelineReflectionDx12(ShaderModuleHandle* shaderModules, size_t shaderModuleCount)
-		:ShaderPipelineReflection()
+		:ShaderPipelineReflectionImpl()
 	{
 		init(shaderModules, shaderModuleCount);
 	}
@@ -22,7 +22,7 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleDx12* mod = shaderModules[moduleIndex];
+			ShaderModuleDx12* mod = native(shaderModules[moduleIndex]);
 			if (mod->reflection.sortedBindings.size() > 0)
 			{
 				highestDescSetIndex = max(mod->reflection.sortedBindings.back().spaceIndex, (uint32_t)highestDescSetIndex);
@@ -37,7 +37,8 @@ namespace YAPT
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
-			ShaderModuleDx12* mod = shaderModules[moduleIndex];
+			ShaderModuleDx12* mod = native(shaderModules[moduleIndex]);
+			m_pushConstantSizeInBytes = max(m_pushConstantSizeInBytes, mod->reflection.pushConstantSizeInBytes);
 			for(size_t bindingInd = 0; bindingInd < mod->reflection.sortedBindings.size(); ++bindingInd)
 			{
 				const ShaderReflectionDataBindingDx12& bindingDx12 = mod->reflection.sortedBindings[bindingInd];
@@ -60,7 +61,7 @@ namespace YAPT
 					binding.bindingIndex = bindingDx12.bindPoint;
 					binding.accessFlags = bindingDx12.accessFlags;
 					binding.type = bindingDx12.type;
-					binding.accessFlags |= shaderModuleTypeToShaderStagesFlag(mod->type);
+					binding.shaderStages |= shaderModuleTypeToShaderStagesFlag(mod->type);
 
 					tempNameMappings[ind].push_back(std::make_pair(bindingDx12.name.c_str(), mod->type));
 				}

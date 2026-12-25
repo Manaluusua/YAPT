@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+#include <array>
 #include <PyBindingsCommon.h>
 #include<Renderer/RendererConfiguration.h>
 

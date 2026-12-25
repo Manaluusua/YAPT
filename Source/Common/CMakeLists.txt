@@ -18,9 +18,14 @@ set(HEADERS
 	inc/Common/RangeAllocator.h
 	inc/Common/StructureOfArrays.h
 	inc/Common/CommonWindowsUtility.h
+	inc/Common/DynamicLibrary.h
 	inc/Common/ArenaAllocator.h
 	inc/Common/ChunkedArenaAllocator.h
 	inc/Common/JobSystem.h
+	inc/Common/JobScheduler.h
+	inc/Common/Vector.h
+	inc/Common/Atomic.h
+	inc/Common/Profiler.h
 
 	inc/Math/Math.h
 	inc/Math/MathUtility.h
@@ -59,10 +64,18 @@ target_include_directories(Common PUBLIC "${YAPT_EXTERNALS_PATH}/xxhash")
 target_sources(Common PRIVATE "${YAPT_EXTERNALS_PATH}/xxhash/xxhash.c")
 
 generateVSFilters("${HEADERS}" ${CMAKE_CURRENT_SOURCE_DIR})
+
+#consumers link the visualizers into their pdbs
+target_sources(Common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/Common.natvis")
 generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(Common 
 		PUBLIC
 			GLM_FORCE_ALIGNED_GENTYPES
 	)
+
+if(YAPT_ENABLE_PROFILER)
+	target_link_libraries(Common PUBLIC Tracy::TracyClient)
+	target_compile_definitions(Common PUBLIC YAPT_PROFILER_ENABLED)
+endif()
 

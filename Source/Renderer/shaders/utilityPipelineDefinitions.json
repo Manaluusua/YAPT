@@ -1,0 +1,40 @@
+{
+	"shaderPipelines": {
+		"prefixSumSingleBlock": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "common/prefixSum.comp",
+					"entryPoint": "singleBlock"
+				}
+			]
+		},
+		"prefixSumReduceBlocks": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "common/prefixSum.comp",
+					"entryPoint": "reduceBlocks"
+				}
+			]
+		},
+		"prefixSumScanBlockSums": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "common/prefixSum.comp",
+					"entryPoint": "scanBlockSums"
+				}
+			]
+		},
+		"prefixSumScanBlocks": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "common/prefixSum.comp",
+					"entryPoint": "scanBlocks"
+				}
+			]
+		}
+	}
+}

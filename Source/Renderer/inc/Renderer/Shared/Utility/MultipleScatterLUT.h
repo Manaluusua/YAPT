@@ -1,5 +1,6 @@
 #pragma once
 #include <Gfx/GfxTypes.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Math/Math.h>
 
@@ -9,11 +10,11 @@ namespace YAPT
 	class MultiScatteringLUTs
 	{
 	public:
-		MultiScatteringLUTs();
-		~MultiScatteringLUTs();
+		RENDERER_MODULE_INTERFACE MultiScatteringLUTs();
+		RENDERER_MODULE_INTERFACE ~MultiScatteringLUTs();
 
-		void initializeLUTStorage(CRenderer* r, RenderResourcesPool& pool);
-		void initializeLUTContents();
+		RENDERER_MODULE_INTERFACE void initializeLUTStorage(CRenderer* r, RenderResourcesPool& pool);
+		RENDERER_MODULE_INTERFACE void initializeLUTContents();
 
 		TextureViewHandle getSingleScatterDirectionalAlbedoNoFresnel() { return m_ssDirAlbedoNoFresnelLUT.textureView; }
 		TextureViewHandle getSingleScatterAverageDirectionalAlbedoNoFresnel() { return m_ssAvgDirAlbedoNoFresnelLUT.textureView; }
@@ -34,26 +35,12 @@ namespace YAPT
 			TextureViewHandle textureView;
 		};
 
-		void generateSingleScatterAlbedoLUTs(float* directionalAlbedoOUT, float* avgAlbedoOUT);
-		void generateMultiScatterAlbedoLUTs(const float* directionalAlbedo,const float* avgAlbedo, float* directionalMultiScatterAlbedoOUT, float* avgMultiScatterAlbedoOUT);
-		void generateTranslucentScatterAlbedoLUTs(float* directionalTranslucentScatterAlbedoDenserOUT, float* directionalTranslucentScatterAlbedoLighterOUT,
+		RENDERER_MODULE_INTERFACE void generateSingleScatterAlbedoLUTs(float* directionalAlbedoOUT, float* avgAlbedoOUT);
+		RENDERER_MODULE_INTERFACE void generateMultiScatterAlbedoLUTs(const float* directionalAlbedo,const float* avgAlbedo, float* directionalMultiScatterAlbedoOUT, float* avgMultiScatterAlbedoOUT);
+		RENDERER_MODULE_INTERFACE void generateTranslucentScatterAlbedoLUTs(float* directionalTranslucentScatterAlbedoDenserOUT, float* directionalTranslucentScatterAlbedoLighterOUT,
 			float* avgTranslucentScatterAlbedoDenserOUT, float* avgTranslucentScatterAlbedoLighterOUT);
 
-		void generateDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
-
-		bool loadSingleScatterAlbedoLUTs(float* directionalAlbedoOUT, float* avgAlbedoOUT);
-		bool loadMultiScatterAlbedoLUTs(float* directionalMultiScatterAlbedoOUT, float* avgMultiScatterAlbedoOUT);
-		bool loadTranslucentScatterAlbedoLUTs(float* directionalTranslucentScatterAlbedoDenserOUT, float* directionalTranslucentScatterAlbedoLighterOUT,
-			float* avgTranslucentScatterAlbedoDenserOUT, float* avgTranslucentScatterAlbedoLighterOUT);
-		bool loadDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
-
-		void storeSingleScatterAlbedoLUTs(const float* directionalAlbedoOUT, const float* avgAlbedoOUT);
-		void storeMultiScatterAlbedoLUTs(const float* directionalMultiScatterAlbedoOUT, const float* avgMultiScatterAlbedoOUT);
-		void storeTranslucentScatterAlbedoLUTs(const float* directionalTranslucentScatterAlbedoDenserOUT, const float* directionalTranslucentScatterAlbedoLighterOUT,
-			const float* avgTranslucentScatterAlbedoDenserOUT, const float* avgTranslucentScatterAlbedoLighterOUT);
-		void storeDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
-
-		bool tryToLoadFromfile(const char* filename, ResourceDimension dim, const glm::uvec3& expectedDimensions, float* dataOut);
+		RENDERER_MODULE_INTERFACE void generateDirectionalAlbedoSheenLUT(float* directionalAlbedoOUT);
 
 		TextureHandleAndView m_ssDirAlbedoNoFresnelLUT;
 		TextureHandleAndView m_ssAvgDirAlbedoNoFresnelLUT;

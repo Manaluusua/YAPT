@@ -105,7 +105,7 @@ namespace YAPT
 
 				for (size_t k = 0; k < descSetSrc.descriptorCount; ++k)
 				{
-					m_accelerationStructureRefScratch[accStructDescIndex++] = descSetSrc.descriptor.asAccelerationStructurePtr()[k]->GetAccelerationStructure();
+					m_accelerationStructureRefScratch[accStructDescIndex++] = native(descSetSrc.descriptor.asAccelerationStructurePtr()[k])->GetAccelerationStructure();
 				}
 				descSetWrite.pNext = &accStructWrite;
 			}
@@ -118,7 +118,7 @@ namespace YAPT
 					for (uint32_t k = 0; k < descSetSrc.descriptorCount; ++k)
 					{
 						VkDescriptorImageInfo info;
-						info.sampler = descSetSrc.descriptor.asSamplerPtr()[k];
+						info.sampler = native(descSetSrc.descriptor.asSamplerPtr()[k]);
 						m_descriptoImageInfoScratch[imageDescIndex++] = info;
 					}
 					break;
@@ -141,7 +141,7 @@ namespace YAPT
 					for (uint32_t k = 0; k < descSetSrc.descriptorCount; ++k)
 					{
 						VkDescriptorImageInfo info;
-						info.imageView = descSetSrc.descriptor.asTextureViewPtr()[k];
+						info.imageView = native(descSetSrc.descriptor.asTextureViewPtr()[k]);
 						info.imageLayout = vkDescriptorTypeToVkImageLayout(descSetWrite.descriptorType);
 						m_descriptoImageInfoScratch[imageDescIndex++] = info;
 					}
@@ -151,7 +151,7 @@ namespace YAPT
 					descSetWrite.pTexelBufferView = &m_descriptorTexelBufferScratch[texelBufferDescIndex];
 					for (uint32_t k = 0; k < descSetSrc.descriptorCount; ++k)
 					{
-						m_descriptorTexelBufferScratch[texelBufferDescIndex++] = descSetSrc.descriptor.asBufferViewPtr()[k]->bufferView;
+						m_descriptorTexelBufferScratch[texelBufferDescIndex++] = native(descSetSrc.descriptor.asBufferViewPtr()[k])->bufferView;
 					}
 					break;
 				case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -164,7 +164,7 @@ namespace YAPT
 					bool isDynamic = descSetWrite.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC || descSetWrite.descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC ? true : false;
 					for (uint32_t k = 0; k < descSetSrc.descriptorCount; ++k)
 					{
-						auto bufferViewPtr = descSetSrc.descriptor.asBufferViewPtr()[k];
+						BufferViewVk* bufferViewPtr = native(descSetSrc.descriptor.asBufferViewPtr()[k]);
 						bool raw = (bufferViewPtr->bufferDesc.flags & BufferViewFlagBits::BUFFERVIEWFLAGS_RAW) != 0;
 						size_t stride = raw ? 4 : bufferViewPtr->bufferDesc.structureStrideInBytes;
 						VkDescriptorBufferInfo info;

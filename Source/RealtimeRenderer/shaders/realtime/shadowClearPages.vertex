@@ -1,0 +1,36 @@
+#include "globalDefinitions.hlsl"
+#include "realtime/shadowTypes.h"
+#include "sharedIncludes/depthConventions.h"
+
+//keep in sync with ShadowRasterStage::DrawPushConstants
+struct ShadowDrawPushConstants
+{
+	float constantBias;
+	uint slice; //the slice the render node draws into
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(ShadowDrawPushConstants, g_draw);
+
+ByteAddressBuffer g_renderList : register(t37, space0);
+
+struct VertexInput
+{
+	uint vertexId : SV_VertexID;
+	uint instanceId : SV_InstanceID;
+};
+
+//instance i covers render list page i with a quad at the far depth (written with the depth test off), pages of other slices
+//collapse to a point
+float4 main(VertexInput input) : SV_Position
+{
+	uint physicalPage = g_renderList.Load(SHADOW_RENDER_LIST_HEADER_SIZE_IN_BYTES + input.instanceId * SHADOW_RENDER_LIST_ENTRY_SIZE_IN_BYTES);
+	if (physicalPage / SHADOW_POOL_SLICE_PAGES != g_draw.slice)
+	{
+		return float4(-2.f, -2.f, DEPTH_FAR, 1.f);
+	}
+	uint page = physicalPage % SHADOW_POOL_SLICE_PAGES;
+	float2 pageTexel = float2(page % SHADOW_POOL_SLICE_PAGES_PER_AXIS, page / SHADOW_POOL_SLICE_PAGES_PER_AXIS) * SHADOW_PAGE_SIZE;
+	const float2 corners[6] = { float2(0.f, 0.f), float2(1.f, 0.f), float2(0.f, 1.f), float2(0.f, 1.f), float2(1.f, 0.f), float2(1.f, 1.f) };
+	float2 uv = (pageTexel + corners[input.vertexId % 6] * SHADOW_PAGE_SIZE) / SHADOW_POOL_SLICE_SIZE;
+	return float4(platformUVToNdc(uv), DEPTH_FAR, 1.f);
+}

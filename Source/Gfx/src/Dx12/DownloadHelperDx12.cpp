@@ -109,21 +109,21 @@ namespace YAPT
 		for (size_t i = 0; i < m_queuedTextureReadbacks.size(); ++i)
 		{
 			const TextureReadbackDefinition& info = m_queuedTextureReadbacks[i];
-			assert(info.dst->heapType == D3D12_HEAP_TYPE_READBACK);
+			assert(native(info.dst)->heapType == D3D12_HEAP_TYPE_READBACK);
 
 			for (uint32_t slice = 0; slice < info.def.srcSubresource.arraySliceCount; ++slice)
 			{
-				const UINT srcSub = info.src->getSubresourceIndex(info.def.srcSubresource.arraySliceOffset + slice, info.def.srcSubresource.mip);
-				addTransition(info.src->resource, srcSub, info.src->lastSeenState.getStateForSubResource(srcSub), D3D12_RESOURCE_STATE_COPY_SOURCE);
+				const UINT srcSub = native(info.src)->getSubresourceIndex(info.def.srcSubresource.arraySliceOffset + slice, info.def.srcSubresource.mip);
+				addTransition(native(info.src)->resource, srcSub, native(info.src)->lastSeenState.getStateForSubResource(srcSub), D3D12_RESOURCE_STATE_COPY_SOURCE);
 			}
 		}
 
 		for (size_t i = 0; i < m_queuedBufferReadbacks.size(); ++i)
 		{
 			const BufferReadbackDefinition& info = m_queuedBufferReadbacks[i];
-			assert(info.dst->heapType == D3D12_HEAP_TYPE_READBACK);
+			assert(native(info.dst)->heapType == D3D12_HEAP_TYPE_READBACK);
 
-			addTransition(info.src->resource, 0, info.src->lastSeenState.getStateForSubResource(0), D3D12_RESOURCE_STATE_COPY_SOURCE);
+			addTransition(native(info.src)->resource, 0, native(info.src)->lastSeenState.getStateForSubResource(0), D3D12_RESOURCE_STATE_COPY_SOURCE);
 		}
 
 		if (m_toCopyBarriers.size() > 0)
@@ -135,7 +135,7 @@ namespace YAPT
 		for (size_t i = 0; i < m_queuedBufferReadbacks.size(); ++i)
 		{
 			const BufferReadbackDefinition& info = m_queuedBufferReadbacks[i];
-			m_commandList->CopyBufferRegion(info.dst->resource, info.def.dstOffset, info.src->resource, info.def.srcOffset, info.def.size);
+			m_commandList->CopyBufferRegion(native(info.dst)->resource, info.def.dstOffset, native(info.src)->resource, info.def.srcOffset, info.def.size);
 		}
 
 		//texture copies, one per array slice
@@ -153,19 +153,19 @@ namespace YAPT
 
 			for (uint32_t slice = 0; slice < info.def.srcSubresource.arraySliceCount; ++slice)
 			{
-				const UINT srcSub = info.src->getSubresourceIndex(info.def.srcSubresource.arraySliceOffset + slice, info.def.srcSubresource.mip);
-				const UINT dstSub = info.dst->getSubresourceIndex(info.def.dstSubresource.arraySliceOffset + slice, info.def.dstSubresource.mip);
-				assert(dstSub < info.dst->footprints.size());
+				const UINT srcSub = native(info.src)->getSubresourceIndex(info.def.srcSubresource.arraySliceOffset + slice, info.def.srcSubresource.mip);
+				const UINT dstSub = native(info.dst)->getSubresourceIndex(info.def.dstSubresource.arraySliceOffset + slice, info.def.dstSubresource.mip);
+				assert(dstSub < native(info.dst)->footprints.size());
 
 				D3D12_TEXTURE_COPY_LOCATION srcLocation = {};
-				srcLocation.pResource = info.src->resource;
+				srcLocation.pResource = native(info.src)->resource;
 				srcLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 				srcLocation.SubresourceIndex = srcSub;
 
 				D3D12_TEXTURE_COPY_LOCATION dstLocation = {};
-				dstLocation.pResource = info.dst->resource;
+				dstLocation.pResource = native(info.dst)->resource;
 				dstLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-				dstLocation.PlacedFootprint = info.dst->footprints[dstSub];
+				dstLocation.PlacedFootprint = native(info.dst)->footprints[dstSub];
 
 				m_commandList->CopyTextureRegion(&dstLocation, (UINT)info.def.dstOffset.x, (UINT)info.def.dstOffset.y, (UINT)info.def.dstOffset.z, &srcLocation, &srcBox);
 			}

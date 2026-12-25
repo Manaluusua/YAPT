@@ -1,10 +1,10 @@
 from PySide6.QtWidgets import QMainWindow, QWidget, QFileDialog, QVBoxLayout
-from PySide6.QtGui import QAction, QPalette, QColor
+from PySide6.QtGui import QAction, QActionGroup, QPalette, QColor
 from yapt.renderer_vars_window import RendererVarsWindow
 from yapt.objects_dialog import ObjectsDialog
 from yapt.screenshot_dialog import ScreenshotDialog
 from yapt.scene_loader import SceneLoader
-from yapt.settings import ASSET_PATH, OPTIMIZE_MESH_LAYOUT
+from yapt.settings import ASSET_PATH, MESHLET_MODE, MESHLET_MODES
 import os
 import traceback
 from pathlib import Path
@@ -13,9 +13,9 @@ class MainWindow(QMainWindow):
     def __init__(self, app):
         super().__init__()
         self._app = app
-        self.setWindowTitle("YAPT")
+        self._scene_input_locked = False
         self.setGeometry(100, 100, 1920, 1080)
-        self.setWindowTitle("YAPT")
+        self._update_title()
         self.set_dark_theme()
         self.create_menu()
         self.setup_render_area()
@@ -82,16 +82,35 @@ class MainWindow(QMainWindow):
         screenshot_action = QAction("Screenshot", self)
         screenshot_action.triggered.connect(self.show_screenshot_dialog)
         options_menu.addAction(screenshot_action)
+        options_menu.addSeparator()
+        self._lock_input_action = QAction("Lock Scene Input", self)
+        self._lock_input_action.setCheckable(True)
+        self._lock_input_action.setShortcut("Ctrl+L")
+        self._lock_input_action.setToolTip("Ignore camera mouse and keyboard input to prevent accidental movement")
+        self._lock_input_action.triggered.connect(self.set_scene_input_locked)
+        options_menu.addAction(self._lock_input_action)
+        options_menu.setToolTipsVisible(True)
 
         # Settings Menu
         settings_menu = menu_bar.addMenu("Settings")
-        optimize_mesh_layout_action = QAction("Optimize Mesh Layout", self)
-        optimize_mesh_layout_action.setCheckable(True)
-        #Resources doesn't exist yet when the menu is built, it starts from the same setting
-        optimize_mesh_layout_action.setChecked(OPTIMIZE_MESH_LAYOUT)
-        optimize_mesh_layout_action.setToolTip("Repack glTF vertex data into one interleaved layout per mesh when loading (slow for big scenes). Applies to scenes loaded after toggling.")
-        optimize_mesh_layout_action.toggled.connect(self.set_optimize_mesh_layout)
-        settings_menu.addAction(optimize_mesh_layout_action)
+        meshlets_menu = settings_menu.addMenu("Meshlets")
+        meshlets_menu.setToolTipsVisible(True)
+        meshlet_group = QActionGroup(self)
+        meshlet_group.setExclusive(True)
+        meshlet_tooltips = {
+            "async": "Build meshlets in the background, meshes appear once done",
+            "sync": "Build meshlets while loading",
+            "off": "No meshlets, each submesh is a single meshlet",
+        }
+        for mode in MESHLET_MODES:
+            action = QAction(mode, self)
+            action.setCheckable(True)
+            #Resources doesn't exist yet when the menu is built, it starts from the same setting
+            action.setChecked(mode == MESHLET_MODE)
+            action.setToolTip(meshlet_tooltips[mode] + ". Applies to scenes loaded after toggling.")
+            action.triggered.connect(lambda checked, m=mode: self.set_meshlet_mode(m))
+            meshlet_group.addAction(action)
+            meshlets_menu.addAction(action)
         settings_menu.setToolTipsVisible(True)
 
     def setup_render_area(self):
@@ -131,9 +150,23 @@ class MainWindow(QMainWindow):
             sceneLoader = SceneLoader(resources, scene, renderer)
             sceneLoader.load_scene_gltf(os.path.abspath(file_name))
 
-    def set_optimize_mesh_layout(self, enabled):
-        self._app.get_resources().set_optimize_mesh_layout(enabled)
-        print(f"mesh layout optimization {'enabled' if enabled else 'disabled'} for subsequently loaded scenes")
+    def set_scene_input_locked(self, locked):
+        self._scene_input_locked = bool(locked)
+        self._lock_input_action.setChecked(self._scene_input_locked)
+        if self._scene_input_locked:
+            #drop keys held down and mouse movement queued before locking
+            self._app.get_camera_controller().reset_input()
+        self._update_title()
+
+    def is_scene_input_locked(self):
+        return self._scene_input_locked
+
+    def _update_title(self):
+        self.setWindowTitle("YAPT [Scene input locked]" if self._scene_input_locked else "YAPT")
+
+    def set_meshlet_mode(self, mode):
+        self._app.get_resources().set_meshlet_mode(mode)
+        print(f"meshlet mode '{mode}' for subsequently loaded scenes")
 
     def show_rvars(self):
         if self._rvars_window == None:
@@ -183,18 +216,23 @@ class MainWindow(QMainWindow):
         self.sizeChanged = True
 
     def mousePressEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mouseReleaseEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().mouseMoveEvent(event)
 
     def keyPressEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().keyPressEvent(event)
 
     def keyReleaseEvent(self, event):
+        if self._scene_input_locked: return
         self._app.get_camera_controller().keyReleaseEvent(event)
 
 

@@ -38,6 +38,7 @@ class SceneLoader:
 
         #textures
         linear_images = self._find_linear_images(gltf)
+        normal_images = self._find_normal_images(gltf)
         self._textures = []
         self._image_paths = []
         for image_index, image in enumerate(gltf.images):
@@ -55,7 +56,7 @@ class SceneLoader:
             image_path = str(path.parent) + "/" + image.uri
             self._image_paths.append(image_path)
             image_name = image.name
-            tex = self._load_texture(image_path, image_name, image_index in linear_images)
+            tex = self._load_texture(image_path, image_name, image_index in linear_images, image_index in normal_images)
             self._textures.append(tex)
 
         #materials
@@ -299,14 +300,22 @@ class SceneLoader:
                     linear_images.add(source)
         return linear_images
 
-    def _load_texture(self, path, name, linear = False):
+    def _find_normal_images(self, gltf):
+        normal_images = set()
+        for mat in gltf.materials:
+            tex_def = getattr(mat, "normalTexture", None)
+            if tex_def is not None and tex_def.index is not None and tex_def.index < len(gltf.textures):
+                normal_images.add(gltf.textures[tex_def.index].source)
+        return normal_images
+
+    def _load_texture(self, path, name, linear = False, normal_map = False):
         #TODO: do properly: how to infer dimensions?
 
         assumed_format = "R8G8B8A8_SRGB"
-        if linear or (name and "normal" in name.casefold()):
+        if linear or normal_map or (name and "normal" in name.casefold()):
             assumed_format = "R8G8B8A8_UNORM"
 
-        return self._resources.load_texture_2D(path, assumed_format)
+        return self._resources.load_texture_2D(path, assumed_format, normal_map=normal_map)
 
     def _create_render_object(self, node):
 

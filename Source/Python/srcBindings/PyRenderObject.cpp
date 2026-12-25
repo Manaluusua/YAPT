@@ -1,5 +1,6 @@
 #include <PyRenderObject.h>
 #include <pybind11/stl.h>
+#include <Renderer/RenderObject.h>
 
 
 
@@ -60,11 +61,17 @@ namespace YAPT
 
 	BINDING_FUNC(PyRenderObject, m)
 	{
-		pybind11::class_<PyRenderObject, PySceneObject>(m, "RenderObject")
-			.def("setMesh", &PyRenderObject::setMesh)
+		auto renderObject = pybind11::class_<PyRenderObject, PySceneObject>(m, "RenderObject");
+		renderObject.def("setMesh", &PyRenderObject::setMesh)
 			.def("setMaterial", &PyRenderObject::setMaterial)
 			.def("setMaterials", &PyRenderObject::setMaterials)
 			.def("getMaterials", &PyRenderObject::getMaterials)
-			.def("getMesh", &PyRenderObject::getMesh);
+			.def("getMesh", &PyRenderObject::getMesh)
+			.def("setFlags", &PyRenderObject::setFlags)
+			.def("getFlags", &PyRenderObject::getFlags);
+
+		renderObject.attr("FLAG_CAST_SHADOW") = RENDEROBJECT_FLAG_CAST_SHADOW;
+		renderObject.attr("FLAG_SHADOW_ALWAYS_INVALIDATE") = RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE;
+		renderObject.attr("FLAGS_DEFAULT") = RENDEROBJECT_FLAGS_DEFAULT;
 	}
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <Common/RCObjectPtr.h>
+#include <Renderer/CommonDefines.h>
 #include <Common/JobSystem.h>
 #include <Common/ArenaAllocator.h>
 #include <Renderer/Renderer.h>
@@ -7,44 +8,14 @@
 #include <Renderer/Shared/MaterialManager.h>
 #include <Renderer/Shared/RenderObjectManager.h>
 #include <Gfx/GfxApi.h>
-#include <Renderer/Shared/Utility/ShaderLoader.h>
+#include <Renderer/Shared/Utility/ShaderLibrary.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
 #include <Renderer/Shared/RenderView.h>
 #include <thread>
 #include <condition_variable>
 #include <mutex>
-
-#define RVARNAME_RENDER_RESOLUTION "Generic.RenderResolution"
-#define RVARNAME_SKYBOX "World.Skycube"
-#define RVARNAME_ENV_INTENSITY_SCALE "World.EnvIntensityScale"
-
-#define RVARNAME_CAMERA_APERTURE_RADIUS "Camera.ApertureRadius"
-#define RVARNAME_CAMERA_FOCUS_DISTANCE "Camera.FocusDistance"
-
-#define RVARNAME_ACTIVE_RENDERPIPELINE "RenderPipeline"
-#define RVARNAME_REGULARIZE_AFTER_VERTICES "Firefly.RegularizeAfterVertices"
-#define RVARNAME_FIREFLY_CLAMP_SCALE "Firefly.FireflyClampScale"
-#define RVARNAME_FIREFLY_CLAMP_RELAX_POWER "Firefly.FireflyClampRelaxPower"
-#define RVARNAME_KILL_NAN_SAMPLES "Firefly.KillNaNSamples"
-#define RVARNAME_DENOISE_MODE "Denoise.Mode"
-#define RVARNAME_DENOISE_DEPTH_SIGMA_SCALE "Denoise.DepthSigmaScale"
-#define RVARNAME_DENOISE_NORMAL_SIGMA "Denoise.NormalSigma"
-#define RVARNAME_DENOISE_MATERIAL_DIFFERENCE_SIGMA "Denoise.MaterialDiffSigma"
-#define RVARNAME_DENOISE_COLOR_DIFFERENCE_SIGMA "Denoise.ColorDiffSigma"
-#define RVARNAME_DENOISE_FEATURE_VARIANCE_SCALE "Denoise.FeatureVarianceScale"
-#define RVARNAME_DENOISE_FEATURE_PREFILTER "Denoise.FeaturePrefilter"
-#define RVARNAME_ACCUMULATION_DISABLE "_DEBUG.Accumulation.Disable"
-#define RVARNAME_DEBUG_BDPT_LIGHTPATHNODES "_DEBUG.BDPT.EffectiveLightPathNodes"
-#define RVARNAME_DEBUG_BDPT_CAMERAPATHNODES "_DEBUG.BDPT.EffectiveCameraPathNodes"
-
-#define RVARNAME_TONEMAP_ENABLE "Tonemap.Enable"
-#define RVARNAME_TONEMAP_TOE "Tonemap.Toe"
-#define RVARNAME_TONEMAP_MID "Tonemap.Mid"
-#define RVARNAME_TONEMAP_SHOULDER "Tonemap.Shoulder"
-#define RVARNAME_TONEMAP_USE_AUTOEXPOSURE "Tonemap.UseAutoExposure"
-#define RVARNAME_TONEMAP_MANUALEXPOSURE "Tonemap.ManualExposure"
-#define RVARNAME_TONEMAP_EXPOSURE_COMPENSATION "Tonemap.ExposureCompensation"
-#define RVARNAME_TONEMAP_EYE_ADAPT_SPEED "Tonemap.EyeAdaptationSpeed"
+#include <string>
+#include <vector>
 
 
 namespace YAPT
@@ -56,7 +27,11 @@ namespace YAPT
 	class BindlessTextureManager;
 	class BindlessBufferManager;
 	class LightManager;
+	class SceneGpuData;
 	class ReadbackManager;
+	class RendererCache;
+	class MeshletBuildService;
+	class GpuProfiler;
 
 	using RendererFrameAllocator = ArenaAllocator;
 
@@ -84,18 +59,32 @@ namespace YAPT
 		virtual RenderObject* createRenderObject() final;
 		virtual Light* createLight(LightType type) final;
 
+		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) final;
+		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) final;
+		virtual bool hasPendingMeshletBuilds() const final;
+
 		virtual RendererConfiguration* getRendererConfiguration() final;
 
-		GfxApiHandle getGfxHandle() { return m_gfxHandle; };
-		CoreRenderResourcesUtility* getCoreResources() { return m_coreResourcesUtility; };
-		ShaderLoader* getShaderLoader() { return m_shaderLoader; };
+		virtual RendererVariable* registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount) final;
+		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) final;
+		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) final;
 
-		size_t getPipelineLength() const { return m_pipelineLength; };
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) final;
+		virtual size_t getRegisteredRenderPipelineTypeCount() const final;
+		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const final;
+		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) final;
+		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) final;
 
-		const RenderView& getCurrentRenderView() const { return *m_currentRenderView; }
-		MeshManager& getMeshManager() { return *m_meshMngr; }
-		MaterialManager& getMaterialManager() { return *m_materialMngr; };
-		RenderObjectManager& getRenderObjectManager() { return *m_renderObjectManager; }
+		RENDERER_MODULE_INTERFACE GfxApiHandle getGfxHandle();
+		RENDERER_MODULE_INTERFACE CoreRenderResourcesUtility* getCoreResources();
+		RENDERER_MODULE_INTERFACE ShaderLibrary* getShaderLibrary();
+
+		RENDERER_MODULE_INTERFACE size_t getPipelineLength() const;
+
+		RENDERER_MODULE_INTERFACE const RenderView& getCurrentRenderView() const;
+		RENDERER_MODULE_INTERFACE MeshManager& getMeshManager();
+		RENDERER_MODULE_INTERFACE MaterialManager& getMaterialManager();
+		RENDERER_MODULE_INTERFACE RenderObjectManager& getRenderObjectManager();
 
 		void textureToBeCreated(TextureDesc& desc);
 		void textureCreated(TextureImpl* t);
@@ -105,25 +94,47 @@ namespace YAPT
 		void bufferCreated(BufferImpl* t);
 		void bufferReleased(BufferImpl* t);
 
-		BindlessTextureManager* getTextureManager() { return m_textureManager; }
-		BindlessBufferManager* getBufferManager() { return m_bufferManager; }
-		LightManager* getLightManager() { return m_lightManager; }
-		CRendererConfiguration& getConcreteRendererConfiguration() { return m_rendererConfig; }
+		RENDERER_MODULE_INTERFACE BindlessTextureManager* getTextureManager();
+		RENDERER_MODULE_INTERFACE BindlessBufferManager* getBufferManager();
+		RENDERER_MODULE_INTERFACE LightManager* getLightManager();
+		RENDERER_MODULE_INTERFACE SceneGpuData* getSceneGpuData();
+		RENDERER_MODULE_INTERFACE CRendererConfiguration& getConcreteRendererConfiguration();
 
-		uint64_t getFrameIndex() const { return m_frameIndex; }
+		RENDERER_MODULE_INTERFACE uint64_t getFrameIndex() const;
 
-		bool hasViewMoved() const { return m_hasViewMoved; }
+		//bumped on every frame whose view or projection differs from the previous frame's
+		RENDERER_MODULE_INTERFACE uint64_t getViewVersion() const;
 
 		JobSystem& getJobSystem() { return m_jobSystem; }
 		RendererFrameAllocator& getRenderFrameAllocator() { return m_perFrameAllocator; }
 
-		RendererCacheProvider* getCacheProvider() const { return m_cacheProvider; }
+		RENDERER_MODULE_INTERFACE RendererCache& getRendererCache();
 
-		float getFrameDeltaInSeconds() const { return m_frameDeltaInSeconds; }
+		RENDERER_MODULE_INTERFACE float getFrameDeltaInSeconds() const;
 
 	private:
 
+		static constexpr size_t MAX_QUEUED_PIPELINES = 16;
+
+		struct RegisteredPipelineType
+		{
+			std::string name;
+			RenderPipelineFactoryFn factory;
+			void* userData;
+		};
+
+		struct QueuedPipeline
+		{
+			RCPtr<RenderPipeline> pipeline;
+			RenderPipelineQueueParams params;
+		};
+
 		void initVariables();
+		void assertSubmittingThread() const;
+		void handOverQueuedPipelines();
+		void releasePipelines();
+		RendererVariable* registeredVariable(const char* name, RendererVariableType type);
+		bool canRegisterVariable(const char* name, RendererVariableType type, size_t count);
 
 		void deinit();
 
@@ -135,6 +146,8 @@ namespace YAPT
 		const size_t m_pipelineLength = 3;
 		uint64_t m_frameIndex;
 
+		//the backend dll (HMODULE), freed after the api handle is destroyed
+		void* m_gfxModule = nullptr;
 		GfxApiHandle m_gfxHandle;
 		SwapChainHandle m_swapChain;
 
@@ -144,14 +157,26 @@ namespace YAPT
 		MaterialManager* m_materialMngr;
 		RenderObjectManager* m_renderObjectManager;
 		LightManager* m_lightManager;
+		SceneGpuData* m_sceneGpuData = nullptr;
 		BindlessTextureManager* m_textureManager;
 		BindlessBufferManager* m_bufferManager;
 
 		RenderPipelineManager* m_renderPipelineMngr;
-		CoreRenderResourcesUtility* m_coreResourcesUtility;
-		ShaderLoader* m_shaderLoader;
 
-		RendererCacheProvider* m_cacheProvider;
+		//touched only from the submitting thread, or while the render thread is idle
+		std::thread::id m_submittingThread;
+		std::vector<RegisteredPipelineType> m_pipelineTypes;
+		//one reference each, a pipeline nobody else references is retired at the next handover
+		std::vector<RenderPipeline*> m_livePipelines;
+		QueuedPipeline m_pendingFrame[MAX_QUEUED_PIPELINES];
+		size_t m_pendingFrameCount = 0;
+		QueuedPipeline m_renderFrame[MAX_QUEUED_PIPELINES];
+		size_t m_renderFrameCount = 0;
+		CoreRenderResourcesUtility* m_coreResourcesUtility;
+		ShaderLibrary* m_shaderLibrary;
+
+		RendererCache* m_rendererCache;
+		MeshletBuildService* m_meshletBuildService;
 		ReadbackManager* m_readbackManager;
 
 		CRendererConfiguration m_rendererConfig;
@@ -167,6 +192,11 @@ namespace YAPT
 
 		bool m_renderWorkPending;
 		bool m_shutDownRequested;
-		bool m_hasViewMoved;
+		uint64_t m_viewVersion = 0;
+		IntVarHandle m_renderResolutionVar;
+		OptionsVarHandle m_gpuTimersVar;
+		//render thread only
+		bool m_gpuTimersEnabled = false;
+		GpuProfiler* m_gpuProfiler = nullptr;
 	};
 }

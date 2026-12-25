@@ -21,7 +21,7 @@ namespace YAPT
 
 	uint32_t ArrayIndexAllocator::allocate()
 	{
-		uint32_t currentBitmaskIndex = m_lastAllocatedBitmaskIndex;
+		uint32_t currentBitmaskIndex = m_lastAllocatedBitmaskIndex.load();
 		uint32_t startedFromIndex = currentBitmaskIndex;
 		while (true)
 		{
@@ -30,7 +30,7 @@ namespace YAPT
 
 			if (mask == 0)
 			{
-				currentBitmaskIndex = (currentBitmaskIndex + 1) % m_bitMasks.size();
+				currentBitmaskIndex = (uint32_t)((currentBitmaskIndex + 1) % m_bitMasks.size());
 				//Went through all the entries, did not find a free slot
 				if (startedFromIndex == currentBitmaskIndex)
 				{
@@ -42,7 +42,7 @@ namespace YAPT
 			uint32_t lsb = getLSB(mask);
 
 			uint32_t newMask = (1 << lsb) ^ mask;
-			if (!m_bitMasks[currentBitmaskIndex].compare_exchange_strong(mask, newMask))
+			if (!m_bitMasks[currentBitmaskIndex].compareExchange(mask, newMask))
 			{
 				continue;
 			}
@@ -57,6 +57,6 @@ namespace YAPT
 		uint32_t maskIndex = index / 32;
 		uint32_t maskBit = index & 31;
 
-		m_bitMasks[maskIndex].fetch_or(1 << maskBit);
+		m_bitMasks[maskIndex].fetchOr(1u << maskBit);
 	}
 }

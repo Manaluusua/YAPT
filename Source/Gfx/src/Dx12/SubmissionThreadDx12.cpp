@@ -1,4 +1,5 @@
 #include <Gfx/Dx12/SubmissionThreadDx12.h>
+#include <Common/Profiler.h>
 
 namespace YAPT
 {
@@ -133,6 +134,7 @@ namespace YAPT
 				break;
 				case TaskType::SUBMIT:
 				{
+					YAPT_PROFILE_SCOPE("ExecuteCommandLists");
 					ID3D12CommandQueue* queue = m_queues[t->commandQueueType][t->commandQueueIndex];
 					queue->ExecuteCommandLists((UINT)t->commandLists.size(), t->commandLists.data());
 				}
@@ -161,6 +163,7 @@ namespace YAPT
 
 	void SubmissionThreadDx12::threadEntry(SubmissionThreadDx12* submission)
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Gfx submission");
 		submission->submitLoop();
 	}
 }

@@ -3,8 +3,8 @@
 
 #include <Gfx/GfxApi.h>
 #include <Gfx/RenderGraph/RenderGraphCommon.h>
-#include <Common/JobSystem.h>
-#include <vector>
+#include <Common/JobScheduler.h>
+#include <Renderer/Shared/RenderPipeline/CommandBufferList.h>
 
 namespace YAPT
 {
@@ -43,18 +43,18 @@ namespace YAPT
 
 		struct PrepareData
 		{
-			JobSystem* prepareTasksPool;
+			JobScheduler* prepareTasksPool;
 			SwapChainHandle swapChain;
 		};
 
 		struct UpdateData
 		{
-			JobSystem* updateTasksPool;
+			JobScheduler* updateTasksPool;
 		};
 
 		struct ExecuteData
 		{
-			std::vector<CommandBufferHandle>* commandBuffersOut;
+			CommandBufferList* commandBuffersOut;
 		};
 
 		void setup(CRenderer* renderer, RenderGraph* renderGraph)
@@ -77,6 +77,8 @@ namespace YAPT
 		virtual JobHandle prepare(const PrepareData& data) = 0;
 		virtual JobHandle update(const UpdateData& data) = 0;
 		virtual void beforeExecute(const ExecuteData& data) = 0;
+		//after the frame's command buffers were submitted, e.g. to queue readbacks of what it renders
+		virtual void afterSubmit() {}
 
 		CRenderer* getRenderer() { return m_renderer; }
 		RenderGraph* getGraph() { return m_renderGraph; }

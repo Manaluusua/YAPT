@@ -1,0 +1,113 @@
+#pragma once
+
+#include <Math/Math.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
+#include <Gfx/GfxTypes.h>
+#include <Renderer/Shared/SceneInstanceData.h>
+#include <Renderer/Shared/Utility/GpuBufferHelper.h>
+#include <Renderer/Shared/RenderObjectManager.h>
+#include <Math/AABB.h>
+#include <unordered_map>
+#include <vector>
+
+namespace YAPT
+{
+	class CRenderer;
+	class RenderResourcesPool;
+	class BindlessMaterialManager;
+	class BindlessMeshManager;
+
+	//keep in sync with realtimeCommon.hlsl
+	struct RealtimeViewConstants
+	{
+		mat4p worldToClip;
+		mat4p clipToWorld;
+		vec4p renderResolution; //xy: resolution, zw: 1/resolution
+		vec4p nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
+		vec4p cameraPositionWS;
+		mat4p worldToView;
+	};
+
+	//keep in sync with realtime/shadowInvalidate.comp: a world space box whose shadow pages are rendered again
+	struct ShadowInvalidationGPU
+	{
+		vec4p boundsMin;
+		vec4p boundsMax;
+	};
+
+	class RealtimeSceneResources
+	{
+	public:
+
+		RealtimeSceneResources();
+		~RealtimeSceneResources();
+
+		void init(CRenderer* rend, RenderResourcesPool* pipelineLifetimeResources, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr);
+		void shutdown();
+		void update(uvec2 renderResolution);
+
+		BindlessMaterialManager* getMaterialManager() const { return m_matMngr; }
+		BindlessMeshManager* getMeshManager() const { return m_meshMngr; }
+		const SceneInstanceData& getInstanceData() const { return m_instanceData; }
+
+		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
+		//this frame's Realtime.DebugView option and _DEBUG.Culling.PyramidMip
+		int32_t getDebugView() const { return m_debugView; }
+		int32_t getDebugPyramidMip() const { return m_debugPyramidMip; }
+
+		uint32_t getInstanceCount() const { return m_instanceCount; }
+		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance
+		uint32_t getMeshletCount() const { return m_meshletCount; }
+		uint32_t getMeshletChunkCount() const { return m_meshletChunkCount; }
+
+		//this frame's boxes whose shadow pages have to be rendered again: where shadow casting render objects were created, destroyed
+		//or changed since the last instance rebuild (old and new bounds), and every frame the casters flagged
+		//RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE. The view has at least one entry
+		BufferViewHandle getShadowInvalidationsView() const { return m_shadowInvalidationBuffer.getBufferViewHandle(); }
+		uint32_t getShadowInvalidationCount() const { return (uint32_t)m_shadowInvalidations.size(); }
+
+	private:
+
+		//what a render object's shadow depends on, as of the last instance rebuild
+		struct ShadowCasterState
+		{
+			mat4 objToWorld;
+			MeshIndex mesh;
+			AABB bounds;
+			bool castShadow;
+			uint64_t lastSeenRebuild;
+		};
+
+		bool hasSceneChanged();
+		void rebuildInstances();
+		void diffShadowCasters();
+		void addShadowInvalidation(const AABB& bounds);
+		void uploadShadowInvalidations();
+
+		CRenderer* m_renderer;
+		BindlessMaterialManager* m_matMngr;
+		BindlessMeshManager* m_meshMngr;
+
+		SceneInstanceData m_instanceData;
+		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
+
+		std::vector<size_t> m_instanceOffsetPerRenderObject;
+		uint32_t m_instanceCount;
+		uint32_t m_meshletCount;
+		uint32_t m_meshletChunkCount;
+		int32_t m_debugView;
+		int32_t m_debugPyramidMip;
+		OptionsVarHandle m_debugViewVar;
+		IntVarHandle m_pyramidMipVar;
+		bool m_firstUpdate;
+		uint64_t m_lastMeshVersion = 0;
+		uint64_t m_lastMaterialVersion = 0;
+		uint64_t m_lastRenderObjectVersion = 0;
+
+		std::unordered_map<RenderObjectId, ShadowCasterState> m_shadowCasters;
+		uint64_t m_rebuildCount = 0;
+		std::vector<AABB> m_alwaysInvalidateBounds;
+		std::vector<ShadowInvalidationGPU> m_shadowInvalidations;
+		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
+	};
+}

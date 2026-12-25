@@ -1,21 +1,41 @@
 #pragma once
 
-#include <Renderer/Shared/RenderPipeline/RenderPipeline.h>
+#include <Renderer/RenderPipeline.h>
 #include <Renderer/ReadbackHandle.h>
 #include <vector>
 
 namespace YAPT
 {
+	class PresentPipeline;
+
+	//render thread side of the pipeline queue: runs the pipelines queued for the frame in order, then presents the output
 	class RenderPipelineManager
 	{
 	public:
+		static constexpr uint32_t MAX_PIPELINES_PER_FRAME = 16;
+
+		struct FrameEntry
+		{
+			RenderPipeline* pipeline;
+			int32_t order;
+		};
+
 		RenderPipelineManager();
 
 		void initialize(const RenderPipeline::InitializeContext& cntx);
+		//expects the device to be idle, shuts down every pipeline it initialized
 		void shutdown();
+
+		//only while the render thread is idle, the entries stay referenced by the caller until the next call
+		void setFrame(const FrameEntry* entries, size_t count, RenderPipeline* output);
+		//takes over one reference, the pipeline is shut down once the GPU can no longer be using it
+		void retirePipeline(RenderPipeline* pipeline, uint64_t frameIndex);
+		void setSwapChain(SwapChainHandle swapChain);
+
 		JobHandle prepare(const RenderPipeline::PrepareContext& cntx);
 		JobHandle update(const RenderPipeline::UpdateContext& cntx);
-		void execute(const RenderPipeline::ExecuteContext& cntx);
+		//leadingCommandBuffers are submitted before the pipelines' (e.g. the scene's acceleration structure updates)
+		void execute(const RenderPipeline::ExecuteContext& cntx, const CommandBufferHandle* leadingCommandBuffers, size_t leadingCommandBufferCount);
 
 		void readbackRequested(ReadbackTarget target);
 		TextureHandle getReadbackTextureResource(ReadbackTarget target);
@@ -23,34 +43,40 @@ namespace YAPT
 
 	private:
 
-		struct ActivePipeline
+		static constexpr uint32_t MAX_COMMAND_BUFFERS_PER_PIPELINE = 32;
+
+		struct FramePipeline
 		{
 			RenderPipeline* pipeline;
-			int32_t priority;
 			RenderPipeline::ExecuteOutput output;
+			CommandBufferHandle commandBufferStorage[MAX_COMMAND_BUFFERS_PER_PIPELINE];
 		};
 
-		struct ExecuteJobData
+		struct RetiredPipeline
 		{
 			RenderPipeline* pipeline;
-			const RenderPipeline::ExecuteContext* cntx;
-			RenderPipeline::ExecuteOutput* output;
+			uint64_t retiredOnFrame;
 		};
 
-		void activatePipeline(RenderPipeline* p, int32_t priority);
-		void deactivatePipeline(RenderPipeline* p);
+		void ensureInitialized(RenderPipeline* pipeline);
+		bool isInitialized(RenderPipeline* pipeline) const;
+		void shutdownPipeline(RenderPipeline* pipeline);
+		void processRetiredPipelines(bool force);
 
-		void checkPipelineChange();
+		JobHandle combineCollectedJobHandles(JobScheduler* jobSystem);
 
-		JobHandle combineCollectedJobHandles(JobSystem* jobSystem);
+		FramePipeline m_frame[MAX_PIPELINES_PER_FRAME + 1];
+		size_t m_frameCount;
+		RenderPipeline* m_output;
 
-		std::vector<RenderPipeline*> m_pipelines;
-		std::vector<ActivePipeline> m_activePipelines;
-		std::vector<ExecuteJobData> m_executeJobData;
+		std::vector<RenderPipeline*> m_initializedPipelines;
+		std::vector<RetiredPipeline> m_retiredPipelines;
 		std::vector<JobHandle> m_jobHandles;
-		RenderPipeline* m_mainPipeline;
-		CRenderer* m_renderer;
-		int32_t m_lastSelectedRenderPipelineIndex;
-	};
 
+		PresentPipeline* m_presentPipeline;
+		SwapChainHandle m_swapChain;
+		CRenderer* m_renderer;
+		static constexpr uint32_t MAX_LEADING_COMMAND_BUFFERS = 4;
+		CommandBufferHandle m_frameCommandBuffers[MAX_LEADING_COMMAND_BUFFERS + MAX_COMMAND_BUFFERS_PER_PIPELINE * (MAX_PIPELINES_PER_FRAME + 1)];
+	};
 }

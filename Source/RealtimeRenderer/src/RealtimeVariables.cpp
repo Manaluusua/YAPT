@@ -1,0 +1,46 @@
+#include <RealtimeRenderer/RealtimeVariables.h>
+#include <Renderer/Shared/CRendererConfiguration.h>
+#include <realtime/shadowTypes.h>
+#include <realtime/subsurfaceTypes.h>
+
+namespace YAPT
+{
+	void registerRealtimeVariables(CRendererConfiguration& config)
+	{
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights" };
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
+
+		const char* const offOn[] = { "OFF", "ON" };
+		config.registerOptions(RVARNAME_REALTIME_CULLING_FRUSTUM, 1, offOn);
+		config.registerOptions(RVARNAME_REALTIME_CULLING_MESHLET_CONE, 1, offOn);
+		config.registerOptions(RVARNAME_REALTIME_CULLING_OCCLUSION, 1, offOn);
+
+		config.registerOptions(RVARNAME_REALTIME_LIGHTS_CULLING, 1, offOn);
+		config.registerOptions(RVARNAME_REALTIME_LIGHTS_FROXEL_CULLING, 1, offOn);
+		config.registerFloat(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF, 0.01f, 1e-5f, 10.f);
+		config.registerFloat(RVARNAME_REALTIME_LIGHTING_AMBIENT, 0.05f, 0.f, 10.f);
+
+		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
+		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);
+
+		config.registerOptions(RVARNAME_REALTIME_SHADOWS_ENABLE, 1, offOn);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_RESOLUTION_SCALE, 1.f, 0.05f, 8.f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_LOCAL_TILE_WORLD_SIZE, 4.f, 0.1f, 1000.f);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS, 10, 1, 16);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT, 8.f, 0.1f, 10000.f);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS, 8, 4, 32);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_DEPTH_RANGE, 1000.f, 1.f, 1e6f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS, 0.02f, 0.f, 10.f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS, 2.f, 0.f, 64.f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS, 2.f, 0.f, 64.f);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS, 1.5f, 0.f, 16.f);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES, 4, 1, SHADOW_MAX_POOL_SLICES);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_CACHE_RETENTION_FRAMES, 60, 0, 1 << 20);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_PAGE_UPDATE_BUDGET, 512, 0, SHADOW_MAX_POOL_PAGES);
+		config.registerOptions(RVARNAME_REALTIME_SHADOWS_STAGGER_ENABLE, 1, offOn);
+		config.registerFloat(RVARNAME_REALTIME_SHADOWS_STAGGER_DISTANCE_PER_FRAME, 16.f, 0.01f, 10000.f);
+		config.registerInt(RVARNAME_REALTIME_SHADOWS_STAGGER_MAX_DELAY, 8, 0, 1000);
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS, 0, offOn);
+		config.registerInt(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT, -1, -1, 1 << 20);
+	}
+}

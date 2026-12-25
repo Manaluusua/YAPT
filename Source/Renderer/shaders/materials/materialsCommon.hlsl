@@ -2,14 +2,15 @@
 #define MATERIALS_COMMON_HLSL_INCL
 
 #include "materialsCommonResources.hlsl"
-#include "../common/bsdfSample.hlsl"
+#include "common/bsdfSample.hlsl"
 
 #define MaterialMask_TwoSided (1 << 0)
 #define MaterialMask_Dispersion (1 << 1)
 #define MaterialMask_AlphaBlend (1 << 2)
 #define TEX_UNBOUND_INDEX (~0)
 
-struct SurfaceDefinitionRGB
+template<typename Color>
+struct SurfaceDefinitionT
 {
     float3 coatingLayerNormal;
     float specularAmount;
@@ -20,23 +21,23 @@ struct SurfaceDefinitionRGB
     float3 tangent;
     float clearCoatRoughness;
 
-	float3 specular;
+	Color specular;
 	float metalness;
-	float3 albedo;
+	Color albedo;
 	float transparency;
-	float3 absorption;
+	Color absorption;
 	float dielectricIOR;
-	float3 emissive;
+	Color emissive;
 	float roughness;
 	
     float2 cauchysCoeffs;
 	float anisotropy;
 	float anisotropyRotation;
 
-	float3 sheenColor;
+	Color sheenColor;
 	float sheenRoughness;
 	
-	float3 subsurfaceRadius; //already scaled, world units
+	Color subsurfaceRadius; //already scaled, world units
 	float subsurfaceAmount;
 	
     float thinFilmThicknessNM;
@@ -45,6 +46,8 @@ struct SurfaceDefinitionRGB
     uint occlusionSpecDiffPacked;
 	uint flags;
 };
+
+typedef SurfaceDefinitionT<float3> SurfaceDefinitionRGB;
 
 bool isSurfaceTwoSided(uint flags)
 {
@@ -194,6 +197,16 @@ void fetchMeshPositions(in uint2 posBuffer, in uint3 indices, out float3 p1, out
 	p3 = bbLoadFloat3(bufferIndex, bufferOffset + indices.z * bufferStride);
 }
 
+float3 fetchMeshVertexPosition(in uint2 posBuffer, in uint vertexIndex)
+{
+	uint bufferIndex;
+	uint bufferStride;
+	uint bufferOffset;
+
+	unpackBufferInfo(posBuffer, bufferIndex, bufferStride, bufferOffset);
+	return bbLoadFloat3(bufferIndex, bufferOffset + vertexIndex * bufferStride);
+}
+
 float3 fetchMeshPosition(in uint2 posBuffer, in uint3 indices, in float3 barycentrics)
 {
 	
@@ -289,6 +302,16 @@ void fetchMeshUVs(in uint2 uvBuffer, in uint3 indices, out float2 uv1, out float
 	uv3 = bbLoadFloat2(bufferIndex, bufferOffset + indices.z * bufferStride);
 }
 
+float2 fetchMeshVertexUV(in uint2 uvBuffer, in uint vertexIndex)
+{
+	uint bufferIndex;
+	uint bufferStride;
+	uint bufferOffset;
+
+	unpackBufferInfo(uvBuffer, bufferIndex, bufferStride, bufferOffset);
+	return bbLoadFloat2(bufferIndex, bufferOffset + vertexIndex * bufferStride);
+}
+
 float2 fetchMeshUV(in uint2 uvBuffer, in uint3 indices, in float3 barycentrics)
 {
 
@@ -351,14 +374,36 @@ void fetchSurfaceMaterialParameters(in MaterialEntryGPU matEntry, inout SurfaceD
 
 }
 
-void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, in float2 uv, inout float3 normal, inout float3 tangent, inout SurfaceDefinitionRGB surfaceDef)
+#if MATERIAL_TEXTURE_GRADIENTS
+//the uv's screen derivatives select the mips, and neighbouring pixels can use different materials
+struct MaterialUV
+{
+	float2 uv;
+	float2 uvDx;
+	float2 uvDy;
+};
+
+float4 sampleMaterialTexture(in uint2 texIndexAndScale, in MaterialUV uv)
+{
+	float2 uvScale = unpackTextureTransformScale(texIndexAndScale.y);
+	return g_textures2D[NonUniformResourceIndex(texIndexAndScale.x)].SampleGrad(g_colorSampler, uv.uv * uvScale, uv.uvDx * uvScale, uv.uvDy * uvScale);
+}
+#else
+typedef float2 MaterialUV;
+
+float4 sampleMaterialTexture(in uint2 texIndexAndScale, in MaterialUV uv)
+{
+	float2 uvScale = unpackTextureTransformScale(texIndexAndScale.y);
+	return g_textures2D[NonUniformResourceIndex(texIndexAndScale.x)].SampleLevel(g_colorSampler, uv * uvScale, 0);
+}
+#endif
+
+void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, in MaterialUV uv, inout float3 normal, inout float3 tangent, inout SurfaceDefinitionRGB surfaceDef)
 {
 
 	if(matEntry.albedoTexIndexAndScale.x != TEX_UNBOUND_INDEX)
 	{
-		float2 uvScale = unpackTextureTransformScale(matEntry.albedoTexIndexAndScale.y);
-
-		float4 atex = g_textures2D[matEntry.albedoTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0);
+		float4 atex = sampleMaterialTexture(matEntry.albedoTexIndexAndScale, uv);
 		surfaceDef.albedo *= atex.rgb;
 		if (isAlphaBlended(surfaceDef.flags))
 		{
@@ -369,8 +414,7 @@ void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, i
 	
 	if(matEntry.normalTexIndexAndScale.x != TEX_UNBOUND_INDEX)
 	{
-		float2 uvScale = unpackTextureTransformScale(matEntry.normalTexIndexAndScale.y);
-		float3 n = g_textures2D[matEntry.normalTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0).xyz; //TODO: pack normal to something better, octahedral?
+		float3 n = sampleMaterialTexture(matEntry.normalTexIndexAndScale, uv).xyz; //TODO: pack normal to something better, octahedral?
         n = normalize(n * 2.f - 1.f);
         float3x3 tbase = constructBasisTransform(surfaceDef.baseLayerNormal, surfaceDef.tangent);
         float3 newNormal = mul(n.xzy, tbase);
@@ -379,8 +423,7 @@ void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, i
 	
 	if(matEntry.ormTexIndexAndScale.x != TEX_UNBOUND_INDEX)
 	{
-		float2 uvScale = unpackTextureTransformScale(matEntry.ormTexIndexAndScale.y);
-		float4 orm = g_textures2D[matEntry.ormTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0);
+		float4 orm = sampleMaterialTexture(matEntry.ormTexIndexAndScale, uv);
         surfaceDef.occlusionSpecDiffPacked = packOcclusion(orm.x, orm.x); //for now assume both. accumulate instead of set?
 		//texture scales the material values (glTF convention), e.g. roughness-only maps come with metalness 0 and a white metal channel
 		surfaceDef.roughness *= orm.y;
@@ -389,8 +432,7 @@ void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, i
 	
 	if(matEntry.emissiveTexIndexAndScale.x != TEX_UNBOUND_INDEX)
 	{
-		float2 uvScale = unpackTextureTransformScale(matEntry.emissiveTexIndexAndScale.y);
-		float4 emissive = g_textures2D[matEntry.emissiveTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0);
+		float4 emissive = sampleMaterialTexture(matEntry.emissiveTexIndexAndScale, uv);
 		surfaceDef.emissive *= emissive.rgb;
 	}
 	
@@ -417,12 +459,11 @@ void regularizeMaterial(inout SurfaceDefinitionRGB surfaceDef)
     surfaceDef.clearCoatRoughness = regularize(surfaceDef.clearCoatRoughness, true);
 }
 
-void modifySurfaceEmissionWithTexture(in MaterialEntryGPU matEntry, in float2 uv, inout SurfaceDefinitionRGB surfaceDef)
+void modifySurfaceEmissionWithTexture(in MaterialEntryGPU matEntry, in MaterialUV uv, inout SurfaceDefinitionRGB surfaceDef)
 {
     if (matEntry.emissiveTexIndexAndScale.x != TEX_UNBOUND_INDEX)
     {
-        float2 uvScale = unpackTextureTransformScale(matEntry.emissiveTexIndexAndScale.y);
-        float4 emissive = g_textures2D[matEntry.emissiveTexIndexAndScale.x].SampleLevel(g_colorSampler, uv * uvScale, 0);
+        float4 emissive = sampleMaterialTexture(matEntry.emissiveTexIndexAndScale, uv);
         surfaceDef.emissive *= emissive.rgb;
     }
 }
@@ -487,7 +528,7 @@ float3 nudgeNormal(float3 rayDir, float3 normal, float roughness, float transpar
 void setupSurfaceOrientation(inout SurfaceDefinitionRGB surfaceDef)
 {
 	//add tangent space rotation (could later on optimize out the sin & cos by providing these precalculated on cpu)
-    if (surfaceDef.anisotropyRotation > 0)
+    if (MATERIAL_FEATURE_ANISOTROPY && surfaceDef.anisotropyRotation > 0)
     {
         float rotAngle = surfaceDef.anisotropyRotation * 2 * PI;
         float cosA = cos(rotAngle);

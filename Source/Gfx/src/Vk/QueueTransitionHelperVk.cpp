@@ -89,7 +89,8 @@ namespace YAPT
 				transitionData.commandBuffersPool.resetPool(poolIndex);
 
 				VkCommandBuffer cmdBuff = transitionData.commandBuffersPool.beginCommandBufferRecording(poolIndex, 0);
-				vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, (uint32_t)transitionData.bufferBarriers.size(), transitionData.bufferBarriers.data(), (uint32_t)transitionData.imageBarriers.size(), transitionData.imageBarriers.data());
+				//the semaphore waits use TOP_OF_PIPE as their stage, ALL_COMMANDS includes it so the transition is chained after the wait
+				vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, (uint32_t)transitionData.bufferBarriers.size(), transitionData.bufferBarriers.data(), (uint32_t)transitionData.imageBarriers.size(), transitionData.imageBarriers.data());
 
 				transitionData.commandBuffersPool.endCommandBufferRecording(poolIndex, 0);
 

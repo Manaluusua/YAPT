@@ -575,7 +575,7 @@ class RandomShapesSceneBuilder:
             tex_scale = 45.0 * floor_scale / DEFAULT_FLOOR_SCALE
             mat.setRoughness(0.5)
             albedo_tex = self._resources.load_texture_2D(planks_albedo, "R8G8B8A8_SRGB")
-            normal_tex = self._resources.load_texture_2D(planks_normal, "R8G8B8A8_UNORM")
+            normal_tex = self._resources.load_texture_2D(planks_normal, "R8G8B8A8_UNORM", normal_map=True)
             if albedo_tex is not None:
                 mat.setAlbedoTexture(albedo_tex, vec2([tex_scale, tex_scale]))
             if normal_tex is not None:

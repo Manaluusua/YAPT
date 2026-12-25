@@ -1,7 +1,7 @@
 #ifndef INCL_TONEMAPPING_SHARED_HLSL
 #define INCL_TONEMAPPING_SHARED_HLSL
 
-#include "../globalDefinitions.hlsl"
+#include "globalDefinitions.hlsl"
 
 #define HISTOGRAM_BUCKETS_COUNT 128
 #define GATHER_LUMINANCE_TG_SIZE 16

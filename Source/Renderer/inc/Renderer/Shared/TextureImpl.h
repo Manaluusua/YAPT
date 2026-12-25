@@ -1,5 +1,7 @@
 #ifndef YAPT_SHARED_TEXTUREIMPL_H
 #define YAPT_SHARED_TEXTUREIMPL_H
+#include <string>
+#include <Renderer/CommonDefines.h>
 
 #include <Renderer/Texture.h>
 #include <Gfx/GfxTypes.h>
@@ -20,10 +22,10 @@ namespace YAPT
 		virtual const char* getName() const { return m_name.c_str(); }
 
 		void setResourceHandle(TextureHandle texHandle);
-		TextureHandle getResourceHandle() const;
+		RENDERER_MODULE_INTERFACE TextureHandle getResourceHandle() const;
 
 		void setBindlessResourceArrayIndex(uint32_t index) { m_bindlessArrayIndex = index; }
-		uint32_t getBindlessResourceArrayIndex() const { return m_bindlessArrayIndex; }
+		RENDERER_MODULE_INTERFACE uint32_t getBindlessResourceArrayIndex() const;
 
 	protected:
 		CRenderer* m_renderer;

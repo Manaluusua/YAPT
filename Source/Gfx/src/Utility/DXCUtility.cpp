@@ -1,85 +1,76 @@
 #include <Gfx/Utility/DXCUtility.h>
+#include <Common/Logger.h>
 #include <filesystem>
 #include <assert.h>
 #include <comdef.h>
+#include <Common/CommonWindowsUtility.h>
+#include <Common/DynamicLibrary.h>
+#include <vector>
+#include <string>
 namespace YAPT
 {
-	//quick hacky includehandler to allow including relative to the original shader file
-	class IncludeHandler : public IDxcIncludeHandler
+	namespace
 	{
-	public:
-		IncludeHandler(LPCWSTR includingFile, IDxcIncludeHandler* actualHandler)
-			:m_includingFile(includingFile),
-			m_actualHandler(actualHandler),
-			m_refCount(0)
+#if defined(RENDERER_DX12)
+		const wchar_t* DXC_MODULE_NAME = L"dxcompiler.dll";
+#elif defined(RENDERER_VK)
+		const wchar_t* DXC_MODULE_NAME = L"dxcompiler_vk.dll";
+#endif
+		HMODULE s_dxcModule = nullptr;
+		DxcCreateInstanceProc s_dxcCreateInstance = nullptr;
+		uint32_t s_dxcModuleLoadCount = 0;
+	}
+
+	bool loadDxcModule()
+	{
+		if (s_dxcModuleLoadCount == 0)
 		{
-
-		}
-		virtual HRESULT STDMETHODCALLTYPE LoadSource(
-			_In_ LPCWSTR pFilename,                                   // Candidate filename.
-			_COM_Outptr_result_maybenull_ IDxcBlob** ppIncludeSource  // Resultant source object for included file, nullptr if not found.
-		)
-		{
-			const wchar_t* str;
-
-
-			std::filesystem::path p(m_includingFile);
-			p = p.remove_filename();
-			p += pFilename;
-			//first check if the file exists relative to the shader. if not, use default search (from workplace dir)
-			if (std::filesystem::exists(p))
+			s_dxcModule = loadLibraryNextToModule(reinterpret_cast<const void*>(&loadDxcModule), DXC_MODULE_NAME);
+			if (s_dxcModule == nullptr)
 			{
-				str = p.c_str();
+				YAPT_LOG_ERROR("Failed to load %ls next to the Gfx backend (error %lu)", DXC_MODULE_NAME, GetLastError());
+				return false;
 			}
-			else
+			s_dxcCreateInstance = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(s_dxcModule, "DxcCreateInstance"));
+			if (s_dxcCreateInstance == nullptr)
 			{
-				str = pFilename;
+				YAPT_LOG_ERROR("%ls has no DxcCreateInstance", DXC_MODULE_NAME);
+				FreeLibrary(s_dxcModule);
+				s_dxcModule = nullptr;
+				return false;
 			}
-
-
-			return m_actualHandler->LoadSource(str, ppIncludeSource);
-
-		};
-
-		virtual HRESULT STDMETHODCALLTYPE QueryInterface(
-			/* [in] */ REFIID riid,
-			/* [iid_is][out] */ _COM_Outptr_ void __RPC_FAR* __RPC_FAR* ppvObject)
-		{
-			return m_actualHandler->QueryInterface(riid, ppvObject);
 		}
+		++s_dxcModuleLoadCount;
+		return true;
+	}
 
-		virtual ULONG STDMETHODCALLTYPE AddRef(void)
+	void unloadDxcModule()
+	{
+		assert(s_dxcModuleLoadCount > 0);
+		if (--s_dxcModuleLoadCount == 0)
 		{
-			return m_refCount++;
+			s_dxcCreateInstance = nullptr;
+			FreeLibrary(s_dxcModule);
+			s_dxcModule = nullptr;
 		}
+	}
 
-		virtual ULONG STDMETHODCALLTYPE Release(void)
-		{
-			--m_refCount;
-			if (m_refCount == 0)
-			{
-				delete this;
-			}
-			return 0;
-		}
+	HRESULT dxcCreateInstance(REFCLSID clsid, REFIID iid, void** out)
+	{
+		assert(s_dxcCreateInstance != nullptr);
+		return s_dxcCreateInstance(clsid, iid, out);
+	}
 
-
-	private:
-		ULONG m_refCount;
-		LPCWSTR m_includingFile;
-		IDxcIncludeHandler* m_actualHandler;
-	};
-
-	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR dbgName, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount)
+	RCPtr<IDxcBlob> compileFromFile(LPCWSTR profile, LPCWSTR entryPoint, LPCWSTR filePath, const DxcDefine* defines, UINT32 defineCount, const LPCWSTR* extraParameters, size_t extraParamsCount, const ShaderCompileOptions& options)
 	{
 		RCPtr<IDxcLibrary> dxcLibrary;
 		RCPtr<IDxcCompiler2> dxcCompiler;
 		RCPtr<IDxcIncludeHandler> defaultIncludeHandler;
 		RCPtr<IDxcBlobEncoding> srcBlob;
 		{
-			HRESULT res = DxcCreateInstance(CLSID_DxcLibrary, __uuidof(dxcLibrary), dxcLibrary.asVoid());
+			HRESULT res = dxcCreateInstance(CLSID_DxcLibrary, __uuidof(dxcLibrary), dxcLibrary.asVoid());
 			assert(SUCCEEDED(res));
-			res = DxcCreateInstance(CLSID_DxcCompiler, __uuidof(dxcCompiler), dxcCompiler.asVoid());
+			res = dxcCreateInstance(CLSID_DxcCompiler, __uuidof(dxcCompiler), dxcCompiler.asVoid());
 			assert(SUCCEEDED(res));
 			res = dxcLibrary->CreateIncludeHandler(&defaultIncludeHandler);
 			assert(SUCCEEDED(res));
@@ -87,10 +78,12 @@ namespace YAPT
 		
 		
 
-		RCPtr<IncludeHandler> inclHandler = new IncludeHandler(filePath, defaultIncludeHandler);
+		//the source name is the absolute path, so DXC resolves includes next to the including file before trying the include directories.
+		//the default handler fails on missing files, which makes DXC move on to the next candidate
+		std::wstring absoluteFilePath = std::filesystem::absolute(std::filesystem::path(filePath)).lexically_normal().wstring();
 
 		{
-			HRESULT res = dxcLibrary->CreateBlobFromFile(filePath, nullptr, &srcBlob);
+			HRESULT res = dxcLibrary->CreateBlobFromFile(absoluteFilePath.c_str(), nullptr, &srcBlob);
 			if (FAILED(res))
 			{
 				_com_error err(res);
@@ -105,22 +98,34 @@ namespace YAPT
 
 		//compiler arguments (currently none)
 		std::vector<LPCWSTR> compilerOptions;
-		compilerOptions.push_back(L"/enable_unbounded_descriptor_tables");
-		compilerOptions.push_back(L"/res_may_alias");
+		compilerOptions.push_back(L"-res-may-alias");
 
 		for (size_t i = 0; i < extraParamsCount; ++i)
 		{
 			compilerOptions.push_back(extraParameters[i]);
 		}
+
+		std::vector<std::wstring> includeDirectories(options.includeDirectoryCount);
+		for (size_t i = 0; i < options.includeDirectoryCount; ++i)
+		{
+			std::wstring dir;
+			stringToWString(options.includeDirectories[i], dir);
+			includeDirectories[i] = std::filesystem::absolute(std::filesystem::path(dir)).lexically_normal().wstring();
+		}
+		for (const std::wstring& dir : includeDirectories)
+		{
+			compilerOptions.push_back(L"-I");
+			compilerOptions.push_back(dir.c_str());
+		}
 #ifdef PRESERVE_SHADER_DEBUG_INFO
 		compilerOptions.push_back(L"/Zi");
 #endif
 		HRESULT result = dxcCompiler->Compile(
-			srcBlob.get(), dbgName,
+			srcBlob.get(), absoluteFilePath.c_str(),
 			entryPoint, profile,
 			compilerOptions.data(), static_cast<UINT32>(compilerOptions.size()),
 			defines, defineCount,
-			inclHandler.get(),
+			defaultIncludeHandler.get(),
 			&compilerOpResult
 		);
 

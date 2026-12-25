@@ -11,6 +11,20 @@
 
 namespace YAPT
 {
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount)
+	{
+		m_materials.resize(materialCount);
+		for (size_t i = 0; i < materialCount; ++i)
+		{
+			m_materials[i] = matPtr[i]->getID();
+		}
+	}
+
+	MaterialPerSubmeshArray::MaterialPerSubmeshArray(MaterialInternal* material)
+	{
+		m_materials.push_back(material->getID());
+	}
+
 	const size_t RenderObjectManager::PEROBJECTDATA_GROW_COUNT = 256;
 
 	RenderObjectManager::RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr)
@@ -49,6 +63,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
+		std::vector<RenderObjectProxy*> waitingForMesh;
+
 		for (size_t i = 0; i < m_changedRenderObjects.size(); ++i)
 		{
 			RenderObjectProxy* ro = m_changedRenderObjects[i];
@@ -57,6 +73,15 @@ namespace YAPT
 			if ((state & RenderObjectProxy::RENDEROBJECTSTATE_CREATED) != 0 && (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) != 0)
 			{
 				delete ro;
+				continue;
+			}
+
+			//meshes can complete later (e.g. async meshlet builds), keep the object pending until its mesh is committed
+			const bool needsMesh = (state & RenderObjectProxy::RENDEROBJECTSTATE_CREATED) != 0 || (state & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0;
+			const MeshProxy* meshProxy = static_cast<const MeshProxy*>(ro->m_mesh.get());
+			if (needsMesh && (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) == 0 && (meshProxy == nullptr || !meshProxy->isCommitted()))
+			{
+				waitingForMesh.push_back(ro);
 				continue;
 			}
 
@@ -93,7 +118,8 @@ namespace YAPT
 			m_renderObjects.removeEntry(entry);
 		}
 
-		m_changedRenderObjects.clear();
+		m_changedRenderObjects.swap(waitingForMesh);
+		m_version.commit(hasChanges());
 	}
 
 	void RenderObjectManager::renderObjectChanged(RenderObjectProxy* obj)
@@ -111,16 +137,19 @@ namespace YAPT
 
 	void RenderObjectManager::fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst)
 	{
-		dst.materials.resize(src.size());
+		dst.resize(src.size());
 
 		for (size_t i = 0; i < src.size(); ++i)
 		{
-			dst.materials[i] = static_cast<MaterialProxy*>(src[i].get())->getMaterialInternal()->getID();
+			dst[i] = static_cast<MaterialProxy*>(src[i].get())->getMaterialInternal()->getID();
 		}
 	}
 
-	RenderObjectId RenderObjectManager::createRenderObjectEntry(const RenderObjectProxy* proxy)
+	RenderObjectId RenderObjectManager::createRenderObjectEntry(RenderObjectProxy* proxy)
 	{
+		proxy->m_committedMesh = proxy->m_mesh;
+		proxy->m_committedMaterials = proxy->m_materials;
+
 		mat4 t = proxy->m_transform;
 		RenderData rData;
 		rData.index = 0;
@@ -136,6 +165,7 @@ namespace YAPT
 			AABB::createEmpty(),
 			static_cast<MeshProxy*>(proxy->m_mesh.get())->getMeshInternal()->getID(),
 			matArray,
+			proxy->m_flags,
 			rData, rData, rData, rData, rData, rData
 		);
 		m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Id>(id) = id;
@@ -149,16 +179,23 @@ namespace YAPT
 			fillMaterials(src->m_materials, matArray);
 
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Material>(dstIndex) = matArray;
+			src->m_committedMaterials = src->m_materials;
 		}
 
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0)
 		{
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Mesh>(dstIndex) = static_cast<MeshProxy*>(src->m_mesh.get())->getMeshInternal()->getID();
+			src->m_committedMesh = src->m_mesh;
 		}
 
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_TRANSFORM_CHANGED) != 0)
 		{
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Transform>(dstIndex) = src->m_transform;
+		}
+
+		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_FLAGS_CHANGED) != 0)
+		{
+			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Flags>(dstIndex) = src->m_flags;
 		}
 	}
 
@@ -182,6 +219,11 @@ namespace YAPT
 	AABB& RenderObjectManager::getBoundsForId(RenderObjectId id)
 	{
 		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Bounds>(id);
+	}
+
+	uint32_t RenderObjectManager::getFlagsForId(RenderObjectId id)
+	{
+		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Flags>(id);
 	}
 
 	RenderObjectManager::RenderData* RenderObjectManager::getRenderDataForId(RenderObjectId id, size_t renderDataIndex)
@@ -236,6 +278,11 @@ namespace YAPT
 	AABB* RenderObjectManager::getAllBounds()
 	{
 		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Bounds>();
+	}
+
+	const uint32_t* RenderObjectManager::getAllFlags()
+	{
+		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Flags>();
 	}
 
 	const RenderObjectId* RenderObjectManager::getAllIds()
@@ -323,13 +370,7 @@ namespace YAPT
 				MeshInternal* mesh = item->meshMngr->getMeshInternal(meshID);
 				const mat4& t = item->transforms[index];
 
-				AABB meshBounds = AABB::createEmpty();
-
-				for (size_t sm = 0; sm < mesh->getSubmeshCount(); ++sm)
-				{
-					const AABB& submeshBounds = mesh->getSubmesh(sm).bounds;
-					meshBounds.encapsulate(submeshBounds);
-				}
+				const AABB& meshBounds = mesh->getBounds();
 
 				AABB transformedBounds = AABB::createEmpty();
 
@@ -372,6 +413,46 @@ namespace YAPT
 		return pool.combineDependencies(deps.data(), numberOfJobs);
 	}
 
+	void RenderObjectManager::getCreatedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
 
-	
+	void RenderObjectManager::getDestroyedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void RenderObjectManager::getModifiedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t RenderObjectManager::getDataIndexForRenderObjectId(RenderObjectId id) const
+	{
+		return m_renderObjects.getDataIndex(id);
+	}
+
+	RenderObjectId RenderObjectManager::getHighestId()
+	{
+		return m_renderObjects.getHighestAllocatedId();
+	}
+
+	bool RenderObjectManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	uint64_t RenderObjectManager::getVersion() const
+	{
+		return m_version.current;
+	}
+
+	uint64_t RenderObjectManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
+	}
 }

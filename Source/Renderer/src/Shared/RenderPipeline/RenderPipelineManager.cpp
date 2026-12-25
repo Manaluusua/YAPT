@@ -1,125 +1,155 @@
 #include <Renderer/Shared/RenderPipeline/RenderPipelineManager.h>
-#include <Renderer/Shared/RenderPipeline/PathTracer/PathTracerPipeline.h>
-#include <Renderer/Shared/RenderPipeline/DebugDrawPipeline.h>
+#include <Renderer/Shared/RenderPipeline/PresentPipeline.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <algorithm>
+#include <stdint.h>
+#include <Common/Logger.h>
+#include <Common/Profiler.h>
+
 namespace YAPT
 {
-	const size_t PIPELINE_INDEX_PT = 0;
-	const size_t PIPELINE_INDEX_BDPT = 1;
-	const size_t PIPELINE_INDEX_DEBUG = 2;
-
-	const int32_t MAIN_PIPELINE_PRIORITY = 0;
-
 	RenderPipelineManager::RenderPipelineManager()
-		:m_mainPipeline(nullptr),
-		m_renderer(nullptr),
-		m_lastSelectedRenderPipelineIndex(-1)
+		:m_frame{},
+		m_frameCount(0),
+		m_output(nullptr),
+		m_presentPipeline(nullptr),
+		m_swapChain(YAPT_NULL_HANDLE),
+		m_renderer(nullptr)
 	{
 
 	}
 
 	void RenderPipelineManager::initialize(const RenderPipeline::InitializeContext& cntx)
 	{
-		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BACKWARDS));
-		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BACKWARDS_WITH_NEE));
-		m_pipelines.push_back(new PathTracerPipeline(PathTraceStage::PathIntegratorType::BIDIRECTIONAL));
-		m_pipelines.push_back(new DebugDrawPipeline());
-
 		m_renderer = cntx.renderer;
-		m_lastSelectedRenderPipelineIndex = -1;
 
-		checkPipelineChange();
-
+		m_presentPipeline = new PresentPipeline();
+		m_presentPipeline->initialize(cntx);
 	}
+
 	void RenderPipelineManager::shutdown()
 	{
-		while (!m_activePipelines.empty())
-		{
-			deactivatePipeline(m_activePipelines.back().pipeline);
-		}
-		m_mainPipeline = nullptr;
+		m_frameCount = 0;
+		m_output = nullptr;
 
-		for (auto pipeline : m_pipelines)
-		{
-			delete pipeline;
-		}
+		processRetiredPipelines(true);
 
-		m_pipelines.clear();
+		//still referenced from outside the renderer, they are deleted when the last reference goes away
+		for (RenderPipeline* pipeline : m_initializedPipelines)
+		{
+			pipeline->shutdown();
+		}
+		m_initializedPipelines.clear();
+
+		if (m_presentPipeline)
+		{
+			m_presentPipeline->shutdown();
+			m_presentPipeline->Release();
+			m_presentPipeline = nullptr;
+		}
 	}
 
-	void RenderPipelineManager::checkPipelineChange()
+	void RenderPipelineManager::setFrame(const FrameEntry* entries, size_t count, RenderPipeline* output)
 	{
-		//TODO: do this properly
-		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
-		int32_t currentPipeline = config.getRendererVarValueInternal<int32_t>(RVARNAME_ACTIVE_RENDERPIPELINE);
-
-		if (currentPipeline == m_lastSelectedRenderPipelineIndex) return;
-
-		auto options = config.getRendererVariable(RVARNAME_ACTIVE_RENDERPIPELINE)->as<RenderVariableOptions>()->getOptions();
-		const char* pipelineToActivate = options[currentPipeline];
-
-		size_t pipelineIndex = -1;
-
-		if(std::strcmp(pipelineToActivate, "BPT") == 0)
+		if (count > MAX_PIPELINES_PER_FRAME)
 		{
-			pipelineIndex = 0;
-		}
-		else if (std::strcmp(pipelineToActivate, "BPT_WITH_NEE") == 0)
-		{
-			pipelineIndex = 1;
-		}
-		else if (std::strcmp(pipelineToActivate, "BDPT") == 0)
-		{
-			pipelineIndex = 2;
-		}
-		else if (std::strcmp(pipelineToActivate, "DBG_Normals") == 0)
-		{
-			pipelineIndex = 3;
-		}
-		else if (std::strcmp(pipelineToActivate, "DBG_Tangents") == 0)
-		{
-			pipelineIndex = 3;
-		}
-		else if (std::strcmp(pipelineToActivate, "DBG_UV") == 0)
-		{
-			pipelineIndex = 3;
+			YAPT_LOG_ERROR("%zu render pipelines queued, only %u are run", count, MAX_PIPELINES_PER_FRAME);
+			count = MAX_PIPELINES_PER_FRAME;
 		}
 
-		if (pipelineIndex == size_t(-1)) return;
+		FrameEntry sorted[MAX_PIPELINES_PER_FRAME];
+		std::copy(entries, entries + count, sorted);
+		std::stable_sort(sorted, sorted + count, [](const FrameEntry& a, const FrameEntry& b) { return a.order < b.order; });
 
-		if (m_pipelines[pipelineIndex] == m_mainPipeline)
+		for (size_t i = 0; i < count; ++i)
 		{
+			m_frame[i].pipeline = sorted[i].pipeline;
+		}
+		m_frameCount = count;
+		m_output = output;
+	}
 
-			if (pipelineIndex == PIPELINE_INDEX_DEBUG)
+	void RenderPipelineManager::retirePipeline(RenderPipeline* pipeline, uint64_t frameIndex)
+	{
+		m_retiredPipelines.push_back({ pipeline, frameIndex });
+	}
+
+	void RenderPipelineManager::setSwapChain(SwapChainHandle swapChain)
+	{
+		m_swapChain = swapChain;
+	}
+
+	bool RenderPipelineManager::isInitialized(RenderPipeline* pipeline) const
+	{
+		return std::find(m_initializedPipelines.begin(), m_initializedPipelines.end(), pipeline) != m_initializedPipelines.end();
+	}
+
+	void RenderPipelineManager::ensureInitialized(RenderPipeline* pipeline)
+	{
+		if (isInitialized(pipeline)) return;
+
+		RenderPipeline::InitializeContext cntx;
+		cntx.renderer = m_renderer;
+		pipeline->initialize(cntx);
+		m_initializedPipelines.push_back(pipeline);
+	}
+
+	void RenderPipelineManager::shutdownPipeline(RenderPipeline* pipeline)
+	{
+		auto iter = std::find(m_initializedPipelines.begin(), m_initializedPipelines.end(), pipeline);
+		if (iter == m_initializedPipelines.end()) return;
+
+		pipeline->shutdown();
+		m_initializedPipelines.erase(iter);
+	}
+
+	void RenderPipelineManager::processRetiredPipelines(bool force)
+	{
+		//some Gfx destroys are immediate, so a pipeline is only shut down once the frames it was recorded into are done
+		uint64_t frameIndex = m_renderer->getFrameIndex();
+		uint64_t framesInFlight = (uint64_t)m_renderer->getPipelineLength();
+
+		size_t kept = 0;
+		for (size_t i = 0; i < m_retiredPipelines.size(); ++i)
+		{
+			RetiredPipeline& retired = m_retiredPipelines[i];
+			bool neverRendered = !isInitialized(retired.pipeline);
+			if (force || neverRendered || frameIndex - retired.retiredOnFrame > framesInFlight)
 			{
-				//TODO: setup debug pipeline
+				shutdownPipeline(retired.pipeline);
+				retired.pipeline->Release();
 			}
-
-		}
-		else
-		{
-			if (m_mainPipeline != nullptr)
+			else
 			{
-				Gfx::waitForDeviceIdle(m_renderer->getGfxHandle());
-				deactivatePipeline(m_mainPipeline);
+				m_retiredPipelines[kept++] = retired;
 			}
-			m_mainPipeline = m_pipelines[pipelineIndex];
-			activatePipeline(m_mainPipeline, MAIN_PIPELINE_PRIORITY);
 		}
-
-		
-
-		m_lastSelectedRenderPipelineIndex = currentPipeline;
+		m_retiredPipelines.resize(kept);
 	}
 
 	JobHandle RenderPipelineManager::prepare(const RenderPipeline::PrepareContext& cntx)
 	{
-		checkPipelineChange();
+		YAPT_PROFILE_FUNCTION();
+		processRetiredPipelines(false);
+
 		m_jobHandles.clear();
-		for (ActivePipeline& active : m_activePipelines)
+		for (size_t i = 0; i < m_frameCount; ++i)
 		{
-			JobHandle h = active.pipeline->prepare(cntx);
+			ensureInitialized(m_frame[i].pipeline);
+			JobHandle h = m_frame[i].pipeline->prepare(cntx);
+			if (h.isValid())
+			{
+				m_jobHandles.push_back(h);
+			}
+		}
+
+		//after the output pipeline's prepare, a resize reallocates FinalColor there
+		TextureHandle finalColor = m_output ? m_output->getNamedResource(RenderPipeline::NamedRenderPipelineTexture::FinalColor) : YAPT_NULL_HANDLE;
+		m_presentPipeline->setSource(finalColor);
+		m_presentPipeline->setSwapChain(m_swapChain);
+		if (m_swapChain != YAPT_NULL_HANDLE)
+		{
+			JobHandle h = m_presentPipeline->prepare(cntx);
 			if (h.isValid())
 			{
 				m_jobHandles.push_back(h);
@@ -130,10 +160,19 @@ namespace YAPT
 
 	JobHandle RenderPipelineManager::update(const RenderPipeline::UpdateContext& cntx)
 	{
+		YAPT_PROFILE_FUNCTION();
 		m_jobHandles.clear();
-		for (ActivePipeline& active : m_activePipelines)
+		for (size_t i = 0; i < m_frameCount; ++i)
 		{
-			JobHandle h = active.pipeline->update(cntx);
+			JobHandle h = m_frame[i].pipeline->update(cntx);
+			if (h.isValid())
+			{
+				m_jobHandles.push_back(h);
+			}
+		}
+		if (m_swapChain != YAPT_NULL_HANDLE)
+		{
+			JobHandle h = m_presentPipeline->update(cntx);
 			if (h.isValid())
 			{
 				m_jobHandles.push_back(h);
@@ -142,50 +181,77 @@ namespace YAPT
 		return combineCollectedJobHandles(cntx.updateTasksPool);
 	}
 
-	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx)
+	void RenderPipelineManager::execute(const RenderPipeline::ExecuteContext& cntx, const CommandBufferHandle* leadingCommandBuffers, size_t leadingCommandBufferCount)
 	{
-		if (m_activePipelines.empty()) return;
-
-		for (ActivePipeline& active : m_activePipelines)
+		YAPT_PROFILE_FUNCTION();
+		assert(leadingCommandBufferCount <= MAX_LEADING_COMMAND_BUFFERS);
+		size_t frameCount = m_frameCount;
+		if (m_swapChain != YAPT_NULL_HANDLE)
 		{
-			active.output.commandBuffers.clear();
-			active.pipeline->prepareExecute(cntx);
+			m_frame[frameCount++].pipeline = m_presentPipeline;
 		}
-
-		if (m_activePipelines.size() == 1)
+		if (frameCount == 0)
 		{
-			m_activePipelines[0].pipeline->execute(cntx, m_activePipelines[0].output);
-		}
-		else
-		{
-			auto executeJob = [](void* usrData)
+			if (leadingCommandBufferCount > 0)
 			{
-				ExecuteJobData* data = static_cast<ExecuteJobData*>(usrData);
-				data->pipeline->execute(*data->cntx, *data->output);
-			};
-
-			m_executeJobData.resize(m_activePipelines.size());
-			m_jobHandles.clear();
-			for (size_t i = 0; i < m_activePipelines.size(); ++i)
-			{
-				m_executeJobData[i] = { m_activePipelines[i].pipeline, &cntx, &m_activePipelines[i].output };
-				m_jobHandles.push_back(cntx.executeTasksPool->submit(executeJob, &m_executeJobData[i]));
+				Gfx::submitCommandBuffers(m_renderer->getGfxHandle(), const_cast<CommandBufferHandle*>(leadingCommandBuffers), leadingCommandBufferCount);
 			}
-			cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
+			return;
 		}
 
-		GfxApiHandle gfxHandle = m_renderer->getGfxHandle();
-		for (ActivePipeline& active : m_activePipelines)
+		//serially and in order: preparing a graph's execution records the resource states the next graph starts from
+		for (size_t i = 0; i < frameCount; ++i)
 		{
-			if (!active.output.commandBuffers.empty())
+			m_frame[i].output.commandBuffers = { m_frame[i].commandBufferStorage, 0, MAX_COMMAND_BUFFERS_PER_PIPELINE };
+			m_frame[i].pipeline->prepareExecute(cntx);
+		}
+
+		//recording is independent per pipeline, the submission below keeps the frame order
+		struct ExecuteJob
+		{
+			RenderPipeline* pipeline;
+			const RenderPipeline::ExecuteContext* cntx;
+			RenderPipeline::ExecuteOutput* output;
+		};
+		ExecuteJob jobs[MAX_PIPELINES_PER_FRAME + 1];
+		m_jobHandles.clear();
+		for (size_t i = 1; i < frameCount; ++i)
+		{
+			jobs[i] = { m_frame[i].pipeline, &cntx, &m_frame[i].output };
+			m_jobHandles.push_back(cntx.executeTasksPool->submit([](void* usrData)
+				{
+					ExecuteJob* job = static_cast<ExecuteJob*>(usrData);
+					YAPT_PROFILE_SCOPE("RenderPipeline::execute");
+					job->pipeline->execute(*job->cntx, *job->output);
+				}, &jobs[i]));
+		}
+		{
+			YAPT_PROFILE_SCOPE("RenderPipeline::execute");
+			m_frame[0].pipeline->execute(cntx, m_frame[0].output);
+		}
+		cntx.executeTasksPool->wait(combineCollectedJobHandles(cntx.executeTasksPool));
+
+		uint32_t commandBufferCount = 0;
+		for (size_t i = 0; i < leadingCommandBufferCount; ++i)
+		{
+			m_frameCommandBuffers[commandBufferCount++] = leadingCommandBuffers[i];
+		}
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			const CommandBufferList& list = m_frame[i].output.commandBuffers;
+			for (uint32_t k = 0; k < list.count; ++k)
 			{
-				Gfx::submitCommandBuffers(gfxHandle, active.output.commandBuffers.data(), active.output.commandBuffers.size());
+				m_frameCommandBuffers[commandBufferCount++] = list.data[k];
 			}
 		}
-
-		for (ActivePipeline& active : m_activePipelines)
+		if (commandBufferCount > 0)
 		{
-			active.pipeline->afterSubmit();
+			Gfx::submitCommandBuffers(m_renderer->getGfxHandle(), m_frameCommandBuffers, commandBufferCount);
+		}
+
+		for (size_t i = 0; i < frameCount; ++i)
+		{
+			m_frame[i].pipeline->afterSubmit();
 		}
 	}
 
@@ -195,9 +261,9 @@ namespace YAPT
 	}
 	TextureHandle RenderPipelineManager::getReadbackTextureResource(ReadbackTarget target)
 	{
-		if (m_mainPipeline)
+		if (m_output)
 		{
-			return m_mainPipeline->getNamedResource(RenderPipeline::NamedRenderPipelineTexture::FinalColor);
+			return m_output->getNamedResource(RenderPipeline::NamedRenderPipelineTexture::FinalColor);
 		}
 		return YAPT_NULL_HANDLE;
 	}
@@ -207,37 +273,11 @@ namespace YAPT
 		return YAPT_NULL_HANDLE;
 	}
 
-	void RenderPipelineManager::activatePipeline(RenderPipeline* p, int32_t priority)
-	{
-
-		RenderPipeline::InitializeContext cntx;
-		cntx.renderer = m_renderer;
-		p->initialize(cntx);
-
-		ActivePipeline active;
-		active.pipeline = p;
-		active.priority = priority;
-
-		auto insertPos = std::upper_bound(m_activePipelines.begin(), m_activePipelines.end(), priority,
-			[](int32_t prio, const ActivePipeline& a) { return prio < a.priority; });
-		m_activePipelines.insert(insertPos, std::move(active));
-	}
-	void RenderPipelineManager::deactivatePipeline(RenderPipeline* p)
-	{
-		if (!p) return;
-
-		auto iter = std::find_if(m_activePipelines.begin(), m_activePipelines.end(),
-			[p](const ActivePipeline& a) { return a.pipeline == p; });
-		if (iter == m_activePipelines.end()) return;
-
-		p->shutdown();
-		m_activePipelines.erase(iter);
-	}
-
-	JobHandle RenderPipelineManager::combineCollectedJobHandles(JobSystem* jobSystem)
+	JobHandle RenderPipelineManager::combineCollectedJobHandles(JobScheduler* jobSystem)
 	{
 		if (m_jobHandles.empty()) return {};
 		if (m_jobHandles.size() == 1) return m_jobHandles[0];
 		return jobSystem->combineDependencies(m_jobHandles.data(), m_jobHandles.size());
 	}
+
 }

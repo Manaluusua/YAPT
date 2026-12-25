@@ -1,4 +1,5 @@
 #include <Renderer/Shared/Utility/DescriptorSetUtility.h>
+#include <vector>
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/Shared/CRenderer.h>
@@ -6,7 +7,8 @@
 namespace YAPT
 {
 	DescriptorSetUtility::DescriptorSetUtility()
-		:m_gfx(YAPT_NULL_HANDLE),
+		:m_pendingDescriptorsHead(0),
+		m_gfx(YAPT_NULL_HANDLE),
 		m_descSetLayoutHandle(YAPT_NULL_HANDLE),
 		m_growAmount(8)
 	{
@@ -16,6 +18,9 @@ namespace YAPT
 	{
 		deinit();
 	}
+
+	DescriptorSetUtility::DescriptorSetUtility(DescriptorSetUtility&&) noexcept = default;
+	DescriptorSetUtility& DescriptorSetUtility::operator=(DescriptorSetUtility&&) noexcept = default;
 
 	void DescriptorSetUtility::init(GfxApiHandle gfx, DescriptorSetLayoutHandle layoutHandle)
 	{
@@ -41,7 +46,7 @@ namespace YAPT
 
 	void DescriptorSetUtility::freeDescriptorSet(DescriptorSetHandle handle)
 	{
-		Gfx::freeDescriptorSet(handle);
+		Gfx::freeDescriptorSet(m_gfx, handle);
 		m_pendingDescriptors.push_back(handle);
 	}
 	DescriptorSetHandle DescriptorSetUtility::getNewDescriptorSet()
@@ -56,13 +61,14 @@ namespace YAPT
 
 		if (handle == YAPT_NULL_HANDLE)
 		{
-			if (m_pendingDescriptors.size() > 0)
+			if (m_pendingDescriptorsHead < m_pendingDescriptors.size())
 			{
-				while (m_pendingDescriptors.size() > 0 && Gfx::isDescriptorSetUnused(m_pendingDescriptors.front()))
+				while (m_pendingDescriptorsHead < m_pendingDescriptors.size() && Gfx::isDescriptorSetUnused(m_gfx, m_pendingDescriptors[m_pendingDescriptorsHead]))
 				{
-					m_freeDescriptors.push_back(m_pendingDescriptors.front());
-					m_pendingDescriptors.pop_front();
+					m_freeDescriptors.push_back(m_pendingDescriptors[m_pendingDescriptorsHead]);
+					++m_pendingDescriptorsHead;
 				}
+				compactPendingDescriptors();
 
 				if (m_freeDescriptors.size() > 0)
 				{
@@ -83,11 +89,22 @@ namespace YAPT
 		}
 		
 
-		Gfx::useDescriptorSet(handle);
+		Gfx::useDescriptorSet(m_gfx, handle);
 		
 		return handle;
 	}
 
+
+	void DescriptorSetUtility::compactPendingDescriptors()
+	{
+		size_t remaining = m_pendingDescriptors.size() - m_pendingDescriptorsHead;
+		for (size_t i = 0; i < remaining; ++i)
+		{
+			m_pendingDescriptors[i] = m_pendingDescriptors[m_pendingDescriptorsHead + i];
+		}
+		m_pendingDescriptors.resize(remaining);
+		m_pendingDescriptorsHead = 0;
+	}
 
 	void DescriptorSetUtility::allocateNewDescSetBatch(size_t count)
 	{
@@ -98,7 +115,7 @@ namespace YAPT
 
 		for (size_t i = 0; i < count; ++i)
 		{
-			m_freeDescriptors.push_back(Gfx::getDescriptorSet(pool, i));
+			m_freeDescriptors.push_back(Gfx::getDescriptorSet(m_gfx, pool, i));
 		}
 
 	}

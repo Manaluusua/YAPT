@@ -122,16 +122,6 @@ float getMsTransmissionRatio(float etaR, float linearRoughness)
 }
 
 //-------------------------------------- Fms -----------------------------------------------------//
-template<typename T>
-T getFmsConductor(T etaR, T etaK, float cosTheta) 
-{
-#ifdef RECIPROCAL_MULTISCATTER
-    return fresnelDielectricConductor(etaR, etaK, cosTheta); //TODO: proper reciprocal term
-#else    
-	return fresnelDielectricConductor(etaR, etaK, cosTheta);
-#endif
-}
-
 float getFmsDielectric(float etaR, float linearRoughness, float cosTheta)
 {
 #ifdef RECIPROCAL_MULTISCATTER
@@ -146,9 +136,8 @@ float getFmsDielectric(float etaR, float linearRoughness, float cosTheta)
 
 //--------------------------------------Energy compensation -----------------------------------------------------//
 template<typename T>
-T getEnergyCompensationKulla(in T fms, in float dotWo, in float dotWi, in float linearRoughness, in T singleScattering)
+T getEnergyCompensationKulla(in T fms, in float dirAlbedoWo, in float dotWi, in float linearRoughness, in T singleScattering)
 { 
-	float dirAlbedoWo = getSSDirectionalAlbedoNoFresnel(abs(dotWo), linearRoughness);
 	float dirAlbedoWi = getSSDirectionalAlbedoNoFresnel(abs(dotWi), linearRoughness);
 	float eAvg = getAverageSSDirectionalAlbedoNoFresnel(linearRoughness);
     float ems = safeDiv((1.f - dirAlbedoWo) * (1.f - dirAlbedoWi), (1.f - eAvg) * PI);
@@ -158,40 +147,38 @@ T getEnergyCompensationKulla(in T fms, in float dotWo, in float dotWi, in float 
 }
 
 template<typename T>
-T getEnergyCompensationTurquin(in T fms, in float dotWo, in float dotWi, in float linearRoughness, in T singleScatter)
+T getEnergyCompensationTurquin(in T fms, in float dirAlbedoWo, in T singleScatter)
 {
-	float dirAlbedoWo = getSSDirectionalAlbedoNoFresnel(abs(dotWo), linearRoughness);
 	T energyCompensation = fms * ( 1.f - dirAlbedoWo) / dirAlbedoWo;
 	return singleScatter * energyCompensation;
 }
+
+//dirAlbedoWo = getSSDirectionalAlbedoNoFresnel for wo
 template<typename T>
-T getEnergyCompensation(in T fms, in float dotWo, in float dotWi, in float linearRoughness, in T singleScatter)
+T getEnergyCompensation(in T fms, in float dirAlbedoWo, in float dotWi, in float linearRoughness, in T singleScatter)
 {
 #ifdef RECIPROCAL_MULTISCATTER
-	return getEnergyCompensationKulla(fms, abs(dotWo), abs(dotWi), linearRoughness, singleScatter);
+	return getEnergyCompensationKulla(fms, dirAlbedoWo, dotWi, linearRoughness, singleScatter);
 #else
-	return getEnergyCompensationTurquin(fms, abs(dotWo), abs(dotWi), linearRoughness, singleScatter);
+	return getEnergyCompensationTurquin(fms, dirAlbedoWo, singleScatter);
 #endif
 }
 
-float getEnergyRemainingAfterSpecular(in float etaR, in float dotWo, in float dotWi, in float linearRoughness, in float specularAmount)
+float getEnergyRemainingAfterSpecular(in float etaR, in float dotWo, in float linearRoughness, in float specularAmount)
 {
     float dirAlbedoWo = getSSMSDirectionalAlbedo(etaR, abs(dotWo), linearRoughness) * specularAmount;
     return 1.f - dirAlbedoWo;
     
 }
 
-float getEnergyRemainingAfterSheen(in float dotWo, in float dotWi, in float linearRoughness, in float sheenAmount)
+float getEnergyRemainingAfterSheen(in float dotWo, in float linearRoughness, in float sheenAmount)
 {
     float dirAlbedoWo = getSheenDirectionalAlbedo(abs(dotWo), linearRoughness) * sheenAmount;
     return 1.f - dirAlbedoWo;
 }
 
-float getEnergyCompensationTranslucentKulla(in float etaR, in float dotWo, in float dotWi, in float linearRoughness, in float singleScatter)
+float getEnergyCompensationTranslucentKulla(in float etaR, in float dirAlbedoWo, in float dotWi, in bool transmission, in float linearRoughness)
 {
-    bool transmission = dotWo * dotWi < 0;
-	
-    float dirAlbedoWo;
     float dirAlbedoWi;
     float eAvg;
     float transmissionRatio = getMsTransmissionRatio(etaR, linearRoughness);
@@ -200,14 +187,12 @@ float getEnergyCompensationTranslucentKulla(in float etaR, in float dotWo, in fl
 	if(transmission)
     {
         float etaInv = 1.f / etaR;
-        dirAlbedoWo = getDirectionalAlbedoTranslucent(etaR, dotWo, linearRoughness);
         dirAlbedoWi = getDirectionalAlbedoTranslucent(etaInv, dotWi, linearRoughness);
         eAvg = getAverageAlbedoTranslucent(etaInv, linearRoughness);
         ratio = transmissionRatio;
     }
 	else
     {
-        dirAlbedoWo = getDirectionalAlbedoTranslucent(etaR, dotWo, linearRoughness);
         dirAlbedoWi = getDirectionalAlbedoTranslucent(etaR, dotWi, linearRoughness);
         eAvg = getAverageAlbedoTranslucent(etaR, linearRoughness);
         ratio = 1.f - transmissionRatio;
@@ -219,20 +204,21 @@ float getEnergyCompensationTranslucentKulla(in float etaR, in float dotWo, in fl
 
 
 
-float getEnergyCompensationTranslucentTurquin(in float etaR, in float dotWo, in float dotWi, in float linearRoughness, in float singleScatter)
+float getEnergyCompensationTranslucentTurquin(in float dirAlbedoWo, in float singleScatter)
 {
-    float dirAlbedoWo = max(getDirectionalAlbedoTranslucent(etaR, abs(dotWo), linearRoughness), MIN_TRANSLUCENT_DIRECTIONAL_ALBEDO);
+    dirAlbedoWo = max(dirAlbedoWo, MIN_TRANSLUCENT_DIRECTIONAL_ALBEDO);
     float ems = (singleScatter / dirAlbedoWo) - singleScatter;
 
     return ems;
 }
 
-float getEnergyCompensationTranslucent(in float etaR, in float dotWo, in float dotWi, in float linearRoughness, in float singleScatter)
+//dirAlbedoWo = getDirectionalAlbedoTranslucent for wo
+float getEnergyCompensationTranslucent(in float etaR, in float dirAlbedoWo, in float dotWi, in bool transmission, in float linearRoughness, in float singleScatter)
 {
 #ifdef RECIPROCAL_MULTISCATTER
-    return getEnergyCompensationTranslucentKulla(etaR, dotWo, dotWi, linearRoughness, singleScatter);
+    return getEnergyCompensationTranslucentKulla(etaR, dirAlbedoWo, dotWi, transmission, linearRoughness);
 #else
-    return getEnergyCompensationTranslucentTurquin(etaR, dotWo, dotWi, linearRoughness, singleScatter);
+    return getEnergyCompensationTranslucentTurquin(dirAlbedoWo, singleScatter);
 #endif
 
 }

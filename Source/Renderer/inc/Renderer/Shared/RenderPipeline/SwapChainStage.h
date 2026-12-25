@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
+#include <Renderer/CommonDefines.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 
 
@@ -34,4 +35,6 @@ namespace YAPT
 
 		SwapChainNode* m_swapChainNode;
 	};
+
+	RENDERER_MODULE_INTERFACE RenderStage* createSwapChainStage();
 }

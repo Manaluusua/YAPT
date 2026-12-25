@@ -6,7 +6,7 @@ namespace YAPT
 
 
 
-	RenderNodeDx12::RenderNodeDx12(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
+	RenderNodeDx12::RenderNodeDx12(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions)
 		:RenderNode(name, graph, numberOfConnectionSlots, slotDefinitions),
 		m_rtvDescHeapOffset(0),
 		m_dsvDescHeapOffset(0),
@@ -44,7 +44,7 @@ namespace YAPT
 
 	RenderPassHandle RenderNodeDx12::getRenderPassHandle()
 	{
-		return &m_renderPassDecl;
+		return toHandle<RenderPassHandle>(&m_renderPassDecl);
 	}
 
 	void RenderNodeDx12::setRtvHeapDescriptorBaseOffset(size_t offset)

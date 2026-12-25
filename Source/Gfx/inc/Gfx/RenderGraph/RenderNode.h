@@ -17,10 +17,10 @@ namespace YAPT
 		size_t getNodeSlotIndexForRenderTargetIndex(size_t renderTargetIndex) const;
 		size_t getNodeSlotIndexForDepthStencil() const;
 
-		uint64_t getAttachmentSignature() const;
+		virtual uint64_t getAttachmentSignature() const;
 
 	protected:
-		RenderNode(const char* name, RenderGraph* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
+		RenderNode(const char* name, RenderGraphImpl* graph, size_t numberOfConnectionSlots, const RenderGraphNodeSlotDefinition* slotDefinitions);
 		virtual ~RenderNode();
 
 		size_t* m_renderTargetSlotIndices;

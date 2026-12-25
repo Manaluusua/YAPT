@@ -1,0 +1,159 @@
+#include "globalDefinitions.hlsl"
+#include "realtime/shadowCommon.hlsl"
+
+//keep in sync with ShadowPoseStage::PushConstants
+struct ShadowPosePushConstants
+{
+	float3 cameraPositionWS;
+	uint frameIndex;
+	uint viewCount;
+	uint reset; //the persistent buffers hold nothing yet
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(ShadowPosePushConstants, g_pose);
+
+StructuredBuffer<ShadowViewGPU> g_lightPoses : register(t60, space0); //ShadowViewManager: the lights as they are now, in both poses' slots
+RWStructuredBuffer<ShadowViewGPU> g_viewsOut : register(u61, space0); //g_shadowViews
+RWStructuredBuffer<ShadowViewGPU> g_poses : register(u62, space0); //persistent: the views of the previous frame
+RWByteAddressBuffer g_poseStates : register(u63, space0); //persistent: the pose states after the previous frame
+RWByteAddressBuffer g_frameStates : register(u64, space0); //this frame's, g_shadowPoseStates before the commit
+RWByteAddressBuffer g_tileHeaders : register(u32, space0);
+RWByteAddressBuffer g_tileScratch : register(u38, space0);
+ByteAddressBuffer g_allocState : register(t36, space0); //ShadowAtlasStage, after the allocation
+
+#define SHADOW_NO_POSE 2
+
+//the light's pose state for this frame and the pose that takes over the light as it is now (SHADOW_NO_POSE: none)
+uint4 updatePoseState(ShadowViewGPU light, out uint updatedPose)
+{
+	uint4 state = g_poseStates.Load4(light.firstView * SHADOW_POSE_STATE_SIZE_IN_BYTES);
+	updatedPose = SHADOW_NO_POSE;
+	if (g_pose.reset != 0 || state.x != light.layout)
+	{
+		updatedPose = 0;
+		return uint4(light.layout, 0, 0, 0);
+	}
+	//one pose at a time: a light that keeps changing goes on from where it is once the pose being rendered is complete
+	if (state.z == 0 && g_poses[light.firstView + state.y * light.viewsPerPose].serial != light.serial)
+	{
+		uint other = 1 - state.y;
+		if (g_lightPoses[light.firstView + other * light.viewsPerPose].tilesPerAxis != 0)
+		{
+			updatedPose = other;
+			state.zw = uint2(1, max(g_pose.frameIndex, 1u));
+		}
+		else
+		{
+			updatedPose = state.y;
+		}
+	}
+	return state;
+}
+
+//per view slot: this frame's view. The pages of a pose that is sampled while the next one is rendered are kept
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void resolvePoses(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint viewIndex = dispatchId.x;
+	if (viewIndex >= g_pose.viewCount)
+	{
+		return;
+	}
+	ShadowViewGPU light = g_lightPoses[viewIndex];
+	ShadowViewGPU view = (ShadowViewGPU)0;
+	if (light.tilesPerAxis != 0)
+	{
+		uint updatedPose;
+		uint4 state = updatePoseState(light, updatedPose);
+		if (viewIndex == light.firstView)
+		{
+			g_frameStates.Store4(viewIndex * SHADOW_POSE_STATE_SIZE_IN_BYTES, state);
+		}
+		bool sampled = light.pose == state.y;
+		if (sampled || state.z != 0)
+		{
+			view = light;
+			if (light.pose != updatedPose)
+			{
+				view = g_poses[viewIndex];
+				view.lightIndex = light.lightIndex;
+			}
+			if (view.type == SHADOW_VIEW_TYPE_DIRECTIONAL)
+			{
+				//the grid follows the camera in tile steps
+				float2 cameraLS = mul(view.worldToLight, float4(g_pose.cameraPositionWS, 1.f)).xy;
+				view.gridOrigin = (int2)floor(cameraLS / view.params.x) - (int)(view.tilesPerAxis / 2);
+			}
+
+			for (uint i = 0; i < view.tilesPerAxis * view.tilesPerAxis; ++i)
+			{
+				uint headerAddress = (view.firstTile + i) * SHADOW_TILE_HEADER_SIZE_IN_BYTES;
+				g_tileHeaders.Store(headerAddress + SHADOW_TILE_HEADER_POSE_SINCE_OFFSET, sampled ? 0u : state.w);
+				if (sampled && state.z != 0)
+				{
+					g_tileHeaders.Store(headerAddress + SHADOW_TILE_HEADER_LAST_REQUESTED_OFFSET, g_pose.frameIndex);
+				}
+			}
+		}
+	}
+	g_viewsOut[viewIndex] = view;
+}
+
+groupshared uint gs_missing;
+
+//not even the coarsest levels fit into the pool next to the pages of the previous pose: they have to go first
+bool isPoolExhausted()
+{
+	return g_allocState.Load(SHADOW_ALLOC_PRESSURE * 4) == SHADOW_PRESSURE_FAILED && g_allocState.Load(SHADOW_ALLOC_LEVEL_BIAS * 4) >= SHADOW_LEVEL_BIAS_MAX;
+}
+
+//one group per view slot, after the allocation: a light's new pose is sampled from this frame on if every page the receivers
+//asked for is rendered (or cannot be), the previous one gives its pages back
+[numthreads(SHADOW_TILE_GROUP_SIZE, 1, 1)]
+void commitPoses(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint viewIndex = groupId.x;
+	if (viewIndex >= g_pose.viewCount)
+	{
+		return;
+	}
+	if (groupIndex == 0)
+	{
+		g_poses[viewIndex] = g_shadowViews[viewIndex];
+		gs_missing = 0;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	ShadowViewGPU light = g_lightPoses[viewIndex];
+	if (light.tilesPerAxis == 0 || viewIndex != light.firstView)
+	{
+		return;
+	}
+	uint4 state = g_shadowPoseStates.Load4(viewIndex * SHADOW_POSE_STATE_SIZE_IN_BYTES);
+	if (state.z != 0)
+	{
+		uint tileCount = light.viewsPerPose * light.tilesPerAxis * light.tilesPerAxis;
+		uint newTiles = g_lightPoses[viewIndex + (1 - state.y) * light.viewsPerPose].firstTile;
+		uint previousTiles = g_lightPoses[viewIndex + state.y * light.viewsPerPose].firstTile;
+		uint missing = 0;
+		uint i;
+		for (i = groupIndex; i < tileCount; i += SHADOW_TILE_GROUP_SIZE)
+		{
+			missing |= g_tileScratch.Load((newTiles + i) * SHADOW_TILE_SCRATCH_SIZE_IN_BYTES + SHADOW_TILE_SCRATCH_MISSING_OFFSET);
+		}
+		InterlockedOr(gs_missing, missing);
+		GroupMemoryBarrierWithGroupSync();
+		if (gs_missing == 0 || isPoolExhausted() || g_pose.frameIndex - state.w > SHADOW_POSE_MAX_BUILD_FRAMES)
+		{
+			for (i = groupIndex; i < tileCount; i += SHADOW_TILE_GROUP_SIZE)
+			{
+				g_tileHeaders.Store((previousTiles + i) * SHADOW_TILE_HEADER_SIZE_IN_BYTES + SHADOW_TILE_HEADER_SERIAL_OFFSET, 0);
+			}
+			state = uint4(state.x, 1 - state.y, 0, 0);
+		}
+	}
+	if (groupIndex == 0)
+	{
+		g_poseStates.Store4(viewIndex * SHADOW_POSE_STATE_SIZE_IN_BYTES, state);
+	}
+}

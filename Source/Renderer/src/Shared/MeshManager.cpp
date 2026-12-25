@@ -34,11 +34,8 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
-		MeshProxy** proxies = m_changedMeshes.getAll();
-
-		for (size_t i = 0; i < m_changedMeshes.count(); ++i)
+		for (MeshProxy* meshImpl : m_changedMeshes.getAll())
 		{
-			MeshProxy* meshImpl = proxies[i];
 			size_t meshState = meshImpl->_meshState;
 			//check cornercase of being created and destroyed in the same frame
 			if (((meshState & MeshProxy::MESHSTATE_CREATED) != 0 || (meshState & MeshProxy::MESHSTATE_INCOMPLETE) != 0) && (meshState & MeshProxy::MESHSTATE_DESTROYED) != 0)
@@ -65,7 +62,6 @@ namespace YAPT
 			if ((meshState & MeshProxy::MESHSTATE_DESTROYED) != 0)
 			{
 				m_destroyedEntries.push_back(meshImpl->_id);
-				destroyMeshEntry(meshImpl);
 				m_totalSubmeshCount -= meshImpl->getSubmeshCount();
 				delete meshImpl;
 				meshImpl = nullptr;
@@ -84,6 +80,7 @@ namespace YAPT
 		}
 
 		m_changedMeshes.clear();
+		m_version.commit(hasChanges());
 	}
 
 	void MeshManager::meshChanged(MeshProxy* obj)
@@ -163,17 +160,58 @@ namespace YAPT
 
 		for (size_t i = 0; i < src->m_submeshes.size(); ++i)
 		{
-			dst.setSubmesh(i, src->m_submeshes[i]);
+			dst.setSubmesh(i, src->m_submeshes[i], src->m_submeshMeshlets[i]);
 		}
+		dst.updateBounds();
 
 		
 	}
 
-	void MeshManager::destroyMeshEntry(MeshProxy* obj)
+	void MeshManager::getCreatedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
 	{
-		//release resources
-		MeshInternal& mesh = m_meshes.getDataEntryWithId(obj->_id);
-		m_totalSubmeshCount -= mesh.getSubmeshCount();
-		
+		ids = m_createdEntries.data();
+		numberOfEntries = m_createdEntries.size();
+	}
+
+	void MeshManager::getDestroyedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_destroyedEntries.data();
+		numberOfEntries = m_destroyedEntries.size();
+	}
+
+	void MeshManager::getModifiedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
+	{
+		ids = m_modifiedEntries.data();
+		numberOfEntries = m_modifiedEntries.size();
+	}
+
+	size_t MeshManager::getHighestAllocatedIndex() const
+	{
+		return m_meshes.getHighestIndexAllocated();
+	}
+
+	size_t MeshManager::getActiveEntriesCount() const
+	{
+		return m_meshes.getNumberOfActiveEntries();
+	}
+
+	bool MeshManager::hasChanges() const
+	{
+		return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0;
+	}
+
+	uint64_t MeshManager::getVersion() const
+	{
+		return m_version.current;
+	}
+
+	uint64_t MeshManager::getDeltaBaseVersion() const
+	{
+		return m_version.deltaBase;
+	}
+
+	size_t MeshManager::getTotalSubmeshCount() const
+	{
+		return m_totalSubmeshCount;
 	}
 }

@@ -1,5 +1,8 @@
 #ifndef YAPT_SHARED_MATERIALMANAGER_H
 #define YAPT_SHARED_MATERIALMANAGER_H
+#include <vector>
+#include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/ChangeVersion.h>
 
 #include <Renderer/Material.h>
 #include <Common/BubbleArray.h>
@@ -25,32 +28,24 @@ namespace YAPT
 
 		void commitChanges();
 
-		MaterialInternal* getMaterialInternal(MaterialIndex id);
+		RENDERER_MODULE_INTERFACE MaterialInternal* getMaterialInternal(MaterialIndex id);
 
-		void getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_createdEntries.data();
-			numberOfEntries = m_createdEntries.size();
-		}
-		void getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_destroyedEntries.data();
-			numberOfEntries = m_destroyedEntries.size();
-		}
-		void getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_modifiedEntries.data();
-			numberOfEntries = m_modifiedEntries.size();
-		}
+		RENDERER_MODULE_INTERFACE void getCreatedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getDestroyedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getModifiedEntries(const MaterialIndex*& ids, size_t& numberOfEntries) const;
 
 		MaterialIterator getMaterialIterator() { return m_materials.getIterator(); }
 		ConstMaterialIterator getMaterialIterator() const { return m_materials.getConstIterator(); }
-		size_t getHighestAllocatedIndex() const { return m_materials.getHighestIndexAllocated(); }
-		size_t getActiveEntriesCount() const { return m_materials.getNumberOfActiveEntries(); }
+		RENDERER_MODULE_INTERFACE size_t getHighestAllocatedIndex() const;
+		RENDERER_MODULE_INTERFACE size_t getActiveEntriesCount() const;
 
-		bool hasChanges() const { return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0; }
-		//a modified material turned alpha testing on or off during the last commit
-		bool hasAlphaMaskChanges() const { return m_alphaMaskChanged; }
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
+		//bumped when a modified material turns alpha testing on or off
+		RENDERER_MODULE_INTERFACE uint64_t getAlphaMaskVersion() const;
 
 	private:
 		void materialChanged(MaterialProxy* obj);
@@ -63,6 +58,8 @@ namespace YAPT
 		std::vector<MaterialIndex> m_modifiedEntries;
 		std::vector<MaterialIndex> m_destroyedEntries;
 		bool m_alphaMaskChanged = false;
+		ChangeVersion m_version;
+		uint64_t m_alphaMaskVersion = 0;
 
 		BubbleArray<MaterialInternal> m_materials;
 

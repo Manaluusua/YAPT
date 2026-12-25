@@ -1,7 +1,8 @@
 #pragma once
 
-#include <vector>
-#include <atomic>
+#include <stdint.h>
+#include <Common/Vector.h>
+#include <Common/Atomic.h>
 
 namespace YAPT
 {
@@ -18,8 +19,8 @@ namespace YAPT
 		void free(uint32_t index);
 
 	protected:
-		std::vector<std::atomic<uint32_t>> m_bitMasks;
-		std::atomic<uint32_t> m_lastAllocatedBitmaskIndex;
+		Vector<Atomic<uint32_t>> m_bitMasks;
+		Atomic<uint32_t> m_lastAllocatedBitmaskIndex;
 
 	};
 }

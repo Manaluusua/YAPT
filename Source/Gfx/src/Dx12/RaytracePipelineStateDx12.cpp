@@ -139,7 +139,7 @@ namespace YAPT
 	{
 		basicValidityCheck(desc);
 
-		initializeRootSignatures(desc.hitGroupShaderTableConstantsSizeInBytes, desc.missShaderTableConstantsSizeInBytes, desc.rayGenShaderTableConstantsSizeInBytes, desc.layout);
+		initializeRootSignatures(desc.hitGroupShaderTableConstantsSizeInBytes, desc.missShaderTableConstantsSizeInBytes, desc.rayGenShaderTableConstantsSizeInBytes, native(desc.layout));
 		createPso(desc);
 	}
 	RaytracePipelineStateDx12::~RaytracePipelineStateDx12()
@@ -209,8 +209,8 @@ namespace YAPT
 			//for now, only one export per shader blob
 			libraryDesc.desc.NumExports = 1;
 			libraryDesc.desc.pExports = &libraryDesc.exportDesc;
-			libraryDesc.desc.DXILLibrary.pShaderBytecode = shdInfo.shaderModule->shaderBlob->GetBufferPointer();
-			libraryDesc.desc.DXILLibrary.BytecodeLength = shdInfo.shaderModule->shaderBlob->GetBufferSize();
+			libraryDesc.desc.DXILLibrary.pShaderBytecode = native(shdInfo.shaderModule)->shaderBlob->GetBufferPointer();
+			libraryDesc.desc.DXILLibrary.BytecodeLength = native(shdInfo.shaderModule)->shaderBlob->GetBufferSize();
 		}
 
 		//hit groups
@@ -537,7 +537,7 @@ namespace YAPT
 	}
 
 
-	void RaytracePipelineStateDx12::bind(CommandBufferHandle cmdBuffer)
+	void RaytracePipelineStateDx12::bind(CommandBufferHandleDx12* cmdBuffer)
 	{
 		cmdBuffer->cmdList->SetPipelineState1(m_pipelineState.get());
 		cmdBuffer->cmdList->SetComputeRootSignature(m_globalRootSignature.get());

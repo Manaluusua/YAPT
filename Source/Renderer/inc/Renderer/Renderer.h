@@ -3,12 +3,15 @@
 #include <Gfx/WindowSurfaceDefinition.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
+#include <Renderer/Meshlet.h>
 #include <Math/Math.h>
 #include <Renderer/RenderObject.h>
 #include <Renderer/Light.h>
 #include <Renderer/RendererConfiguration.h>
 #include <Renderer/RendererCacheProvider.h>
 #include <Renderer/ReadbackHandle.h>
+#include <Renderer/RenderPipeline.h>
+#include <Common/RCObjectPtr.h>
 
 namespace YAPT
 {
@@ -18,11 +21,18 @@ namespace YAPT
 
 
 	
+	enum class GraphicsBackend : uint32_t
+	{
+		DirectX12,	//GfxDx12.dll
+		Vulkan		//GfxVk.dll
+	};
+
 	struct RendererInitializeConfig
 	{
 		RendererCacheProvider* cache = nullptr;
 		YaptRenderSurfaceHandle renderSurfaceHandle;
 		bool enableGPUDebugCapture;
+		GraphicsBackend graphicsBackend = GraphicsBackend::DirectX12;
 	};
 
 	struct RenderParameters
@@ -62,7 +72,26 @@ namespace YAPT
 		virtual RenderObject* createRenderObject() = 0;
 		virtual Light* createLight(LightType type) = 0;
 
+		// Builds meshlets on the calling thread, using the renderer cache. Returns nullptr for invalid input. The caller owns one reference.
+		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) = 0;
+		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) = 0;
+		virtual bool hasPendingMeshletBuilds() const = 0;
+
 		virtual RendererConfiguration* getRendererConfiguration() = 0;
+
+		//register variables only from the thread calling render, an existing name with the same type returns the existing variable, nullptr on a type mismatch
+		virtual RendererVariable* registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount) = 0;
+		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) = 0;
+		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) = 0;
+
+		//pipeline types are registered by name when their module loads, register only from the thread calling render
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) = 0;
+		virtual size_t getRegisteredRenderPipelineTypeCount() const = 0;
+		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const = 0;
+		//nullptr for unknown names
+		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) = 0;
+		//runs the pipeline in the next render call, queue it again for every frame it should run in
+		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) = 0;
 
 	protected:
 		virtual ~Renderer() {};

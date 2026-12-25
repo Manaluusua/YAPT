@@ -25,10 +25,11 @@ namespace YAPT
 
 	void CopyTextureStage::initialize(const InitializeData& data)
 	{
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
-		const ShaderLoader::ShaderPipelineInfo* copy = loader->getShaderPipeline("copyTexture");
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
+		const ShaderLibrary::ShaderPipelineInfo* copy = loader->getShaderPipeline("copyTexture");
 		StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 		m_copyPass.init(getRenderer(), copy, samplers, countOf(samplers));
+		m_copyPass.getPipelineStateHelper().setDefaults();
 	}
 
 	void CopyTextureStage::createNodes()
@@ -86,16 +87,8 @@ namespace YAPT
 			getGraph()->setRenderGraphResourceTexture(destinationResId, m_destinationTexture);
 		}
 
-		if (data.resolutionChanged)
-		{
-			GraphicsPipelineStateDescHelper& psoState = m_copyPass.getPipelineStateHelper();
-			psoState.setDefaults((float)m_renderWidth, (float)m_renderHeight);
-			m_copyPass.createPso();
-		}
-		else
-		{
-			m_copyPass.createPsoIfRenderPassChanged();
-		}
+		m_copyPass.setViewportSize(m_renderWidth, m_renderHeight);
+		m_copyPass.createPsoIfRenderPassChanged();
 	}
 
 	JobHandle CopyTextureStage::prepare(const PrepareData& cntx)
@@ -151,5 +144,10 @@ namespace YAPT
 		default:
 			assert(false && "Stage connection id not recognized");
 		}
+	}
+
+	RenderStage* createCopyTextureStage(ResourceFormat forceDestinationFormat, ResourceFormat forceSourceformat)
+	{
+		return new CopyTextureStage(forceDestinationFormat, forceSourceformat);
 	}
 }

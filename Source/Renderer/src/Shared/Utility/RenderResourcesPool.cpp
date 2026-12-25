@@ -1,8 +1,14 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <string.h>
+#include <xxhash.h>
 
 namespace YAPT
 {
+	static uint64_t hashResourceName(const char* name)
+	{
+		return XXH64(name, strlen(name), 0);
+	}
+
 	static bool isSameTextureDesc(const TextureDesc& a, const TextureDesc& b)
 	{
 		bool same = a.dimension == b.dimension
@@ -52,12 +58,13 @@ namespace YAPT
 	TextureHandle RenderResourcesPool::requestTexture(const YAPT::TextureDesc& desc, const ResourceStateDescription& initialState, const char* name)
 	{
 		if (name == nullptr) name = "unnamed texture";
+		uint64_t nameHash = hashResourceName(name);
 
 		if (m_inGeneration)
 		{
 			for (TextureEntry& entry : m_textures)
 			{
-				if (!entry.claimed && entry.name == name && isSameTextureDesc(entry.desc, desc))
+				if (!entry.claimed && entry.nameHash == nameHash && isSameTextureDesc(entry.desc, desc))
 				{
 					entry.claimed = true;
 					return entry.handle;
@@ -66,18 +73,19 @@ namespace YAPT
 		}
 
 		TextureHandle texHandle =  Gfx::createTexture(m_apiHandle, desc, initialState, name);
-		m_textures.push_back({ texHandle, desc, name, true });
+		m_textures.push_back({ texHandle, desc, nameHash, true });
 		return texHandle;
 	}
 	BufferHandle RenderResourcesPool::requestBuffer(const YAPT::BufferDesc& desc, const ResourceStateDescription& initialState, const char* name)
 	{
 		if (name == nullptr) name = "unnamed buffer";
+		uint64_t nameHash = hashResourceName(name);
 
 		if (m_inGeneration)
 		{
 			for (BufferEntry& entry : m_buffers)
 			{
-				if (!entry.claimed && entry.name == name && isSameBufferDesc(entry.desc, desc))
+				if (!entry.claimed && entry.nameHash == nameHash && isSameBufferDesc(entry.desc, desc))
 				{
 					entry.claimed = true;
 					return entry.handle;
@@ -86,7 +94,7 @@ namespace YAPT
 		}
 
 		BufferHandle buffHandle = Gfx::createBuffer(m_apiHandle, desc, initialState, name);
-		m_buffers.push_back({ buffHandle, desc, name, true });
+		m_buffers.push_back({ buffHandle, desc, nameHash, true });
 		return buffHandle;
 	}
 

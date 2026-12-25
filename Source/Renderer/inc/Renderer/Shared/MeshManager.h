@@ -1,4 +1,7 @@
 #pragma once
+#include <vector>
+#include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/ChangeVersion.h>
 
 #include <Renderer/Mesh.h>
 #include <Common/BubbleArray.h>
@@ -30,32 +33,24 @@ namespace YAPT
 
 		void commitChanges();
 
-		MeshInternal* getMeshInternal(MeshIndex id);
+		RENDERER_MODULE_INTERFACE MeshInternal* getMeshInternal(MeshIndex id);
 
-		void getCreatedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_createdEntries.data();
-			numberOfEntries = m_createdEntries.size();
-		}
-		void getDestroyedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_destroyedEntries.data();
-			numberOfEntries = m_destroyedEntries.size();
-		}
-		void getModifiedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_modifiedEntries.data();
-			numberOfEntries = m_modifiedEntries.size();
-		}
+		RENDERER_MODULE_INTERFACE void getCreatedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getDestroyedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getModifiedEntries(const MeshIndex*& ids, size_t& numberOfEntries) const;
 
 		MeshIterator getMeshIterator() { return m_meshes.getIterator(); }
 		ConstMeshIterator getMeshIterator() const { return m_meshes.getConstIterator(); }
-		size_t getHighestAllocatedIndex() const { return m_meshes.getHighestIndexAllocated(); }
-		size_t getActiveEntriesCount() const { return m_meshes.getNumberOfActiveEntries(); }
+		RENDERER_MODULE_INTERFACE size_t getHighestAllocatedIndex() const;
+		RENDERER_MODULE_INTERFACE size_t getActiveEntriesCount() const;
 
-		bool hasChanges() const { return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0; }
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
 
-		size_t getTotalSubmeshCount() const { return m_totalSubmeshCount; }
+		RENDERER_MODULE_INTERFACE size_t getTotalSubmeshCount() const;
 
 	private:
 		void meshChanged(MeshProxy* obj);
@@ -65,7 +60,6 @@ namespace YAPT
 
 		MeshIndex createMeshEntry(MeshProxy* obj);
 		void replicateChanges(MeshProxy* src, MeshInternal& dst);
-		void destroyMeshEntry(MeshProxy* obj);
 
 		GfxApiHandle m_gfx;
 
@@ -79,5 +73,6 @@ namespace YAPT
 
 		XXH64_state_t* m_hashState;
 		size_t m_totalSubmeshCount;
+		ChangeVersion m_version;
 	};
 }

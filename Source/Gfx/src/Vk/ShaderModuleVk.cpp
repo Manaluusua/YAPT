@@ -99,7 +99,7 @@ namespace YAPT
 	}
 
 
-	bool ShaderModuleVk::compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount)
+	bool ShaderModuleVk::compileFromHLSL(VkDevice device, const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options)
 	{
 		std::wstring profileWStr;
 
@@ -108,7 +108,7 @@ namespace YAPT
 
 		m_moduleType = moduleType;
 
-		shaderTypeToProfile(moduleType, profileWStr);
+		shaderTypeToProfile(moduleType, options.shaderModelMinor, profileWStr);
 		stringToWString(filepath, filePathWStr);
 		stringToWString(entryPoint, entryPointWStr);
 
@@ -134,7 +134,7 @@ namespace YAPT
 		definesDxc.back().Name = L"VK";
 		definesDxc.back().Value = L"1";
 
-		RCPtr<IDxcBlob> shaderBlob = compileFromFile(profileWStr.data(), entryPointWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams));
+		RCPtr<IDxcBlob> shaderBlob = compileFromFile(profileWStr.data(), moduleType == ShaderModuleType::LIBRARY_MODULE ? L"" : entryPointWStr.data(), filePathWStr.data(), definesDxc.data(), (UINT32)defineCountFinal, extraCompilerParams, countOf(extraCompilerParams), options);
 		if (shaderBlob.get() && shaderBlob->GetBufferSize() > 0)
 		{
 			char* ptr = static_cast<char*>(shaderBlob->GetBufferPointer());
@@ -215,6 +215,8 @@ namespace YAPT
 			//handle input attributes
 			for (size_t i = 0; i < inputVariables.size(); ++i)
 			{
+				if ((inputVariables[i]->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) != 0) continue;
+
 				SpvReflectFormat format = inputVariables[i]->format;
 				const char* nameStr = inputVariables[i]->name;
 				uint32_t location = inputVariables[i]->location;
@@ -234,6 +236,17 @@ namespace YAPT
 			);
 
 
+
+			uint32_t pushConstantBlockCount = 0;
+			if (spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, NULL) == SPV_REFLECT_RESULT_SUCCESS && pushConstantBlockCount > 0)
+			{
+				std::vector<SpvReflectBlockVariable*> pushConstantBlocks(pushConstantBlockCount);
+				spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, pushConstantBlocks.data());
+				for (SpvReflectBlockVariable* block : pushConstantBlocks)
+				{
+					m_pushConstantSizeInBytes = max(m_pushConstantSizeInBytes, (block->offset + block->size + 3) & ~3u);
+				}
+			}
 
 			//handle descSets
 			if (descSets.size() > 0)

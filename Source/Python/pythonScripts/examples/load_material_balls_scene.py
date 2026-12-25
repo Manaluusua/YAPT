@@ -54,7 +54,7 @@ def createSurrounding():
     roofScale = 1000
     
     albedo_tex = resources.load_texture_2D("textures/weathered_planks/weathered_planks_diff_4k.png", "R8G8B8A8_SRGB", True)
-    normal_tex = resources.load_texture_2D("textures/weathered_planks/weathered_planks_nor_gl_4k.png","R8G8B8A8_UNORM", True)
+    normal_tex = resources.load_texture_2D("textures/weathered_planks/weathered_planks_nor_gl_4k.png","R8G8B8A8_UNORM", True, normal_map=True)
 
     obj, mesh, mat = createObject("groundPlane", "models/plane.glb", v3(0, -50, 0), 2000)
     tex_scale = 45

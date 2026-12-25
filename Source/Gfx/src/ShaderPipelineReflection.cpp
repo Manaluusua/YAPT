@@ -1,35 +1,36 @@
-#include <Gfx/ShaderPipelineReflection.h>
+#include <Gfx/ShaderPipelineReflectionImpl.h>
 
 namespace YAPT
 {
-	ShaderPipelineReflection::ShaderPipelineReflection()
+	ShaderPipelineReflectionImpl::ShaderPipelineReflectionImpl()
 	{
 		m_hasShaderTableBuffer = false;
+		m_pushConstantSizeInBytes = 0;
 
 	}
-	ShaderPipelineReflection::~ShaderPipelineReflection()
+	ShaderPipelineReflectionImpl::~ShaderPipelineReflectionImpl()
 	{
 
 	}
 
-	size_t ShaderPipelineReflection::getHighestDescSetIndex() const
+	size_t ShaderPipelineReflectionImpl::getHighestDescSetIndex() const
 	{
 		return m_reflectionDataPerDescSet.size() - 1;
 	}
 
-	size_t ShaderPipelineReflection::getNumberOfBindingDefinitionsForDescSet(size_t index) const
+	size_t ShaderPipelineReflectionImpl::getNumberOfBindingDefinitionsForDescSet(size_t index) const
 	{
 		if (index > getHighestDescSetIndex()) return 0;
 		return m_reflectionDataPerDescSet[index].bindingDefinitions.size();
 	}
 
-	const ShaderPipelineReflection::ResourceBinding* ShaderPipelineReflection::getBindingDefinitionsForDescSet(size_t index) const
+	const ShaderPipelineReflection::ResourceBinding* ShaderPipelineReflectionImpl::getBindingDefinitionsForDescSet(size_t index) const
 	{
 		if (index > getHighestDescSetIndex()) return nullptr;
 		return m_reflectionDataPerDescSet[index].bindingDefinitions.data();
 	}
 
-	bool ShaderPipelineReflection::getNameMapping(ShaderModuleType type, const char* resourceName, NameMapping& mapping) const
+	bool ShaderPipelineReflectionImpl::getNameMapping(ShaderModuleType type, const char* resourceName, NameMapping& mapping) const
 	{
 		size_t ind = (size_t)type;
 		auto iter = m_nameMappings[ind].find(resourceName);

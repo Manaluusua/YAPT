@@ -27,6 +27,9 @@ namespace YAPT
 
 		std::vector<std::shared_ptr<PyMaterial>> getMaterials();
 		std::shared_ptr<PyMesh> getMesh();
+
+		void setFlags(uint32_t flags) { getRenderable()->setFlags(flags); }
+		uint32_t getFlags() const { return static_cast<const RenderableObject*>(getWrappedObject())->getFlags(); }
 		RenderableObject* getRenderable() { return static_cast<RenderableObject*>(getWrappedObject()); }
 
 	private:

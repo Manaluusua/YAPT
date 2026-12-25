@@ -1,0 +1,86 @@
+#pragma once
+
+#include <PathTracer/PathIntegratorSubStage.h>
+#include <PathTracer/RaytraceCommonResources.h>
+#include <Renderer/Shared/Utility/PostProcessUtility.h>
+#include <Renderer/Shared/Utility/ShaderTableHelper.h>
+#include <Gfx/RenderGraph/RaytraceNode.h>
+namespace YAPT
+{
+	
+
+	class RenderGraph;
+	class BindlessMaterialManager;
+	class BindlessMeshManager;
+	class BackwardsPathIntegratorSubStage : public PathIntegratorSubStage
+	{
+	public:
+		constexpr static uint32_t RAY_MAX_VOLUMES_ENTERED = 4;
+
+		BackwardsPathIntegratorSubStage(bool useNextEventEstimation);
+		virtual ~BackwardsPathIntegratorSubStage();
+
+		virtual void initialize(AccelerationStructureProvider* accStructProvider, CRenderer* rend, RenderGraph* graph, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr, const RenderStage::InitializeData& data) final;
+		virtual void createNodes() final;
+		virtual void shutdown() final;
+		virtual void onRenderGraphCompiled(const RenderStage::RenderGraphLifetimeData& data) final;
+		virtual void onRenderResolutionChanged(const RenderStage::RenderResolutionDependantResourcesData& data, uvec2 newResolution) final;
+		virtual JobHandle prepare(const RenderStage::PrepareData& params) final;
+		virtual JobHandle update(const UpdateParams& params) final;
+		virtual void getOutput(OutputResource resource, RenderGraphNode*& node, size_t& slotOut) final;
+
+		virtual void sceneChanged(const PathIntegratorSubStage::SceneData& sceneData) final;
+
+	private:
+
+		struct RaytracePayload
+		{
+			vec4p absorption[RAY_MAX_VOLUMES_ENTERED];
+			vec4p throughput;
+			vec4p totalLight;
+			vec4p ior;
+			uvec4p volumeMaterial;
+			vec3p rayOrigin;
+			uint32_t rayIndex;
+			vec3p rayDirection;
+			uint32_t pathLength;
+
+			vec2p randomDimensionOffsetAndScramble;
+			float sampledWavelength;
+			float pdfThisRay;
+			uint32_t numberVolumesEntered;
+			uint32_t rayState;
+			uint32_t flags;
+		};
+
+		struct RayHitShaderTableConstantData
+		{
+			uvec2p materialAndMeshIndices;
+		};
+
+
+		//stride and offset are assumed in dwords (uint32/float32) in the shader
+		void writeShaderTableEntryAndConstantData(RenderObjectId id, const MaterialPerSubmeshArray& mat, const MeshIndex meshID, size_t submeshIndex, ShaderTableEntry* entry);
+
+		void executeRaytrace(const RenderGraphNodeExecutionContext& exec);
+
+		RenderGraph* m_graph;
+		CRenderer* m_renderer;
+		RaytraceCommonResources m_raytraceCommon;
+		AccelerationStructureProvider* m_accStructProvider;
+		BindlessMaterialManager* m_materialMngr;
+		BindlessMeshManager* m_meshMngr;
+
+		ShaderTableHelper m_shaderTableHelper;
+
+		RaytraceNode* m_rtNode;
+		PipelineLayoutHelper m_rtLayout;
+		RaytracePipelineStateHandle m_raytracePso;
+		DescriptorSetHandle m_rtCommonResourcesDescSet;
+		DescriptorSetHandle m_rtMiscResourcesDescSet;
+
+		uvec2 m_renderResolution;
+		UpdateParams m_lastUpdateParams;
+		bool m_useNEE;
+	};
+}

@@ -30,9 +30,9 @@ namespace YAPT
 		createInfo.basePipelineHandle = VK_NULL_HANDLE;
 		createInfo.basePipelineIndex = -1;
 
-		createInfo.layout = desc.pipelineLayout;
-		createInfo.renderPass = desc.renderPass->pass;
-		createInfo.subpass = desc.renderPass->index;
+		createInfo.layout = native(desc.pipelineLayout);
+		createInfo.renderPass = native(desc.renderPass)->pass;
+		createInfo.subpass = native(desc.renderPass)->index;
 		
 		//shader stages
 		std::vector<VkPipelineShaderStageCreateInfo> stageCreateInfos;
@@ -44,7 +44,7 @@ namespace YAPT
 			dstInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 			dstInfo.pNext = NULL;
 			dstInfo.flags = 0;
-			dstInfo.module = srcInfo.shaderModule->m_vkShaderModule;
+			dstInfo.module = native(srcInfo.shaderModule)->m_vkShaderModule;
 			dstInfo.pName = srcInfo.entryPoint;
 			dstInfo.stage = yaptShaderStageBitstoVk(srcInfo.stage);
 			dstInfo.pSpecializationInfo = NULL;
@@ -87,12 +87,12 @@ namespace YAPT
 			attributeDescs.resize(numberOfAttributeDescs);
 
 			size_t attributeDescOffset = 0;
-			ShaderModuleHandle vertexShader = nullptr;
+			ShaderModuleVk* vertexShader = nullptr;
 			for (size_t i = 0; i < desc.numberOfShaderStages; ++i)
 			{
 				if (desc.shaderStages[i].stage == SHADERSTAGE_VERTEX)
 				{
-					vertexShader = desc.shaderStages[i].shaderModule;
+					vertexShader = native(desc.shaderStages[i].shaderModule);
 					break;
 				}
 			}
@@ -138,16 +138,28 @@ namespace YAPT
 			viewPorts.resize(desc.numberOfViewportsAndScissors);
 			scissors.resize(desc.numberOfViewportsAndScissors);
 
+			bool dynamicViewports = (desc.dynamicPipelineStates & DYNAMIC_PIPELINESTATE_VIEWPORT) != 0;
+			bool dynamicScissors = (desc.dynamicPipelineStates & DYNAMIC_PIPELINESTATE_SCISSOR) != 0;
+			assert(desc.numberOfViewportsAndScissors > 0);
+			assert(dynamicViewports || desc.viewports != nullptr);
+			assert(dynamicScissors || desc.scissors != nullptr);
+
 			for (size_t i = 0; i < desc.numberOfViewportsAndScissors; ++i)
 			{
-				yaptViewportToVk(desc.viewports[i], viewPorts[i]);
-				yaptScissorsToVk(desc.scissors[i], scissors[i]);
+				if (!dynamicViewports)
+				{
+					yaptViewportToVk(desc.viewports[i], viewPorts[i]);
+				}
+				if (!dynamicScissors)
+				{
+					yaptScissorsToVk(desc.scissors[i], scissors[i]);
+				}
 			}
 
 			viewPortInfo = {};
 			viewPortInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-			viewPortInfo.pScissors = scissors.data();
-			viewPortInfo.pViewports = viewPorts.data();
+			viewPortInfo.pScissors = dynamicScissors ? nullptr : scissors.data();
+			viewPortInfo.pViewports = dynamicViewports ? nullptr : viewPorts.data();
 			viewPortInfo.scissorCount = (uint32_t)scissors.size();
 			viewPortInfo.viewportCount = (uint32_t)viewPorts.size();
 		}

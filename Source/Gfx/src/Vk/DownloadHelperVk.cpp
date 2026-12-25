@@ -108,8 +108,8 @@ namespace YAPT
 			{
 				const TextureReadbackDefinition& info = textureReadbacks[i];
 
-				addBarriersForImageCopy(info.src, info.def.srcSubresource.mip, info.def.srcSubresource.arraySliceOffset, info.def.srcSubresource.arraySliceCount, srcCopyLayout, RESTORE_LAYOUT_BEFORE_COPY);
-				addBarriersForImageCopy(info.dst, info.def.dstSubresource.mip, info.def.dstSubresource.arraySliceOffset, info.def.dstSubresource.arraySliceCount, dstCopyLayout, HOST_READABLE_LAYOUT);
+				addBarriersForImageCopy(native(info.src), info.def.srcSubresource.mip, info.def.srcSubresource.arraySliceOffset, info.def.srcSubresource.arraySliceCount, srcCopyLayout, RESTORE_LAYOUT_BEFORE_COPY);
+				addBarriersForImageCopy(native(info.dst), info.def.dstSubresource.mip, info.def.dstSubresource.arraySliceOffset, info.def.dstSubresource.arraySliceCount, dstCopyLayout, HOST_READABLE_LAYOUT);
 			}
 		}
 
@@ -119,8 +119,8 @@ namespace YAPT
 			{
 				const BufferReadbackDefinition& info = bufferReadbacks[i];
 
-				addBarriersForBufferCopy(info.src->buffer, info.src->owningQueueFamily, info.def.srcOffset, info.def.size);
-				addBarriersForBufferCopy(info.dst->buffer, info.dst->owningQueueFamily, info.def.dstOffset, info.def.size);
+				addBarriersForBufferCopy(native(info.src)->buffer, native(info.src)->owningQueueFamily, info.def.srcOffset, info.def.size);
+				addBarriersForBufferCopy(native(info.dst)->buffer, native(info.dst)->owningQueueFamily, info.def.dstOffset, info.def.size);
 			}
 
 		}
@@ -140,7 +140,7 @@ namespace YAPT
 				copyDesc.dstOffset = info.def.dstOffset;
 				copyDesc.size = info.def.size;
 
-				vkCmdCopyBuffer(cmdBuff, info.src->buffer, info.dst->buffer, 1, &copyDesc);
+				vkCmdCopyBuffer(cmdBuff, native(info.src)->buffer, native(info.dst)->buffer, 1, &copyDesc);
 			}
 
 		}
@@ -168,7 +168,7 @@ namespace YAPT
 
 				copyDesc.extent = { info.def.extent.width, info.def.extent.height, info.def.extent.depth };
 
-				vkCmdCopyImage(cmdBuff, info.src->image, srcCopyLayout, info.dst->image, dstCopyLayout, 1, &copyDesc);
+				vkCmdCopyImage(cmdBuff, native(info.src)->image, srcCopyLayout, native(info.dst)->image, dstCopyLayout, 1, &copyDesc);
 			}
 		}
 

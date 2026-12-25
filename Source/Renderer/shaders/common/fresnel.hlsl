@@ -40,10 +40,10 @@ T fresnelDielectricConductor(T etaReal, T etaImg, float cosTheta)
    T a2plusb2 = sqrt(etaReal2 * etaImg2 * 4 + t0 * t0);
    T t1 = a2plusb2 + cosTheta2;
    T a = sqrt((a2plusb2 + t0) * 0.5f);
-   T t2 = a * cosTheta2 * 2;
+   T t2 = a * cosTheta * 2;
    T rs = (t1 - t2) / (t1 + t2);
 
-   T t3 = a2plusb2 + sinTheta2 * sinTheta2 * cosTheta2;
+   T t3 = a2plusb2 * cosTheta2 + sinTheta2 * sinTheta2;
    T t4 = t2 * sinTheta2;
    T rp = rs * (t3 - t4) / (t3 + t4);
 
@@ -87,9 +87,12 @@ float3 fresnelSchlick(float3 reflectivity, float cosTheta)
     return reflectivity + (1.0f - reflectivity) * pow(1.0f - cosTheta, 5);
 }
 
-float3 fresnelSchlick(float3 reflectivity, float3 edgeTint, float cosTheta)
+template<typename T>
+T fresnelSchlick(T reflectivity, T edgeTint, float cosTheta)
 {
-    return reflectivity + (edgeTint - reflectivity) * pow(1.0f - cosTheta, 5);
+	float x = saturate(1.0f - cosTheta);
+	float x2 = x * x;
+	return reflectivity + (edgeTint - reflectivity) * (x2 * x2 * x);
 }
 
 #endif

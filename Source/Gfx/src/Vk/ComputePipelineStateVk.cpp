@@ -17,12 +17,12 @@ namespace YAPT
 		createInfo.basePipelineHandle = VK_NULL_HANDLE;
 		createInfo.basePipelineIndex = -1;
 
-		createInfo.layout = desc.pipelineLayout;
+		createInfo.layout = native(desc.pipelineLayout);
 
 		createInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 		createInfo.stage.pNext = NULL;
 		createInfo.stage.flags = 0;
-		createInfo.stage.module = desc.shaderStage.shaderModule->m_vkShaderModule;
+		createInfo.stage.module = native(desc.shaderStage.shaderModule)->m_vkShaderModule;
 		createInfo.stage.pName = desc.shaderStage.entryPoint;
 		createInfo.stage.stage = yaptShaderStageBitstoVk(desc.shaderStage.stage);
 		createInfo.stage.pSpecializationInfo = NULL;

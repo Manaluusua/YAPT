@@ -11,6 +11,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 from pyktx.ktx_texture2 import KtxTexture2
 from pyktx.ktx_texture_create_flag_bits import KtxTextureCreateFlagBits
 
@@ -50,6 +52,30 @@ def transfer_function_args(vk_format: str | None) -> tuple[str, ...]:
     return ("--assign-tf", "srgb" if vk_format.upper().endswith("_SRGB") else "linear")
 
 
+def mipmap_args(vk_format: str) -> tuple[str, ...]:
+    """Full mip chain for the normalized formats. ``ktx create`` filters sRGB formats in linear space and leaves the
+    top mip untouched. Float formats (environment maps, only sampled at mip 0) keep a single level."""
+    if not vk_format.upper().endswith(("_UNORM", "_SRGB")):
+        return ()
+    return ("--generate-mipmap", "--mipmap-filter", "box", "--mipmap-wrap", "wrap")
+
+
+def renormalize_mips(path: Path) -> None:
+    """Make the filtered normals of an RGBA8 normal map unit length again. ``ktx create --normalize`` would do it too,
+    but it also changes the top mip."""
+    tex = KtxTexture2.create_from_named_file(str(path))
+    data = np.frombuffer(tex.data(), dtype=np.uint8)
+    for level in range(1, tex.num_levels):
+        width, height = max(1, tex.base_width >> level), max(1, tex.base_height >> level)
+        offset = tex.image_offset(level, 0, 0)
+        texels = data[offset:offset + width * height * 4].reshape(-1, 4)
+        normals = texels[:, :3].astype(np.float32) / 127.5 - 1.0
+        length = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = np.where(length > 1e-4, normals / np.maximum(length, 1e-4), (0.0, 0.0, 1.0))
+        texels[:, :3] = np.rint((normals + 1.0) * 127.5).astype(np.uint8)
+    tex.write_to_named_file(str(path))
+
+
 def default_cache_stem(kind: str, sources: Sequence[Path], options: Mapping[str, Any]) -> str:
     """Build `{kind}_{sha256}.ktx2` stem from sources and conversion options. The size and modification time
     of the sources are part of it, so a source that is rewritten in place gets converted again."""
@@ -68,6 +94,7 @@ def default_cache_stem(kind: str, sources: Sequence[Path], options: Mapping[str,
         "vk_format": options.get("vk_format"),
         "extra_ktx_args": list(options.get("extra_ktx_args") or ()),
         "ktx_version": options.get("ktx_version") or "",
+        "normal_map": bool(options.get("normal_map")),
     }
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
@@ -105,31 +132,44 @@ class TextureLoader:
             if create_flags is not None
             else KtxTextureCreateFlagBits.LOAD_IMAGE_DATA_BIT
         )
-        return KtxTexture2.create_from_named_file(str(resolved), create_flags=flags)
+        tex = KtxTexture2.create_from_named_file(str(resolved), create_flags=flags)
+
+        # pyktx does not expose the layer count, it is at byte 32 of the KTX2 header (0 when the texture is not an array)
+        with open(resolved, "rb") as file:
+            header = file.read(36)
+        tex.num_layers = max(1, int.from_bytes(header[32:36], "little"))
+        return tex
 
     def load_texture_2d(
         self,
         *,
         source: Path | str,
         vk_format: str,
+        normal_map: bool = False,
         extra_ktx_args: Sequence[str] = (),
         force_reconvert: bool = False,
         cache_stem_fn: CacheStemFn | None = None,
     ) -> Any:
-        """Convert a single image to KTX2 (if needed), then load with pyktx."""
+        """Convert a single image to KTX2 with a full mip chain (if needed), then load with pyktx.
+
+        ``normal_map`` renormalizes the generated mips, it needs ``R8G8B8A8_UNORM``."""
 
         src = Path(source).expanduser().resolve()
         if not src.is_file():
             raise FileNotFoundError(f"Source texture not found: {src}")
 
         fmt = vk_format
-        extra = tuple(extra_ktx_args) + transfer_function_args(fmt)
+        if normal_map and fmt != "R8G8B8A8_UNORM":
+            raise ValueError(f"Normal maps have to be R8G8B8A8_UNORM, got {fmt}")
+
+        extra = tuple(extra_ktx_args) + mipmap_args(fmt) + transfer_function_args(fmt)
         out = self._cache_path(
             "2d",
             (src,),
             vk_format=fmt,
             extra_ktx_args=extra,
             stem_fn=cache_stem_fn,
+            normal_map=normal_map,
         )
 
         if force_reconvert and out.exists():
@@ -137,7 +177,11 @@ class TextureLoader:
 
         if not out.exists():
             logger.info("KTX cache miss, converting to %s", out)
-            self._convert_with_cli(out, lambda tmp: self._build_create_command_2d(src, tmp, fmt, extra))
+            self._convert_with_cli(
+                out,
+                lambda tmp: self._build_create_command_2d(src, tmp, fmt, extra),
+                renormalize_mips if normal_map else None,
+            )
         else:
             logger.info("KTX cache hit: %s", out)
 
@@ -214,7 +258,7 @@ class TextureLoader:
             if not p.is_file():
                 raise FileNotFoundError(f"3D slice not found: {p}")
 
-        fmt = vk_format or self.default_vk_format
+        fmt = vk_format
         extra = tuple(extra_ktx_args) + transfer_function_args(fmt)
         out = self._cache_path(
             "3d",
@@ -269,12 +313,14 @@ class TextureLoader:
         vk_format: str,
         extra_ktx_args: tuple[str, ...],
         stem_fn: CacheStemFn | None,
+        normal_map: bool = False,
     ) -> Path:
         stemmer = stem_fn or self.cache_stem_fn or default_cache_stem
         options: dict[str, Any] = {
             "vk_format": vk_format,
             "extra_ktx_args": list(extra_ktx_args),
             "ktx_version": self._ktx_version_string(),
+            "normal_map": normal_map,
         }
         stem = stemmer(kind, sources, options)
         if not stem.endswith(".ktx2"):
@@ -337,6 +383,7 @@ class TextureLoader:
         self,
         final_path: Path,
         build_args: Callable[[Path], list[str]],
+        post_process: Callable[[Path], None] | None = None,
     ) -> None:
         final_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -350,6 +397,8 @@ class TextureLoader:
 
         try:
             self._run_ktx(build_args(tmp_path))
+            if post_process is not None:
+                post_process(tmp_path)
             os.replace(tmp_path, final_path)
             logger.info("Wrote converted KTX: %s", final_path)
         except Exception:

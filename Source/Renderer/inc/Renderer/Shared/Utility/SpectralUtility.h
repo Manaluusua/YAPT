@@ -1,8 +1,10 @@
 #pragma once
 #include <Gfx/GfxTypes.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Math/Math.h>
 #include <Renderer/Shared/Utility/SpectralData.h>
+#include <Renderer/RendererCacheProvider.h>
 namespace YAPT
 {
 	class CRenderer;
@@ -15,11 +17,11 @@ namespace YAPT
 			REC2020
 		};
 
-		SpectralUtility();
-		~SpectralUtility();
+		RENDERER_MODULE_INTERFACE SpectralUtility();
+		RENDERER_MODULE_INTERFACE ~SpectralUtility();
 
-		void initializeLUTStorage(CRenderer* r, RenderResourcesPool& pool);
-		void initializeLUTContents();
+		RENDERER_MODULE_INTERFACE void initializeLUTStorage(CRenderer* r, RenderResourcesPool& pool);
+		RENDERER_MODULE_INTERFACE void initializeLUTContents();
 
 		
 		TextureViewHandle getXYZColorMatchingLUT() { return m_cieXYZColorMatchingLUT.textureView; }
@@ -44,19 +46,20 @@ namespace YAPT
 		}
 
 		
-		static void generateSampleLambdas(float rand, size_t sampleCount, float* lambdaOut, float* pdfOut, float lambdaMin, float lambdaMax);
+		RENDERER_MODULE_INTERFACE static void generateSampleLambdas(float rand, size_t sampleCount, float* lambdaOut, float* pdfOut, float lambdaMin, float lambdaMax);
 
 	private:
 
-		bool loadRGBToSPDLUT(vec3p* lutData, ColorSpace s);
-		void storeRGBToSPDLUT(vec3p* lutData, ColorSpace s);
-		void calculateRGBToSPDLUT(vec3p* lutData, ColorSpace s, bool printError);
+		RENDERER_MODULE_INTERFACE bool loadRGBToSPDLUT(vec3p* lutData, ColorSpace s);
+		RENDERER_MODULE_INTERFACE void storeRGBToSPDLUT(vec3p* lutData, ColorSpace s);
+		RENDERER_MODULE_INTERFACE void calculateRGBToSPDLUT(vec3p* lutData, ColorSpace s, bool printError);
 
-		uint32_t getResolution(ColorSpace s);
+		RENDERER_MODULE_INTERFACE uint32_t getResolution(ColorSpace s);
 
-		bool tryToLoadFromfile(const char* filename, ResourceDimension dim, ResourceFormat f, const glm::uvec3& expectedDimensions, void* dataOut);
+		RENDERER_MODULE_INTERFACE RendererCacheProvider::ImageDefinition getRGBToSPDDefinition(ColorSpace s);
+		RENDERER_MODULE_INTERFACE RendererCacheKey getRGBToSPDKey(ColorSpace s);
 
-		const char* getFilename(ColorSpace s);
+		RENDERER_MODULE_INTERFACE const char* getFilename(ColorSpace s);
 
 		struct TextureHandleAndView
 		{

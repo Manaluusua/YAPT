@@ -32,17 +32,17 @@ namespace YAPT
 			VkAccelerationStructureGeometryTrianglesDataKHR triangles = {};
 			triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 			triangles.vertexFormat = yaptFormatToVk(geoDef.vertexFormat);
-			triangles.vertexData.deviceAddress = m_resMngr.GetDeviceAddress(geoDef.vertexBuffer->buffer) + geoDef.vertexBufferOffsetInBytes;
+			triangles.vertexData.deviceAddress = m_resMngr.GetDeviceAddress(native(geoDef.vertexBuffer)->buffer) + geoDef.vertexBufferOffsetInBytes;
 			triangles.vertexStride = geoDef.vertexStrideInBytes;
 			triangles.indexType = yaptFormatToVkIndex(geoDef.indexFormat);
-			triangles.indexData.deviceAddress = m_resMngr.GetDeviceAddress(geoDef.indexBuffer->buffer) + geoDef.indexBufferOffsetInBytes;
+			triangles.indexData.deviceAddress = m_resMngr.GetDeviceAddress(native(geoDef.indexBuffer)->buffer) + geoDef.indexBufferOffsetInBytes;
 
 			triangles.maxVertex = (uint32_t)geoDef.vertexCount-1;
 
 			if (geoDef.worldMatrixBuffer)
 			{
 				triangles.transformData.hostAddress = NULL;
-				triangles.transformData.deviceAddress = m_resMngr.GetDeviceAddress(geoDef.worldMatrixBuffer->buffer) + geoDef.worldMatrixBufferOffsetInBytes;
+				triangles.transformData.deviceAddress = m_resMngr.GetDeviceAddress(native(geoDef.worldMatrixBuffer)->buffer) + geoDef.worldMatrixBufferOffsetInBytes;
 			}
 			else
 			{
@@ -151,7 +151,7 @@ namespace YAPT
 			VkAccelerationStructureInstanceKHR& asInst = m_instances[i];
 			asInst.mask = instancesDef.instanceMask;
 			asInst.instanceShaderBindingTableRecordOffset = instancesDef.hitGroupShaderTableOffset;
-			asInst.accelerationStructureReference = instancesDef.blas->getAccelerationStructureDeviceAddress();
+			asInst.accelerationStructureReference = native(instancesDef.blas)->getAccelerationStructureDeviceAddress();
 			asInst.instanceCustomIndex = instancesDef.instanceID;
 			asInst.flags = instancesDef.forceNonOpaque ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : 0;
 			copyTransform(instancesDef.instanceToWorld, asInst.transform);

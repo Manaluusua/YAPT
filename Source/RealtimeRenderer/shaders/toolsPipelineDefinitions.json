@@ -1,0 +1,18 @@
+{
+	"shaderPipelines": {
+		"meshDebug": {
+			"stages": 
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "realtime/tools/meshDebug.vertex"
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/tools/meshDebug.frag"
+				}
+			]
+
+		}
+	}
+}

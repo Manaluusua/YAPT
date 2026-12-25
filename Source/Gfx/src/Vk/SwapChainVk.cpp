@@ -60,7 +60,7 @@ namespace YAPT
 		VkSurfaceKHR surface;
 		VkWin32SurfaceCreateInfoKHR info{};
 		info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-		info.hwnd = handle;
+		info.hwnd = (HWND)handle;
 		info.hinstance = (HINSTANCE)GetWindowLongPtr(info.hwnd, GWLP_HINSTANCE);
 		VkResult res = vkCreateWin32SurfaceKHR(instance, &info, NULL, &surface);
 		return surface;
@@ -251,7 +251,7 @@ namespace YAPT
 	{
 		return m_imageAcquired ? m_afterUsageSemaphores.getSemaphoreForThisFrame() : VK_NULL_HANDLE;
 	}
-	TextureHandle SwapChainVk::getTextureHandleCurrentFrame() const
+	TextureHandleVk* SwapChainVk::getTextureHandleCurrentFrame() const
 	{
 		return m_textureHandles[m_currentImageIndex];
 	}

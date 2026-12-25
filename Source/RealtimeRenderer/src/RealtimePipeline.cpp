@@ -1,0 +1,260 @@
+#include <RealtimeRenderer/RealtimePipeline.h>
+#include <Renderer/Shared/SceneGpuData.h>
+#include <Renderer/Shared/CRenderer.h>
+#include <RealtimeRenderer/DeferredMaterialsStage.h>
+#include <RealtimeRenderer/VisibilityDebugResolveStage.h>
+#include <Renderer/Shared/RenderPipeline/InstanceCullEntriesStage.h>
+#include <Renderer/Shared/RenderPipeline/CullingStage.h>
+#include <Renderer/Shared/RenderPipeline/MeshletCullEntriesStage.h>
+#include <RealtimeRenderer/RealtimeVariables.h>
+#include <RealtimeRenderer/RealtimeLightData.h>
+#include <RealtimeRenderer/RealtimeLightingStage.h>
+#include <RealtimeRenderer/SubsurfaceScatteringStage.h>
+#include <RealtimeRenderer/LightingCompositeStage.h>
+#include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
+#include <RealtimeRenderer/RealtimeLightGridStage.h>
+#include <RealtimeRenderer/ShadowViewManager.h>
+#include <RealtimeRenderer/ShadowRequestStage.h>
+#include <RealtimeRenderer/ShadowPoseStage.h>
+#include <RealtimeRenderer/ShadowAtlasStage.h>
+#include <RealtimeRenderer/ShadowRasterStage.h>
+#include <Renderer/Shared/RenderPipeline/TonemapStage.h>
+
+namespace YAPT
+{
+	RealtimePipeline::RealtimePipeline()
+		:m_sceneResources(nullptr),
+		m_lightData(nullptr),
+		m_shadowViews(nullptr),
+		m_instanceCullEntriesStage(nullptr),
+		m_instanceCullingStage(nullptr),
+		m_meshletCullEntriesStage(nullptr),
+		m_meshletCullingStage(nullptr),
+		m_deferredMaterialsStage(nullptr),
+		m_lightCullEntriesStage(nullptr),
+		m_lightCullingStage(nullptr),
+		m_lightGridStage(nullptr),
+		m_shadowRequestStage(nullptr),
+		m_shadowPoseStage(nullptr),
+		m_shadowAtlasStage(nullptr),
+		m_shadowRasterStage(nullptr),
+		m_lightingStage(nullptr),
+		m_subsurfaceStage(nullptr),
+		m_compositeStage(nullptr),
+		m_tonemapStage(nullptr),
+		m_resolveStage(nullptr)
+	{
+
+	}
+	RealtimePipeline::~RealtimePipeline()
+	{
+
+	}
+
+	void RealtimePipeline::initialize(const InitializeContext& cntx)
+	{
+		RenderPipelineBase::initialize(cntx);
+	}
+
+	void RealtimePipeline::shutdown()
+	{
+		RenderPipelineBase::shutdown();
+
+		m_sceneResources->shutdown();
+		delete m_sceneResources;
+		m_sceneResources = nullptr;
+
+		m_lightData->shutdown();
+		delete m_lightData;
+		m_lightData = nullptr;
+
+		m_shadowViews->shutdown();
+		delete m_shadowViews;
+		m_shadowViews = nullptr;
+
+	}
+
+	void RealtimePipeline::createStages()
+	{
+		m_sceneResources = new RealtimeSceneResources();
+		m_sceneResources->init(m_renderer, m_pipelineLifetimeResources, m_renderer->getSceneGpuData()->getMaterialManager(), m_renderer->getSceneGpuData()->getMeshManager());
+		m_lightData = new RealtimeLightData();
+		m_lightData->init(m_renderer);
+		m_shadowViews = new ShadowViewManager();
+		m_shadowViews->init(m_renderer);
+
+		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
+		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
+		m_meshletConeCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_MESHLET_CONE);
+		m_occlusionCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_OCCLUSION);
+		m_lightCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_LIGHTS_CULLING);
+		m_subsurfaceVar = config.getOptionsVariable(RVARNAME_REALTIME_SUBSURFACE_ENABLE);
+
+		//instances are only frustum culled, rejecting every meshlet of an instance outside the view in one test.
+		//the visible instances are expanded to their front facing meshlets, which are culled again
+		const SceneInstanceData* instanceData = &m_sceneResources->getInstanceData();
+		BindlessMeshManager* meshMngr = m_renderer->getSceneGpuData()->getMeshManager();
+		m_instanceCullEntriesStage = createInstanceCullEntriesStage(instanceData, meshMngr);
+		CullingStageDesc instanceCullingDesc = {};
+		instanceCullingDesc.name = "Realtime Instance Culling";
+		m_instanceCullingStage = createCullingStage(instanceCullingDesc);
+
+		m_meshletCullEntriesStage = createMeshletCullEntriesStage(instanceData, meshMngr);
+		CullingStageDesc meshletCullingDesc = {};
+		meshletCullingDesc.name = "Realtime Meshlet Culling";
+		meshletCullingDesc.boundsMask = CULL_MASK_RECEIVE_SHADOW;
+		meshletCullingDesc.gpuEntryCount = true;
+		meshletCullingDesc.occlusion = true;
+		m_meshletCullingStage = createCullingStage(meshletCullingDesc);
+
+		m_deferredMaterialsStage = new DeferredMaterialsStage(m_sceneResources);
+
+		//point and spot lights against the frustum and the main view's finished depth pyramid
+		m_lightCullEntriesStage = new RealtimeLightCullEntriesStage(m_lightData);
+		CullingStageDesc lightCullingDesc = {};
+		lightCullingDesc.name = "Realtime Light Culling";
+		lightCullingDesc.externalPyramidSource = m_meshletCullingStage;
+		m_lightCullingStage = createCullingStage(lightCullingDesc);
+		m_lightGridStage = new RealtimeLightGridStage(m_sceneResources, m_lightData);
+		m_shadowPoseStage = new ShadowPoseStage(m_shadowViews);
+		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
+		m_shadowAtlasStage = new ShadowAtlasStage(m_sceneResources, m_shadowViews);
+		m_shadowRasterStage = new ShadowRasterStage(m_sceneResources, m_shadowViews, m_shadowAtlasStage);
+		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage);
+		m_subsurfaceStage = new SubsurfaceScatteringStage(m_sceneResources);
+		m_compositeStage = new LightingCompositeStage(m_sceneResources);
+		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
+		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
+
+		addRenderStage(m_instanceCullEntriesStage);
+		addRenderStage(m_instanceCullingStage);
+		addRenderStage(m_meshletCullEntriesStage);
+		addRenderStage(m_meshletCullingStage);
+		addRenderStage(m_deferredMaterialsStage);
+		addRenderStage(m_lightCullEntriesStage);
+		addRenderStage(m_lightCullingStage);
+		addRenderStage(m_lightGridStage);
+		addRenderStage(m_shadowPoseStage);
+		addRenderStage(m_shadowRequestStage);
+		addRenderStage(m_shadowAtlasStage);
+		addRenderStage(m_shadowRasterStage);
+		addRenderStage(m_lightingStage);
+		addRenderStage(m_subsurfaceStage);
+		addRenderStage(m_compositeStage);
+		addRenderStage(m_tonemapStage);
+		addRenderStage(m_resolveStage);
+
+		m_numberOfCommandBuffers = 1;
+	}
+
+	void RealtimePipeline::connectStages()
+	{
+		m_instanceCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_instanceCullEntriesStage->getOutputConnection(InstanceCullEntriesStage::INSTANCECULLENTRIES_STAGE_CONNECTION_ENTRIES));
+
+		m_meshletCullEntriesStage->setInputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_VISIBLE_INSTANCES, m_instanceCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_meshletCullEntriesStage->setInputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_VISIBLE_INSTANCES_ARGS, m_instanceCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS));
+
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRIES));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_COUNT, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_COUNT));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRY_ARGS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_ENTRY_ARGS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1_ARGS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_MESHLET_RECORDS, m_meshletCullEntriesStage->getOutputConnection(MeshletCullEntriesStage::MESHLETCULLENTRIES_STAGE_CONNECTION_RECORDS));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2));
+		m_deferredMaterialsStage->setInputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBLE_MESHLETS_PHASE2_ARGS, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE2_ARGS));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_AFTER_PHASE1, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH_PHASE1));
+
+		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_ENTRIES, m_lightCullEntriesStage->getOutputConnection(RealtimeLightCullEntriesStage::REALTIMELIGHTCULLENTRIES_STAGE_CONNECTION_ENTRIES));
+		m_lightCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_EXTERNAL_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
+		m_lightGridStage->setInputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_LIGHT_GRID, m_lightGridStage->getOutputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_GRID));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_VISIBLE_LIGHTS, m_lightCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_VISIBLE_PHASE1));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_LIGHT_GRID, m_lightGridStage->getOutputConnection(RealtimeLightGridStage::REALTIMELIGHTGRID_STAGE_CONNECTION_GRID));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
+		//the tile headers: pool maintenance, the lights' poses, read by the request marking, the allocation, switching to complete poses
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_IN, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_ALLOCATED, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_SCRATCH, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_SCRATCH));
+		m_shadowPoseStage->setInputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_ALLOC_STATE, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_POSE_STATES, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_POSE_STATES));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_VIEWS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_VIEWS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_POSE_STATES, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_POSE_STATES_COMMITTED));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS_TO_REQUESTS));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_HEADERS_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowRequestStage->setInputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_TO_REQUESTS));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_ALLOC_STATE_FROM_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_ALLOC_STATE));
+		m_shadowAtlasStage->setInputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_REQUESTS, m_shadowRequestStage->getOutputConnection(ShadowRequestStage::SHADOWREQUEST_STAGE_CONNECTION_TILE_REQUESTS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_PAGE_META, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_META));
+		//the pages handed out this frame are rendered into the pool slices, one raster node per slice
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_HEADERS, m_shadowPoseStage->getOutputConnection(ShadowPoseStage::SHADOWPOSE_STAGE_CONNECTION_TILE_HEADERS));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_PAGE_TABLES, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_PAGE_TABLES));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_RENDER_LIST, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_RENDER_LIST));
+		m_shadowRasterStage->setInputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_TILE_RENDER_MASKS, m_shadowAtlasStage->getOutputConnection(ShadowAtlasStage::SHADOWATLAS_STAGE_CONNECTION_TILE_RENDER_MASKS));
+		for (uint32_t slice = 0; slice < m_shadowAtlasStage->getSliceCount(); ++slice)
+		{
+			m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + slice, m_shadowRasterStage->getOutputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_SLICE_0 + slice));
+		}
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
+		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));
+		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_SCATTERED_DIFFUSE, m_subsurfaceStage->getOutputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_SCATTERED_DIFFUSE));
+		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
+		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_SPECULAR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SPECULAR));
+		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));
+		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_compositeStage->getOutputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_COLOR));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, m_compositeStage->getOutputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_COLOR));
+
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_FINAL, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
+		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
+	}
+
+	JobHandle RealtimePipeline::update(const UpdateContext& cntx)
+	{
+		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
+		m_lightData->update();
+
+		const RenderView& view = m_renderer->getCurrentRenderView();
+		m_shadowViews->update(view, uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
+		m_shadowPoseStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
+		bool frustumCulling = m_frustumCullingVar.get() != 0;
+		uint32_t instanceCount = m_sceneResources->getInstanceCount();
+		uint32_t meshletCount = m_sceneResources->getMeshletCount();
+
+		m_instanceCullEntriesStage->setInstanceCount(instanceCount);
+		m_instanceCullingStage->setEntryCount(instanceCount);
+		m_instanceCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
+		m_instanceCullingStage->setFrustumCullingEnabled(frustumCulling);
+
+		m_meshletCullEntriesStage->setCapacities(meshletCount, m_sceneResources->getMeshletChunkCount());
+		m_meshletCullEntriesStage->setCameraPosition(vec3(glm::inverse(view.getView())[3]));
+		m_meshletCullEntriesStage->setConeCullingEnabled(m_meshletConeCullingVar.get() != 0);
+		m_meshletCullingStage->setEntryCount(m_meshletCullEntriesStage->getEntryCapacity());
+		m_deferredMaterialsStage->setDrawCapacity(m_meshletCullEntriesStage->getEntryCapacity());
+		m_meshletCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
+		m_meshletCullingStage->setFrustumCullingEnabled(frustumCulling);
+		m_meshletCullingStage->setOcclusionEnabled(m_occlusionCullingVar.get() != 0);
+
+		bool lightCulling = m_lightCullingVar.get() != 0;
+		m_lightCullingStage->setEntryCount(m_lightData->getLightCount());
+		m_lightCullingStage->setMainView(view.getViewProjectionEngine(), view.getViewProjectionRaster(), CULL_MASK_VISIBLE);
+		m_lightCullingStage->setFrustumCullingEnabled(lightCulling);
+		m_lightCullingStage->setOcclusionEnabled(lightCulling);
+
+		bool subsurface = m_subsurfaceVar.get() != 0;
+		m_subsurfaceStage->setEnabled(subsurface);
+		m_compositeStage->setSubsurfaceEnabled(subsurface);
+		return RenderPipelineBase::update(cntx);
+	}
+}

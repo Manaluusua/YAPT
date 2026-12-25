@@ -3,6 +3,7 @@
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/GfxApi.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
 
@@ -12,8 +13,9 @@
 
 namespace YAPT
 {
-	TonemapStage::TonemapStage(bool outputDirectlyToSwapchain)
+	TonemapStage::TonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat)
 		:m_outputToSwapchain(outputDirectlyToSwapchain),
+		m_outputFormat(outputDirectlyToSwapchain ? ResourceFormat::UNKNOWN : outputFormat),
 		m_tonemapNode(nullptr),
 		m_generateHistogramNode(nullptr),
 		m_analyzeHistogramNode(nullptr),
@@ -29,16 +31,15 @@ namespace YAPT
 
 	void TonemapStage::replicateRenderVars()
 	{
-		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
-		float toe = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_TOE);
-		float mid = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_MID);
-		float shoulder = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_SHOULDER);
+		float toe = m_rendererVars.toe.get();
+		float mid = m_rendererVars.mid.get();
+		float shoulder = m_rendererVars.shoulder.get();
 
-		int32_t enableAutoExposure = config.getRendererVarValueInternal<int32_t>(RVARNAME_TONEMAP_USE_AUTOEXPOSURE);
-		float manualExposure = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_MANUALEXPOSURE);
-		float eyeAdaptSpeed = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_EYE_ADAPT_SPEED);
-		float exposureCompensation = config.getRendererVarValueInternal<float>(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION);
-		int32_t enableOperator = config.getRendererVarValueInternal<int32_t>(RVARNAME_TONEMAP_ENABLE);
+		uint32_t enableAutoExposure = m_rendererVars.useAutoExposure.get();
+		float manualExposure = m_rendererVars.manualExposure.get();
+		float eyeAdaptSpeed = m_rendererVars.eyeAdaptSpeed.get();
+		float exposureCompensation = m_rendererVars.exposureCompensation.get();
+		uint32_t enableOperator = m_rendererVars.enable.get();
 		
 		
 		float deltaTime = getRenderer()->getFrameDeltaInSeconds();
@@ -51,12 +52,22 @@ namespace YAPT
 	}
 
 	void TonemapStage::initialize(const InitializeData& data)
-	{		
-		ShaderLoader* loader = getRenderer()->getShaderLoader();
+	{
+		CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
+		m_rendererVars.toe = config.getFloatVariable(RVARNAME_TONEMAP_TOE);
+		m_rendererVars.mid = config.getFloatVariable(RVARNAME_TONEMAP_MID);
+		m_rendererVars.shoulder = config.getFloatVariable(RVARNAME_TONEMAP_SHOULDER);
+		m_rendererVars.useAutoExposure = config.getOptionsVariable(RVARNAME_TONEMAP_USE_AUTOEXPOSURE);
+		m_rendererVars.manualExposure = config.getFloatVariable(RVARNAME_TONEMAP_MANUALEXPOSURE);
+		m_rendererVars.eyeAdaptSpeed = config.getFloatVariable(RVARNAME_TONEMAP_EYE_ADAPT_SPEED);
+		m_rendererVars.exposureCompensation = config.getFloatVariable(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION);
+		m_rendererVars.enable = config.getOptionsVariable(RVARNAME_TONEMAP_ENABLE);
+
+		ShaderLibrary* loader = getRenderer()->getShaderLibrary();
 		//<pipeline layouts>
 		//clear histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* clear = loader->getShaderPipeline("clearLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* clear = loader->getShaderPipeline("clearLuminanceHistogram");
 			m_clearHistogramPass.init(getRenderer(), clear, nullptr, 0);
 			m_clearHistogramPass.createPipelineState();
 			 
@@ -64,7 +75,7 @@ namespace YAPT
 		}
 		//generate histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* generate = loader->getShaderPipeline("gatherLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* generate = loader->getShaderPipeline("gatherLuminanceHistogram");
 			m_generateHistogramPass.init(getRenderer(),  generate, nullptr, 0);
 			m_generateHistogramPass.createPipelineState();
 		}
@@ -72,14 +83,14 @@ namespace YAPT
 
 		//analyze histogram
 		{
-			const ShaderLoader::ShaderPipelineInfo* analyze = loader->getShaderPipeline("analyzeLuminanceHistogram");
+			const ShaderLibrary::ShaderPipelineInfo* analyze = loader->getShaderPipeline("analyzeLuminanceHistogram");
 			m_analyzeHistogramPass.init(getRenderer(),  analyze, nullptr, 0);
 			m_analyzeHistogramPass.createPipelineState();
 		}
 
 		//prepareTonemap data
 		{
-			const ShaderLoader::ShaderPipelineInfo* prepare = loader->getShaderPipeline("PrepareTonemapData");
+			const ShaderLibrary::ShaderPipelineInfo* prepare = loader->getShaderPipeline("PrepareTonemapData");
 			m_preparetonemapDataPass.init(getRenderer(),  prepare, nullptr, 0);
 			m_preparetonemapDataPass.createPipelineState();
 		}
@@ -87,9 +98,10 @@ namespace YAPT
 		    
 		//tonemap
 		{
-			const ShaderLoader::ShaderPipelineInfo* aces = loader->getShaderPipeline("tonemapAces");
+			const ShaderLibrary::ShaderPipelineInfo* aces = loader->getShaderPipeline("tonemapAces");
 			StaticSamplerEntry samplers[] = { {"colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::LINEAR_REPEAT)} };
 			m_tonemapPass.init(getRenderer(), aces, samplers, countOf(samplers));
+			m_tonemapPass.getPipelineStateHelper().setDefaults();
 
 		}
 		 
@@ -189,7 +201,7 @@ namespace YAPT
 			RenderGraphNodeSlotDefinition slotdefs[] =
 			{
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
-				ResourceFormat::UNKNOWN,
+				m_outputFormat,
 				RESOURCE_USAGE_RENDER_TARGET_TEXTURE,
 				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_FRAGMENT,
@@ -285,16 +297,8 @@ namespace YAPT
 		}
 		
 		
-		if (data.resolutionChanged)
-		{
-			GraphicsPipelineStateDescHelper& psoState = m_tonemapPass.getPipelineStateHelper();
-			psoState.setDefaults((float)data.newRenderResolutionWidth, (float)data.newRenderResolutionHeight);
-			m_tonemapPass.createPso();
-		}
-		else
-		{
-			m_tonemapPass.createPsoIfRenderPassChanged();
-		}
+		m_tonemapPass.setViewportSize(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
+		m_tonemapPass.createPsoIfRenderPassChanged();
 
 	}
 
@@ -469,4 +473,8 @@ namespace YAPT
 		}
 	}
 
+	RenderStage* createTonemapStage(bool outputDirectlyToSwapchain, ResourceFormat outputFormat)
+	{
+		return new TonemapStage(outputDirectlyToSwapchain, outputFormat);
+	}
 }

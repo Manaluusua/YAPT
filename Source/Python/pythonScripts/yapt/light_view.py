@@ -1,6 +1,6 @@
 import math
 import sys
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QCheckBox
 from yapt.ui_utility import NumericValuesUI
 from py_yapt import vec3, Light
 
@@ -47,6 +47,11 @@ class LightView(QWidget):
         self._cone_ui.set_values([math.degrees(light.getSpotInnerAngle()), math.degrees(light.getSpotOuterAngle())])
         self._cone_ui.set_on_change_callback(self._cone_changed)
         layout.addWidget(self._cone_ui)
+
+        cast_shadow_ui = QCheckBox("Cast shadow", self)
+        cast_shadow_ui.setChecked(light.getCastShadow())
+        cast_shadow_ui.toggled.connect(lambda checked: self._light.setCastShadow(checked))
+        layout.addWidget(cast_shadow_ui)
 
         self._update_visibility()
         self.setLayout(layout)

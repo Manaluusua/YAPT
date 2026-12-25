@@ -1,19 +1,26 @@
 #include <Renderer/Shared/CRenderer.h>
+#include <cullingTypes.h>
+#include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/MeshProxy.h>
 #include <Renderer/Shared/MaterialProxy.h>
 #include <Renderer/Shared/RenderObjectProxy.h>
 #include <Renderer/Shared/TextureImpl.h>
 #include <Renderer/Shared/BufferImpl.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
-#include <Renderer/Shared/Utility/ShaderLoader.h>
+#include <Renderer/Shared/Utility/ShaderLibrary.h>
 #include <Renderer/Shared/RenderPipeline/RenderPipelineManager.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
 #include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/BindlessBufferManager.h>
 #include <Renderer/Shared/LightManager.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/LightProxy.h>
-#include <Renderer/Shared/RendererVarsList.h>
 #include <Renderer/Shared/ReadBackManager.h>
+#include <Renderer/Shared/RendererCache.h>
+#include <Renderer/Shared/Meshlets/MeshletBuildService.h>
+#include <Renderer/Shared/GpuProfiler.h>
+#include <Common/DynamicLibrary.h>
+#include <Common/Profiler.h>
 
 #define MAX_BINDLESS_TEXTURES_COUNT 0xFFFF
 #define MAX_BINDLESS_BUFFERS_COUNT 0xFFFF
@@ -48,8 +55,9 @@ namespace YAPT
 		m_swapChain(YAPT_NULL_HANDLE),
 		m_renderPipelineMngr(nullptr),
 		m_coreResourcesUtility(nullptr),
-		m_shaderLoader(nullptr),
-		m_cacheProvider(nullptr),
+		m_shaderLibrary(nullptr),
+		m_rendererCache(nullptr),
+		m_meshletBuildService(nullptr),
 		m_renderWorkPending(false),
 		m_shutDownRequested(false),
 		m_currentRenderView(nullptr),
@@ -73,10 +81,19 @@ namespace YAPT
 
 	void CRenderer::render(const RenderParameters& renderParams)
 	{
+		YAPT_PROFILE_FUNCTION();
+		// same as the caller uploading and setting the submeshes right before this call
+		m_meshletBuildService->applyCompleted();
+
 		waitForRenderThreadIdle();
 
+		handOverQueuedPipelines();
+
 		{
-			m_hasViewMoved = m_currentRenderView->getView() != renderParams.view || m_currentRenderView->getProjection() != renderParams.projection;
+			if (m_currentRenderView->getView() != renderParams.view || m_currentRenderView->getProjection() != renderParams.projection)
+			{
+				++m_viewVersion;
+			}
 
 
 			m_currentRenderView->setView(renderParams.view);
@@ -108,11 +125,195 @@ namespace YAPT
 		}
 
 		m_renderWorkerCondition.notify_one();
+
+		YAPT_PROFILE_FRAME();
 	}
 
 
+	void CRenderer::assertSubmittingThread() const
+	{
+		assert(m_submittingThread == std::this_thread::get_id() && "render pipeline registration and queueing only from the thread calling render");
+	}
+
+	RendererVariable* CRenderer::registeredVariable(const char* name, RendererVariableType type)
+	{
+		RendererVariable* var = m_rendererConfig.getRendererVariable(name);
+		return var != nullptr && var->getType() == type ? var : nullptr;
+	}
+
+	bool CRenderer::canRegisterVariable(const char* name, RendererVariableType type, size_t count)
+	{
+		RendererVariable* existing = m_rendererConfig.getRendererVariable(name);
+		if (existing == nullptr) return true;
+
+		bool compatible = existing->getType() == type;
+		if (compatible && type == RendererVariableType::FLOAT) compatible = existing->as<RenderVariableFloat>()->getComponentCount() == count;
+		if (compatible && type == RendererVariableType::INT) compatible = existing->as<RenderVariableInt>()->getComponentCount() == count;
+		if (compatible && type == RendererVariableType::OPTIONS) compatible = existing->as<RenderVariableOptions>()->getOptionsCount() == count;
+		if (!compatible)
+		{
+			//not fatal, the request comes from a script
+			YAPT_LOG_ERROR("Renderer variable %s is already registered with a different type, component count or option count", name);
+		}
+		return compatible;
+	}
+
+	RendererVariable* CRenderer::registerOptionsVariable(const char* name, uint32_t defaultOption, const char* const* options, size_t optionCount)
+	{
+		assertSubmittingThread();
+		//stages look variables up from the render thread when they initialize
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::OPTIONS, optionCount)) return nullptr;
+		m_rendererConfig.registerOptions(name, defaultOption, options, optionCount);
+		return registeredVariable(name, RendererVariableType::OPTIONS);
+	}
+
+	RendererVariable* CRenderer::registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max)
+	{
+		assertSubmittingThread();
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::FLOAT, componentCount)) return nullptr;
+		m_rendererConfig.registerFloat(name, componentCount, defaultValue, min, max);
+		return registeredVariable(name, RendererVariableType::FLOAT);
+	}
+
+	RendererVariable* CRenderer::registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max)
+	{
+		assertSubmittingThread();
+		waitForRenderThreadIdle();
+		if (!canRegisterVariable(name, RendererVariableType::INT, componentCount)) return nullptr;
+		m_rendererConfig.registerInt(name, componentCount, defaultValue, min, max);
+		return registeredVariable(name, RendererVariableType::INT);
+	}
+
+	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData)
+	{
+		assertSubmittingThread();
+		for (const RegisteredPipelineType& type : m_pipelineTypes)
+		{
+			if (type.name == name)
+			{
+				YAPT_LOG_ERROR("Render pipeline type %s is already registered", name);
+				return false;
+			}
+		}
+		m_pipelineTypes.push_back({ name, factory, userData });
+		return true;
+	}
+
+	size_t CRenderer::getRegisteredRenderPipelineTypeCount() const
+	{
+		return m_pipelineTypes.size();
+	}
+
+	const char* CRenderer::getRegisteredRenderPipelineTypeName(size_t index) const
+	{
+		return index < m_pipelineTypes.size() ? m_pipelineTypes[index].name.c_str() : nullptr;
+	}
+
+	RCPtr<RenderPipeline> CRenderer::createRenderPipeline(const char* typeName)
+	{
+		assertSubmittingThread();
+		for (const RegisteredPipelineType& type : m_pipelineTypes)
+		{
+			if (type.name == typeName)
+			{
+				//the creation reference stays with the renderer
+				RenderPipeline* pipeline = type.factory(type.userData);
+				if (pipeline == nullptr) return nullptr;
+				m_livePipelines.push_back(pipeline);
+				return RCPtr<RenderPipeline>(pipeline);
+			}
+		}
+		YAPT_LOG_ERROR("Unknown render pipeline type %s", typeName);
+		return nullptr;
+	}
+
+	void CRenderer::queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params)
+	{
+		assertSubmittingThread();
+		if (pipeline == nullptr) return;
+		if (m_pendingFrameCount >= MAX_QUEUED_PIPELINES)
+		{
+			YAPT_LOG_ERROR("More than %zu render pipelines queued for a frame, dropping the rest", MAX_QUEUED_PIPELINES);
+			return;
+		}
+		m_pendingFrame[m_pendingFrameCount].pipeline = pipeline;
+		m_pendingFrame[m_pendingFrameCount].params = params;
+		++m_pendingFrameCount;
+	}
+
+	void CRenderer::handOverQueuedPipelines()
+	{
+		//the render thread is idle here, last frame's references are dropped on this thread so it never deletes a pipeline
+		for (size_t i = 0; i < m_renderFrameCount; ++i)
+		{
+			m_renderFrame[i].pipeline = nullptr;
+		}
+
+		RenderPipelineManager::FrameEntry entries[MAX_QUEUED_PIPELINES];
+		RenderPipeline* output = nullptr;
+		size_t outputCount = 0;
+		for (size_t i = 0; i < m_pendingFrameCount; ++i)
+		{
+			m_renderFrame[i] = m_pendingFrame[i];
+			m_pendingFrame[i].pipeline = nullptr;
+			entries[i] = { m_renderFrame[i].pipeline.get(), m_renderFrame[i].params.order };
+			if (m_renderFrame[i].params.isOutput)
+			{
+				output = m_renderFrame[i].pipeline.get();
+				++outputCount;
+			}
+		}
+		m_renderFrameCount = m_pendingFrameCount;
+		m_pendingFrameCount = 0;
+		if (outputCount > 1)
+		{
+			YAPT_LOG_WARNING("%zu render pipelines queued as output, using the last one", outputCount);
+		}
+
+		size_t kept = 0;
+		for (size_t i = 0; i < m_livePipelines.size(); ++i)
+		{
+			RenderPipeline* pipeline = m_livePipelines[i];
+			if (pipeline->getReferenceCount() == 1)
+			{
+				m_renderPipelineMngr->retirePipeline(pipeline, m_frameIndex);
+			}
+			else
+			{
+				m_livePipelines[kept++] = pipeline;
+			}
+		}
+		m_livePipelines.resize(kept);
+
+		m_renderPipelineMngr->setFrame(entries, m_renderFrameCount, output);
+	}
+
+	void CRenderer::releasePipelines()
+	{
+		for (size_t i = 0; i < m_renderFrameCount; ++i)
+		{
+			m_renderFrame[i].pipeline = nullptr;
+		}
+		for (size_t i = 0; i < m_pendingFrameCount; ++i)
+		{
+			m_pendingFrame[i].pipeline = nullptr;
+		}
+		m_renderFrameCount = 0;
+		m_pendingFrameCount = 0;
+
+		//already shut down by the pipeline manager, whatever is still referenced from outside is deleted with its last reference
+		for (RenderPipeline* pipeline : m_livePipelines)
+		{
+			pipeline->Release();
+		}
+		m_livePipelines.clear();
+	}
+
 	void CRenderer::waitForRenderThreadIdle()
 	{
+		YAPT_PROFILE_FUNCTION();
 		std::unique_lock<std::mutex> lock(m_renderWorkerMutex);
 		if (m_renderWorkPending)
 		{
@@ -125,22 +326,43 @@ namespace YAPT
 	{
 
 		assert(m_gfxHandle == YAPT_NULL_HANDLE);
+		m_submittingThread = std::this_thread::get_id();
+
+		const wchar_t* gfxModuleName = config.graphicsBackend == GraphicsBackend::Vulkan ? L"GfxVk.dll" : L"GfxDx12.dll";
+		HMODULE gfxModule = loadLibraryNextToModule(reinterpret_cast<const void*>(&createRenderer), gfxModuleName);
+		if (gfxModule == nullptr)
+		{
+			YAPT_LOG_ERROR("Failed to load the graphics backend %ls next to the renderer (error %lu)", gfxModuleName, GetLastError());
+			return false;
+		}
+		YaptCreateGfxApiFunction createGfxApi = reinterpret_cast<YaptCreateGfxApiFunction>(GetProcAddress(gfxModule, YAPT_CREATE_GFX_API_FUNCTION_NAME));
+		if (createGfxApi == nullptr)
+		{
+			YAPT_LOG_ERROR("%ls does not export %s", gfxModuleName, YAPT_CREATE_GFX_API_FUNCTION_NAME);
+			FreeLibrary(gfxModule);
+			return false;
+		}
+		m_gfxModule = gfxModule;
 
 		GfxApiInitConfig init;
 		init.pipelineLength = getPipelineLength();
 		init.renderSurfaceHandle = config.renderSurfaceHandle;
 		init.enableGPUDebugCapture = config.enableGPUDebugCapture;
 
-		m_gfxHandle = Gfx::createGfxApiHandle(init);
+		m_gfxHandle = Gfx::createGfxApiHandle(createGfxApi, init);
 
 		m_frameIndex = 0;
 
-		m_cacheProvider = config.cache;
-
 		if (m_gfxHandle == YAPT_NULL_HANDLE)
 		{
+			FreeLibrary(gfxModule);
+			m_gfxModule = nullptr;
 			return false;
 		}
+
+		m_gpuProfiler = new GpuProfiler(m_gfxHandle, config.graphicsBackend);
+		m_rendererCache = new RendererCache(config.cache);
+		m_meshletBuildService = new MeshletBuildService(*m_rendererCache);
 		
 		initVariables();
 		m_jobSystem.init(MAX_NUMBER_RENDERJOBS_PER_FRAME, RESERVED_NUMBER_OF_DEPS_PER_JOB, 8);
@@ -149,9 +371,18 @@ namespace YAPT
 
 		m_coreResourcesUtility = new CoreRenderResourcesUtility(this);
 
-		m_shaderLoader = new ShaderLoader(m_gfxHandle);
-
-		
+		m_shaderLibrary = new ShaderLibrary(m_gfxHandle);
+		{
+			//the renderer's own stages (tonemap, copy, swapchain), pipeline modules add their roots and definitions when they load
+			const char* rendererShaderRoot = "shaders/Renderer";
+			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
+			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot) ||
+				!m_shaderLibrary->loadPipelineDefinitions("cullingPipelineDefinitions.json", rendererShaderRoot) ||
+				!m_shaderLibrary->loadPipelineDefinitions("utilityPipelineDefinitions.json", rendererShaderRoot))
+			{
+				YAPT_LOG_ERROR("Failed to load the renderer's shader pipeline definitions from %s", rendererShaderRoot);
+			}
+		}
 
 		m_meshMngr = new MeshManager(getGfxHandle());
 		m_materialMngr = new MaterialManager;
@@ -162,6 +393,9 @@ namespace YAPT
 		m_bufferManager->init(MAX_BINDLESS_BUFFERS_COUNT);
 
 		m_lightManager = new LightManager(this);
+
+		m_sceneGpuData = new SceneGpuData();
+		m_sceneGpuData->init(this);
 
 		m_currentRenderView = new RenderView(m_gfxHandle);
 
@@ -180,6 +414,11 @@ namespace YAPT
 	{
 		if (m_gfxHandle == YAPT_NULL_HANDLE) return;
 
+		if (m_meshletBuildService)
+		{
+			m_meshletBuildService->shutdown();
+		}
+
 		m_jobSystem.deinit();
 		//First shutdown the (highlevel) renderthread
 		{
@@ -195,11 +434,22 @@ namespace YAPT
 			Gfx::waitForDeviceIdle(m_gfxHandle);
 		}
 
+		delete m_gpuProfiler;
+		m_gpuProfiler = nullptr;
+
 		if (m_renderPipelineMngr)
 		{
 			m_renderPipelineMngr->shutdown();
 			delete m_renderPipelineMngr;
 			m_renderPipelineMngr = nullptr;
+		}
+		releasePipelines();
+
+		if (m_sceneGpuData)
+		{
+			m_sceneGpuData->shutdown();
+			delete m_sceneGpuData;
+			m_sceneGpuData = nullptr;
 		}
 
  		m_rendererConfig.clear();
@@ -220,8 +470,8 @@ namespace YAPT
 		m_meshMngr = nullptr;
 		delete m_materialMngr;
 		m_materialMngr = nullptr;
-		delete m_shaderLoader;
-		m_shaderLoader = nullptr;
+		delete m_shaderLibrary;
+		m_shaderLibrary = nullptr;
 		delete m_readbackManager;
 		m_readbackManager = nullptr;
 		
@@ -229,6 +479,16 @@ namespace YAPT
 		{
 			delete m_coreResourcesUtility;
 			m_coreResourcesUtility = nullptr;
+		}
+
+		delete m_meshletBuildService;
+		m_meshletBuildService = nullptr;
+
+		if (m_rendererCache)
+		{
+			m_rendererCache->logStatistics();
+			delete m_rendererCache;
+			m_rendererCache = nullptr;
 		}
 
 		delete m_textureManager;
@@ -244,6 +504,13 @@ namespace YAPT
 			}
 
 			Gfx::destroyGfxApiHandle(m_gfxHandle);
+			m_gfxHandle = YAPT_NULL_HANDLE;
+		}
+
+		if (m_gfxModule != nullptr)
+		{
+			FreeLibrary(static_cast<HMODULE>(m_gfxModule));
+			m_gfxModule = nullptr;
 		}
 
 		
@@ -320,6 +587,26 @@ namespace YAPT
 		return m_lightManager->createLight(type);
 	}
 
+	MeshletBuildResult* CRenderer::buildMeshlets(const MeshletBuildInput& input)
+	{
+		MeshletBuildData data;
+		if (!MeshletBuilder::buildCached(*m_rendererCache, input, data))
+		{
+			return nullptr;
+		}
+		return new CMeshletBuildResult(std::move(data));
+	}
+
+	void CRenderer::buildMeshletsAsync(const MeshletAsyncBuildRequest& request)
+	{
+		m_meshletBuildService->submit(request);
+	}
+
+	bool CRenderer::hasPendingMeshletBuilds() const
+	{
+		return m_meshletBuildService->hasPending();
+	}
+
 	void CRenderer::textureToBeCreated(TextureDesc& d)
 	{
 		m_textureManager->textureToBeCreated(d);
@@ -357,6 +644,7 @@ namespace YAPT
 
 	void CRenderer::renderLoop()
 	{
+		YAPT_PROFILE_SET_THREAD_NAME("Render");
 		while (true)
 		{
 			{
@@ -385,6 +673,7 @@ namespace YAPT
 
 	void CRenderer::executeFrame()
 	{
+		YAPT_PROFILE_FUNCTION();
 
 		m_perFrameAllocator.reset();
 		m_jobSystem.reset(); //should force flush all jobs?
@@ -392,9 +681,12 @@ namespace YAPT
 		JobHandle transformsAndBoundsJobs = m_renderObjectManager->issueTransformAndBoundsUpdateJobs(getJobSystem());
 		JobHandle lightManagerJobs = m_lightManager->update(getJobSystem(), transformsAndBoundsJobs);
 
+		//once for every pipeline, before any of them prepares
+		m_sceneGpuData->update();
+
 		if (m_renderPipelineMngr)
 		{
-			glm::ivec2 res = m_rendererConfig.getRendererVarValueInternal<ivec2p>(RVARNAME_RENDER_RESOLUTION);
+			glm::ivec2 res = m_renderResolutionVar.getVec<ivec2p>();
 
 			//calculate mvp for main view
 			JobHandle viewDependantJobs = m_currentRenderView->issueViewDependantRenderObjectJobs(getJobSystem(), transformsAndBoundsJobs, *m_renderObjectManager);
@@ -404,11 +696,11 @@ namespace YAPT
 
 			RenderPipeline::PrepareContext prepareContext;
 			prepareContext.prepareTasksPool = &getJobSystem();
-			prepareContext.swapChain = m_swapChain;
 			prepareContext.renderWidth = res.x;
 			prepareContext.renderHeight = res.y;
 
 			m_readbackManager->onBeforeRender(m_renderPipelineMngr);
+			m_renderPipelineMngr->setSwapChain(m_swapChain);
 
 			JobHandle jobsToWait = m_renderPipelineMngr->prepare(prepareContext);
 			getJobSystem().wait(jobsToWait);
@@ -427,15 +719,28 @@ namespace YAPT
 			m_jobSystem.wait(lightManagerJobs);
 		}
 
+		//only on a change: a failed timer setup logs once
+		bool gpuTimersEnabled = m_gpuTimersVar.get() != 0;
+		if (gpuTimersEnabled != m_gpuTimersEnabled)
+		{
+			Gfx::setGpuTimersEnabled(m_gfxHandle, gpuTimersEnabled);
+			m_gpuTimersEnabled = gpuTimersEnabled;
+		}
+
 		Gfx::executeBegin(m_gfxHandle);
+		m_gpuProfiler->update();
 		if (m_renderPipelineMngr)
 		{
 			RenderPipeline::ExecuteContext execContext;
 			execContext.executeTasksPool = &getJobSystem();
-			m_renderPipelineMngr->execute(execContext);
+			//before the pipelines record, they read the TLAS handle while recording
+			CommandBufferHandle accelerationStructureUpdates = m_sceneGpuData->recordAccelerationStructureUpdates();
+			m_renderPipelineMngr->execute(execContext, &accelerationStructureUpdates, accelerationStructureUpdates != YAPT_NULL_HANDLE ? 1 : 0);
 		}
 		m_readbackManager->onAfterRender(m_renderPipelineMngr);
 		Gfx::executeEnd(m_gfxHandle);
+
+		++m_frameIndex;
 	}
 
 
@@ -446,8 +751,120 @@ namespace YAPT
 
 	void CRenderer::initVariables()
 	{
-		initRVars(&m_rendererConfig);
+		CRendererConfiguration& config = m_rendererConfig;
+		const char* const offOn[] = { "OFF", "ON" };
+
+		config.registerTexture(RVARNAME_SKYBOX);
+		config.registerFloat(RVARNAME_ENV_INTENSITY_SCALE, 1.f, 0.f, 100000.f);
+		m_renderResolutionVar = config.registerInt(RVARNAME_RENDER_RESOLUTION, ivec2p(1920, 1080), ivec2p(2, 2), ivec2p(99999999, 99999999));
+
+		config.registerOptions(RVARNAME_ACCUMULATION_DISABLE, 0, offOn);
+		//0 = unlimited
+		config.registerInt(RVARNAME_ACCUMULATION_MAX_FRAMES, 0, 0, 99999999);
+
+		config.registerOptions(RVARNAME_CULLING_FREEZE, 0, offOn);
+		config.registerOptions(RVARNAME_CULLING_LOG_STATS, 0, offOn);
+		config.registerInt(RVARNAME_CULLING_PYRAMID_MIP, 0, 0, DEPTH_PYRAMID_MAX_MIPS - 1);
+		config.registerInt(RVARNAME_CULLING_MESHLET_ENTRY_BUDGET, 262144, 1024, 1 << 28);
+
+		config.registerOptions(RVARNAME_TONEMAP_ENABLE, 1, offOn);
+		config.registerFloat(RVARNAME_TONEMAP_TOE, 1.f, 0.f, 100.f);
+		config.registerFloat(RVARNAME_TONEMAP_MID, 1.f, 0.f, 100.f);
+		config.registerFloat(RVARNAME_TONEMAP_SHOULDER, 1.f, 0.f, 100.f);
+		config.registerOptions(RVARNAME_TONEMAP_USE_AUTOEXPOSURE, 1, offOn);
+		config.registerFloat(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION, 0.f, -10000.f, 10000.f);
+		config.registerFloat(RVARNAME_TONEMAP_EYE_ADAPT_SPEED, 1.f, 0.f, 1000.f);
+		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
+
+		m_gpuTimersVar = config.registerOptions(RVARNAME_PROFILING_GPU_TIMERS, 0, offOn);
+
+		//until the pipelines live in their own modules and register on load
+
+		config.commitChanges();
 	}
 
+	GfxApiHandle CRenderer::getGfxHandle()
+	{
+		return m_gfxHandle;
+	}
 
+	CoreRenderResourcesUtility* CRenderer::getCoreResources()
+	{
+		return m_coreResourcesUtility;
+	}
+
+	ShaderLibrary* CRenderer::getShaderLibrary()
+	{
+		return m_shaderLibrary;
+	}
+
+	size_t CRenderer::getPipelineLength() const
+	{
+		return m_pipelineLength;
+	}
+
+	const RenderView& CRenderer::getCurrentRenderView() const
+	{
+		return *m_currentRenderView;
+	}
+
+	MeshManager& CRenderer::getMeshManager()
+	{
+		return *m_meshMngr;
+	}
+
+	MaterialManager& CRenderer::getMaterialManager()
+	{
+		return *m_materialMngr;
+	}
+
+	RenderObjectManager& CRenderer::getRenderObjectManager()
+	{
+		return *m_renderObjectManager;
+	}
+
+	BindlessTextureManager* CRenderer::getTextureManager()
+	{
+		return m_textureManager;
+	}
+
+	BindlessBufferManager* CRenderer::getBufferManager()
+	{
+		return m_bufferManager;
+	}
+
+	LightManager* CRenderer::getLightManager()
+	{
+		return m_lightManager;
+	}
+
+	SceneGpuData* CRenderer::getSceneGpuData()
+	{
+		return m_sceneGpuData;
+	}
+
+	CRendererConfiguration& CRenderer::getConcreteRendererConfiguration()
+	{
+		return m_rendererConfig;
+	}
+
+	uint64_t CRenderer::getFrameIndex() const
+	{
+		return m_frameIndex;
+	}
+
+	uint64_t CRenderer::getViewVersion() const
+	{
+		return m_viewVersion;
+	}
+
+	RendererCache& CRenderer::getRendererCache()
+	{
+		return *m_rendererCache;
+	}
+
+	float CRenderer::getFrameDeltaInSeconds() const
+	{
+		return m_frameDeltaInSeconds;
+	}
 }

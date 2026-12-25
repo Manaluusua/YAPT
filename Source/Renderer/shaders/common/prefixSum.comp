@@ -1,0 +1,120 @@
+#include "globalDefinitions.hlsl"
+#include "sharedIncludes/prefixSumTypes.h"
+
+//keep in sync with PrefixSumUtility::PushConstants
+struct PrefixSumPushConstants
+{
+	uint count;
+	uint flags; //PREFIX_SUM_FLAG_*
+	uint blockCount; //blocks the dispatches cover
+	uint valuesOffset; //offsets in bytes
+	uint sumsOffset;
+	uint countOffset;
+	uint2 pad;
+};
+PUSH_CONSTANTS_DECLARE(PrefixSumPushConstants, g_prefixSum);
+
+//all UAVs, so that in place sums can bind the same buffer as values and sums
+RWByteAddressBuffer g_values : register(u0, space0);
+RWByteAddressBuffer g_sums : register(u1, space0);
+RWByteAddressBuffer g_count : register(u2, space0); //only read with PREFIX_SUM_FLAG_GPU_COUNT
+RWByteAddressBuffer g_blockSums : register(u3, space0); //one uint per block
+
+groupshared uint gs_sums[PREFIX_SUM_GROUP_SIZE];
+
+uint getCount()
+{
+	return (g_prefixSum.flags & PREFIX_SUM_FLAG_GPU_COUNT) != 0 ? min(g_count.Load(g_prefixSum.countOffset), g_prefixSum.count) : g_prefixSum.count;
+}
+
+//gs_sums becomes its inclusive prefix sum, every thread of the group calls it
+void scanGroupSums(uint groupIndex)
+{
+	for (uint size = 1; size < PREFIX_SUM_GROUP_SIZE; size <<= 1)
+	{
+		GroupMemoryBarrierWithGroupSync();
+		if ((groupIndex & size) != 0)
+		{
+			gs_sums[groupIndex] += gs_sums[(groupIndex & ~(size - 1)) - 1];
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+}
+
+//the sums of one block, starting from the sum of everything before it
+void scanBlock(uint block, uint groupIndex, uint sumBefore)
+{
+	uint count = getCount();
+	uint first = block * PREFIX_SUM_BLOCK_SIZE + groupIndex * PREFIX_SUM_VALUES_PER_THREAD;
+	uint values[PREFIX_SUM_VALUES_PER_THREAD];
+	uint total = 0;
+	uint i;
+	for (i = 0; i < PREFIX_SUM_VALUES_PER_THREAD; ++i)
+	{
+		values[i] = first + i < count ? g_values.Load(g_prefixSum.valuesOffset + (first + i) * 4) : 0u;
+		total += values[i];
+	}
+	gs_sums[groupIndex] = total;
+	scanGroupSums(groupIndex);
+
+	uint sum = sumBefore + (groupIndex > 0 ? gs_sums[groupIndex - 1] : 0u);
+	bool inclusive = (g_prefixSum.flags & PREFIX_SUM_FLAG_INCLUSIVE) != 0;
+	for (i = 0; i < PREFIX_SUM_VALUES_PER_THREAD && first + i < count; ++i)
+	{
+		uint next = sum + values[i];
+		g_sums.Store(g_prefixSum.sumsOffset + (first + i) * 4, inclusive ? next : sum);
+		sum = next;
+	}
+}
+
+//everything fits into one block
+[numthreads(PREFIX_SUM_GROUP_SIZE, 1, 1)]
+void singleBlock(uint groupIndex : SV_GroupIndex)
+{
+	scanBlock(0, groupIndex, 0);
+}
+
+//more blocks, pass 1: the sum of each block
+[numthreads(PREFIX_SUM_GROUP_SIZE, 1, 1)]
+void reduceBlocks(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	uint count = getCount();
+	uint first = groupId.x * PREFIX_SUM_BLOCK_SIZE + groupIndex * PREFIX_SUM_VALUES_PER_THREAD;
+	uint total = 0;
+	for (uint i = 0; i < PREFIX_SUM_VALUES_PER_THREAD && first + i < count; ++i)
+	{
+		total += g_values.Load(g_prefixSum.valuesOffset + (first + i) * 4);
+	}
+	gs_sums[groupIndex] = total;
+	scanGroupSums(groupIndex);
+	if (groupIndex == 0)
+	{
+		g_blockSums.Store(groupId.x * 4, gs_sums[PREFIX_SUM_GROUP_SIZE - 1]);
+	}
+}
+
+//pass 2, one group: the block sums become the sum of everything before each block
+[numthreads(PREFIX_SUM_GROUP_SIZE, 1, 1)]
+void scanBlockSums(uint groupIndex : SV_GroupIndex)
+{
+	uint sumBefore = 0;
+	for (uint start = 0; start < g_prefixSum.blockCount; start += PREFIX_SUM_GROUP_SIZE)
+	{
+		uint block = start + groupIndex;
+		gs_sums[groupIndex] = block < g_prefixSum.blockCount ? g_blockSums.Load(block * 4) : 0u;
+		scanGroupSums(groupIndex);
+		if (block < g_prefixSum.blockCount)
+		{
+			g_blockSums.Store(block * 4, sumBefore + (groupIndex > 0 ? gs_sums[groupIndex - 1] : 0u));
+		}
+		sumBefore += gs_sums[PREFIX_SUM_GROUP_SIZE - 1];
+		GroupMemoryBarrierWithGroupSync();
+	}
+}
+
+//pass 3: each block's sums on top of everything before it
+[numthreads(PREFIX_SUM_GROUP_SIZE, 1, 1)]
+void scanBlocks(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	scanBlock(groupId.x, groupIndex, g_blockSums.Load(groupId.x * 4));
+}

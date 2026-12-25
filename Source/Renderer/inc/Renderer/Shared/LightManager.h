@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Renderer/Shared/RenderObjectManager.h>
+#include <Renderer/CommonDefines.h>
 #include <Renderer/Light.h>
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <vector>
@@ -9,7 +10,6 @@
 namespace YAPT
 {
 	class CRenderer;
-	class ThreadPool;
 	class LightProxy;
 
 	struct PunctualLightParameters
@@ -20,6 +20,10 @@ namespace YAPT
 		vec3p intensity; //color * intensity
 		float cosInnerAngle;
 		float cosOuterAngle;
+		uint32_t castShadow;
+		uint32_t lightId; //unique for the light's lifetime, unlike its index in getAllPunctualLights
+		//getPunctualLightVersion of the last commit that created or changed the light
+		uint64_t changeVersion;
 	};
 
 	/**
@@ -54,13 +58,14 @@ namespace YAPT
 
 		JobHandle update(JobSystem& pool, JobHandle deps);
 
-		const LightReference* getAllLightReferences() const { checkLightCacheValid();  return m_lightReferencesCache.data(); }
-		size_t getLightReferenceCount() const { checkLightCacheValid(); return m_lightReferencesCache.size(); }
+		RENDERER_MODULE_INTERFACE const LightReference* getAllLightReferences() const;
+		RENDERER_MODULE_INTERFACE size_t getLightReferenceCount() const;
 
-		const PunctualLightParameters* getAllPunctualLights() const { return m_punctualLightsPacked.data(); }
-		size_t getPunctualLightCount() const { return m_punctualLightsPacked.size(); }
+		RENDERER_MODULE_INTERFACE const PunctualLightParameters* getAllPunctualLights() const;
+		RENDERER_MODULE_INTERFACE size_t getPunctualLightCount() const;
 
-		bool hasPunctualLightChanges() const { return m_punctualLightsChanged; }
+		//bumped on every commit that created, changed or destroyed punctual lights
+		RENDERER_MODULE_INTERFACE uint64_t getPunctualLightVersion() const;
 
 	private:
 
@@ -93,6 +98,8 @@ namespace YAPT
 		std::vector<PunctualLightParameters> m_punctualLightsPacked;
 		GrowingMultiProducerPendingList<LightProxy*> m_changedLights;
 		bool m_punctualLightsChanged;
+		uint64_t m_punctualLightVersion = 0;
+		uint32_t m_nextLightId = 0;
 	};
 }
 

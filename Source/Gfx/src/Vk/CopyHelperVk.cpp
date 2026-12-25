@@ -196,7 +196,7 @@ namespace YAPT
 		return cmdBuff;
 	}
 
-	VkSemaphore CopyHelperVk::endCopyBatch(VkCommandBuffer cmdBuff, VkFence fenceToSignalAfterCopies)
+	VkSemaphore CopyHelperVk::endCopyBatch(VkCommandBuffer cmdBuff, FenceVk* fenceToSignalAfterCopies)
 	{
 		//release the resources from the copy queue again and get them into the layout they are expected to be in
 		//after the copy
@@ -224,12 +224,12 @@ namespace YAPT
 
 		m_submissionIDs[m_frameIndex * m_syncUtilities.size() + m_batchIndexInFrame] = m_submissionThread.submit(COMMANDQUEUETYPE_COPY, m_resMngr.getCopyQueue().queueIndex, submission);
 
-		if (fenceToSignalAfterCopies != VK_NULL_HANDLE)
+		if (fenceToSignalAfterCopies != nullptr)
 		{
 			//a fence signal submitted to a queue is ordered after everything submitted to it before, so an empty
 			//submission is all it takes to have the caller's fence signaled once the copies above are done
 			SubmissionThreadVk::Submission fenceSubmission;
-			fenceSubmission.fenceToSignal = fenceToSignalAfterCopies;
+			fenceSubmission.polledFenceToSignal = fenceToSignalAfterCopies;
 
 			m_submissionThread.submit(COMMANDQUEUETYPE_COPY, m_resMngr.getCopyQueue().queueIndex, fenceSubmission);
 		}

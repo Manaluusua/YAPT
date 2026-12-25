@@ -1,6 +1,8 @@
 #pragma once
+#include <vector>
+#include <string>
 #include <PyBindingsCommon.h>
-#include <Gfx/GfxTypes.h>
+#include <Gfx/GfxBasicTypes.h>
 #include <Renderer/Mesh.h>
 #include <Common/RCObjectPtr.h>
 #include <tuple>
@@ -50,6 +52,7 @@ namespace YAPT
 
 	class PyBuffer;
 	class Renderer;
+	class PyMeshletBuildResult;
 	class PyMesh : public RCObject
 	{
 	public:
@@ -62,6 +65,7 @@ namespace YAPT
 		void setVertexBuffer(size_t bufferIndex, PyBuffer* buffer, size_t offsetInBytes);
 		void setIndexBuffer(PyBuffer* buffer, size_t offsetInBytes);
 		void setSubmesh(size_t submeshIndex, size_t indexOffset, size_t indexCount, size_t vertexOffset, const vec3p& min, const vec3p& max);
+		void setSubmeshWithMeshlets(size_t submeshIndex, size_t indexOffset, size_t indexCount, size_t vertexOffset, const PyMeshletBuildResult& meshlets);
 		const char* getName() const;
 
 		size_t getSubmeshCount() const;

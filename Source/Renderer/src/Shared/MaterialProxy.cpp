@@ -48,9 +48,13 @@ namespace YAPT
 				vec3p(0.0f, 0.0f, 0.0f), 1.5f, vec3p(0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f);
 			break;
 		default:
-			break;
+			return;
 		}
 
+		m_albedoTexture = nullptr;
+		m_normalTexture = nullptr;
+		m_ormTexture = nullptr;
+		m_emissiveTexture = nullptr;
 		setDirty();
 	}
   
@@ -353,26 +357,28 @@ namespace YAPT
 
 	void MaterialProxy::setAlbedoTexture(const TextureParameter& tex)
 	{
-		assignMaterialTextureParam(tex, m_materialParams.albedoTex);
+		assignMaterialTextureParam(tex, m_materialParams.albedoTex, m_albedoTexture);
 		 
 	}
 	void MaterialProxy::setNormalTexture(const TextureParameter& tex)
 	{
-		assignMaterialTextureParam(tex, m_materialParams.normalTex);
+		assignMaterialTextureParam(tex, m_materialParams.normalTex, m_normalTexture);
 	}
 	void MaterialProxy::setORMTexture(const TextureParameter& tex)
 	{
-		assignMaterialTextureParam(tex, m_materialParams.ormTex);
+		assignMaterialTextureParam(tex, m_materialParams.ormTex, m_ormTexture);
 	}
 	void MaterialProxy::setEmissiveTexture(const TextureParameter& tex)
 	{
-		assignMaterialTextureParam(tex, m_materialParams.emissiveTex);
+		assignMaterialTextureParam(tex, m_materialParams.emissiveTex, m_emissiveTexture);
 	}
 
-	void MaterialProxy::assignMaterialTextureParam(const TextureParameter& source, MaterialParameterTexture& dest)
+	void MaterialProxy::assignMaterialTextureParam(const TextureParameter& source, MaterialParameterTexture& dest, RCObjectPtr<Texture>& holder)
 	{
+		holder = source.texture;
 		dest.textureIndex = getTextureViewIndex(source.texture.get());
 		dest.setScale(source.scale.x, source.scale.y);
+		setDirty();
 	}
 
 	uint32_t MaterialProxy::getTextureViewIndex(Texture* tex)

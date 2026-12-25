@@ -36,4 +36,8 @@ namespace YAPT
 		return m_bufferHandle;
 	}
 
+	uint32_t BufferImpl::getBindlessResourceArrayIndex() const
+	{
+		return m_bindlessArrayIndex;
+	}
 }

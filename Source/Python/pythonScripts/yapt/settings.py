@@ -5,16 +5,26 @@ next to it (gitignored).
 ASSET_PATH is the root folder for models / textures. Relative asset paths given to the loaders (Resources,
 SceneLoader) are resolved against it via resolve_asset_path(), absolute paths are used as is.
 
-OPTIMIZE_MESH_LAYOUT is the initial value of Resources' mesh layout optimization toggle ([loading] optimize_mesh_layout).
+CACHE_PATH is the folder where the renderer stores derived data (LUTs, meshlets) ([paths] cache_path).
+
+MESHLET_MODE is the initial meshlet build mode of Resources ([loading] meshlets): async, sync or off.
+
+GRAPHICS_BACKEND is the backend the renderer loads at startup ([render] backend): DirectX12 or Vulkan. The
+YAPT_GRAPHICS_BACKEND environment variable overrides it.
 """
 
 import configparser
+import os
 from pathlib import Path
 
 SETTINGS_FILE = "settings.cfg"
 SETTINGS_LOCAL_FILE = "settings_local.cfg"
 DEFAULT_ASSET_PATH = "../YAPTAssets"
-DEFAULT_OPTIMIZE_MESH_LAYOUT = False
+DEFAULT_CACHE_PATH = "Build/Cache"
+DEFAULT_MESHLET_MODE = "async"
+MESHLET_MODES = ("async", "sync", "off")
+DEFAULT_GRAPHICS_BACKEND = "DirectX12"
+GRAPHICS_BACKENDS = ("DirectX12", "Vulkan")
 
 def find_project_root():
     """First folder above this file that holds settings.cfg, falls back to the repo root of the source tree."""
@@ -46,7 +56,22 @@ ASSET_PATH = _resolve_against(PROJECT_ROOT, _settings.get("paths", "asset_path",
 if not ASSET_PATH.is_dir():
     print(f"settings: asset path {ASSET_PATH} does not exist, set [paths] asset_path in {SETTINGS_LOCAL_FILE}")
 
-OPTIMIZE_MESH_LAYOUT = _settings.getboolean("loading", "optimize_mesh_layout", fallback=DEFAULT_OPTIMIZE_MESH_LAYOUT)
+CACHE_PATH = _resolve_against(PROJECT_ROOT, _settings.get("paths", "cache_path", fallback=DEFAULT_CACHE_PATH))
+
+MESHLET_MODE = _settings.get("loading", "meshlets", fallback=DEFAULT_MESHLET_MODE).strip().lower()
+if MESHLET_MODE not in MESHLET_MODES:
+    print(f"settings: unknown [loading] meshlets value {MESHLET_MODE}, using {DEFAULT_MESHLET_MODE}")
+    MESHLET_MODE = DEFAULT_MESHLET_MODE
+
+def _graphics_backend():
+    value = os.environ.get("YAPT_GRAPHICS_BACKEND") or _settings.get("render", "backend", fallback=DEFAULT_GRAPHICS_BACKEND)
+    for backend in GRAPHICS_BACKENDS:
+        if value.strip().lower() == backend.lower():
+            return backend
+    print(f"settings: unknown graphics backend {value}, using {DEFAULT_GRAPHICS_BACKEND}")
+    return DEFAULT_GRAPHICS_BACKEND
+
+GRAPHICS_BACKEND = _graphics_backend()
 
 def resolve_asset_path(path):
     """Absolute paths are returned as is, relative ones are resolved against ASSET_PATH."""

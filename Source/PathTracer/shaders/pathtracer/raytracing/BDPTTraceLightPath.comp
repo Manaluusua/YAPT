@@ -1,0 +1,373 @@
+#define WRITABLE_LIGHT_DATA
+#define WRITABLE_COUNTERS
+
+#include "BDPTCommon.hlsl"
+
+[numthreads(64, 1, 1)]
+void traceLightRays( uint3 groupId : SV_GroupID,
+    uint3 groupThreadId : SV_GroupThreadID,
+    uint3 dispatchThreadId : SV_DispatchThreadID,
+    uint groupIndex : SV_GroupIndex )
+{
+	//could potentially remove this check here and just not write path if we can't reserve a header. This way we maybe end up with more valid paths per sample run
+	uint lightPathIndex = dispatchThreadId.x;
+	if(lightPathIndex >= (g_lightPathsPerDim.x * g_lightPathsPerDim.y)) return;
+
+	SpectralSamples radiance;
+	float3 lightPos;
+	float3 lightDir;
+	
+	LightPathNode nodes[2] = {(LightPathNode)0, (LightPathNode)0};
+	float pdfForward;
+
+	float3 rayDir;
+    float3 rayOrigin;
+
+	
+    RandomSampler rand;
+    rand.init(0, lightPathIndex); //TODO: init properly
+	g_spectralMainSampleWavelength = calculateSpectralSampleWavelength(rand.getRandom1());
+
+	float maxRadiance = 0;
+	bool previousWasDeltaDistr = false;
+	bool originIsPunctual = false;
+	bool originIsInfinite = false;
+	bool originIsEnv = false;
+	float originPosPDF = 0;
+
+	//sample light
+	{
+		float4 randomSamples0 = rand.getRandom4();
+		float4 randomSamples1 = rand.getRandom4();
+		LightOrEnvSample lightSample = sampleLightOrEnv(randomSamples1.w, randomSamples0, randomSamples1.xy);
+		radiance = lightSample.sample.radiance;
+		lightPos = lightSample.sample.positionWS;
+		lightDir = lightSample.sample.directionWS;
+		float3 lightNormal = lightSample.sample.normalWS;
+		float lightPosPDF = lightSample.sample.pdfPos;
+		float lightDirPDF = lightSample.sample.pdfDir;
+		float lightSamplePDF = lightSample.pdfLightSelection;
+		bool sampledEnvironment = lightSample.sampledEnvironment;
+		float emissionProfileWeight = lightSample.sample.emissionProfileWeight;
+
+		if (radiance.allSamplesEqual(0.f) || lightPosPDF == 0 || lightDirPDF == 0 || lightSamplePDF == 0)
+		{
+			//still counts as a sample, otherwise the remaining paths are weighted too high
+			uint emptyHeaderOffset = reserveLightPathHeader();
+			if (emptyHeaderOffset < (g_lightPathsPerDim.y * g_lightPathsPerDim.x))
+			{
+				LightPathHeader emptyHeader;
+				emptyHeader.offsetAndCount = uint2(INVALID_LIGHT_NODE_INDEX, 0);
+				emptyHeader.sampledWavelength = g_spectralMainSampleWavelength;
+				storeLightPathHeader(emptyHeaderOffset, emptyHeader);
+			}
+			return;
+		}
+	
+		radiance = radiance;
+
+		maxRadiance = radiance.getMaxSampleValue();
+
+		nodes[0].instanceIndex = lightSample.sample.instanceIndex;
+		nodes[0].primitiveIndex = lightSample.sample.primitiveIndex;
+		nodes[0].barycentrics = -1;
+		nodes[0].normalWS = lightNormal;
+		nodes[0].nextIndex = INVALID_LIGHT_NODE_INDEX;
+		nodes[0].radiance = radiance.toFloat4();
+		nodes[0].positionWS = lightPos;
+		//for the environment the origin is the direction, its density is the directional one (the disk position goes to the next vertex)
+		nodes[0].pdfForwardMIS = sampledEnvironment ? lightDirPDF * lightSamplePDF : lightPosPDF * lightSamplePDF;
+		nodes[0].flags = sampledEnvironment ? LIGHT_PATH_NODE_FLAG_ENV_LIGHT : 0;
+		nodes[0].flags |= lightSample.sampledPunctual ? LIGHT_PATH_NODE_FLAG_PUNCTUAL_LIGHT : 0;
+		nodes[0].flags |= lightSample.sampledDirectional ? LIGHT_PATH_NODE_FLAG_DIRECTIONAL_LIGHT : 0;
+		originIsPunctual = lightSample.sampledPunctual;
+		originIsInfinite = lightSample.sampledDirectional || sampledEnvironment;
+		originIsEnv = sampledEnvironment;
+		if(sampledEnvironment)
+		{
+			nodes[0].barycentrics = encodeOctahedral(lightDir);
+		}
+		originPosPDF = lightPosPDF;
+		nodes[0].iorPrevious = IOR_DEFAULT;
+		nodes[0].iorCurrent = IOR_DEFAULT;
+		pdfForward = lightDirPDF;
+
+		rayDir = lightDir;
+		rayOrigin = spawnRayOrigin(lightPos, lightNormal, lightDir);
+
+		radiance = radiance * emissionProfileWeight * abs(dot(lightNormal, lightDir)) / (lightSamplePDF * lightPosPDF * lightDirPDF);
+		
+    }
+
+    uint lastVertexOffset = INVALID_LIGHT_NODE_INDEX;
+    uint lightNodeCount = 1;
+	//reserve header early
+    uint headerOffset = reserveLightPathHeader();
+
+	if((g_lightPathsPerDim.y * g_lightPathsPerDim.x) <= headerOffset) return;
+
+	BDPTRayState rayState;
+    rayState.setStateFlags(0);
+    rayState.numberVolumesEntered = 0;
+    rayState.volumeMaterial = VOLUME_MATERIAL_NONE;
+
+	//set when the previous vertex took the subsurface event, the next vertex is then its exit point instead of a ray hit
+	bool pendingSubsurfaceExit = false;
+	SubsurfaceExitSample pendingExit = (SubsurfaceExitSample)0;
+
+	for(uint i = 1; i < g_maxVerticesPerLightPath; ++i)
+	{
+		float4 randomSamples0 = rand.getRandom4();
+
+		PathHit hit = (PathHit)0;
+		bool hasHit;
+		if(pendingSubsurfaceExit)
+		{
+			hit = makePathHitFromSubsurfaceExit(pendingExit.exitPoint);
+			hasHit = true;
+			pendingSubsurfaceExit = false;
+		}
+		else
+		{
+			uint rayFlags = RAY_FLAG_NONE;
+			uint InstanceInclusionMask = ~0;
+
+			RayQuery<RAY_FLAG_NONE> q;
+
+			RayDesc ray;
+			ray.Origin = rayOrigin;
+			ray.Direction = rayDir;
+			ray.TMin = DEFAULT_RAY_MIN_T;
+			ray.TMax = DEFAULT_RAY_MAX_T;
+
+			q.TraceRayInline(
+			    g_accelerationStructure,
+			    rayFlags,
+			    InstanceInclusionMask,
+			    ray);
+
+			PROCEED_ALPHA_TESTED(q)
+
+			hasHit = q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+			if(hasHit)
+			{
+				hit = MAKE_PATH_HIT_FROM_RAY_QUERY(q);
+			}
+		}
+
+		if(hasHit)
+		{
+
+			uint currentNodeIndex = i & 0x1;
+			uint previousNodeIndex = ((i-1)) & 0x1;
+
+			if (shouldStartRegularizing(i - 1, g_regularizeAfterVertices))
+			{
+				rayState.addFlags(RAYSTATE_FLAGS_REGULARIZE_PATH);
+			}
+
+bool triangleHitFrontFace = hit.frontFace;
+            float3 woOS = hit.woOS;
+            uint instId = hit.instanceIndex;
+            uint primIndex = hit.primitiveIndex;
+            float2 bary = hit.barycentrics;
+            uint materialIndex = getMaterialAndMeshIndicesForInstance(instId).x;
+
+			uint lightNodeFlags = triangleHitFrontFace ? LIGHT_PATH_NODE_FLAG_HIT_FRONT_FACE : 0;
+
+			lightNodeFlags |= (rayState.getStateFlags() & RAYSTATE_FLAGS_SECONDARY_LAMBDAS_TERMINATED) != 0 ? LIGHT_PATH_NODE_FLAG_SECONDARY_WAVELENGTHS_TERMINATED : 0;
+
+			lightNodeFlags |= (rayState.getStateFlags() & RAYSTATE_FLAGS_REGULARIZE_PATH) != 0 ? LIGHT_PATH_NODE_FLAG_REGULARIZED : 0;
+
+			lightNodeFlags |= hit.isSubsurfaceExit ? LIGHT_PATH_NODE_FLAG_SUBSURFACE_EXIT : 0;
+
+            SurfaceSamplingContext surface = calculateCommonSurfaceParams(rayState, instId, primIndex, bary, woOS, triangleHitFrontFace);
+			//a subsurface exit only has the exit lobe
+			bool deltaDistr = !hit.isSubsurfaceExit && isDeltaDistribution(surface.precalculatedSurfaceData.a2, surface.surfaceDef);
+			if(deltaDistr)
+			{
+                lightNodeFlags |= LIGHT_PATH_NODE_FLAG_IS_DELTA_DISTRIBUTION;
+
+            }
+
+            float3x3 transformNormal = (float3x3)hit.worldToObject;
+            transformNormal = transpose(transformNormal);
+
+            float3 normalWS = normalize(mul(transformNormal, surface.surfaceDef.geometryNormal));
+			if(hit.isSubsurfaceExit)
+			{
+				//exit nodes store the outward normal, connections use it to set up the surface for the outside
+				normalWS = orientToSameSide(hit.woWS, normalWS);
+			}
+            float3 posWS = hit.posWS;
+
+			float currentNodePDFForwardMIS;
+			if(hit.isSubsurfaceExit)
+			{
+				//the subsurface edge pdf is already an area density
+				currentNodePDFForwardMIS = pdfForward;
+			}
+			else
+			{
+				//TODO: store some of the ray state (dispersion,volumes(?))
+				if(i == 1 && originIsInfinite)
+				{
+					//infinite light paths start from a disk: planar density projected onto the surface
+					currentNodePDFForwardMIS = originPosPDF * abs(dot(rayDir, normalWS));
+				}
+				else
+				{
+		            float toAreaDensityForward = solidAngleToAreaDensityMultiplier(posWS - rayOrigin, normalWS);
+					currentNodePDFForwardMIS = previousWasDeltaDistr ? -1.f : pdfForward * toAreaDensityForward;
+				}
+
+				SpectralSamples abs = rayState.getAbsorption();
+				if(!abs.allSamplesEqual(0))
+				{
+					radiance = radiance * calculateTransmittance(hit.rayT, abs);
+				}
+			}
+
+
+			nodes[currentNodeIndex].instanceIndex = instId;
+			nodes[currentNodeIndex].primitiveIndex = primIndex;
+			nodes[currentNodeIndex].barycentrics = bary;
+			nodes[currentNodeIndex].normalWS = normalWS;
+			nodes[currentNodeIndex].radiance = radiance.toFloat4();
+			nodes[currentNodeIndex].positionWS = posWS;
+			nodes[currentNodeIndex].pdfForwardMIS = currentNodePDFForwardMIS;
+			nodes[currentNodeIndex].iorPrevious = rayState.getPreviousIOR();
+			nodes[currentNodeIndex].iorCurrent = rayState.getCurrentIOR();
+			nodes[currentNodeIndex].flags = lightNodeFlags;
+
+			SurfacePoint vertexPoint = makeSurfacePoint(hit, normalWS);
+			ScatteringEvent scatterEvent = sampleScatteringEvent(surface, vertexPoint, woOS, hit.isSubsurfaceExit, randomSamples0);
+            if (scatterEvent.type == SCATTERING_EVENT_NONE)
+            {
+                break;
+            }
+
+			//mirrors the camera subpath, otherwise light subpaths are never regularized and MIS combines the two sides
+			//describing the same vertex with different roughness
+			if(scatterEvent.isDiffuseBounce)
+			{
+				rayState.addFlags(RAYSTATE_FLAGS_REGULARIZE_PATH);
+			}
+
+			bool sampledDeltaDir = scatterEvent.isDeltaDistribution;
+			ScatteringDirections dirs = makeScatteringDirections(woOS, scatterEvent.wiOS, triangleHitFrontFace, true, sampledDeltaDir);
+			ScatteringEvaluation eval;
+            bool pdfBackwardIsAreaDensity = false;
+			if(scatterEvent.type == SCATTERING_EVENT_SUBSURFACE_ENTRY)
+			{
+				//pdfForward is an area density, it is used as is by the exit vertex
+				eval = evaluateSubsurfaceEntry(surface, woOS, scatterEvent.exit);
+			}
+			else if(scatterEvent.type == SCATTERING_EVENT_SUBSURFACE_EXIT_LOBE)
+			{
+				eval = evaluateSubsurfaceExitAndPDFs(surface, rayState, dirs, makeSubsurfaceEdge(posWS, normalWS, nodes[previousNodeIndex].positionWS, nodes[previousNodeIndex].normalWS));
+				pdfBackwardIsAreaDensity = true;
+			}
+			else
+			{
+				eval = evaluateSurfaceAndPDFs(surface, rayState, materialIndex, dirs);
+			}
+            pdfForward = eval.pdfForward;
+            float pdfBackward = eval.pdfBackward;
+            bool dispersed = eval.dispersed;
+            SpectralSamples sampleWeight = eval.weight * safeDiv(1.f, pdfForward);
+
+			/*if(pdfBackward == 0)
+			{
+				break;
+			}*/
+
+            nodes[previousNodeIndex].pdfBackwardMIS = sampledDeltaDir ? -1.f : (pdfBackwardIsAreaDensity ? pdfBackward : pdfBackward * solidAngleToAreaDensityMultiplier(rayOrigin - posWS, nodes[previousNodeIndex].normalWS.xyz)); //TODO: special case for ENV light
+			if(i == 1 && originIsPunctual)
+			{
+				//a camera path can never hit a delta light origin
+				nodes[previousNodeIndex].pdfBackwardMIS = 0;
+			}
+			else if(i == 1 && originIsEnv && !sampledDeltaDir)
+			{
+				//a camera path finds the environment by sampling the direction, so the density stays per solid angle
+				nodes[previousNodeIndex].pdfBackwardMIS = pdfBackward;
+			}
+
+			//store previous vertex
+			{
+				uint vOffset, vCount;
+				reserveLightPathNodeSpace(1, vOffset, vCount);
+				if(vCount == 0) break;
+
+				storeLightPathVertex(vOffset, compressLightPathNode(nodes[previousNodeIndex]));
+				lastVertexOffset = vOffset;
+				++lightNodeCount;
+			}
+
+			nodes[currentNodeIndex].nextIndex = lastVertexOffset;
+
+			//integrating in path space: G * toAreaDensity mostly cancel and we are left with just dot(normalFrom, toNext), which is included in material sample. So just divide with solid angle pdf
+			radiance = radiance * sampleWeight;
+
+			if(dispersed)
+			{
+				radiance.terminateSecondaryWavelengths();
+			}
+
+            if(radiance.applyRussianRoulette(rand.getRandom1(),maxRadiance))
+			{
+				 break;
+			}
+
+			if(radiance.allSamplesEqual(0))
+			{
+				break;
+			}
+
+			if(scatterEvent.type == SCATTERING_EVENT_SUBSURFACE_ENTRY)
+			{
+				pendingSubsurfaceExit = true;
+				pendingExit = scatterEvent.exit;
+			}
+			else
+			{
+				rayDir = normalize(mul(transformNormal, scatterEvent.wiOS));
+				rayOrigin = spawnRayOrigin(posWS, normalWS, rayDir);
+			}
+			previousWasDeltaDistr = sampledDeltaDir;
+        }
+		else
+		{
+		    break;
+		}
+	}
+
+	if(lightNodeCount > 0)
+	{
+		//store last node
+		{
+			uint currentNodeIndex = (lightNodeCount-1) & 0x1;
+			uint vOffset, vCount;
+			reserveLightPathNodeSpace(1, vOffset, vCount);
+			if(vCount != 0)
+			{
+				nodes[currentNodeIndex].nextIndex = lastVertexOffset;
+				storeLightPathVertex(vOffset, compressLightPathNode(nodes[currentNodeIndex]));
+				lastVertexOffset = vOffset;
+			} 
+			else
+			{
+				--lightNodeCount;
+			}
+		}
+
+		LightPathHeader header;
+		header.offsetAndCount = uint2(lastVertexOffset, lightNodeCount);
+		header.sampledWavelength = g_spectralMainSampleWavelength;
+		storeLightPathHeader(headerOffset, header);
+	
+	}
+	
+
+}

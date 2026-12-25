@@ -1,4 +1,7 @@
 #pragma once
+#include <Renderer/CommonDefines.h>
+#include <Common/Vector.h>
+#include <Renderer/Shared/ChangeVersion.h>
 #include <Common/TightlyPackedArray.h>
 #include <Math/Math.h>
 #include <Math/AABB.h>
@@ -25,36 +28,31 @@ namespace YAPT
 	class MeshManager;
 	class MaterialManager;
 
+	//most objects have one material, so that one is stored without a heap allocation
 	struct MaterialPerSubmeshArray
 	{
-		MaterialPerSubmeshArray()
-		{}
+		MaterialPerSubmeshArray() = default;
+		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount);
+		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray(MaterialInternal* material);
 
-		MaterialPerSubmeshArray(MaterialInternal** matPtr, size_t materialCount)
-		{
-			materials.resize(materialCount);
-			for (size_t i = 0; i < materialCount; ++i)
-			{
-				materials[i] = matPtr[i]->getID();
-			}
-			
-		}
+		void resize(size_t count) { m_materials.resize(count, InvalidMaterialId); }
 
-		MaterialPerSubmeshArray(MaterialInternal* material)
-		{
-			materials.push_back(material->getID());
-		}
+		size_t size() const { return m_materials.size(); }
+		bool empty() const { return m_materials.empty(); }
+		MaterialIndex& operator[](size_t index) { return m_materials[index]; }
+		MaterialIndex operator[](size_t index) const { return m_materials[index]; }
 
 		MaterialIndex getMaterialIDForSubmeshIndex(size_t submesh) const
 		{
-			if (submesh < materials.size())
+			if (m_materials.empty())
 			{
-				return materials[submesh];
+				return InvalidMaterialId;
 			}
-			return materials.back();
+			return submesh < m_materials.size() ? m_materials[submesh] : m_materials.back();
 		}
 
-		std::vector<MaterialIndex> materials;
+	private:
+		Vector<MaterialIndex, 1> m_materials;
 	};
 
 	class RenderObjectManager
@@ -76,44 +74,38 @@ namespace YAPT
 
 		void commitChanges();
 
-		void getCreatedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_createdEntries.data();
-			numberOfEntries = m_createdEntries.size();
-		}
-		void getDestroyedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_destroyedEntries.data();
-			numberOfEntries = m_destroyedEntries.size();
-		}
-		void getModifiedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const
-		{
-			ids = m_modifiedEntries.data();
-			numberOfEntries = m_modifiedEntries.size();
-		}
+		RENDERER_MODULE_INTERFACE void getCreatedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getDestroyedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
+		RENDERER_MODULE_INTERFACE void getModifiedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
 
-		mat4& getWorldMatrixForId(RenderObjectId id);
-		mat4& getWorldInverseMatrixForId(RenderObjectId id);
-		MeshIndex getMeshForId(RenderObjectId id);
-		MaterialPerSubmeshArray& getMaterialForId(RenderObjectId id);
-		AABB& getBoundsForId(RenderObjectId id);
-		RenderData* getRenderDataForId(RenderObjectId id, size_t renderDataIndex);
+		RENDERER_MODULE_INTERFACE mat4& getWorldMatrixForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE mat4& getWorldInverseMatrixForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE MeshIndex getMeshForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray& getMaterialForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE AABB& getBoundsForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE uint32_t getFlagsForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE RenderData* getRenderDataForId(RenderObjectId id, size_t renderDataIndex);
 
-		size_t getDataIndexForRenderObjectId(RenderObjectId id) const { return m_renderObjects.getDataIndex(id); }
-		size_t getNumberOfObjects();
-		mat4* getAllWorldMatrices();
-		mat4* getAllWorldInverseMatrices();
-		MeshIndex* getAllMeshes();
-		MaterialPerSubmeshArray* getAllMaterials();
-		AABB* getAllBounds();
-		const RenderObjectId* getAllIds();
-		RenderData* getAllRenderData(size_t renderDataIndex);
-		RenderObjectId getHighestId() { return m_renderObjects.getHighestAllocatedId(); }
+		RENDERER_MODULE_INTERFACE size_t getDataIndexForRenderObjectId(RenderObjectId id) const;
+		RENDERER_MODULE_INTERFACE size_t getNumberOfObjects();
+		RENDERER_MODULE_INTERFACE mat4* getAllWorldMatrices();
+		RENDERER_MODULE_INTERFACE mat4* getAllWorldInverseMatrices();
+		RENDERER_MODULE_INTERFACE MeshIndex* getAllMeshes();
+		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray* getAllMaterials();
+		RENDERER_MODULE_INTERFACE AABB* getAllBounds();
+		RENDERER_MODULE_INTERFACE const uint32_t* getAllFlags();
+		RENDERER_MODULE_INTERFACE const RenderObjectId* getAllIds();
+		RENDERER_MODULE_INTERFACE RenderData* getAllRenderData(size_t renderDataIndex);
+		RENDERER_MODULE_INTERFACE RenderObjectId getHighestId();
 
-		bool hasChanges() const { return m_modifiedEntries.size() > 0 || m_destroyedEntries.size() > 0 || m_createdEntries.size() > 0; }
+		bool hasChanges() const;
+		//bumped on every commit that has created, modified or destroyed entries
+		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
+		//version the created/modified/destroyed lists apply on top of
+		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
 
-		size_t acquireRenderDataIndex();
-		void freeRenderDataIndex(size_t index);
+		RENDERER_MODULE_INTERFACE size_t acquireRenderDataIndex();
+		RENDERER_MODULE_INTERFACE void freeRenderDataIndex(size_t index);
 		constexpr bool isValidRenderDataIndex(size_t index) { return index != INVALID_RENDERDATA_INDEX && index < RENDEROBJECT_RENDERDATA_BUCKETS_COUNT; }
 
 		JobHandle issueTransformAndBoundsUpdateJobs(JobSystem& pool);
@@ -128,6 +120,7 @@ namespace YAPT
 			Bounds,
 			Mesh,
 			Material,
+			Flags,
 			RenderData0,
 			RenderData1,
 			RenderData2,
@@ -149,13 +142,13 @@ namespace YAPT
 			AABB* bounds;
 		};
 
-		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, MaterialPerSubmeshArray, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
+		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, MaterialPerSubmeshArray, uint32_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
 		static const size_t PEROBJECTDATA_GROW_COUNT;
 
 		void renderObjectChanged(RenderObjectProxy* obj);
 		void addToChangedListIfNotAdded(RenderObjectProxy* obj);
 
-		RenderObjectId createRenderObjectEntry(const RenderObjectProxy* proxy);
+		RenderObjectId createRenderObjectEntry(RenderObjectProxy* proxy);
 		void replicateChanges(RenderObjectProxy* src, size_t destinationIndex);
 		void fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
 
@@ -166,6 +159,7 @@ namespace YAPT
 		std::vector<RenderObjectId> m_createdEntries;
 		std::vector<RenderObjectId> m_modifiedEntries;
 		std::vector<RenderObjectId> m_destroyedEntries;
+		ChangeVersion m_version;
 
 		RenderObjectContainer m_renderObjects;
 		

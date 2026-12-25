@@ -54,7 +54,7 @@ namespace YAPT
 			vkBinding.descriptorCount = binding.descriptorCount;
 			vkBinding.stageFlags = yaptShaderStagesToVk(binding.shaderStages);
 			vkBinding.descriptorType = yaptDescriptorTypeToVk(binding.type);
-			vkBinding.pImmutableSamplers = binding.staticSamplers;
+			vkBinding.pImmutableSamplers = nativeArray(binding.staticSamplers);
 
 			countPerType[vkBinding.descriptorType] += vkBinding.descriptorCount;
 			largestBindingIndex = std::max(largestBindingIndex, binding.bindingIndex);
