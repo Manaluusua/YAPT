@@ -172,8 +172,12 @@ namespace YAPT
 			}
 		}
 
-		//the fence is what tells the readback manager the mapped memory is safe to read, so it is signaled right after
-		//the copies, not after the resources have been handed back to their owners
+		
+		VkMemoryBarrier hostReadBarrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr };
+		hostReadBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		hostReadBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+		vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hostReadBarrier, 0, nullptr, 0, nullptr);
+
 		signaledSemaphore = endCopyBatch(cmdBuff, m_resMngr.getFence(batch.fenceToSignal));
 	}
 }

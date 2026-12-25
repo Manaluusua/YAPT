@@ -194,6 +194,22 @@ namespace YAPT
 		*m_pendingUnmaps.add(1) = alloc;
 	}
 
+	bool UploadHelperVk::addCopiedRange(VkBuffer buffer, VkDeviceSize begin, VkDeviceSize end)
+	{
+		//of the ranges that start before end, the last one also reaches the furthest
+		auto it = m_copiedRanges.lower_bound({ buffer, end });
+		if (it != m_copiedRanges.begin())
+		{
+			--it;
+			if (it->first.first == buffer && it->second > begin)
+			{
+				return false;
+			}
+		}
+		m_copiedRanges[{ buffer, begin }] = end;
+		return true;
+	}
+
 	void UploadHelperVk::prepareNextUploadBatch()
 	{
 
@@ -249,9 +265,22 @@ namespace YAPT
 		// Buffer copies
 		{
 
-			//copy
+			//copies are not ordered without a barrier, and the last upload to a range has to win
+			m_copiedRanges.clear();
 			for (const BufferUpload& info : m_pendingBufferUploads.getAll())
 			{
+				const VkDeviceSize begin = info.copyDesc.dstOffset;
+				const VkDeviceSize end = begin + info.copyDesc.size;
+				if (!addCopiedRange(info.dstBuffer, begin, end))
+				{
+					VkMemoryBarrier barrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr };
+					barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+					barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+					vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+
+					m_copiedRanges.clear();
+					addCopiedRange(info.dstBuffer, begin, end);
+				}
 				vkCmdCopyBuffer(cmdBuff, info.srcBuffer, info.dstBuffer, 1, &info.copyDesc);
 			}
 

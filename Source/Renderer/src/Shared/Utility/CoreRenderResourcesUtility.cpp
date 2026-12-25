@@ -172,19 +172,6 @@ namespace YAPT
 				buff.push_back(fullscreenPrim.positions[i].x);
 				buff.push_back(fullscreenPrim.positions[i].y);
 				buff.push_back(fullscreenPrim.positions[i].z);
-			}
-
-			Gfx::uploadBuffer(m_gfx, m_fullscreenPrimVertexBufferPosUv.buffer, 0, fullscreenPrimitivePosSize, buff.data(), GpuUploadStage::BEFORE_RENDER);
-
-			buff.clear();
-		}
-
-		{
-			for (size_t i = 0; i < fullscreenPrim.vertexCount; ++i)
-			{
-				buff.push_back(fullscreenPrim.positions[i].x);
-				buff.push_back(fullscreenPrim.positions[i].y);
-				buff.push_back(fullscreenPrim.positions[i].z);
 
 				buff.push_back(fullscreenPrim.uvCoordinates[i].x);
 				buff.push_back(fullscreenPrim.uvCoordinates[i].y);

@@ -1,6 +1,8 @@
 #include <Common/Logger.h>
 #include <iostream>
+#include <string>
 #include <cstdarg>
+#include <cstdio>
 
 #ifdef YAPT_WINDOWS
 #include <windows.h>
@@ -27,21 +29,31 @@ namespace YAPT
 	}
 
 
-	void Log(LogSeverity severity, size_t length, const char* formatStr, ...)
+	void Log(LogSeverity severity, const char* formatStr, ...)
 	{
-		//append severity prefix
-		std::string debugStr;
-		debugStr.reserve(length);
-		
-		debugStr += logSeverityToString(severity);
-		 
-		
-		//append rest of the string
+		std::string debugStr = logSeverityToString(severity);
+		const size_t prefixLength = debugStr.size();
+
 		va_list argumentList;
 		va_start(argumentList, formatStr);
-		int written = vsprintf(&debugStr[0], formatStr, argumentList);
+
+		va_list measureArgumentList;
+		va_copy(measureArgumentList, argumentList);
+		const int messageLength = vsnprintf(nullptr, 0, formatStr, measureArgumentList);
+		va_end(measureArgumentList);
+
+		if (messageLength >= 0)
+		{
+			debugStr.resize(prefixLength + messageLength);
+			vsnprintf(&debugStr[prefixLength], size_t(messageLength) + 1, formatStr, argumentList);
+		}
+		else
+		{
+			//formatting failed, the format string is better than nothing
+			debugStr += formatStr;
+		}
 		va_end(argumentList);
-		
+
 #ifdef YAPT_WINDOWS
 		OutputDebugStringA(debugStr.c_str());
 		OutputDebugStringA("\n");

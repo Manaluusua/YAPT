@@ -73,8 +73,8 @@ namespace YAPT
 	void CopyHelperVk::addBufferBarrier(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, uint32_t srcQueueFamily, uint32_t dstQueueFamily)
 	{
 		VkBufferMemoryBarrier barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, nullptr };
-		barrier.srcAccessMask = 0;
-		barrier.dstAccessMask = 0;
+		barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
 		barrier.dstQueueFamilyIndex = dstQueueFamily;
 		barrier.srcQueueFamilyIndex = srcQueueFamily;
 		barrier.buffer = buffer;
@@ -87,8 +87,8 @@ namespace YAPT
 	void CopyHelperVk::addImageBarrier(VkImageLayout oldLayout, VkImageLayout newLayout, VkImageLayout afterCopyLayout, VkImage image, uint32_t slice, uint32_t sliceCount, uint32_t mip, uint32_t mipCount, uint32_t srcQueueFamily, uint32_t dstQueueFamily)
 	{
 		VkImageMemoryBarrier barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr };
-		barrier.srcAccessMask = 0;
-		barrier.dstAccessMask = 0;
+		barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+		barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
 		barrier.dstQueueFamilyIndex = dstQueueFamily;
 		barrier.srcQueueFamilyIndex = srcQueueFamily;
 		barrier.image = image;
@@ -152,22 +152,30 @@ namespace YAPT
 		m_afterCopyLayout.clear();
 	}
 
-	void CopyHelperVk::issuePipelineBarriers(VkCommandBuffer cmdBuff)
+	void CopyHelperVk::issuePipelineBarriers(VkCommandBuffer cmdBuff, VkPipelineStageFlags srcStages, VkPipelineStageFlags dstStages)
 	{
 		if (m_allBufferBarriers.size() == 0 && m_allImageBarriers.size() == 0) return;
 
-		vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, (uint32_t)m_allBufferBarriers.size(), m_allBufferBarriers.data(), (uint32_t)m_allImageBarriers.size(), m_allImageBarriers.data());
+		vkCmdPipelineBarrier(cmdBuff, srcStages, dstStages, 0, 0, nullptr, (uint32_t)m_allBufferBarriers.size(), m_allBufferBarriers.data(), (uint32_t)m_allImageBarriers.size(), m_allImageBarriers.data());
 	}
 
 	void CopyHelperVk::reverseBarriers()
 	{
+		//whoever uses the resources next waits for a semaphore, which makes the results visible to all of its accesses
+		const VkAccessFlags srcAccess = VK_ACCESS_TRANSFER_WRITE_BIT;
+		const VkAccessFlags dstAccess = 0;
+
 		for (size_t i = 0; i < m_allBufferBarriers.size(); ++i)
 		{
+			m_allBufferBarriers[i].srcAccessMask = srcAccess;
+			m_allBufferBarriers[i].dstAccessMask = dstAccess;
 			std::swap(m_allBufferBarriers[i].dstQueueFamilyIndex, m_allBufferBarriers[i].srcQueueFamilyIndex);
 		}
 
 		for (size_t i = 0; i < m_allImageBarriers.size(); ++i)
 		{
+			m_allImageBarriers[i].srcAccessMask = srcAccess;
+			m_allImageBarriers[i].dstAccessMask = dstAccess;
 			std::swap(m_allImageBarriers[i].dstQueueFamilyIndex, m_allImageBarriers[i].srcQueueFamilyIndex);
 			m_allImageBarriers[i].oldLayout = m_allImageBarriers[i].newLayout;
 			m_allImageBarriers[i].newLayout = m_afterCopyLayout[i];
@@ -191,7 +199,7 @@ namespace YAPT
 		VkCommandBuffer cmdBuff = m_commandBuffersPool.beginCommandBufferRecording(m_frameIndex, m_batchIndexInFrame);
 
 		//acquire them on the copy queue and get them into the layout the copy needs
-		issuePipelineBarriers(cmdBuff);
+		issuePipelineBarriers(cmdBuff, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
 
 		return cmdBuff;
 	}
@@ -201,7 +209,7 @@ namespace YAPT
 		//release the resources from the copy queue again and get them into the layout they are expected to be in
 		//after the copy
 		reverseBarriers();
-		issuePipelineBarriers(cmdBuff);
+		issuePipelineBarriers(cmdBuff, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 
 		m_commandBuffersPool.endCommandBufferRecording(m_frameIndex, m_batchIndexInFrame);
 

@@ -4,6 +4,7 @@
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <Gfx/Vk/CopyHelperVk.h>
 #include <Gfx/Vk/UploadHeapVk.h>
+#include <map>
 
 namespace YAPT
 {
@@ -46,6 +47,9 @@ namespace YAPT
 		};
 
 
+		//returns false when the range overlaps one that was added after the last clear of m_copiedRanges
+		bool addCopiedRange(VkBuffer buffer, VkDeviceSize begin, VkDeviceSize end);
+
 		bool getHeapMemory(size_t sizeRequested, UploadHeapVk::UploadHeapAllocationInfo& info);
 		void getHeapMemoryFromTemporaryHeap(size_t sizeRequested, UploadHeapVk::UploadHeapAllocationInfo& info);
 
@@ -53,6 +57,8 @@ namespace YAPT
 		GrowingMultiProducerPendingList<BufferUpload> m_pendingBufferUploads;
 		GrowingMultiProducerPendingList<TextureUpload> m_pendingTextureUploads;
 		GrowingMultiProducerPendingList<Allocation> m_pendingUnmaps;
+		//(buffer, begin) -> end, the ranges never overlap
+		std::map<std::pair<VkBuffer, VkDeviceSize>, VkDeviceSize> m_copiedRanges;
 	};
 
 }

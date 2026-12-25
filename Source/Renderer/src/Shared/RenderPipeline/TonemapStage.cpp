@@ -133,7 +133,7 @@ namespace YAPT
 			RenderGraphNodeSlotDefinition slotdefs[] =
 			{
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER,
-				ACCESS_FLAGS_WRITE,
+				ACCESS_FLAGS_READ_WRITE,
 				SHADERSTAGE_COMPUTE)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
 				ResourceFormat::UNKNOWN,

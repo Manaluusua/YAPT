@@ -142,7 +142,7 @@ namespace YAPT
 			RCPtr<IDxcBlobEncoding> error;
 			HRESULT res = (compilerOpResult->GetErrorBuffer(&error));
 			assert(SUCCEEDED(res));
-			YAPT_LOG_FATAL_ERROR_W_LENGTH(reinterpret_cast<char*>(error->GetBufferPointer()), error->GetBufferSize());
+			YAPT_LOG_FATAL_ERROR("%.*s", static_cast<int>(error->GetBufferSize()), static_cast<const char*>(error->GetBufferPointer()));
 			return nullptr;
 		}
 		else

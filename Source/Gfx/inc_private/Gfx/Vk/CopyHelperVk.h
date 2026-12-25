@@ -53,7 +53,7 @@ namespace YAPT
 		void addBufferBarrier(VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size, uint32_t srcQueueFamily, uint32_t dstQueueFamily);
 		void addImageBarrier(VkImageLayout oldLayout, VkImageLayout newLayout, VkImageLayout afterCopyLayout, VkImage image, uint32_t slice, uint32_t sliceCount, uint32_t mip, uint32_t mipCount, uint32_t srcQueueFamily, uint32_t dstQueueFamily);
 
-		void issuePipelineBarriers(VkCommandBuffer cmdBuff);
+		void issuePipelineBarriers(VkCommandBuffer cmdBuff, VkPipelineStageFlags srcStages, VkPipelineStageFlags dstStages);
 		void reverseBarriers();
 
 		std::vector<SubmissionThreadVk::SubmissionId> m_submissionIDs;

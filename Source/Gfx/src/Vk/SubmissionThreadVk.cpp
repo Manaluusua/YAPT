@@ -166,7 +166,8 @@ namespace YAPT
 					info.pSignalSemaphores = t->semaphores.data() + t->waitSemaphoreCount;
 					info.signalSemaphoreCount = (uint32_t)t->signalSemaphoreCount;
 					
-					waitDstFlags.resize(t->waitSemaphoreCount, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+					//waiting at TOP_OF_PIPE would not make the writes before the signal visible to any access
+					waitDstFlags.resize(t->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 					info.pWaitDstStageMask = waitDstFlags.data();
 
 					YAPT_PROFILE_SCOPE("vkQueueSubmit");
