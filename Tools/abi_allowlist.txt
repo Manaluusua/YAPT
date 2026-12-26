@@ -12,7 +12,6 @@ Source/Renderer/inc/Renderer/Shared/LightManager.h
 Source/Renderer/inc/Renderer/Shared/MeshInternal.h
 Source/Renderer/inc/Renderer/Shared/PoseSlotManager.h
 Source/Renderer/inc/Renderer/Shared/PoseSlotInternal.h
-Source/Renderer/inc/Renderer/Shared/RenderView.h
 Source/Renderer/inc/Renderer/Shared/BufferImpl.h
 Source/Renderer/inc/Renderer/Shared/TextureImpl.h
 Source/Renderer/inc/Renderer/Shared/Utility/ShaderLibrary.h

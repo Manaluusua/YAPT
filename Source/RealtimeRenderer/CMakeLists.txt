@@ -22,8 +22,6 @@ set(HEADERS
 	inc_private/RealtimeRenderer/ShadowAtlasStage.h
 	inc_private/RealtimeRenderer/ShadowRasterStage.h
 	inc_private/RealtimeRenderer/VisibilityDebugResolveStage.h
-	inc_private/RealtimeRenderer/DebugDrawPipeline.h
-	inc_private/RealtimeRenderer/MeshDebugStage.h
 )
 
 set(SOURCE
@@ -44,8 +42,6 @@ set(SOURCE
 	src/ShadowAtlasStage.cpp
 	src/ShadowRasterStage.cpp
 	src/VisibilityDebugResolveStage.cpp
-	src/DebugDrawPipeline.cpp
-	src/MeshDebugStage.cpp
 )
 
 add_library(RealtimeRenderer SHARED)

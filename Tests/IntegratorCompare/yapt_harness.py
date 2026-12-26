@@ -211,10 +211,10 @@ class TestHarness:
             qt_app.processEvents()
             time.sleep(0.002)
 
-    PIPELINES_BY_INDEX = ["BPT", "BPT_WITH_NEE", "BDPT", "DBG_Normals", "DBG_Tangents", "DBG_UV", "Realtime (WIP)"]
+    PIPELINES_BY_INDEX = ["BPT", "BPT_WITH_NEE", "BDPT", "Realtime (WIP)"]
 
     def set_pipeline(self, index):
-        """0 = BPT, 1 = BPT_WITH_NEE, 2 = BDPT, 3.. = debug pipelines. Selected by name, the option order follows module load order."""
+        """0 = BPT, 1 = BPT_WITH_NEE, 2 = BDPT, 3 = Realtime (WIP). Selected by name, the option order follows module load order."""
         self.set_option("RenderPipeline", self.PIPELINES_BY_INDEX[index])
 
     # ------------------------------------------------ renderer variables

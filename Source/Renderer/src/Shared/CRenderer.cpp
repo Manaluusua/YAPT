@@ -724,10 +724,7 @@ namespace YAPT
 		{
 			glm::ivec2 res = m_renderResolutionVar.getVec<ivec2p>();
 
-			//calculate mvp for main view
-			JobHandle viewDependantJobs = m_currentRenderView->issueViewDependantRenderObjectJobs(getJobSystem(), transformsAndBoundsJobs, *m_renderObjectManager);
-
-			m_jobSystem.wait(viewDependantJobs);
+			m_jobSystem.wait(transformsAndBoundsJobs);
 			m_jobSystem.wait(lightManagerJobs);
 
 			RenderPipeline::PrepareContext prepareContext;
@@ -740,9 +737,6 @@ namespace YAPT
 
 			JobHandle jobsToWait = m_renderPipelineMngr->prepare(prepareContext);
 			getJobSystem().wait(jobsToWait);
-
-			//mvp needs to be ready before update calls
-			m_currentRenderView->updatePerPerViewObjectGPUData();
 
 			RenderPipeline::UpdateContext updateContext;
 			updateContext.updateTasksPool = &getJobSystem();

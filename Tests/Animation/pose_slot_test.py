@@ -285,7 +285,7 @@ def main():
         tick = change_pose_every_frame()
         previous = None
         for i in range(STRESS_ROUNDS):
-            harness.set_option("RenderPipeline", ["BPT_WITH_NEE", REALTIME, "BDPT", REALTIME, "DBG_Normals"][i % 5])
+            harness.set_option("RenderPipeline", ["BPT_WITH_NEE", REALTIME, "BDPT", REALTIME, "BDPT"][i % 5])
             #new objects take ids, slots and memory of the deleted ones
             destroy_objects(state["objects"])
             state["extra"] = [renderer.createPoseSlot(state["meshes"], bending_tube.JOINT_COUNT) for _ in range(i % 3)]

@@ -2,14 +2,10 @@
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/CommonDefines.h>
-#include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Math/Math.h>
-#include <Common/JobSystem.h>
-#include <vector>
 
 namespace YAPT
 {
-	class RenderObjectManager;
 	class RenderView
 	{
 	public:
@@ -32,28 +28,7 @@ namespace YAPT
 		void setNearFar(const vec2& nearFar);
 		RENDERER_MODULE_INTERFACE const vec2& getNearFar() const;
 
-		JobHandle issueViewDependantRenderObjectJobs(JobSystem& jobSystem, JobHandle dep, RenderObjectManager& renderObjectManager);
-
-		void updatePerPerViewObjectGPUData();
-
-		RENDERER_MODULE_INTERFACE BufferViewHandle getMVPBufferView() const;
-		RENDERER_MODULE_INTERFACE size_t getMVPBufferPerEntrySize() const;
-
 	private:
-
-		struct CalculateMVPWorkItem
-		{
-			mat4 viewProj;
-			mat4* mvpArray;
-			mat4* worldMatrixArray;
-			size_t count;
-			
-		};
-
-		struct PerObjectPerViewGPUData
-		{
-			mat4 mvpMatrix;
-		};
 
 		void refreshInternal();
 
@@ -66,8 +41,5 @@ namespace YAPT
 		mat4 m_viewProjPlatform;
 		mat4 m_viewProjRaster;
 		vec2 m_nearFar;
-		DynamicSizeGpuBufferHelper<PerObjectPerViewGPUData> m_gpuData;
-		std::vector<mat4> m_renderObjectMVPs;
-		std::vector<CalculateMVPWorkItem> m_calculateMVPWorkItems;
 	};
 }
