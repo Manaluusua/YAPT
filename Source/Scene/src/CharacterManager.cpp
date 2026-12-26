@@ -1,0 +1,227 @@
+#include <Scene/CharacterManager.h>
+#include <Scene/CCharacterObject.h>
+#include <Common/Logger.h>
+#include <Common/Profiler.h>
+#include <Renderer/Renderer.h>
+#include <algorithm>
+#include <assert.h>
+#include <chrono>
+#include <iterator>
+#include <thread>
+
+namespace YAPT
+{
+	namespace
+	{
+		constexpr uint32_t PLAYBACK_PLAYING = 0;
+		constexpr size_t MAX_WORKER_THREADS = 8;
+		constexpr double STATS_INTERVAL_IN_SECONDS = 1.0;
+	}
+
+	CharacterManager::CharacterManager(Renderer* renderer)
+		:m_renderer(renderer),
+		m_animations(createAnimationSystem()),
+		m_isJobSystemRunning(false),
+		m_time(0.0),
+		m_lastStatsTime(0.0),
+		m_statsFrameCount(0),
+		m_statsPoseCount(0),
+		m_statsMilliseconds(0.0)
+	{
+		m_animations->Release();
+
+		const char* playbackOptions[] = { "Playing", "Stopped" };
+		m_playback = renderer->registerOptionsVariable("Animation.Playback", PLAYBACK_PLAYING, playbackOptions, countOf(playbackOptions))->as<RenderVariableOptions>();
+		const char* offOn[] = { "OFF", "ON" };
+		m_logStats = renderer->registerOptionsVariable("_DEBUG.Animation.LogStats", 0, offOn, countOf(offOn))->as<RenderVariableOptions>();
+	}
+
+	Animator* CharacterManager::addCharacter(CCharacterObject* character)
+	{
+		startJobSystem();
+
+		const CharacterDefinition* definition = character->getDefinition();
+		std::vector<Skin*> skins(definition->getSkinCount());
+		for (size_t i = 0; i < skins.size(); ++i)
+		{
+			skins[i] = definition->getSkin(i);
+		}
+		Animator* animator = m_animations->createAnimator(definition->getSkeleton(), skins.data(), skins.size());
+		m_characters[animator] = character;
+		return animator;
+	}
+
+	void CharacterManager::removeCharacter(CCharacterObject* character)
+	{
+		m_characters.erase(character->getAnimator());
+	}
+
+	void CharacterManager::startJobSystem()
+	{
+		if (m_isJobSystemRunning) return;
+
+		size_t threadCount = std::clamp(size_t(std::thread::hardware_concurrency()) / 2, size_t(1), MAX_WORKER_THREADS);
+		m_jobs.init(AnimationSystem::MAX_JOBS_PER_UPDATE + MAX_UPLOAD_JOBS, 0, threadCount);
+		m_isJobSystemRunning = true;
+	}
+
+	void CharacterManager::update(float timeSinceLastFrameInSeconds)
+	{
+		YAPT_PROFILE_FUNCTION();
+		const auto start = std::chrono::steady_clock::now();
+		m_time += timeSinceLastFrameInSeconds;
+
+		if (m_isJobSystemRunning)
+		{
+			m_jobs.reset();
+		}
+		m_animations->setPlaying(m_playback->get() == PLAYBACK_PLAYING);
+		const AnimationUpdateResult result = m_animations->update(timeSinceLastFrameInSeconds, &m_jobs);
+
+		for (size_t i = 0; i < result.unusedPoseCount; ++i)
+		{
+			releasePose(result.unusedPoses[i]);
+		}
+		for (size_t i = 0; i < result.changedAnimatorCount; ++i)
+		{
+			const AnimatorPoseChange& change = result.changedAnimators[i];
+			CCharacterObject* character = m_characters.at(change.animator);
+			if (m_poses.size() <= change.pose)
+			{
+				m_poses.resize(change.pose + 1);
+			}
+			Pose& pose = m_poses[change.pose];
+			if (pose.definition.get() == nullptr)
+			{
+				pose = takeUnusedPose(character->getDefinitionInternal());
+			}
+			character->setPoseSlots(pose.slots);
+		}
+		uploadPoses(result.poses, result.poseCount);
+		releaseOldSlots();
+
+		logStats(result.poseCount, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	}
+
+	void CharacterManager::releasePose(uint32_t id)
+	{
+		//without a definition when it was never shown
+		if (id >= m_poses.size() || m_poses[id].definition.get() == nullptr) return;
+
+		CCharacterDefinition* definition = m_poses[id].definition.get();
+		m_unusedPoses[definition].push_back({ m_poses[id], m_time });
+		m_poses[id] = Pose();
+	}
+
+	CharacterManager::Pose CharacterManager::takeUnusedPose(CCharacterDefinition* definition)
+	{
+		auto unused = m_unusedPoses.find(definition);
+		if (unused != m_unusedPoses.end())
+		{
+			Pose pose = unused->second.back().pose;
+			unused->second.pop_back();
+			if (unused->second.empty())
+			{
+				m_unusedPoses.erase(unused);
+			}
+			return pose;
+		}
+
+		Pose pose;
+		pose.definition = definition;
+		createSlots(pose);
+		return pose;
+	}
+
+	void CharacterManager::createSlots(Pose& pose)
+	{
+		pose.slots.resize(pose.definition->getSkinCount());
+		for (size_t i = 0; i < pose.slots.size(); ++i)
+		{
+			const std::vector<Mesh*>& meshes = pose.definition->getMeshesOfSkin(i);
+			PoseSlot* slot = m_renderer->createPoseSlot(meshes.data(), meshes.size(), pose.definition->getSkin(i)->getJointCount());
+			if (slot != nullptr)
+			{
+				pose.slots[i] = slot;
+				slot->Release();
+			}
+		}
+	}
+
+	void CharacterManager::uploadPoses(const PoseUpdate* updates, size_t updateCount)
+	{
+		if (updateCount == 0) return;
+
+		size_t jobCount = std::clamp(updateCount / MIN_POSES_PER_UPLOAD_JOB, size_t(1), MAX_UPLOAD_JOBS);
+		for (size_t i = 0; i < jobCount; ++i)
+		{
+			size_t begin = updateCount * i / jobCount;
+			m_uploadJobs[i] = { this, updates + begin, updateCount * (i + 1) / jobCount - begin };
+		}
+		if (jobCount == 1)
+		{
+			runUploadJob(&m_uploadJobs[0]);
+			return;
+		}
+
+		JobHandle handles[MAX_UPLOAD_JOBS];
+		for (size_t i = 0; i < jobCount; ++i)
+		{
+			handles[i] = m_jobs.submit(runUploadJob, &m_uploadJobs[i]);
+		}
+		for (size_t i = 0; i < jobCount; ++i)
+		{
+			m_jobs.wait(handles[i]);
+		}
+	}
+
+	void CharacterManager::runUploadJob(void* jobPtr)
+	{
+		YAPT_PROFILE_SCOPE("Upload poses");
+		const UploadJob& job = *static_cast<const UploadJob*>(jobPtr);
+		for (size_t i = 0; i < job.updateCount; ++i)
+		{
+			const PoseUpdate& update = job.updates[i];
+			PoseSlot* slot = job.manager->m_poses[update.pose].slots[update.skinIndex].get();
+			if (slot != nullptr)
+			{
+				slot->setPose(update.jointMatrices, update.jointCount, update.bounds);
+			}
+		}
+	}
+
+	void CharacterManager::releaseOldSlots()
+	{
+		for (auto unused = m_unusedPoses.begin(); unused != m_unusedPoses.end();)
+		{
+			std::deque<UnusedPose>& poses = unused->second;
+			while (!poses.empty() && m_time - poses.front().unusedSince > UNUSED_SLOT_LIFETIME_IN_SECONDS)
+			{
+				poses.pop_front();
+			}
+			unused = poses.empty() ? m_unusedPoses.erase(unused) : std::next(unused);
+		}
+	}
+
+	void CharacterManager::logStats(size_t evaluatedPoseCount, double milliseconds)
+	{
+		if (m_logStats->get() == 0) return;
+
+		++m_statsFrameCount;
+		m_statsPoseCount += evaluatedPoseCount;
+		m_statsMilliseconds += milliseconds;
+		if (m_time - m_lastStatsTime < STATS_INTERVAL_IN_SECONDS) return;
+
+		size_t unusedPoseCount = 0;
+		for (const auto& unused : m_unusedPoses)
+		{
+			unusedPoseCount += unused.second.size();
+		}
+		YAPT_LOG_DEBUG("Animation: %zu characters, clock at %.2f s. %zu poses evaluated in %zu frames, %.3f ms per frame. The slots of %zu poses are unused",
+			m_characters.size(), m_animations->getTime(), m_statsPoseCount, m_statsFrameCount, m_statsMilliseconds / double(m_statsFrameCount), unusedPoseCount);
+		m_lastStatsTime = m_time;
+		m_statsFrameCount = 0;
+		m_statsPoseCount = 0;
+		m_statsMilliseconds = 0.0;
+	}
+}

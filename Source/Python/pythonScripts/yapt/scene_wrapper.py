@@ -1,5 +1,9 @@
-from py_yapt import Scene
+from py_yapt import CharacterObject, Scene, vec3
 from yapt.camera_controller import CameraController
+
+#options of Animation.Playback
+PLAYBACK_PLAYING = 0
+PLAYBACK_STOPPED = 1
 
 class SceneWrapper:
     def __init__(self, renderer):
@@ -8,9 +12,11 @@ class SceneWrapper:
         self._scene.init(self._renderer)
         self._cam = CameraController(self._scene.getMainCamera())
         self._objects = set()
+        self._playback = renderer.getRendererVariable("Animation.Playback")
 
     def shutdown(self):
         self._objects.clear()
+        self._playback = None
         self._scene.shutdown()
 
         
@@ -41,11 +47,31 @@ class SceneWrapper:
         self._objects.add(light)
         return light
 
+    #asset: see Resources.load_character. Shows the rest pose until play() is called
+    def create_character(self, name, asset):
+        character = self.get_scene().createCharacterObject(name, asset.definition)
+        for part, materials in zip(character.getParts(), asset.part_materials):
+            for submesh_index, material in enumerate(materials):
+                part.setMaterial(material, submesh_index)
+        character.getTransform().setTranslation(vec3(asset.position))
+        self._objects.add(character)
+        return character
+
+    def set_animation_playing(self, playing):
+        self._playback.setSelectedOption(PLAYBACK_PLAYING if playing else PLAYBACK_STOPPED)
+
+    def is_animation_playing(self):
+        return self._playback.getSelectedOption() == PLAYBACK_PLAYING
+
     def destroy_object(self, obj):
+        if obj not in self._objects:
+            print(f"{obj.getName()} belongs to a character, only the whole character can be destroyed")
+            return
         self._objects.remove(obj)
 
     def get_all_objects_list(self):
-        return list(self._objects)
+        parts = [part for obj in self._objects if isinstance(obj, CharacterObject) for part in obj.getParts()]
+        return list(self._objects) + parts
 
     def get_main_camera(self):
         return self.get_scene().getMainCamera()

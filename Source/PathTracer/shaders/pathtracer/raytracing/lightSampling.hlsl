@@ -150,7 +150,8 @@ void sampleLight(uint lightIndex, float3 randValuesPos, float2 randValuesDir, ou
     float area = geomNormalLength * 0.5f;
     float3 pos = barycentrics.x * p1 + barycentrics.y * p2 + barycentrics.z * p3;
     
-    float3 tangent = meshHasValidTangents(meshEntry.tangentBuffer) ? fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics) : float3(1.f, 0.f, 0.f);
+    bool hasTangents = meshHasValidTangents(meshEntry.tangentBuffer);
+    float3 tangent = hasTangents ? fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics) : getArbitraryTangent(geometryNormalWS);
     float2 uv = meshHasValidUVs(meshEntry.uvBuffer) ? fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics) : float2(0.5f, 0.5f);
 
     MaterialEntryGPU matEntry = getMaterialEntry(lightEntry.matIndex);
@@ -158,7 +159,10 @@ void sampleLight(uint lightIndex, float3 randValuesPos, float2 randValuesDir, ou
     fetchSurfaceMaterialParameters(matEntry, surfaceDefRGB, geometryNormalWS, geometryNormalWS, geometryNormalWS, tangent);
     modifySurfaceEmissionWithTexture(matEntry, uv, surfaceDefRGB);
     
-    tangent = normalize(mul((float3x3)lightEntry.transformInvTransp, tangent));
+    if (hasTangents)
+    {
+        tangent = normalize(mul((float3x3)lightEntry.transformInvTransp, tangent));
+    }
     bool twoSided = isSurfaceTwoSided(surfaceDefRGB.flags);
     float emissionFocus = surfaceDefRGB.emissionFocus;
     float3 lightDir;

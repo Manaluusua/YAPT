@@ -141,7 +141,7 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, 
 		normalOS = -normalOS;
 	}
 	surface.normalWS = normalize(mul(normalOS, worldToObj));
-	float3 tangentOS = abs(normalOS.x) < 0.99f ? float3(1.f, 0.f, 0.f) : float3(0.f, 0.f, 1.f);
+	float3 tangentOS = getArbitraryTangent(normalOS);
 	if (meshHasValidTangents(meshEntry.tangentBuffer))
 	{
 		tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);

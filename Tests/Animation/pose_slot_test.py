@@ -11,88 +11,37 @@
     python Tests/Animation/pose_slot_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
 
-import argparse
 import gc
 import math
-import os
-import re
-import subprocess
 import sys
-import time
-from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
-TEST_DIR = Path(__file__).resolve().parent
-COMPARE_DIR = TEST_DIR.parent / "IntegratorCompare"
-sys.path.insert(0, str(COMPARE_DIR))
-sys.path.insert(0, str(TEST_DIR.parent / "ImageRegression"))
-
-from image_regression import MAX_REL_DOWN_PERCENT, MAX_MEAN_GAP_PERCENT
+from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
 
 WINDOW_SIZE = (640, 480)
-MAX_FRAMES = 64
-SATURATION_TIMEOUT_S = 60.0
-REALTIME = "Realtime (WIP)"
 PATH_TRACERS = ["BPT_WITH_NEE", "BDPT"]
 COPY_POSITIONS = [-1.6, 1.6]
 POSES = {"first": (-1.2, 0.0), "second": (1.9, 0.6), "third": (1.4, -0.5)}
-SHADOW_LOG_SECONDS = 3.0
 STRESS_ROUNDS = 12
 
 
-def parse_args():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to test")
-    parser.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
-    parser.add_argument("--out", default=str(TEST_DIR / "results"), help="captures are written to a folder per backend in here")
-    return parser.parse_args()
-
-
-class DebugLog:
-    """This process's OutputDebugString lines. Only one listener gets a line, so there may be none with a debugger attached."""
-
-    def __init__(self, path):
-        self._path = path
-        self._process = subprocess.Popen([sys.executable, str(COMPARE_DIR / "dbgview.py"), "120"],
-                                         stdout=open(path, "w", encoding="utf-8", errors="replace"), stderr=subprocess.STDOUT)
-
-    def count_lines(self):
-        return len(self._read())
-
-    def get_redrawn_pages(self, first_line):
-        matches = [re.search(r"Realtime shadows: .* (\d+) rendered again", line) for line in self._read()[first_line:]]
-        return [int(match.group(1)) for match in matches if match]
-
-    def _read(self):
-        prefix = f"[{os.getpid()}]"
-        return [line for line in self._path.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith(prefix)]
-
-    def close(self):
-        self._process.terminate()
-        self._process.wait()
-
-
 def main():
-    args = parse_args()
-    os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
-    os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
+    output_dir = parse_args(__doc__)
 
     from yapt_harness import TestHarness, HarnessError
-    from report import difference_stats
     from yapt import bending_tube
-    from py_yapt import Material, Light, vec3
+    from py_yapt import Material, vec3
 
-    harness = TestHarness(Path(args.out) / args.backend, *WINDOW_SIZE)
+    harness = TestHarness(output_dir, *WINDOW_SIZE)
+    checks = ImageChecks(harness)
+    capture_held, compare = checks.capture_held, checks.compare
     app = harness._app
     renderer = app.get_renderer()
     scene = app.get_scene()
     geometries = [bending_tube.create_tube(), bending_tube.create_ball()]
     #everything that belongs to the renderer, so that it can be let go of before the shutdown
     state = {"objects": [], "extra": []}
-    captures = {}
-    failures = []
 
     def create_material(name, albedo, emission=None):
         material = renderer.createMaterial(name)
@@ -104,15 +53,7 @@ def main():
         return material
 
     def load():
-        ground = scene.create_render_object("ground")
-        ground.setMesh(app.get_resources().load_meshes_from_path("models/plane.glb")[0][0][0])
-        ground.setMaterial(create_material("ground_mat", [0.5, 0.5, 0.5]), 0)
-        ground.getTransform().setScale(vec3(100.0))
-
-        sun = scene.create_light("sun", Light.LightType.DIRECTIONAL)
-        sun.getTransform().lookAt(vec3([4.0, 10.0, 8.0]), vec3([0.0, 0.0, 0.0]), vec3([0.0, 1.0, 0.0]))
-        state["sun"] = sun
-        set_lighting(True)
+        state["sun"] = create_test_stage(app)
 
         state["materials"] = [create_material("tube_mat", [0.15, 0.3, 0.6]), create_material("ball_mat", [0.8, 0.35, 0.1])]
         state["emissive_materials"] = [create_material("tube_light_mat", [0.1, 0.1, 0.1], [6.0, 4.0, 2.0]), create_material("ball_light_mat", [0.1, 0.1, 0.1], [2.0, 4.0, 8.0])]
@@ -164,33 +105,6 @@ def main():
         posed = geometries if pose is None else [bending_tube.skin(geometry, bending_tube.bend(*POSES[pose])) for geometry in geometries]
         meshes = [bending_tube.create_mesh(renderer, f"static_{pose}_{i}", geometry, False) for i, geometry in enumerate(posed)]
         state["objects"] = create_copies("static", meshes, None, state[materials], COPY_POSITIONS)
-
-    def capture_held(name, pipeline):
-        """The image once accumulation has stopped. Fails when the frames never get identical."""
-        harness.set_option("RenderPipeline", pipeline)
-        harness.process_events(0.7)
-        previous = harness.grab_frame()
-        end = time.monotonic() + SATURATION_TIMEOUT_S
-        while True:
-            harness.process_events(0.4)
-            current = harness.grab_frame()
-            if np.array_equal(previous, current):
-                break
-            if time.monotonic() > end:
-                raise HarnessError(f"{name} {pipeline}: frame still changing after {SATURATION_TIMEOUT_S:g}s")
-            previous = current
-        Image.fromarray(current).save(harness.output_dir / f"{name}_{pipeline.split(' ')[0].lower()}.png")
-        captures[name, pipeline] = current
-
-    def compare(a, b, pipeline, expect_same=True):
-        stats = difference_stats(captures[a, pipeline], captures[b, pipeline])
-        same = stats["rel_down"] <= MAX_REL_DOWN_PERCENT and abs(stats["mean_gap"]) <= MAX_MEAN_GAP_PERCENT
-        ok = same == expect_same
-        expected = "" if expect_same else " (has to differ)"
-        print(f"  {'ok    ' if ok else 'FAILED'} {pipeline:15s} {a} / {b}{expected}: mean {stats['mean_a']:.3f} / {stats['mean_b']:.3f}, "
-              f"gap {stats['mean_gap']:+.2f}%, rel|d| {stats['rel_down']:.2f}%, max {stats['max']:.0f}", flush=True)
-        if not ok:
-            failures.append(f"{a} / {b} in {pipeline}")
 
     def posed_lit():
         show_posed("first", "materials")
@@ -255,31 +169,9 @@ def main():
 
     def shadow_pages():
         show_posed("first", "materials")
-        harness.set_option("RenderPipeline", REALTIME)
-        harness.set_option("_DEBUG.Shadows.LogStats", "ON")
-        log = DebugLog(harness.output_dir / "debug_log.txt")
-        try:
-            #the statistics are read back a few frames later
-            harness.process_events(1.5)
-            first_held = log.count_lines()
-            harness.process_events(SHADOW_LOG_SECONDS)
-            first_changing = log.count_lines()
-            tick = change_pose_every_frame()
-            harness.process_events(SHADOW_LOG_SECONDS)
-            app.remove_tick_listener(tick)
-            changing = log.get_redrawn_pages(first_changing)[1:]
-            held = log.get_redrawn_pages(first_held)[:max(0, len(log.get_redrawn_pages(first_held)) - len(log.get_redrawn_pages(first_changing)))]
-        finally:
-            log.close()
-            harness.set_option("_DEBUG.Shadows.LogStats", "OFF")
-
-        if not held or not changing:
-            print("  SKIPPED shadow pages: no log lines, is another debug output listener or a debugger running?", flush=True)
-            return
-        ok = max(held) == 0 and min(changing) > 0
-        print(f"  {'ok    ' if ok else 'FAILED'} shadow pages rendered again: {held} while the pose is held, {changing} while it changes", flush=True)
-        if not ok:
-            failures.append("shadow pages")
+        ticks = []
+        checks.shadow_pages(lambda: None, lambda: ticks.append(change_pose_every_frame()))
+        app.remove_tick_listener(ticks[0])
 
     def stress():
         tick = change_pose_every_frame()
@@ -315,16 +207,7 @@ def main():
         gc.collect()
 
     steps = [(load, 2.0), (posed_lit, 0.1), (static_lit, 0.1), (emissive, 0.1), (shadow_pages, 0.1), (stress, 0.1), (let_go, 0.5)]
-    try:
-        harness.run(steps)
-    except HarnessError as error:
-        failures.append(str(error))
-
-    if failures:
-        print(f"\n  FAILED: {', '.join(failures)}", file=sys.stderr, flush=True)
-        return 1
-    print("\n  PASSED", flush=True)
-    return 0
+    return checks.run(steps)
 
 
 if __name__ == "__main__":

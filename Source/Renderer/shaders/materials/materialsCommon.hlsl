@@ -225,6 +225,12 @@ bool meshHasValidTangents(in uint2 tangentBuffer)
 	return isValidPackedBufferInfo(tangentBuffer);
 }
 
+//for meshes without tangents
+float3 getArbitraryTangent(in float3 normal)
+{
+	return abs(normal.x) < 0.99f ? float3(1.f, 0.f, 0.f) : float3(0.f, 0.f, 1.f);
+}
+
 void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float3 t1, out float3 t2, out float3 t3)
 {
 	uint bufferIndex;

@@ -10,6 +10,8 @@ namespace YAPT
 	class PyRenderObject;
 	class PySceneObject;
 	class PyLight;
+	class PyCharacterDefinition;
+	class PyCharacterObject;
 	class PyScene
 	{
 	public:
@@ -24,6 +26,7 @@ namespace YAPT
 		PyRenderObject* createRenderObject(const char* name);
 		PySceneObject* createSceneObject(const char* name);
 		PyLight* createLight(const char* name, LightType type);
+		PyCharacterObject* createCharacterObject(const char* name, const PyCharacterDefinition& definition);
 		
 		PyCamera* getMainCamera();
 

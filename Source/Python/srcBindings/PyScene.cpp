@@ -5,6 +5,7 @@
 #include <PyCamera.h>
 #include <PyRenderObject.h>
 #include <PyLight.h>
+#include <PyCharacterObject.h>
 
 namespace YAPT
 {
@@ -73,6 +74,14 @@ namespace YAPT
 		return pyObj;
 	}
 
+	PyCharacterObject* PyScene::createCharacterObject(const char* name, const PyCharacterDefinition& definition)
+	{
+		CharacterObject* obj = m_scene->createCharacterObject(definition.getDefinition());
+		PyCharacterObject* pyObj = new PyCharacterObject(name, obj, definition);
+		obj->Release();
+		return pyObj;
+	}
+
 	PyCamera* PyScene::getMainCamera()
 	{
 		return new PyCamera(m_scene->getMainCamera());
@@ -88,6 +97,7 @@ namespace YAPT
 			.def("createRenderObject", &PyScene::createRenderObject)
 			.def("createSceneObject", &PyScene::createSceneObject)
 			.def("createLight", &PyScene::createLight)
+			.def("createCharacterObject", &PyScene::createCharacterObject)
 			.def("getMainCamera", &PyScene::getMainCamera);
 	}
 }

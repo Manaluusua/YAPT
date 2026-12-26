@@ -58,6 +58,8 @@ For refactors that must not change the image, `Tests/ImageRegression/image_regre
 
 `Tests/Animation/pose_slot_test.py --bin-dir <Bin/Config> --backend <api>` compares render objects with a pose slot with static meshes that were skinned with numpy, in `BPT_WITH_NEE`, `BDPT` and `Realtime (WIP)`, also as light sources. It checks that a held pose gives identical frames and renders no shadow page again, and changes the pose every frame while it switches pipelines and creates and deletes objects and slots. Run it after touching pose slots or anything that reads them (render objects, acceleration structures, shadow invalidation).
 
+`Tests/Animation/animation_test.py --bin-dir <Bin/Config> --backend <api>` compares characters from glb files with static meshes in the same pose, checks the stop switch (identical frames, no shadow page rendered again), creates and destroys characters while others play, and checks static objects that are placed with node matrices. `Tests/Animation/gltf_samples_test.py` (same arguments) loads every glb in `ASSET_PATH/Local/models/AnimTests` and compares several times of every clip with `gltf_evaluation.py`, a second implementation of glTF animation and skinning that must not share code with the loader. Run both after touching characters, the `Animation` module or the glTF loading in `yapt/`. `generate_test_assets.py` writes the glb files that the first test and `examples/load_animated_character_scene.py` use into `Tests/Animation/assets` (gitignored), `image_checks.py` is shared by the image tests of the folder.
+
 ### Profiling
 
 Tracy (`External/tracy`, a submodule pinned to a release tag: `git submodule update --init External/tracy`) is on by default (`YAPT_ENABLE_PROFILER`, `-DYAPT_ENABLE_PROFILER=OFF` removes it). It is built as `TracyClient.dll` so every module shares one profiler, on demand (nothing is collected until a profiler connects) and listening on localhost only. Connect with the Tracy GUI of the same version as the submodule tag. `Common/Profiler.h` has the macros: `YAPT_PROFILE_FUNCTION()`, `YAPT_PROFILE_SCOPE("literal")`, `YAPT_PROFILE_SCOPE_DYNAMIC(runtimeName)`, `YAPT_PROFILE_FRAME()` (once per `CRenderer::render`), `YAPT_PROFILE_SET_THREAD_NAME(name)` and `YAPT_PROFILE_IS_CONNECTED()`; without the option they compile to nothing. Tracy's crash handler is off so the fail fast assert handling stays in charge.
@@ -79,7 +81,7 @@ Common  →  Gfx (headers)  →  Renderer  →  Scene ────────�
                                 ┆         AssetLoader ──────┤
             GfxDx12.dll / GfxVk.dll       PathTracer ───────┤
             (loaded at runtime)           RealtimeRenderer ─┤
-Common  →  Animation (not used by another module yet)       │
+Common  →  Animation  →  Scene                              │
                                                             Python (embed) → py_yapt (pybind11 module) → pythonScripts (PySide6 GUI)
 ```
 
@@ -91,7 +93,7 @@ Each module is its own CMake target/subdirectory under `Source/` with its own `C
 - **PathTracer** (shared/dynamic lib) — the path tracer: `PathTracerPipeline`, `PathTraceStage`, the backward / bidirectional path integrator substages, sample combining and denoising. Its only public header is `PathTracer/PathTracerModule.h` (`loadPathTracerModule(Renderer*)`), which registers its variables, shaders (`shaders/pathtracer/`, `pathTracerPipelineDefinitions.json`) and the `BPT`, `BPT_WITH_NEE` and `BDPT` pipeline types.
 - **RealtimeRenderer** (shared/dynamic lib) — the realtime (visibility buffer + deferred materials) pipeline. `RealtimeRenderer/RealtimeRendererModule.h` (`loadRealtimeModule(Renderer*)`) registers `Realtime (WIP)`; shaders in `shaders/realtime/` (`realtimePipelineDefinitions.json`).
 - **Animation** (shared/dynamic lib) — skeletons, skins, clips and their playback, evaluated on the CPU to joint matrices and bounds. Depends on `Common` only and knows neither glTF nor the renderer. Public interfaces in `inc/Animation/`, the `C` classes in `inc_private/Animation/`.
-- **Scene** (shared/dynamic lib) — scene graph: `Scene`, `SceneObject`/`RenderableObject`, `Transform`, `Camera`. Depends on `Renderer` (renderable objects wrap `Renderer` resources).
+- **Scene** (shared/dynamic lib) — scene graph: `Scene`, `SceneObject`/`RenderableObject`, `CharacterObject`, `Transform`, `Camera`. Depends on `Renderer` (renderable objects wrap `Renderer` resources) and `Animation` (characters).
 - **AssetLoader** (shared/dynamic lib) — glTF (via `tinygltf`) and texture (via `Ktx`) loading, plus a default disk-based `RendererCacheProvider` implementation. Depends on `Renderer`.
 - **Python** — an embedded-Python host module (`Python` target) plus a separate pybind11 extension module `py_yapt` (`incBindings`/`srcBindings`) that exposes `Renderer`, `Scene`, `AssetLoader`, render pipelines and the module loaders (`loadPathTracerModule`, `loadRealtimeModule`) to Python. `Source/Python/pythonScripts/yapt/` is the actual application (Qt main window, camera controller, material/inspector views); `default_bootstrap.py` is the entry point invoked by `main.cpp`. `app.py` initializes the renderer with the configured backend, loads PathTracer then RealtimeRenderer (that order is the order of the `RenderPipeline` options), and `render_pipeline_selector.py` owns the `RenderPipeline` variable and queues the selected pipeline each frame.
 
@@ -162,6 +164,22 @@ An `AnimationSystem` has the clock and creates `Animator`s, which play one clip 
 - A clip is converted to 60 samples per second (`BoundClip`) by the first update that plays it. Playback only reads the samples.
 - The work runs in at most `MAX_JOBS_PER_UPDATE` jobs, which take no locks and allocate nothing. The caller resets its `JobSystem` before each update.
 - The system, its animators and the clips they play belong to one thread.
+
+### Characters
+
+A `CharacterDefinition` (`createCharacterDefinition`) has a skeleton, its skins and the parts, which are meshes with the index of their skin. A `CharacterObject` (`Scene::createCharacterObject`) has an `Animator` and a `RenderableObject` per part below its transform.
+
+`CharacterManager` (`Source/Scene/inc_private`) owns the `AnimationSystem` and a `JobSystem` of its own. It runs in `CScene::update`, after the listeners and before the changed objects are refreshed. Every pose id has one pose slot per skin, and all characters with the same pose id show the same slots. Slots that nobody needs anymore are kept for two seconds for the next pose of the same definition.
+
+`Animation.Playback` (`Playing`, `Stopped`) is the only switch for all characters. The menu entry "Stop animations" (Ctrl+P) and `scene.set_animation_playing` in Python set this variable. `_DEBUG.Animation.LogStats` logs the characters, the evaluated poses and the time.
+
+The glTF side is Python only and does nothing per frame:
+
+- `Resources.load_character(path)` returns a `CharacterAsset` for `scene.create_character(name, asset)`, `Resources.load_animations(path)` the clips of a file by name. A clip can come from another file if its bones and rest pose are the same. `SceneLoader.load_scene_gltf` creates the characters of a file and plays their first clip.
+- `yapt/animation_loader.py`: the joints of the skins and all nodes above them are bones. The nodes above them that never move only place the character: their translation becomes the position of the character, their rotation and scale stay in the skeleton.
+- `yapt/mesh_utils.py` puts joints and weights into a vertex buffer of their own, in the layout that pose slots need. Missing indices and normals (flat ones) are generated. Tangents stay missing, and shaders use `getArbitraryTangent` for meshes without them.
+- `yapt/gltf_utils.py` (`GltfReader`) reads accessors and node transforms. Loader code should not read buffers of the file in another way.
+- Scene objects live as long as something in Python refers to them, so don't store characters or their parts in long-lived objects other than `SceneWrapper`.
 
 ### Shaders
 

@@ -89,6 +89,14 @@ class MainWindow(QMainWindow):
         self._lock_input_action.setToolTip("Ignore camera mouse and keyboard input to prevent accidental movement")
         self._lock_input_action.triggered.connect(self.set_scene_input_locked)
         options_menu.addAction(self._lock_input_action)
+        self._stop_animations_action = QAction("Stop animations", self)
+        self._stop_animations_action.setCheckable(True)
+        self._stop_animations_action.setShortcut("Ctrl+P")
+        self._stop_animations_action.setToolTip("Hold every character in its current pose")
+        self._stop_animations_action.triggered.connect(self.toggle_animations)
+        options_menu.addAction(self._stop_animations_action)
+        #the variable may have been changed somewhere else
+        options_menu.aboutToShow.connect(lambda: self._stop_animations_action.setChecked(not self._app.get_scene().is_animation_playing()))
         options_menu.setToolTipsVisible(True)
 
         # Settings Menu
@@ -157,6 +165,11 @@ class MainWindow(QMainWindow):
             #drop keys held down and mouse movement queued before locking
             self._app.get_camera_controller().reset_input()
         self._update_title()
+
+    def toggle_animations(self):
+        playing = not self._app.get_scene().is_animation_playing()
+        self._app.get_scene().set_animation_playing(playing)
+        self._stop_animations_action.setChecked(not playing)
 
     def is_scene_input_locked(self):
         return self._scene_input_locked

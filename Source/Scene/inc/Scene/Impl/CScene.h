@@ -9,6 +9,7 @@ namespace YAPT
 	class Camera;
 	class CRenderableObject;
 	class CLightObject;
+	class CharacterManager;
 	class CScene : public Scene
 	{
 	public:
@@ -19,6 +20,8 @@ namespace YAPT
 		virtual RenderableObject* createRenderableObject() final;
 		virtual SceneObject* createSceneObject() final;
 		virtual LightObject* createLightObject(LightType type) final;
+		virtual CharacterObject* createCharacterObject(CharacterDefinition* definition) final;
+		virtual AnimationSystem* getAnimationSystem() final;
 
 		virtual void addSceneListener(SceneListener* l) final;
 		virtual void removeSceneListener(SceneListener* l) final;
@@ -28,6 +31,7 @@ namespace YAPT
 		RCObjectPtr<Camera> m_defaultCamera;
 		RCObjectPtr<RefreshQueue<CRenderableObject>> m_dirtyRenderables;
 		RCObjectPtr<RefreshQueue<CLightObject>> m_dirtyLights;
+		RCObjectPtr<CharacterManager> m_characters;
 		std::unordered_set<SceneListener*> m_listeners;
 
 		virtual ~CScene();

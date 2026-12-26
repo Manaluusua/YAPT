@@ -1,4 +1,6 @@
 from py_yapt import Material, Light, vec4, vec3, vec2
+from yapt.animation_loader import load_characters
+from yapt.gltf_utils import get_node_transform
 from yapt.utility import *
 from yapt.settings import resolve_asset_path
 from PySide6.QtGui import QQuaternion, QVector3D
@@ -24,9 +26,29 @@ class SceneLoader:
         self._res_paths = []
         self._objects = {}
         self._default_mat = None
-        
+        self._bone_nodes = set()
+        self._part_nodes = set()
+
     #relative paths are resolved against ASSET_PATH (see yapt/settings.py), absolute ones are used as is
+    #returns the objects of the root nodes in gltf_scene.nodes order, with their child nodes parented under them, and then
+    #the characters (CharacterObject), which play their first clip
     def load_scene_gltf(self, scene_path, verbose = False):
+        assets = self._load_file(scene_path, verbose)
+
+        gltf_scene = self._gltf.scenes[self._gltf.scene or 0]
+        objects = [self._create_node_tree(node_index) for node_index in gltf_scene.nodes if self._needs_object(node_index)]
+        for asset in assets:
+            character = self._scene.create_character(asset.name, asset)
+            if asset.clips:
+                character.play(next(iter(asset.clips.values())))
+            objects.append(character)
+        return objects
+
+    #CharacterAssets of a file, without creating objects
+    def load_character_assets(self, scene_path, verbose = False):
+        return self._load_file(scene_path, verbose)
+
+    def _load_file(self, scene_path, verbose):
         path = Path(resolve_asset_path(scene_path))
         path_str = str(path)
         gltf = GLTF2().load(path_str)
@@ -64,13 +86,26 @@ class SceneLoader:
         for mat in gltf.materials:
             self._materials.append(self._load_material_gltf(mat))
 
-        gltf_scene = gltf.scenes[gltf.scene or 0]
+        for mesh in gltf.meshes:
+            if any(prim.attributes.TANGENT is None and prim.material is not None and gltf.materials[prim.material].normalTexture is not None for prim in mesh.primitives):
+                print(f"mesh {mesh.name} has a normal map but no tangents, the normal map will look wrong")
 
-        #objects created for the gltf scene's root nodes, in gltf_scene.nodes order, with their child nodes parented under them
-        return [self._create_node_tree(node_index) for node_index in gltf_scene.nodes]
+        #characters
+        assets = []
+        self._bone_nodes = set()
+        self._part_nodes = set()
+        for asset, bone_nodes, part_nodes in load_characters(gltf, self._mesh_groups, self._get_mesh_materials):
+            assets.append(asset)
+            self._bone_nodes.update(bone_nodes)
+            self._part_nodes.update(part_nodes)
+        return assets
 
     def get_gltf(self):
         return self._gltf
+
+    #by their index in the file
+    def get_materials(self):
+        return self._materials
 
     def get_material(self, gltf_material_name):
         for index, mat in enumerate(self._gltf.materials):
@@ -322,7 +357,7 @@ class SceneLoader:
         parent = self._create_scene_object(node)
 
         created_objects = []
-        mesh_array, primitive_mapping = self._mesh_groups[node.mesh]
+        mesh_array, _ = self._mesh_groups[node.mesh]
 
         for index, mesh in enumerate(mesh_array):
             obj = self._scene.create_render_object(f"{node.name}_{index}")
@@ -330,27 +365,36 @@ class SceneLoader:
             created_objects.append(obj)
             obj.getTransform().setParent(parent.getTransform())
 
-        obj_materials = []
+        for obj, materials in zip(created_objects, self._get_mesh_materials(node.mesh)):
+            for submesh_index, mat in enumerate(materials):
+                obj.setMaterial(mat, submesh_index)
 
-        gltf_mesh = self._gltf.meshes[node.mesh]
-        for primIndex in range(0, len(gltf_mesh.primitives)):
-            prim = gltf_mesh.primitives[primIndex]
-            if prim.material is not None:
-                mat_ind = prim.material
-                obj_materials.append(self._materials[mat_ind])
-            else:
-                obj_materials.append(self._get_default_material())
-
-        for index, mat in enumerate(obj_materials):
-            mesh_index, submesh_index = primitive_mapping[index]
-            created_objects[mesh_index].setMaterial(mat, submesh_index)
-        
         return parent
+
+    #for every mesh in the group of a gltf mesh, the materials of its submeshes
+    def _get_mesh_materials(self, gltf_mesh_index):
+        mesh_array, primitive_mapping = self._mesh_groups[gltf_mesh_index]
+        materials = [{} for _ in mesh_array]
+        for prim, (mesh_index, submesh_index) in zip(self._gltf.meshes[gltf_mesh_index].primitives, primitive_mapping):
+            materials[mesh_index][submesh_index] = self._materials[prim.material] if prim.material is not None else self._get_default_material()
+        return [[mats[submesh_index] for submesh_index in sorted(mats)] for mats in materials]
+
+    #characters have their bones and skinned meshes, these nodes only get objects if others below them need their transforms
+    def _needs_object(self, node_index):
+        if node_index not in self._bone_nodes and node_index not in self._part_nodes:
+            return True
+        node = self._gltf.nodes[node_index]
+        if node.mesh is not None and node_index not in self._part_nodes:
+            return True
+        has_light = "KHR_lights_punctual" in (getattr(node, "extensions", None) or {})
+        return has_light or any(self._needs_object(child_index) for child_index in node.children or [])
 
     def _create_node_tree(self, node_index):
         node = self._gltf.nodes[node_index]
-        obj = self._create_object(node)
+        obj = self._create_object(node, node_index in self._part_nodes)
         for child_index in node.children or []:
+            if not self._needs_object(child_index):
+                continue
             child = self._create_node_tree(child_index)
             child.getTransform().setParent(obj.getTransform())
         return obj
@@ -359,8 +403,8 @@ class SceneLoader:
         obj = self._scene.create_scene_object(node.name)
         return obj
 
-    def _create_object(self, node):
-        obj = self._create_object_for_node(node)
+    def _create_object(self, node, is_character_part):
+        obj = self._create_object_for_node(node, is_character_part)
         self._create_light_for_node(node, obj)
         return obj
 
@@ -397,11 +441,11 @@ class SceneLoader:
         light.getTransform().setParent(node_obj.getTransform())
         return light
 
-    def _create_object_for_node(self, node):
+    def _create_object_for_node(self, node, is_character_part):
         obj = None
         if self._has_transform(node):
             #if node has mesh and its succesfully loaded, create renderobject
-            if(node.mesh is not None):
+            if(node.mesh is not None and not is_character_part):
                 mesh_group = self._mesh_groups[node.mesh]
                 if mesh_group != None and len(mesh_group[0]) > 0:
                     obj = self._create_render_object(node)
@@ -418,7 +462,10 @@ class SceneLoader:
 
     def _setTransform(self, obj, node):
         if(node.matrix):
-            raise Exception("TODO")
+            translation, rotation, scale = get_node_transform(node)
+            obj.getTransform().setTranslation(vec3(translation))
+            obj.getTransform().setScale(vec3(scale))
+            obj.getTransform().setOrientation(vec4(rotation))
         else:
             if(node.translation):
                 obj.getTransform().setTranslation(vec3(node.translation))

@@ -23,12 +23,13 @@ BONE_LENGTH = HEIGHT / JOINT_COUNT
 
 
 class Geometry:
-    """submeshes is a list of (index offset, index count, vertex offset), the indices are relative to the vertex offset."""
+    """submeshes is a list of (index offset, index count, vertex offset), the indices are relative to the vertex offset.
+    tangents can be None."""
 
     def __init__(self, positions, normals, tangents, uvs, indices, submeshes):
         self.positions = np.asarray(positions, dtype=np.float32)
         self.normals = np.asarray(normals, dtype=np.float32)
-        self.tangents = np.asarray(tangents, dtype=np.float32)
+        self.tangents = None if tangents is None else np.asarray(tangents, dtype=np.float32)
         self.uvs = np.asarray(uvs, dtype=np.float32)
         self.indices = np.asarray(indices, dtype=np.uint32)
         self.submeshes = submeshes
@@ -165,13 +166,15 @@ def _create_buffer(renderer, name, data):
 
 def create_mesh(renderer, name, geometry, skinned):
     """A mesh with meshlets. A skinned one also gets the joints and weights, which it needs to be in a pose slot."""
-    vertices = np.concatenate([geometry.positions, geometry.normals, geometry.tangents, geometry.uvs], axis=1).astype(np.float32)
-    layouts = [VertexBufferLayout([
-        MeshAttribute(ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.POSITION, 0),
-        MeshAttribute(ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.NORMAL, 0),
-        MeshAttribute(ResourceFormat.RGBA32_SFLOAT, AttributeSemanticName.TANGENT, 0),
-        MeshAttribute(ResourceFormat.RG32_SFLOAT, AttributeSemanticName.TEXCOORD, 0),
-    ], vertices.strides[0])]
+    attributes = [
+        (geometry.positions, ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.POSITION),
+        (geometry.normals, ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.NORMAL),
+        (geometry.tangents, ResourceFormat.RGBA32_SFLOAT, AttributeSemanticName.TANGENT),
+        (geometry.uvs, ResourceFormat.RG32_SFLOAT, AttributeSemanticName.TEXCOORD),
+    ]
+    attributes = [attribute for attribute in attributes if attribute[0] is not None]
+    vertices = np.concatenate([data for data, _, _ in attributes], axis=1).astype(np.float32)
+    layouts = [VertexBufferLayout([MeshAttribute(fmt, semantic, 0) for _, fmt, semantic in attributes], vertices.strides[0])]
     if skinned:
         layouts.append(VertexBufferLayout([
             MeshAttribute(ResourceFormat.RGBA16_UINT, AttributeSemanticName.JOINTS, 0),

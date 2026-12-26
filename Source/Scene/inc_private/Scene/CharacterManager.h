@@ -1,0 +1,92 @@
+#pragma once
+
+#include <Animation/AnimationSystem.h>
+#include <Common/JobSystem.h>
+#include <Common/RCObject.h>
+#include <Common/RCObjectPtr.h>
+#include <Renderer/PoseSlot.h>
+#include <Scene/CCharacterDefinition.h>
+#include <deque>
+#include <unordered_map>
+#include <vector>
+
+namespace YAPT
+{
+	class CCharacterObject;
+	class Renderer;
+	class RenderVariableOptions;
+
+	/**
+		Runs the animation and puts every pose into pose slots, one per skin, that the characters with this pose show.
+		Shared by the scene and its characters, either can go first.
+	*/
+	class CharacterManager final : public RCObject
+	{
+	public:
+		CharacterManager(Renderer* renderer);
+
+		AnimationSystem* getAnimationSystem() const { return m_animations.get(); }
+
+		//the caller owns one reference to the animator
+		Animator* addCharacter(CCharacterObject* character);
+		void removeCharacter(CCharacterObject* character);
+
+		void update(float timeSinceLastFrameInSeconds);
+
+	protected:
+		virtual ~CharacterManager() {}
+
+	private:
+		static constexpr size_t MAX_UPLOAD_JOBS = 32;
+		static constexpr size_t MIN_POSES_PER_UPLOAD_JOB = 64;
+		static constexpr double UNUSED_SLOT_LIFETIME_IN_SECONDS = 2.0;
+
+		struct Pose
+		{
+			RCObjectPtr<CCharacterDefinition> definition;
+			std::vector<RCObjectPtr<PoseSlot>> slots; //one per skin, null when the renderer couldn't create it
+		};
+
+		struct UnusedPose
+		{
+			Pose pose;
+			double unusedSince;
+		};
+
+		struct UploadJob
+		{
+			CharacterManager* manager;
+			const PoseUpdate* updates;
+			size_t updateCount;
+		};
+
+		void startJobSystem();
+		void releasePose(uint32_t id);
+		Pose takeUnusedPose(CCharacterDefinition* definition);
+		void createSlots(Pose& pose);
+		void uploadPoses(const PoseUpdate* updates, size_t updateCount);
+		static void runUploadJob(void* job);
+		void releaseOldSlots();
+		void logStats(size_t evaluatedPoseCount, double milliseconds);
+
+		Renderer* m_renderer;
+		RenderVariableOptions* m_playback;
+		RenderVariableOptions* m_logStats;
+		RCObjectPtr<AnimationSystem> m_animations;
+		//not the renderer's, that one belongs to the render thread while it runs. Has no threads until there is a character
+		JobSystem m_jobs;
+		bool m_isJobSystemRunning;
+		UploadJob m_uploadJobs[MAX_UPLOAD_JOBS];
+
+		std::unordered_map<Animator*, CCharacterObject*> m_characters;
+		std::vector<Pose> m_poses; //by pose id
+		//slots to use again, creating one also creates mesh entries and BLASes. The oldest are at the front
+		std::unordered_map<CCharacterDefinition*, std::deque<UnusedPose>> m_unusedPoses;
+
+		double m_time; //also moves while the animation is stopped
+		double m_lastStatsTime;
+		size_t m_statsFrameCount;
+		size_t m_statsPoseCount;
+		double m_statsMilliseconds;
+	};
+}

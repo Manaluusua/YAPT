@@ -4,6 +4,8 @@ from yapt.mesh_utils import MeshUtility, MeshLoader
 from pathlib import Path
 from yapt.texture_loader_ktx import TextureLoader, KtxToolInvocationError
 from yapt.settings import resolve_asset_path, MESHLET_MODE
+from yapt.animation_loader import load_animations
+from yapt.scene_loader import SceneLoader
 from cffi import FFI
 ffi = FFI()
 
@@ -19,11 +21,15 @@ class Resources:
         self._textures = {}
         self._texture_min_alpha = {}
         self._meshes = {}
+        self._characters = {}
+        self._animations = {}
         self._meshlet_mode = MESHLET_MODE
 
     def clear(self):
         self._textures = None
         self._meshes = None
+        self._characters = None
+        self._animations = None
 
     #relative paths are resolved against ASSET_PATH (see yapt/settings.py), absolute ones are used as is
     #normal_map renormalizes the generated mips of a tangent space normal map
@@ -80,6 +86,23 @@ class Resources:
         self._meshes[cache_key] = results
 
         return results
+
+    #the first character of a file, for SceneWrapper.create_character
+    def load_character(self, path, verbose = False):
+        cache_key = (str(Path(resolve_asset_path(path))), self._meshlet_mode)
+        if cache_key not in self._characters:
+            characters = SceneLoader(self, None, self._renderer).load_character_assets(path, verbose)
+            if not characters:
+                raise ValueError(f"{path} has no skinned meshes")
+            self._characters[cache_key] = characters[0]
+        return self._characters[cache_key]
+
+    #name -> clip, for characters with the same skeleton as the file
+    def load_animations(self, path):
+        path_str = str(Path(resolve_asset_path(path)))
+        if path_str not in self._animations:
+            self._animations[path_str] = load_animations(GLTF2().load(path_str))
+        return self._animations[path_str]
 
     ###TEXTURES INTERNAL###
     def _load_texture_internal(self, tex_path, verbose, load_ktx_fn, **load_ktx_params):
