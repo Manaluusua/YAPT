@@ -1,5 +1,8 @@
 """Typed access to the accessors and node transforms of a glTF file that pygltflib has loaded."""
 
+import base64
+from urllib.parse import unquote_to_bytes
+
 import numpy as np
 from pygltflib import Accessor, Buffer, BufferView
 
@@ -25,6 +28,15 @@ class GltfReader:
                 data = np.frombuffer(data, dtype=np.uint8)
             self._buffers[buffer_index] = data
         return self._buffers[buffer_index]
+
+    def get_image_file(self, image):
+        """The bytes of an image file that is stored inside of the file, in a buffer or as a data URI."""
+        if image.bufferView is not None:
+            view = self._gltf.bufferViews[image.bufferView]
+            start = view.byteOffset or 0
+            return self.get_buffer(view.buffer)[start:start + view.byteLength].tobytes()
+        header, data = image.uri.split(",", 1)
+        return base64.b64decode(data) if header.endswith(";base64") else unquote_to_bytes(data)
 
     def read(self, accessor_index):
         """(element count, component count) in the type that the file has."""

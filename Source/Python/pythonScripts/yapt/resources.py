@@ -37,6 +37,11 @@ class Resources:
         tex_path = resolve_asset_path(tex_path)
         return self._load_texture_internal(tex_path, verbose, self._tex_loader.load_texture_2d, source=tex_path, vk_format=fmt, normal_map=normal_map)
 
+    #writes an image that was inside of a scene file to the texture cache and returns its path, None if the type isn't supported
+    def store_embedded_image(self, data):
+        path = self._tex_loader.store_embedded_image(data)
+        return None if path is None else str(path)
+
     #smallest alpha (0..1) in the top mip of a loaded RGBA8 2D texture, None if unknown (other formats / not loaded)
     def get_texture_min_alpha(self, tex_path):
         return self._texture_min_alpha.get(str(Path(resolve_asset_path(tex_path))))
@@ -109,9 +114,11 @@ class Resources:
         path = Path(tex_path)
         path_str = str(path)
         
-        if path_str in self._textures:
+        #the same image can hold colors in one material and data in another
+        cache_key = (path_str, load_ktx_params["vk_format"], load_ktx_params.get("normal_map", False))
+        if cache_key in self._textures:
             print(f"found texture {path_str} from cache, reusing")
-            return self._textures[path_str]
+            return self._textures[cache_key]
         
         img_name = path.stem
         if(verbose):
@@ -130,7 +137,7 @@ class Resources:
         tex = self._create_and_upload_texture_ktx(path.name, ktx_tex, verbose)
         
         if(tex):
-            self._textures[path_str] = tex
+            self._textures[cache_key] = tex
             self._store_min_alpha(path_str, ktx_tex)
         
         return tex

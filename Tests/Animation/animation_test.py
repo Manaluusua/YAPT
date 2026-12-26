@@ -6,11 +6,13 @@
     path tracer and no shadow page is rendered again. After starting they change again
   - characters are created and destroyed while others play and pipelines are switched
   - static objects placed with node matrices are where the same ones with translation, rotation and scale are
+  - textures inside of a glb file look like the same ones in files of their own, and are converted only once
 
     python Tests/Animation/animation_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
 
 import gc
+import shutil
 import sys
 
 import numpy as np
@@ -33,7 +35,9 @@ def main():
 
     from yapt_harness import TestHarness, HarnessError
     from yapt import bending_tube
+    from yapt.resources import Resources
     from yapt.scene_loader import SceneLoader
+    from yapt.texture_loader_ktx import TextureLoader
     from py_yapt import vec3
 
     harness = TestHarness(output_dir, *WINDOW_SIZE)
@@ -179,30 +183,51 @@ def main():
         gc.collect()
         print(f"  ok     {STRESS_ROUNDS} rounds with new and destroyed characters", flush=True)
 
+    def capture_file(name, file_resources):
+        others = set(scene.get_all_objects_list())
+        SceneLoader(file_resources, scene, renderer).load_scene_gltf(get_asset(f"{name}.glb"))
+        state["objects"] = [obj for obj in scene.get_all_objects_list() if obj not in others]
+        others.clear()
+        harness.wait_for_meshlet_builds()
+        capture_held(name, REALTIME)
+        capture_held(name, PATH_TRACER)
+        destroy_objects()
+
     def node_matrices():
         look_at([0.0, 2.5, 7.0], [0.0, 0.9, 0.0])
         for name in ("node_transforms", "node_matrices"):
-            state["objects"] = SceneLoader(resources, scene, renderer).load_scene_gltf(get_asset(f"{name}.glb"))
-            harness.wait_for_meshlet_builds()
-            capture_held(name, REALTIME)
-            capture_held(name, PATH_TRACER)
-            for obj in scene.get_all_objects_list():
-                if obj.getName().startswith(("group", "turned", "child", "mirrored", "half_turn")):
-                    scene.destroy_object(obj)
-            obj = None
-            state["objects"].clear()
-            gc.collect()
+            capture_file(name, resources)
         capture_held("no_nodes", REALTIME)
         compare("node_matrices", "node_transforms", REALTIME)
         compare("node_matrices", "node_transforms", PATH_TRACER)
         compare("node_matrices", "no_nodes", REALTIME, expect_same=False)
+
+    def textures():
+        look_at([0.0, 2.5, 6.0], [0.0, 0.8, 0.0])
+        cache_dir = harness.output_dir / "ktx_cache"
+        shutil.rmtree(cache_dir, ignore_errors=True)
+
+        def load_with_empty_memory(name):
+            file_resources = Resources(renderer)
+            file_resources._tex_loader = TextureLoader(cache_dir=cache_dir)
+            capture_file(name, file_resources)
+            return {path.name: path.stat().st_mtime_ns for path in cache_dir.iterdir()}
+
+        written = load_with_empty_memory("textures_embedded")
+        #two different images, one of them converted for colors and for data
+        checks.check(len(written) == 5, f"{len(written)} files in the texture cache", "texture cache")
+        checks.check(load_with_empty_memory("textures_embedded") == written, "nothing is converted by the second load", "second load")
+        for name in ("textures_external", "textures_none"):
+            capture_file(name, resources)
+            for pipeline in (REALTIME, PATH_TRACER):
+                compare("textures_embedded", name, pipeline, expect_same=name == "textures_external")
 
     def let_go():
         destroy_objects()
         state.clear()
         gc.collect()
 
-    return checks.run([(load, 1.5), (tube, 0.1), (figure, 0.1), (stop_switch, 0.1), (stress, 0.1), (node_matrices, 0.1), (let_go, 0.5)])
+    return checks.run([(load, 1.5), (tube, 0.1), (figure, 0.1), (stop_switch, 0.1), (stress, 0.1), (node_matrices, 0.1), (textures, 0.1), (let_go, 0.5)])
 
 
 if __name__ == "__main__":

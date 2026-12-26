@@ -102,6 +102,15 @@ def default_cache_stem(kind: str, sources: Sequence[Path], options: Mapping[str,
     return f"{kind}_{digest}"
 
 
+def get_image_extension(data: bytes) -> str | None:
+    """By the first bytes of an image file, None for types that ``ktx create`` doesn't read."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    return None
+
+
 @dataclass
 class TextureLoader:
     """
@@ -118,6 +127,22 @@ class TextureLoader:
     def __post_init__(self) -> None:
         self._cache_dir = Path(self.cache_dir)
         self._ktx_version: str | None = None
+
+    def store_embedded_image(self, data: bytes) -> Path | None:
+        """Write an image file that was inside of another file to the cache folder, to load it like any other one. Its
+        name is a hash of the content, and it is only written once, so that the converted texture is found again.
+        Returns None if the type is not supported."""
+        extension = get_image_extension(data)
+        if extension is None:
+            return None
+        path = self._cache_dir.resolve() / f"embedded_{hashlib.sha256(data).hexdigest()}{extension}"
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(suffix=".tmp", prefix="embedded_", dir=path.parent)
+            with os.fdopen(fd, "wb") as file:
+                file.write(data)
+            os.replace(tmp_name, path)
+        return path
 
     def load_ktx_texture(
         self,

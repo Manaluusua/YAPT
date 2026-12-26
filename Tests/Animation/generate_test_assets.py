@@ -8,6 +8,8 @@
   - humanoid_walk.glb: only the bones of the figure, with the clip "walk"
   - node_matrices.glb and node_transforms.glb: the same static objects, placed with matrices and with translation, rotation
     and scale
+  - textures_embedded.glb, textures_external.glb and textures_none.glb: the same two boxes with textures inside of the
+    file (in a buffer and as a data URI), in image files next to it, and without them
 
 Tests and examples call get_asset(name), which writes the files again when this script is newer. To write them by hand
 (YAPT_BIN_DIR picks the build, like for the tests):
@@ -15,6 +17,8 @@ Tests and examples call get_asset(name), which writes the files again when this 
     python Tests/Animation/generate_test_assets.py
 """
 
+import base64
+import io
 import json
 import math
 import struct
@@ -22,6 +26,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
 
@@ -68,15 +73,18 @@ class GlbWriter:
     def add(self, data, normalized=False):
         """Returns the index of the accessor. One row per element."""
         data = np.ascontiguousarray(data)
-        self.content["bufferViews"].append({"buffer": 0, "byteOffset": len(self._data), "byteLength": data.nbytes})
-        self._data += data.tobytes()
-        self._data += bytes(-len(self._data) % 4)
         rows = data.reshape(len(data), -1)
         self.content["accessors"].append({
-            "bufferView": len(self.content["bufferViews"]) - 1, "componentType": self.COMPONENT_TYPES[data.dtype.name],
+            "bufferView": self.add_view(data.tobytes()), "componentType": self.COMPONENT_TYPES[data.dtype.name],
             "count": len(rows), "type": self.TYPES[rows.shape[1]], "normalized": normalized,
             "min": rows.min(axis=0).tolist(), "max": rows.max(axis=0).tolist()})
         return len(self.content["accessors"]) - 1
+
+    def add_view(self, data):
+        self.content["bufferViews"].append({"buffer": 0, "byteOffset": len(self._data), "byteLength": len(data)})
+        self._data += data
+        self._data += bytes(-len(self._data) % 4)
+        return len(self.content["bufferViews"]) - 1
 
     def add_node(self, node, parent=None):
         self.content["nodes"].append(node)
@@ -343,12 +351,63 @@ def write_nodes(path, use_matrices):
     writer.save(path)
 
 
+# ---------------------------------------------------------------- textures
+
+def create_images():
+    """Name -> content of the file. The first two are the same file, one is used for colors and the other one for data."""
+    def encode(pixels, file_type, **options):
+        file = io.BytesIO()
+        Image.fromarray(np.uint8(pixels)).save(file, file_type, **options)
+        return file.getvalue()
+
+    y, x = np.mgrid[0:128, 0:128]
+    checker = np.where(((x // 16 + y // 16) % 2 == 0)[..., None], [230, 90, 40], [40, 150, 220])
+    checker[:32, :32] = [250, 230, 60] #shows which way is up
+    gradient = np.stack([2 * x, 2 * y, np.full_like(x, 60)], axis=-1)
+    png = encode(checker, "PNG")
+    return {"textures_colors.png": png, "textures_data.png": png, "textures_gradient.jpg": encode(gradient, "JPEG", quality=95)}
+
+
+def write_textures(path, storage):
+    writer = GlbWriter()
+    box = create_box(np.array([-0.8, 0.0, -0.8]), np.array([0.8, 1.6, 0.8]))
+    attributes = {"POSITION": writer.add(box[0].astype(np.float32)), "NORMAL": writer.add(box[1].astype(np.float32)),
+                  "TEXCOORD_0": writer.add(box[2].astype(np.float32))}
+    indices = writer.add(box[3].astype(np.uint16))
+
+    if storage is not None:
+        for name, data in create_images().items():
+            mime_type = "image/png" if name.endswith(".png") else "image/jpeg"
+            if storage == "external":
+                (path.parent / name).write_bytes(data)
+                image = {"uri": name}
+            elif name.endswith(".png"):
+                image = {"mimeType": mime_type, "bufferView": writer.add_view(data)}
+            else:
+                image = {"uri": f"data:{mime_type};base64,{base64.b64encode(data).decode()}"}
+            writer.add_to("textures", {"source": writer.add_to("images", image)})
+
+    for name, x, textures in (("checker", -1.2, {"baseColorTexture": 0, "metallicRoughnessTexture": 1}), ("gradient", 1.2, {"baseColorTexture": 2})):
+        material = writer.add_material(name, [1.0, 1.0, 1.0])
+        if storage is not None:
+            pbr = writer.content["materials"][material]["pbrMetallicRoughness"]
+            pbr.update({key: {"index": index} for key, index in textures.items()})
+            if "metallicRoughnessTexture" in textures:
+                pbr.update(metallicFactor=1.0, roughnessFactor=1.0)
+        mesh = writer.add_to("meshes", {"name": name, "primitives": [{"indices": indices, "material": material, "attributes": attributes}]})
+        writer.add_node({"name": name, "mesh": mesh, "translation": [x, 0.01, 0.0], "rotation": around([0.0, 1.0, 0.0], 0.5).tolist()})
+    writer.save(path)
+
+
 WRITERS = {
     "tube.glb": write_tube,
     "humanoid.glb": write_humanoid,
     "humanoid_walk.glb": write_walk,
     "node_matrices.glb": lambda path: write_nodes(path, True),
     "node_transforms.glb": lambda path: write_nodes(path, False),
+    "textures_embedded.glb": lambda path: write_textures(path, "embedded"),
+    "textures_external.glb": lambda path: write_textures(path, "external"),
+    "textures_none.glb": lambda path: write_textures(path, None),
 }
 
 

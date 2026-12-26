@@ -1,6 +1,6 @@
 from py_yapt import Material, Light, vec4, vec3, vec2
 from yapt.animation_loader import load_characters
-from yapt.gltf_utils import get_node_transform
+from yapt.gltf_utils import GltfReader, get_node_transform
 from yapt.utility import *
 from yapt.settings import resolve_asset_path
 from PySide6.QtGui import QQuaternion, QVector3D
@@ -63,20 +63,18 @@ class SceneLoader:
         normal_images = self._find_normal_images(gltf)
         self._textures = []
         self._image_paths = []
+        reader = GltfReader(gltf)
         for image_index, image in enumerate(gltf.images):
-            #TODO: add support for loading textures embedded to glb either with bufferview or data uri
-            can_load_tex = False
-            if hasattr(image, 'uri') and image.uri != None and not image.uri.startswith("data:"):
-                can_load_tex = True
-
-            if not can_load_tex:
-                print(f"couldn't load texture image {image.name}, currently only external image files are supported")
+            if image.uri is not None and not image.uri.startswith("data:"):
+                image_path = str(path.parent) + "/" + image.uri
+            else:
+                image_path = self._resources.store_embedded_image(reader.get_image_file(image))
+            self._image_paths.append(image_path)
+            if image_path is None:
+                print(f"couldn't load texture image {image.name or image_index}, embedded images have to be PNG or JPEG files")
                 self._textures.append(None)
-                self._image_paths.append(None)
                 continue
 
-            image_path = str(path.parent) + "/" + image.uri
-            self._image_paths.append(image_path)
             image_name = image.name
             tex = self._load_texture(image_path, image_name, image_index in linear_images, image_index in normal_images)
             self._textures.append(tex)
@@ -123,6 +121,9 @@ class SceneLoader:
 
     def _set_texture(self, tex_def, setter_fn):
         tex_entry = self._gltf.textures[tex_def.index]
+        if tex_entry.source is None:
+            print(f"couldn't set texture {tex_def}, it only has an image in a format that is not supported: {list(tex_entry.extensions or [])}")
+            return None
         if len(self._textures) <= tex_entry.source:
             print(f"couldn't set texture {tex_def}, texture array doesn't have that index. index {tex_entry.source}, array size {len(self._textures)}")
             return None
@@ -316,7 +317,8 @@ class SceneLoader:
     def _texture_min_alpha(self, tex_def):
         #smallest alpha of the texture's image, 0 if unknown so alpha testing stays on
         source = self._gltf.textures[tex_def.index].source
-        min_alpha = self._resources.get_texture_min_alpha(self._image_paths[source]) if self._image_paths[source] else None
+        path = None if source is None else self._image_paths[source]
+        min_alpha = self._resources.get_texture_min_alpha(path) if path else None
         return 0.0 if min_alpha is None else min_alpha
 
     def _find_linear_images(self, gltf):
