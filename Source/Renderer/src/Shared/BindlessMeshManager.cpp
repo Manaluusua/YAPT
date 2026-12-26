@@ -1,5 +1,6 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/PoseSlotManager.h>
 
 #include <Math/MathUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
@@ -43,14 +44,14 @@ namespace YAPT
 	}
 	void BindlessMeshManager::update()
 	{
-		MeshManager& meshManager = m_renderer->getMeshManager();
-		if (meshManager.getVersion() != m_syncedVersion)
+		m_slotMeshletBoundsReset = false;
+		if (m_renderer->getMeshManager().getVersion() != m_syncedVersion || m_renderer->getPoseSlotManager().getVersion() != m_syncedSlotVersion)
 		{
 			syncMeshStateToGPU();
 		}
 	}
 
-	static uvec2p getPackedBufferInfo(const MeshInternal& mesh, const SubmeshDefinition& submesh, const AttributeMapping& mapping)
+	uvec2p packVertexStream(const MeshInternal& mesh, const AttributeMapping& mapping, size_t firstVertex)
 	{
 		if (mapping.bufferIndex == uint32_t(-1))
 		{
@@ -61,7 +62,7 @@ namespace YAPT
 		const MeshBufferBinding& bufferBinding = mesh.getVertexBuffer(mapping.bufferIndex);
 		uint32_t bufferIndex = bufferBinding.buffer->getBindlessResourceArrayIndex();
 		uint32_t stride = config.stride;
-		size_t offset = bufferBinding.offsetInBytes + submesh.vertexOffset * stride + config.offsetFromVertexStart[mapping.attributeIndex];
+		size_t offset = bufferBinding.offsetInBytes + firstVertex * stride + config.offsetFromVertexStart[mapping.attributeIndex];
 
 		//make sure we can fit the data in packing
 		assert(offset < 0xFFFFFFFF);
@@ -82,6 +83,7 @@ namespace YAPT
 		entry.boundsMax = vec3p(submesh.bounds.max);
 		entry.meshletOffset = uint32_t(meshletOffset);
 		entry.meshletCount = uint32_t(mesh.getSubmeshMeshletCount(submeshIndex));
+		entry.skinnedFrame = 0xFFFFFFFF;
 
 		//index buffer
 		{
@@ -96,10 +98,10 @@ namespace YAPT
 
 		//vertex data
 		const MeshLayoutInfo& info = mesh.getLayoutInfo();
-		entry.positionBuffer = getPackedBufferInfo(mesh, submesh, info.position0);
-		entry.normalBuffer = getPackedBufferInfo(mesh, submesh, info.normal0);
-		entry.tangentBuffer = getPackedBufferInfo(mesh, submesh, info.tangent0);
-		entry.uvBuffer = getPackedBufferInfo(mesh, submesh, info.uv0);
+		entry.positionBuffer = packVertexStream(mesh, info.position0, submesh.vertexOffset);
+		entry.normalBuffer = packVertexStream(mesh, info.normal0, submesh.vertexOffset);
+		entry.tangentBuffer = packVertexStream(mesh, info.tangent0, submesh.vertexOffset);
+		entry.uvBuffer = packVertexStream(mesh, info.uv0, submesh.vertexOffset);
 		return entry;
 	}
 
@@ -135,9 +137,9 @@ namespace YAPT
 		range.count = count;
 	}
 
-	template<typename T, typename WriteMesh>
-	void BindlessMeshManager::uploadMeshes(DynamicSizeGpuBufferHelper<T>& buffer, const char* bufferName, const CoalescingRangeAllocator& allocator, Range MeshRanges::* rangeOfMesh,
-		const MeshIndex* changedMeshes, size_t changedMeshCount, bool writeEverything, const WriteMesh& writeMesh)
+	template<typename T>
+	bool BindlessMeshManager::upload(DynamicSizeGpuBufferHelper<T>& buffer, const char* bufferName, const CoalescingRangeAllocator& allocator, Range OwnerRanges::* rangeOfOwner,
+		const Owner* changedOwners, size_t changedOwnerCount, bool writeEverything, void (BindlessMeshManager::* writeOwner)(const Owner&, char*))
 	{
 		if (buffer.getAllocatedEntryCount() < allocator.getCapacity())
 		{
@@ -148,38 +150,38 @@ namespace YAPT
 		struct Upload
 		{
 			Range range;
-			size_t firstMesh;
-			size_t meshCount;
+			size_t firstOwner;
+			size_t ownerCount;
 		};
-		std::vector<MeshIndex> meshes;
+		std::vector<Owner> owners;
 		std::vector<Upload> uploads;
 
-		auto addMesh = [&](MeshIndex id)
+		auto addOwner = [&](const Owner& owner)
 		{
-			if ((m_meshRanges[id].*rangeOfMesh).count > 0)
+			if ((getRanges(owner).*rangeOfOwner).count > 0)
 			{
-				meshes.push_back(id);
+				owners.push_back(owner);
 			}
 		};
-		auto sortMeshes = [&]()
+		auto sortOwners = [&]()
 		{
-			std::sort(meshes.begin(), meshes.end(), [&](MeshIndex a, MeshIndex b) { return (m_meshRanges[a].*rangeOfMesh).offset < (m_meshRanges[b].*rangeOfMesh).offset; });
+			std::sort(owners.begin(), owners.end(), [&](const Owner& a, const Owner& b) { return (getRanges(a).*rangeOfOwner).offset < (getRanges(b).*rangeOfOwner).offset; });
 		};
 
 		if (!writeEverything)
 		{
-			for (size_t i = 0; i < changedMeshCount; ++i)
+			for (size_t i = 0; i < changedOwnerCount; ++i)
 			{
-				addMesh(changedMeshes[i]);
+				addOwner(changedOwners[i]);
 			}
-			sortMeshes();
-			for (size_t i = 0; i < meshes.size(); ++i)
+			sortOwners();
+			for (size_t i = 0; i < owners.size(); ++i)
 			{
-				const Range& range = m_meshRanges[meshes[i]].*rangeOfMesh;
+				const Range& range = getRanges(owners[i]).*rangeOfOwner;
 				if (!uploads.empty() && uploads.back().range.offset + uploads.back().range.count == range.offset)
 				{
 					uploads.back().range.count += range.count;
-					++uploads.back().meshCount;
+					++uploads.back().ownerCount;
 				}
 				else
 				{
@@ -191,109 +193,223 @@ namespace YAPT
 
 		if (writeEverything)
 		{
-			meshes.clear();
+			owners.clear();
 			uploads.clear();
-			auto iter = m_renderer->getMeshManager().getMeshIterator();
-			for (MeshInternal* mesh = iter.getCurrent(); mesh != nullptr; mesh = iter.getNextValidEntry())
+			auto meshes = m_renderer->getMeshManager().getMeshIterator();
+			for (MeshInternal* mesh = meshes.getCurrent(); mesh != nullptr; mesh = meshes.getNextValidEntry())
 			{
-				addMesh(mesh->getID());
+				addOwner({ false, mesh->getID() });
 			}
-			if (meshes.empty()) return;
+			auto slots = m_renderer->getPoseSlotManager().getPoseSlotIterator();
+			for (const PoseSlotInternal* slot = slots.getCurrent(); slot != nullptr; slot = slots.getNextValidEntry())
+			{
+				addOwner({ true, slot->getID() });
+			}
+			if (owners.empty()) return true;
 
-			sortMeshes();
-			const Range& last = m_meshRanges[meshes.back()].*rangeOfMesh;
-			uploads.push_back({ { 0, last.offset + last.count }, 0, meshes.size() });
+			sortOwners();
+			const Range& last = getRanges(owners.back()).*rangeOfOwner;
+			uploads.push_back({ { 0, last.offset + last.count }, 0, owners.size() });
 		}
 
 		for (const Upload& upload : uploads)
 		{
 			char* dst = buffer.map(upload.range.offset, upload.range.count);
-			for (size_t i = upload.firstMesh; i < upload.firstMesh + upload.meshCount; ++i)
+			for (size_t i = upload.firstOwner; i < upload.firstOwner + upload.ownerCount; ++i)
 			{
-				size_t offsetInUpload = (m_meshRanges[meshes[i]].*rangeOfMesh).offset - upload.range.offset;
-				writeMesh(meshes[i], dst + offsetInUpload * buffer.getAlignedEntrySize());
+				size_t offsetInUpload = (getRanges(owners[i]).*rangeOfOwner).offset - upload.range.offset;
+				(this->*writeOwner)(owners[i], dst + offsetInUpload * buffer.getAlignedEntrySize());
 			}
 			buffer.unmap();
 		}
+		return writeEverything;
+	}
+
+	static uvec2p getSkinnedStreamInfo(const PoseSlotInternal& slot, uint32_t streamOffset, const SubmeshDefinition& submesh, uint32_t strideInDwords)
+	{
+		if (streamOffset == PoseSlotMesh::NO_STREAM)
+		{
+			return glm::uvec2(-1, -1);
+		}
+		return packBufferInfo(slot.getVertexRange().pageBufferIndex, strideInDwords, streamOffset + uint32_t(submesh.vertexOffset) * strideInDwords);
+	}
+
+	void BindlessMeshManager::writeEntries(const Owner& owner, char* dst)
+	{
+		MeshManager& meshManager = m_renderer->getMeshManager();
+		size_t meshletOffset = getRanges(owner).meshlets.offset;
+		auto writeEntry = [&](const MeshEntryGPU& entry)
+		{
+			memcpy(dst, &entry, sizeof(entry));
+			dst += m_gpuBuffer.getAlignedEntrySize();
+			meshletOffset += entry.meshletCount;
+		};
+
+		if (!owner.isSlot)
+		{
+			const MeshInternal& mesh = *meshManager.getMeshInternal(owner.id);
+			for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
+			{
+				writeEntry(createMeshEntry(mesh, i, meshletOffset));
+			}
+			return;
+		}
+
+		const PoseSlotInternal& slot = m_renderer->getPoseSlotManager().getPoseSlotInternal(owner.id);
+		for (size_t meshIndex = 0; meshIndex < slot.getMeshCount(); ++meshIndex)
+		{
+			const PoseSlotMesh& slotMesh = slot.getMesh(meshIndex);
+			const MeshInternal& mesh = *meshManager.getMeshInternal(slotMesh.mesh);
+			for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
+			{
+				const SubmeshDefinition& submesh = mesh.getSubmesh(i);
+				MeshEntryGPU entry = createMeshEntry(mesh, i, meshletOffset);
+				entry.positionBuffer = getSkinnedStreamInfo(slot, slotMesh.positionOffset, submesh, 3);
+				entry.normalBuffer = getSkinnedStreamInfo(slot, slotMesh.normalOffset, submesh, 3);
+				entry.tangentBuffer = getSkinnedStreamInfo(slot, slotMesh.tangentOffset, submesh, 4);
+				entry.boundsMin = vec3p(slot.getBounds().min);
+				entry.boundsMax = vec3p(slot.getBounds().max);
+				entry.poseSlot = uint32_t(slot.getID()) + 1;
+				entry.skinnedFrame = slot.getSkinnedFrame();
+				writeEntry(entry);
+			}
+		}
+	}
+
+	void BindlessMeshManager::writeMeshlets(const Owner& owner, char* dst)
+	{
+		MeshManager& meshManager = m_renderer->getMeshManager();
+		auto writeMesh = [&](const MeshInternal& mesh)
+		{
+			for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
+			{
+				const std::vector<MeshletDefinition>& meshlets = mesh.getSubmeshMeshlets(i);
+				memcpy(dst, meshlets.data(), meshlets.size() * sizeof(MeshletDefinition));
+				if (owner.isSlot)
+				{
+					//the cones only fit the undeformed mesh
+					for (size_t k = 0; k < meshlets.size(); ++k)
+					{
+						reinterpret_cast<MeshletDefinition*>(dst)[k].coneCutoff = 1.f;
+					}
+				}
+				dst += meshlets.size() * m_meshletBuffer.getAlignedEntrySize();
+			}
+		};
+
+		if (!owner.isSlot)
+		{
+			writeMesh(*meshManager.getMeshInternal(owner.id));
+			return;
+		}
+		const PoseSlotInternal& slot = m_renderer->getPoseSlotManager().getPoseSlotInternal(owner.id);
+		for (size_t i = 0; i < slot.getMeshCount(); ++i)
+		{
+			writeMesh(*meshManager.getMeshInternal(slot.getMesh(i).mesh));
+		}
+	}
+
+	namespace
+	{
+		struct ChangedIds
+		{
+			std::vector<size_t> changed;
+			std::vector<size_t> destroyed;
+		};
+	}
+
+	//the change lists only cover the last commit
+	template<typename Manager, typename Iterator>
+	static ChangedIds getChangedIds(const Manager& manager, Iterator iter, size_t rangeCount, bool missedCommit)
+	{
+		ChangedIds ids;
+		if (missedCommit)
+		{
+			std::vector<bool> exists(rangeCount, false);
+			for (auto* entry = iter.getCurrent(); entry != nullptr; entry = iter.getNextValidEntry())
+			{
+				ids.changed.push_back(entry->getID());
+				exists[entry->getID()] = true;
+			}
+			for (size_t id = 0; id < exists.size(); ++id)
+			{
+				if (!exists[id])
+				{
+					ids.destroyed.push_back(id);
+				}
+			}
+			return ids;
+		}
+
+		const size_t* entries;
+		size_t count;
+		manager.getDestroyedEntries(entries, count);
+		ids.destroyed.assign(entries, entries + count);
+		manager.getCreatedEntries(entries, count);
+		ids.changed.assign(entries, entries + count);
+		manager.getModifiedEntries(entries, count);
+		ids.changed.insert(ids.changed.end(), entries, entries + count);
+		return ids;
 	}
 
 	void BindlessMeshManager::syncMeshStateToGPU()
 	{
 		MeshManager& meshManager = m_renderer->getMeshManager();
-		//the change lists only cover the last commit
-		bool missedCommit = meshManager.getDeltaBaseVersion() != m_syncedVersion;
+		const PoseSlotManager& slotManager = m_renderer->getPoseSlotManager();
+		bool missedCommit = meshManager.getDeltaBaseVersion() != m_syncedVersion || slotManager.getDeltaBaseVersion() != m_syncedSlotVersion;
 		m_syncedVersion = meshManager.getVersion();
+		m_syncedSlotVersion = slotManager.getVersion();
 
 		if (m_meshRanges.size() <= meshManager.getHighestAllocatedIndex())
 		{
 			m_meshRanges.resize(meshManager.getHighestAllocatedIndex() + 1);
 		}
-
-		std::vector<MeshIndex> changedMeshes;
-		std::vector<MeshIndex> destroyedMeshes;
-		if (missedCommit)
+		if (m_slotRanges.size() <= slotManager.getHighestAllocatedIndex())
 		{
-			std::vector<bool> exists(m_meshRanges.size(), false);
-			auto iter = meshManager.getMeshIterator();
-			for (MeshInternal* mesh = iter.getCurrent(); mesh != nullptr; mesh = iter.getNextValidEntry())
-			{
-				changedMeshes.push_back(mesh->getID());
-				exists[mesh->getID()] = true;
-			}
-			for (MeshIndex id = 0; id < exists.size(); ++id)
-			{
-				if (!exists[id])
-				{
-					destroyedMeshes.push_back(id);
-				}
-			}
-		}
-		else
-		{
-			const MeshIndex* ids;
-			size_t count;
-			meshManager.getDestroyedEntries(ids, count);
-			destroyedMeshes.assign(ids, ids + count);
-			meshManager.getCreatedEntries(ids, count);
-			changedMeshes.assign(ids, ids + count);
-			meshManager.getModifiedEntries(ids, count);
-			changedMeshes.insert(changedMeshes.end(), ids, ids + count);
+			m_slotRanges.resize(slotManager.getHighestAllocatedIndex() + 1);
 		}
 
-		for (MeshIndex id : destroyedMeshes)
+		ChangedIds meshes = getChangedIds(meshManager, meshManager.getMeshIterator(), m_meshRanges.size(), missedCommit);
+		ChangedIds slots = getChangedIds(slotManager, slotManager.getPoseSlotIterator(), m_slotRanges.size(), missedCommit);
+
+		auto resizeRanges = [this](OwnerRanges& ranges, size_t entryCount, size_t meshletCount)
 		{
-			resizeRange(m_entryAllocator, m_meshRanges[id].entries, 0);
-			resizeRange(m_meshletAllocator, m_meshRanges[id].meshlets, 0);
+			resizeRange(m_entryAllocator, ranges.entries, entryCount);
+			resizeRange(m_meshletAllocator, ranges.meshlets, meshletCount);
+		};
+		for (MeshIndex id : meshes.destroyed)
+		{
+			resizeRanges(m_meshRanges[id], 0, 0);
 		}
-		for (MeshIndex id : changedMeshes)
+		for (PoseSlotId id : slots.destroyed)
+		{
+			resizeRanges(m_slotRanges[id], 0, 0);
+		}
+
+		std::vector<Owner> changedOwners;
+		for (MeshIndex id : meshes.changed)
 		{
 			const MeshInternal& mesh = *meshManager.getMeshInternal(id);
-			resizeRange(m_entryAllocator, m_meshRanges[id].entries, mesh.getSubmeshCount());
-			resizeRange(m_meshletAllocator, m_meshRanges[id].meshlets, getMeshletCount(mesh));
+			resizeRanges(m_meshRanges[id], mesh.getSubmeshCount(), getMeshletCount(mesh));
+			changedOwners.push_back({ false, id });
+		}
+		for (PoseSlotId id : slots.changed)
+		{
+			const PoseSlotInternal& slot = slotManager.getPoseSlotInternal(id);
+			size_t submeshCount = 0;
+			size_t meshletCount = 0;
+			for (size_t i = 0; i < slot.getMeshCount(); ++i)
+			{
+				const MeshInternal& mesh = *meshManager.getMeshInternal(slot.getMesh(i).mesh);
+				submeshCount += mesh.getSubmeshCount();
+				meshletCount += getMeshletCount(mesh);
+			}
+			resizeRanges(m_slotRanges[id], submeshCount, meshletCount);
+			changedOwners.push_back({ true, id });
 		}
 
-		uploadMeshes(m_gpuBuffer, "MeshesBuffer", m_entryAllocator, &MeshRanges::entries, changedMeshes.data(), changedMeshes.size(), missedCommit, [&](MeshIndex id, char* dst)
-			{
-				const MeshInternal& mesh = *meshManager.getMeshInternal(id);
-				size_t meshletOffset = m_meshRanges[id].meshlets.offset;
-				for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
-				{
-					MeshEntryGPU entry = createMeshEntry(mesh, i, meshletOffset);
-					memcpy(dst + i * m_gpuBuffer.getAlignedEntrySize(), &entry, sizeof(entry));
-					meshletOffset += entry.meshletCount;
-				}
-			});
-
-		uploadMeshes(m_meshletBuffer, "MeshletsBuffer", m_meshletAllocator, &MeshRanges::meshlets, changedMeshes.data(), changedMeshes.size(), missedCommit, [&](MeshIndex id, char* dst)
-			{
-				const MeshInternal& mesh = *meshManager.getMeshInternal(id);
-				for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
-				{
-					const std::vector<MeshletDefinition>& meshlets = mesh.getSubmeshMeshlets(i);
-					memcpy(dst, meshlets.data(), meshlets.size() * sizeof(MeshletDefinition));
-					dst += meshlets.size() * m_meshletBuffer.getAlignedEntrySize();
-				}
-			});
+		upload(m_gpuBuffer, "MeshesBuffer", m_entryAllocator, &OwnerRanges::entries, changedOwners.data(), changedOwners.size(), missedCommit, &BindlessMeshManager::writeEntries);
+		m_slotMeshletBoundsReset = upload(m_meshletBuffer, "MeshletsBuffer", m_meshletAllocator, &OwnerRanges::meshlets, changedOwners.data(), changedOwners.size(), missedCommit, &BindlessMeshManager::writeMeshlets);
 	}
 
 	void BindlessMeshManager::shutdown()

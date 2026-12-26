@@ -32,6 +32,7 @@ namespace YAPT
 	class RendererCache;
 	class MeshletBuildService;
 	class GpuProfiler;
+	class PoseSlotManager;
 
 	using RendererFrameAllocator = ArenaAllocator;
 
@@ -58,6 +59,7 @@ namespace YAPT
 		virtual Material* createMaterial() final;
 		virtual RenderObject* createRenderObject() final;
 		virtual Light* createLight(LightType type) final;
+		virtual PoseSlot* createPoseSlot(Mesh* const* meshes, size_t meshCount, size_t jointCount) final;
 
 		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) final;
 		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) final;
@@ -85,6 +87,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE MeshManager& getMeshManager();
 		RENDERER_MODULE_INTERFACE MaterialManager& getMaterialManager();
 		RENDERER_MODULE_INTERFACE RenderObjectManager& getRenderObjectManager();
+		RENDERER_MODULE_INTERFACE PoseSlotManager& getPoseSlotManager();
 
 		void textureToBeCreated(TextureDesc& desc);
 		bool textureCreated(TextureImpl* t);
@@ -156,6 +159,7 @@ namespace YAPT
 		MeshManager* m_meshMngr;
 		MaterialManager* m_materialMngr;
 		RenderObjectManager* m_renderObjectManager;
+		PoseSlotManager* m_poseSlotManager = nullptr;
 		LightManager* m_lightManager;
 		SceneGpuData* m_sceneGpuData = nullptr;
 		BindlessTextureManager* m_textureManager;

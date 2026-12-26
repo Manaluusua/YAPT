@@ -9,6 +9,7 @@
 namespace YAPT
 {
 	class CRenderer;
+	class SkinningPass;
 
 	//GPU copies of the scene shared by every pipeline, updated once per frame on the render thread before any pipeline prepares.
 	//a mesh keeps its entry index for its whole life, material entries may move when the material version changes.
@@ -32,13 +33,18 @@ namespace YAPT
 		//valid from the execute phase of the frame that requested them, may change whenever the scene does
 		RENDERER_MODULE_INTERFACE TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const;
 
+		//render thread, after the frame's executeBegin: skins the pose slots that changed, null when none did. Submitted ahead of everything that reads meshes
+		CommandBufferHandle recordSkinning();
 		//render thread, after the frame's executeBegin: records the BLAS and TLAS updates when they are wanted and the scene changed, null otherwise
 		CommandBufferHandle recordAccelerationStructureUpdates();
+		//render thread, after the command buffers above were submitted
+		void afterSubmit();
 
 	private:
 		CRenderer* m_renderer;
 		BindlessMaterialManager m_materials;
 		BindlessMeshManager m_meshes;
+		SkinningPass* m_skinning;
 
 		AccelerationStructureHelper m_accelerationStructures;
 		CommandBufferPoolHandle m_accelerationStructureCommands;

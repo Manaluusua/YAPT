@@ -1,0 +1,12 @@
+{
+	"shaderPipelines": {
+		"skinningTestReadMeshEntry": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "skinningTest/readMeshEntry.comp"
+				}
+			]
+		}
+	}
+}

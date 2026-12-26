@@ -1,6 +1,7 @@
 #include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/SkinningPass.h>
 #include <Gfx/GfxApi.h>
 #include <Common/Profiler.h>
 
@@ -8,6 +9,7 @@ namespace YAPT
 {
 	SceneGpuData::SceneGpuData()
 		:m_renderer(nullptr),
+		m_skinning(nullptr),
 		m_accelerationStructureCommands(YAPT_NULL_HANDLE),
 		m_accelerationStructuresRequested(false),
 		m_accelerationStructuresBuilt(false),
@@ -27,6 +29,7 @@ namespace YAPT
 		m_accelerationStructures.init(renderer);
 		m_materials.init(renderer);
 		m_meshes.init(renderer);
+		m_skinning = new SkinningPass(renderer);
 	}
 
 	void SceneGpuData::update()
@@ -34,10 +37,13 @@ namespace YAPT
 		YAPT_PROFILE_FUNCTION();
 		m_materials.update();
 		m_meshes.update();
+		m_skinning->update(m_meshes);
 	}
 
 	void SceneGpuData::shutdown()
 	{
+		delete m_skinning;
+		m_skinning = nullptr;
 		m_accelerationStructures.deinit();
 		if (m_accelerationStructureCommands != YAPT_NULL_HANDLE)
 		{
@@ -66,6 +72,16 @@ namespace YAPT
 	TopLevelAccelerationStructureHandle SceneGpuData::getTopLevelAccelerationStructure() const
 	{
 		return m_accelerationStructures.getTopLevelAccelerationStructure();
+	}
+
+	CommandBufferHandle SceneGpuData::recordSkinning()
+	{
+		return m_skinning->record(m_meshes);
+	}
+
+	void SceneGpuData::afterSubmit()
+	{
+		m_skinning->afterSubmit();
 	}
 
 	CommandBufferHandle SceneGpuData::recordAccelerationStructureUpdates()

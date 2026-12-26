@@ -50,9 +50,11 @@ namespace YAPT
 			}
 		}
 
-		m_pendingDestroyedObjects.resize(m_pipelineLength + 1);
-		m_pendingFreedAllocations.resize(m_pipelineLength + 1);
-		m_pendingDeletes.resize(m_pipelineLength + 1);
+		//temporary upload buffers are added in the frame that still uses them
+		const size_t framesToKeep = m_pipelineLength + 2;
+		m_pendingDestroyedObjects.resize(framesToKeep);
+		m_pendingFreedAllocations.resize(framesToKeep);
+		m_pendingDeletes.resize(framesToKeep);
 		m_destroyPendingListIndex = 0;
 
 		m_preFrameUploads = new UploadHelperDx12(*this, submissionThread, assetUploadHeapSize, m_pipelineLength);

@@ -7,6 +7,7 @@
 #include <Math/Math.h>
 #include <Renderer/RenderObject.h>
 #include <Renderer/Light.h>
+#include <Renderer/PoseSlot.h>
 #include <Renderer/RendererConfiguration.h>
 #include <Renderer/RendererCacheProvider.h>
 #include <Renderer/ReadbackHandle.h>
@@ -59,7 +60,7 @@ namespace YAPT
 		//prepare and render are sync points: while one of them runs, no other thread may create, change, upload to or release
 		//anything that belongs to the renderer (dropping the last reference is a release), or request a readback.
 		//In between, buffers, textures, meshes and materials can be created and changed on any thread, one thread per object.
-		//Render objects, variables and the creation of lights are limited to the thread that calls render.
+		//Render objects, variables and the creation of lights and pose slots are limited to the thread that calls render.
 		//Debug builds assert this.
 		virtual void prepare() = 0;
 		virtual void render(const RenderParameters& renderParams) = 0;
@@ -77,6 +78,12 @@ namespace YAPT
 		virtual Material* createMaterial() = 0;
 		virtual RenderObject* createRenderObject() = 0;
 		virtual Light* createLight(LightType type) = 0;
+		/**
+			A pose of meshes that are skinned by the same joint matrices. Every mesh needs its joints and weights interleaved in a vertex buffer of their own:
+			JOINTS 0 (RGBA16_UINT, offset 0) and WEIGHTS 0 (RGBA16_UNORM, offset 8), and for up to eight influences also JOINTS 1 (offset 16) and WEIGHTS 1 (offset 24).
+			The weights of a vertex have to add up to 65535. Returns nullptr and logs an error for other meshes.
+		*/
+		virtual PoseSlot* createPoseSlot(Mesh* const* meshes, size_t meshCount, size_t jointCount) = 0;
 
 		// Builds meshlets on the calling thread, using the renderer cache. Returns nullptr for invalid input. The caller owns one reference.
 		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) = 0;

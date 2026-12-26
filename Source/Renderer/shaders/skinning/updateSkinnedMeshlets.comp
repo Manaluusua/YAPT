@@ -1,0 +1,84 @@
+#include "materials/materialsCommon.hlsl"
+#include "culling/cullingCommon.hlsl"
+#include "sharedIncludes/skinningTypes.h"
+
+struct UpdateSkinnedMeshletsPushConstants
+{
+	uint firstElement;
+};
+PUSH_CONSTANTS_DECLARE(UpdateSkinnedMeshletsPushConstants, g_constants);
+
+//keep in sync with SkinningPass.cpp
+struct SkinnedMeshletGPU
+{
+	uint entry; //in the mesh entry buffer
+	uint meshlet; //in the meshlet buffer
+};
+
+StructuredBuffer<SkinnedMeshletGPU> g_skinnedMeshlets : register(t26, space0);
+RWByteAddressBuffer g_meshlets : register(u27, space0);
+
+//cullFloatToOrderedUint
+groupshared uint3 gs_boundsMin;
+groupshared uint3 gs_boundsMax;
+
+void encapsulate(float3 position)
+{
+	for (uint axis = 0; axis < 3; ++axis)
+	{
+		uint value = cullFloatToOrderedUint(position[axis]);
+		InterlockedMin(gs_boundsMin[axis], value);
+		InterlockedMax(gs_boundsMax[axis], value);
+	}
+}
+
+[numthreads(SKINNING_MESHLET_GROUP_SIZE, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	if (groupIndex == 0)
+	{
+		gs_boundsMin = ~0u;
+		gs_boundsMax = 0u;
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	SkinnedMeshletGPU skinned = g_skinnedMeshlets[g_constants.firstElement + groupId.x];
+	MeshEntryGPU entry = getMeshEntry(skinned.entry);
+	uint address = skinned.meshlet * MESHLET_GPU_ENTRY_SIZE_IN_BYTES;
+	uint firstTriangle = g_meshlets.Load(address + MESHLET_FIRST_INDEX_OFFSET) / 3;
+	uint triangleCount = g_meshlets.Load(address + MESHLET_TRIANGLE_COUNT_OFFSET);
+	//a submesh without meshlets is one large one
+	bool usesEntryBounds = triangleCount > MESHLET_MAX_TRIANGLES;
+
+	for (uint i = 0; i < SKINNING_TRIANGLES_PER_THREAD; ++i)
+	{
+		uint tri = groupIndex * SKINNING_TRIANGLES_PER_THREAD + i;
+		if (!usesEntryBounds && tri < triangleCount)
+		{
+			float3 p1;
+			float3 p2;
+			float3 p3;
+			fetchMeshPositions(entry.positionBuffer, fetchIndices(entry.indexBuffer, firstTriangle + tri), p1, p2, p3);
+			encapsulate(p1);
+			encapsulate(p2);
+			encapsulate(p3);
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (groupIndex == 0 && triangleCount > 0)
+	{
+		float3 boundsMin = entry.boundsMin;
+		float3 boundsMax = entry.boundsMax;
+		if (!usesEntryBounds)
+		{
+			for (uint axis = 0; axis < 3; ++axis)
+			{
+				boundsMin[axis] = cullOrderedUintToFloat(gs_boundsMin[axis]);
+				boundsMax[axis] = cullOrderedUintToFloat(gs_boundsMax[axis]);
+			}
+		}
+		g_meshlets.Store3(address + MESHLET_BOUNDS_MIN_OFFSET, asuint(boundsMin));
+		g_meshlets.Store3(address + MESHLET_BOUNDS_MAX_OFFSET, asuint(boundsMax));
+	}
+}

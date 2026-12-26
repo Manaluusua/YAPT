@@ -18,6 +18,9 @@
 //starting capacity of the meshlet cull entries, grown when a frame needs more (MeshletCullEntriesStage)
 #define RVARNAME_CULLING_MESHLET_ENTRY_BUDGET "Culling.MeshletEntryBudget"
 
+//periodically logs the pose slots, their memory and how much was skinned (OutputDebugString)
+#define RVARNAME_SKINNING_LOG_STATS "_DEBUG.Skinning.LogStats"
+
 //GPU timers around every render graph node, sent to Tracy as GPU zones while a profiler is connected
 #define RVARNAME_PROFILING_GPU_TIMERS "_DEBUG.Profiling.GpuTimers"
 

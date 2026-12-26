@@ -1,0 +1,91 @@
+#include "materials/materialsCommon.hlsl"
+#include "skinningTest/readMeshEntryTypes.h"
+
+struct ReadMeshEntryPushConstants
+{
+	uint entry;
+	uint meshletCount;
+	uint triangleCount;
+	uint outputOffset; //in dwords
+};
+PUSH_CONSTANTS_DECLARE(ReadMeshEntryPushConstants, g_constants);
+
+StructuredBuffer<MeshletGPU> g_meshlets : register(t26, space0);
+RWByteAddressBuffer g_output : register(u27, space0);
+
+void writeEntry(uint address, MeshEntryGPU entry)
+{
+	g_output.Store4(address, uint4(entry.indexCount, entry.meshletCount, entry.poseSlot, entry.skinnedFrame));
+	g_output.Store3(address + 16, asuint(entry.boundsMin));
+	g_output.Store3(address + 28, asuint(entry.boundsMax));
+}
+
+void writeMeshlet(uint address, MeshletGPU meshlet)
+{
+	g_output.Store3(address, asuint(meshlet.boundsMin));
+	g_output.Store(address + 12, meshlet.firstIndex);
+	g_output.Store3(address + 16, asuint(meshlet.boundsMax));
+	g_output.Store(address + 28, meshlet.triangleCount);
+	g_output.Store3(address + 32, asuint(meshlet.sphereCenter));
+	g_output.Store(address + 44, asuint(meshlet.sphereRadius));
+	g_output.Store3(address + 48, asuint(meshlet.coneAxis));
+	g_output.Store(address + 60, asuint(meshlet.coneCutoff));
+}
+
+void writeCorners(uint address, float3 c1, float3 c2, float3 c3)
+{
+	g_output.Store3(address, asuint(c1));
+	g_output.Store3(address + 12, asuint(c2));
+	g_output.Store3(address + 24, asuint(c3));
+}
+
+void writeTriangle(uint address, MeshEntryGPU entry, uint tri)
+{
+	uint3 indices = fetchIndices(entry.indexBuffer, tri);
+	float3 c1;
+	float3 c2;
+	float3 c3;
+	fetchMeshPositions(entry.positionBuffer, indices, c1, c2, c3);
+	writeCorners(address, c1, c2, c3);
+
+	c1 = c2 = c3 = 0.f;
+	if (isValidPackedBufferInfo(entry.normalBuffer))
+	{
+		fetchMeshNormals(entry.normalBuffer, indices, c1, c2, c3);
+	}
+	writeCorners(address + 36, c1, c2, c3);
+
+	c1 = c2 = c3 = 0.f;
+	if (meshHasValidTangents(entry.tangentBuffer))
+	{
+		fetchMeshTangents(entry.tangentBuffer, indices, c1, c2, c3);
+	}
+	writeCorners(address + 72, c1, c2, c3);
+}
+
+//the entry, then its meshlets, then its triangles
+[numthreads(READ_MESH_ENTRY_GROUP_SIZE, 1, 1)]
+void main(uint3 threadId : SV_DispatchThreadID)
+{
+	MeshEntryGPU entry = getMeshEntry(g_constants.entry);
+	uint address = g_constants.outputOffset << 2;
+	uint element = threadId.x;
+	if (element == 0)
+	{
+		writeEntry(address, entry);
+		return;
+	}
+	address += READ_ENTRY_SIZE_IN_DWORDS << 2;
+	--element;
+	if (element < g_constants.meshletCount)
+	{
+		writeMeshlet(address + ((element * READ_MESHLET_SIZE_IN_DWORDS) << 2), g_meshlets[entry.meshletOffset + element]);
+		return;
+	}
+	address += (g_constants.meshletCount * READ_MESHLET_SIZE_IN_DWORDS) << 2;
+	element -= g_constants.meshletCount;
+	if (element < g_constants.triangleCount)
+	{
+		writeTriangle(address + ((element * READ_TRIANGLE_SIZE_IN_DWORDS) << 2), entry, element);
+	}
+}

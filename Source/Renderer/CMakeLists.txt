@@ -18,6 +18,7 @@ set(HEADERS
 	inc/Renderer/Material.h
 	inc/Renderer/RenderObject.h
 	inc/Renderer/Light.h
+	inc/Renderer/PoseSlot.h
 	inc/Renderer/MeshUtility.h
 	inc/Renderer/RendererConfiguration.h
 	inc/Renderer/RendererCacheProvider.h
@@ -32,6 +33,10 @@ set(HEADERS
 	inc/Renderer/Shared/ChangeVersion.h
 	inc/Renderer/Shared/MeshProxy.h
 	inc/Renderer/Shared/MeshInternal.h
+	
+	inc/Renderer/Shared/PoseSlotManager.h
+	inc/Renderer/Shared/PoseSlotProxy.h
+	inc/Renderer/Shared/PoseSlotInternal.h
 	
 	inc/Renderer/Shared/MaterialManager.h
 	inc/Renderer/Shared/MaterialProxy.h
@@ -51,6 +56,8 @@ set(HEADERS
 	inc/Renderer/Shared/SceneGpuData.h
 	inc_private/Renderer/Shared/GpuProfiler.h
 	inc_private/Renderer/Shared/SyncPointCheck.h
+	inc_private/Renderer/Shared/SkinnedVertexMemory.h
+	inc_private/Renderer/Shared/SkinningPass.h
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
@@ -116,6 +123,10 @@ set(SOURCE
 	src/Shared/MeshProxy.cpp
 	src/Shared/MeshInternal.cpp
 	
+	src/Shared/PoseSlotManager.cpp
+	src/Shared/PoseSlotProxy.cpp
+	src/Shared/PoseSlotInternal.cpp
+	
 	src/Shared/MaterialManager.cpp
 	src/Shared/MaterialProxy.cpp
 	src/Shared/MaterialInternal.cpp
@@ -136,6 +147,8 @@ set(SOURCE
 	src/Shared/SceneGpuData.cpp
 	src/Shared/GpuProfiler.cpp
 	src/Shared/SyncPointCheck.cpp
+	src/Shared/SkinnedVertexMemory.cpp
+	src/Shared/SkinningPass.cpp
 	src/Shared/RendererCache.cpp
 
 	src/Shared/Meshlets/MeshletBuilder.cpp
