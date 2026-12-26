@@ -1,0 +1,22 @@
+#include "globalDefinitions.hlsl"
+
+struct LoadConstants
+{
+	uint iterations;
+};
+PUSH_CONSTANTS_DECLARE(LoadConstants, g_constants);
+
+RWByteAddressBuffer g_output : register(u0, space0);
+
+[numthreads(64, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+	uint value = id.x + 1;
+	for (uint i = 0; i < g_constants.iterations; ++i)
+	{
+		value ^= value << 13;
+		value ^= value >> 17;
+		value ^= value << 5;
+	}
+	g_output.Store(id.x * 4, value);
+}

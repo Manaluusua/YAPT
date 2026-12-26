@@ -38,6 +38,7 @@ namespace YAPT
 		RCPtr<ID3D12GraphicsCommandList> m_commandList;
 		FrameCycleFenceHelper m_fenceHelper;
 		UploadHeapDx12 m_uploadHeap;
+		UINT64 m_partitionBatch; //the batch the current partition was taken for
 		SubmissionThreadDx12::SubmissionId m_lastUploadSubmission;
 		GrowingMultiProducerPendingList<UploadUtility::BufferDataInfo> m_pendingBufferUploads;
 		GrowingMultiProducerPendingList<UploadUtility::TextureDataInfo> m_pendingTextureUploads;

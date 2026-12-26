@@ -8,7 +8,8 @@ namespace YAPT
 {
 	UploadHelperDx12::UploadHelperDx12(ResourceManagerDx12& resourceMngr, SubmissionThreadDx12* submissionThread, size_t heapSize, size_t numberOfPartitions)
 		:m_resMngr(resourceMngr),
-		m_uploadHeap(resourceMngr, heapSize, numberOfPartitions),
+		//one more than batches in flight: an upload between a flush and the next prepare is copied one batch later
+		m_uploadHeap(resourceMngr, heapSize, numberOfPartitions + 1),
 		m_pendingBufferUploads(INITIAL_MAX_COPY_ENTRIES_PER_COPY_TYPE),
 		m_pendingTextureUploads(INITIAL_MAX_COPY_ENTRIES_PER_COPY_TYPE),
 		m_pendingUnmaps(128),
@@ -40,6 +41,7 @@ namespace YAPT
 
 		bool success = m_fenceHelper.initialize(&resourceMngr.getDevice(), numberOfPartitions);
 		assert(success);
+		m_partitionBatch = m_fenceHelper.getCurrentFrameCount();
 	}
 
 
@@ -116,6 +118,14 @@ namespace YAPT
 
 	void UploadHelperDx12::prepareNextUploadBatch()
 	{
+		//the fence only counts batches with uploads, so the partitions have to advance with them and not with the frames
+		const UINT64 batch = m_fenceHelper.getCurrentFrameCount();
+		if (batch == m_partitionBatch)
+		{
+			return;
+		}
+		m_partitionBatch = batch;
+
 		m_fenceHelper.waitForNextFrameCPU();
 		m_uploadHeap.nextPartition();
 	}
