@@ -54,6 +54,8 @@ For refactors that must not change the image, `Tests/ImageRegression/image_regre
 
 `Bin/<Config>/SkinningTest.exe [--backend DirectX12|Vulkan]` (target `SkinningTest`, `Tests/Skinning`) poses skinned meshes, reads back what a shader sees through their mesh entries (vertices, bounds, meshlets) and compares it with skinning on the CPU. Its own shader is copied to `Bin/shaders/SkinningTest`. Run it after touching pose slots, the skinning pass, `BindlessMeshManager` or the mesh fetch functions in `materials/materialsCommon.hlsl`.
 
+`Bin/<Config>/AnimationTest.exe` (target `AnimationTest`, `Tests/Animation`, CPU only) plays clips made in code and compares joint matrices and bounds with values calculated in double precision, checks the clock, stopping and pose ids, and that one and eight threads give the same bits. Release builds also print the time per pose. Run it after touching the `Animation` module.
+
 `Tests/Animation/pose_slot_test.py --bin-dir <Bin/Config> --backend <api>` compares render objects with a pose slot with static meshes that were skinned with numpy, in `BPT_WITH_NEE`, `BDPT` and `Realtime (WIP)`, also as light sources. It checks that a held pose gives identical frames and renders no shadow page again, and changes the pose every frame while it switches pipelines and creates and deletes objects and slots. Run it after touching pose slots or anything that reads them (render objects, acceleration structures, shadow invalidation).
 
 ### Profiling
@@ -77,6 +79,7 @@ Common  →  Gfx (headers)  →  Renderer  →  Scene ────────�
                                 ┆         AssetLoader ──────┤
             GfxDx12.dll / GfxVk.dll       PathTracer ───────┤
             (loaded at runtime)           RealtimeRenderer ─┤
+Common  →  Animation (not used by another module yet)       │
                                                             Python (embed) → py_yapt (pybind11 module) → pythonScripts (PySide6 GUI)
 ```
 
@@ -87,6 +90,7 @@ Each module is its own CMake target/subdirectory under `Source/` with its own `C
 - **Renderer** (shared/dynamic lib) — the policy-free host the pipelines run in. Public interface in `inc/Renderer/*.h` (`Renderer`, `Mesh`, `PoseSlot`, `Texture`, `Material`, `RenderObject`, `RenderPipeline`); implementation under `Shared/` (backend-agnostic: `CRenderer`, `MeshManager`, `MaterialManager`, `RenderObjectManager`, bindless resource managers, `LightManager`, `SceneGpuData`, `ShaderLibrary`, `CRendererConfiguration`). It owns the pipeline framework (`RenderPipelineBase`, `RenderStage`, `RenderPipelineManager` in `Shared/RenderPipeline/`), the common stages (tonemap, copy, swapchain, the internal `PresentPipeline`) and the utilities pipelines build on. Its shaders (`shaders/`: `common/`, `materials/`, `postprocess/`, `sharedIncludes/`) and `postProcessPipelineDefinitions.json` cover only those stages.
 - **PathTracer** (shared/dynamic lib) — the path tracer: `PathTracerPipeline`, `PathTraceStage`, the backward / bidirectional path integrator substages, sample combining and denoising. Its only public header is `PathTracer/PathTracerModule.h` (`loadPathTracerModule(Renderer*)`), which registers its variables, shaders (`shaders/pathtracer/`, `pathTracerPipelineDefinitions.json`) and the `BPT`, `BPT_WITH_NEE` and `BDPT` pipeline types.
 - **RealtimeRenderer** (shared/dynamic lib) — the realtime (visibility buffer + deferred materials) pipeline. `RealtimeRenderer/RealtimeRendererModule.h` (`loadRealtimeModule(Renderer*)`) registers `Realtime (WIP)`; shaders in `shaders/realtime/` (`realtimePipelineDefinitions.json`).
+- **Animation** (shared/dynamic lib) — skeletons, skins, clips and their playback, evaluated on the CPU to joint matrices and bounds. Depends on `Common` only and knows neither glTF nor the renderer. Public interfaces in `inc/Animation/`, the `C` classes in `inc_private/Animation/`.
 - **Scene** (shared/dynamic lib) — scene graph: `Scene`, `SceneObject`/`RenderableObject`, `Transform`, `Camera`. Depends on `Renderer` (renderable objects wrap `Renderer` resources).
 - **AssetLoader** (shared/dynamic lib) — glTF (via `tinygltf`) and texture (via `Ktx`) loading, plus a default disk-based `RendererCacheProvider` implementation. Depends on `Renderer`.
 - **Python** — an embedded-Python host module (`Python` target) plus a separate pybind11 extension module `py_yapt` (`incBindings`/`srcBindings`) that exposes `Renderer`, `Scene`, `AssetLoader`, render pipelines and the module loaders (`loadPathTracerModule`, `loadRealtimeModule`) to Python. `Source/Python/pythonScripts/yapt/` is the actual application (Qt main window, camera controller, material/inspector views); `default_bootstrap.py` is the entry point invoked by `main.cpp`. `app.py` initializes the renderer with the configured backend, loads PathTracer then RealtimeRenderer (that order is the order of the `RenderPipeline` options), and `render_pipeline_selector.py` owns the `RenderPipeline` variable and queues the selected pipeline each frame.
@@ -148,6 +152,16 @@ A render object shows a slot after `setPoseSlot` (`RenderObject`, `RenderableObj
 The `PoseSlots` debug view shows one color per slot, darker when it was not skinned in this frame, and gray for objects without one. `examples/load_pose_slot_scene.py` is the test scene, its mesh comes from `yapt/bending_tube.py`.
 
 `_DEBUG.Skinning.LogStats` logs the slots, their pages and how much was skinned.
+
+### Animation
+
+An `AnimationSystem` has the clock and creates `Animator`s, which play one clip on a skeleton. `update(seconds, jobs)` evaluates the poses that changed and returns them as lists of joint matrices (the layout of `PoseSlot::setPose`) that are valid until the next update, with the animators that got another pose id and the ids that nobody uses anymore.
+
+- The time within a clip is always calculated from the clock and never added up, so the same clock time gives the same pose.
+- A pose is evaluated when its time within the clip differs from the last evaluation, or after `play`. Stopping, seeking while stopped, speed 0 and clips that have ended need no code of their own because of that.
+- A clip is converted to 60 samples per second (`BoundClip`) by the first update that plays it. Playback only reads the samples.
+- The work runs in at most `MAX_JOBS_PER_UPDATE` jobs, which take no locks and allocate nothing. The caller resets its `JobSystem` before each update.
+- The system, its animators and the clips they play belong to one thread.
 
 ### Shaders
 

@@ -1,0 +1,159 @@
+#include <Animation/BoundClip.h>
+#include <Animation/CAnimationClip.h>
+#include <Common/Profiler.h>
+#include <assert.h>
+
+namespace YAPT
+{
+	namespace
+	{
+		//in seconds. Without it, rounding would let some keys act one sample late
+		constexpr float KEY_TIME_TOLERANCE = 1e-5f;
+
+		vec3p readValue(const float* values, size_t index, vec3p*)
+		{
+			return vec3p(values[index * 3], values[index * 3 + 1], values[index * 3 + 2]);
+		}
+
+		quatp readValue(const float* values, size_t index, quatp*)
+		{
+			return quatp(values[index * 4 + 3], values[index * 4], values[index * 4 + 1], values[index * 4 + 2]);
+		}
+
+		vec3p interpolateLinear(const vec3p& a, const vec3p& b, float t) { return glm::mix(a, b, t); }
+		quatp interpolateLinear(const quatp& a, const quatp& b, float t) { return glm::slerp(glm::normalize(a), glm::normalize(b), t); }
+
+		vec3p finishSample(const vec3p& value, const vec3p*) { return value; }
+		//previous: the sample before, nullptr for the first one
+		quatp finishSample(const quatp& value, const quatp* previous)
+		{
+			quatp rotation = glm::normalize(value);
+			return previous != nullptr && glm::dot(rotation, *previous) < 0.f ? -rotation : rotation;
+		}
+
+		//key: the last one at or before the previous time, which was not later
+		template<typename T>
+		T evaluateChannel(const AnimationChannelDefinition& channel, float time, size_t& key)
+		{
+			while (key + 1 < channel.keyCount && channel.times[key + 1] <= time + KEY_TIME_TOLERANCE) ++key;
+
+			bool isSpline = channel.interpolation == ChannelInterpolation::CUBIC_SPLINE;
+			auto getValue = [&](size_t index) { return readValue(channel.values, isSpline ? index * 3 + 1 : index, (T*)nullptr); };
+
+			if (key + 1 == channel.keyCount || time <= channel.times[key] || channel.interpolation == ChannelInterpolation::STEP)
+			{
+				return getValue(key);
+			}
+
+			float interval = channel.times[key + 1] - channel.times[key];
+			float t = (time - channel.times[key]) / interval;
+			if (!isSpline)
+			{
+				return interpolateLinear(getValue(key), getValue(key + 1), t);
+			}
+
+			T outTangent = readValue(channel.values, key * 3 + 2, (T*)nullptr);
+			T inTangent = readValue(channel.values, (key + 1) * 3, (T*)nullptr);
+			float t2 = t * t;
+			float t3 = t2 * t;
+			return getValue(key) * (2.f * t3 - 3.f * t2 + 1.f) + outTangent * ((t3 - 2.f * t2 + t) * interval) +
+				getValue(key + 1) * (3.f * t2 - 2.f * t3) + inTangent * ((t3 - t2) * interval);
+		}
+
+		template<typename T>
+		void convertChannel(const AnimationChannelDefinition& channel, float duration, size_t sampleCount, size_t trackCount, T* samples)
+		{
+			size_t key = 0;
+			for (size_t i = 0; i < sampleCount; ++i)
+			{
+				float time = i + 1 == sampleCount ? duration : float(double(duration) * double(i) / double(sampleCount - 1));
+				T* sample = samples + i * trackCount;
+				*sample = finishSample(evaluateChannel<T>(channel, time, key), i > 0 ? sample - trackCount : nullptr);
+			}
+		}
+	}
+
+	BoundClip::BoundClip()
+		:m_sampleCount(0),
+		m_samplesPerSecond(0.0)
+	{
+	}
+
+	void BoundClip::reserve(const CAnimationClip& clip)
+	{
+		//the tolerance keeps rounded durations from getting an interval more
+		double duration = clip.getDuration();
+		size_t intervals = duration > 0.0 ? glm::max(size_t(glm::ceil(duration * SAMPLES_PER_SECOND - 1e-3)), size_t(1)) : 0;
+		m_sampleCount = intervals + 1;
+		m_samplesPerSecond = duration > 0.0 ? double(intervals) / duration : 0.0;
+
+		for (size_t i = 0; i < clip.getChannelCount(); ++i)
+		{
+			const AnimationChannelDefinition& channel = clip.getChannel(i);
+			std::vector<uint32_t>& bones = channel.path == ChannelPath::ROTATION ? m_rotations.bones :
+				channel.path == ChannelPath::TRANSLATION ? m_translations.bones : m_scales.bones;
+			bones.push_back(channel.bone);
+		}
+		m_rotations.samples.resize(m_rotations.bones.size() * m_sampleCount);
+		m_translations.samples.resize(m_translations.bones.size() * m_sampleCount);
+		m_scales.samples.resize(m_scales.bones.size() * m_sampleCount);
+	}
+
+	void BoundClip::convert(const CAnimationClip& clip)
+	{
+		YAPT_PROFILE_SCOPE("Convert clip");
+
+		quatp* rotations = m_rotations.samples.data();
+		vec3p* translations = m_translations.samples.data();
+		vec3p* scales = m_scales.samples.data();
+		for (size_t i = 0; i < clip.getChannelCount(); ++i)
+		{
+			const AnimationChannelDefinition& channel = clip.getChannel(i);
+			switch (channel.path)
+			{
+			case ChannelPath::ROTATION:
+				convertChannel(channel, clip.getDuration(), m_sampleCount, m_rotations.bones.size(), rotations++);
+				break;
+			case ChannelPath::TRANSLATION:
+				convertChannel(channel, clip.getDuration(), m_sampleCount, m_translations.bones.size(), translations++);
+				break;
+			case ChannelPath::SCALE:
+				convertChannel(channel, clip.getDuration(), m_sampleCount, m_scales.bones.size(), scales++);
+				break;
+			}
+		}
+	}
+
+	void BoundClip::sample(double time, BoneTransform* pose) const
+	{
+		assert(isReserved());
+
+		size_t last = m_sampleCount - 1;
+		double position = time * m_samplesPerSecond;
+		size_t first = glm::min(size_t(position), last > 0 ? last - 1 : 0);
+		size_t second = glm::min(first + 1, last);
+		float t = glm::min(float(position - double(first)), 1.f);
+		float s = 1.f - t;
+
+		const quatp* rotations0 = m_rotations.samples.data() + first * m_rotations.bones.size();
+		const quatp* rotations1 = m_rotations.samples.data() + second * m_rotations.bones.size();
+		for (size_t i = 0; i < m_rotations.bones.size(); ++i)
+		{
+			pose[m_rotations.bones[i]].rotation = glm::normalize(rotations0[i] * s + rotations1[i] * t);
+		}
+
+		const vec3p* translations0 = m_translations.samples.data() + first * m_translations.bones.size();
+		const vec3p* translations1 = m_translations.samples.data() + second * m_translations.bones.size();
+		for (size_t i = 0; i < m_translations.bones.size(); ++i)
+		{
+			pose[m_translations.bones[i]].translation = translations0[i] * s + translations1[i] * t;
+		}
+
+		const vec3p* scales0 = m_scales.samples.data() + first * m_scales.bones.size();
+		const vec3p* scales1 = m_scales.samples.data() + second * m_scales.bones.size();
+		for (size_t i = 0; i < m_scales.bones.size(); ++i)
+		{
+			pose[m_scales.bones[i]].scale = scales0[i] * s + scales1[i] * t;
+		}
+	}
+}

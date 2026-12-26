@@ -23,6 +23,7 @@ ALLOWLIST = Path(__file__).resolve().parent / "abi_allowlist.txt"
 MODULE_PUBLIC_DIRS = {
     "Gfx": SOURCE / "Gfx" / "inc",
     "Renderer": SOURCE / "Renderer" / "inc",
+    "Animation": SOURCE / "Animation" / "inc",
     "Scene": SOURCE / "Scene" / "inc",
     "AssetLoader": SOURCE / "AssetLoader" / "inc",
     "PathTracer": SOURCE / "PathTracer" / "inc",
