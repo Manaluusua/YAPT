@@ -428,7 +428,7 @@ namespace YAPT
 			MeshIndex meshId = roMngr.getMeshForId(ref.objectId);
 			const mat4& t = roMngr.getWorldMatrixForId(ref.objectId);
 			mat4p invTransp = glm::transpose(glm::inverse(t));
-			size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, ref.submeshIndex);
+			size_t meshIndex = m_meshMngr->getFirstEntryIndex(meshId, roMngr.getPoseForId(ref.objectId)) + ref.submeshIndex;
 			size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(roMngr.getMaterialForId(ref.objectId).getMaterialIDForSubmeshIndex(ref.submeshIndex));
 			AABB bounds = roMngr.getBoundsForId(ref.objectId);
 			vec3p c = bounds.center();

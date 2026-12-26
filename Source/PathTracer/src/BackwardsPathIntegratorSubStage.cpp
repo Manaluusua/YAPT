@@ -245,14 +245,13 @@ namespace YAPT
 		}
 	}
 
-	void BackwardsPathIntegratorSubStage::writeShaderTableEntryAndConstantData(size_t shaderTableIndex, const MaterialPerSubmeshArray& mat, MeshIndex meshID, size_t submeshIndex, ShaderTableEntry* entry)
+	void BackwardsPathIntegratorSubStage::writeShaderTableEntryAndConstantData(size_t shaderTableIndex, const MaterialPerSubmeshArray& mat, size_t firstMeshEntry, size_t submeshIndex, ShaderTableEntry* entry)
 	{
 
 		size_t matId = mat.getMaterialIDForSubmeshIndex(submeshIndex);
-		size_t meshId = meshID;
 
 		size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(matId);
-		size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, submeshIndex);
+		size_t meshIndex = firstMeshEntry + submeshIndex;
 
 		RayHitShaderTableConstantData rayHitConstants;
 		rayHitConstants.materialAndMeshIndices = uvec2p(matIndex, meshIndex);
@@ -277,11 +276,12 @@ namespace YAPT
 		for (size_t i = 0; i < sceneData.objectCount; ++i)
 		{
 			MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
+			size_t firstMeshEntry = m_meshMngr->getFirstEntryIndex(sceneData.meshes[i], sceneData.poses[i]);
 			size_t shaderTableOffset = sceneData.instanceOffsetPerRenderObject[i];
 			for (size_t k = 0; k < mesh->getSubmeshCount(); ++k)
 			{
 				ShaderTableEntry* entry = m_shaderTableHelper.appendHitGroupUpdate();
-				writeShaderTableEntryAndConstantData(shaderTableOffset + k, sceneData.materials[i], sceneData.meshes[i], k, entry);
+				writeShaderTableEntryAndConstantData(shaderTableOffset + k, sceneData.materials[i], firstMeshEntry, k, entry);
 			}
 
 		}

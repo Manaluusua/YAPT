@@ -51,6 +51,11 @@ namespace YAPT
 		}
 	}
 
+	size_t BindlessMeshManager::getFirstEntryIndex(MeshIndex mesh, const RenderObjectPose& pose) const
+	{
+		return pose.hasSlot() ? m_slotRanges[pose.slot].entries.offset + pose.firstSubmesh : m_meshRanges[mesh].entries.offset;
+	}
+
 	uvec2p packVertexStream(const MeshInternal& mesh, const AttributeMapping& mapping, size_t firstVertex)
 	{
 		if (mapping.bufferIndex == uint32_t(-1))

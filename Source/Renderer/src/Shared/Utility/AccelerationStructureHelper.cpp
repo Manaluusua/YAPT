@@ -1,6 +1,8 @@
 #include <Renderer/Shared/Utility/AccelerationStructureHelper.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MeshInternal.h>
+#include <Renderer/Shared/PoseSlotManager.h>
+#include <Renderer/Shared/SkinnedVertexMemory.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <string.h>
 
@@ -34,6 +36,18 @@ namespace YAPT
 
 	}
 
+	static void useSkinnedPositions(const MeshInternal& mesh, const PoseSlotMesh& skinned, BufferHandle page, AccelerationStructureGeometryDefinition* targetDef)
+	{
+		constexpr size_t STRIDE = 3 * sizeof(float);
+		for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
+		{
+			targetDef[i].vertexBuffer = page;
+			targetDef[i].vertexFormat = ResourceFormat::RGB32_SFLOAT;
+			targetDef[i].vertexStrideInBytes = STRIDE;
+			targetDef[i].vertexBufferOffsetInBytes = size_t(skinned.positionOffset) * sizeof(uint32_t) + mesh.getSubmesh(i).vertexOffset * STRIDE;
+		}
+	}
+
 	void AccelerationStructureHelper::fillInstanceTransform(const mat4& src, float dst[12])
 	{
 
@@ -56,11 +70,14 @@ namespace YAPT
 
 	AccelerationStructureHelper::AccelerationStructureHelper()
 		:m_renderer(nullptr),
+		m_tlasHandle(YAPT_NULL_HANDLE),
 		m_lastMeshVersion(0),
+		m_lastPoseSlotVersion(0),
+		m_lastPoseVersion(0),
 		m_lastRenderObjectVersion(0),
 		m_lastAlphaMaskVersion(0),
-		m_isFirstUpdate(true),
-		m_tlasHandle(YAPT_NULL_HANDLE)
+		m_blasHadChanges(false),
+		m_isFirstUpdate(true)
 	{
 		m_blasArrayPerMesh.resize(256);
 	}
@@ -74,10 +91,12 @@ namespace YAPT
 	{
 		m_temporaryContainers.clear();
 
-		for (size_t i = 0; i < m_blasArrayPerMesh.size(); ++i)
+		for (Vector<BLASArray>* arrays : { &m_blasArrayPerMesh, &m_blasArrayPerPoseSlot })
 		{
-			MeshBLASArray& arr = m_blasArrayPerMesh[i];
-			arr.pushToArrayAndClear(m_temporaryContainers.blasHandlesToRelease);
+			for (BLASArray& arr : *arrays)
+			{
+				arr.pushToArrayAndClear(m_temporaryContainers.blasHandlesToRelease);
+			}
 		}
 		if (m_temporaryContainers.blasHandlesToRelease.size() > 0)
 		{
@@ -98,11 +117,29 @@ namespace YAPT
 		m_tlasHandle = YAPT_NULL_HANDLE;
 	}
 
-	void AccelerationStructureHelper::updateBottomLevelStructures(CommandBufferHandle commandBuffer)
+	bool AccelerationStructureHelper::needsUpdate(bool traced) const
 	{
+		const PoseSlotManager& slots = m_renderer->getPoseSlotManager();
+		if (m_isFirstUpdate || m_renderer->getMeshManager().getVersion() != m_lastMeshVersion || slots.getVersion() != m_lastPoseSlotVersion) return true;
+		return traced && (slots.getPoseVersion() != m_lastPoseVersion || doesTopLevelAccelerationStructureNeedRebuild());
+	}
 
-		m_blasHadChanges = false;
+	//for now put all geometry to different BLAS structures. Later on could mark meshes that could be put to the same BLAS?
+	void AccelerationStructureHelper::addNewStructures(const MeshInternal& mesh, const PoseSlotInternal* slot, size_t meshIndexInSlot)
+	{
+		auto& geomDefs = m_temporaryContainers.geomDefs;
+		size_t offset = geomDefs.size();
+		geomDefs.resize(offset + mesh.getSubmeshCount());
+		fillGeometryDefinitions(&mesh, geomDefs.data() + offset);
+		if (slot != nullptr)
+		{
+			BufferHandle page = m_renderer->getPoseSlotManager().getVertexMemory().getCommittedPages()[slot->getVertexRange().page];
+			useSkinnedPositions(mesh, slot->getMesh(meshIndexInSlot), page, geomDefs.data() + offset);
+		}
+	}
 
+	void AccelerationStructureHelper::updateMeshStructures()
+	{
 		//make sure our internal structure can hold all the potential blas handles
 		MeshManager& mngr = m_renderer->getMeshManager();
 		size_t requiredSize = mngr.getHighestAllocatedIndex() + 1;
@@ -111,16 +148,14 @@ namespace YAPT
 			m_blasArrayPerMesh.resize(requiredSize);
 		}
 
-		m_temporaryContainers.clear();
-
-		//for now put all geometry to different BLAS structures. Later on could mark meshes that could be put to the same BLAS?
-		auto& geomDefs = m_temporaryContainers.geomDefs;
-		auto& meshIndicesWithBLASBuilt = m_temporaryContainers.meshIndexOfBlas;
-		auto& blasDefs = m_temporaryContainers.blasDefs;
-		auto& blasHandles = m_temporaryContainers.blasHandles;
 		auto& blasHandlesToRelease = m_temporaryContainers.blasHandlesToRelease;
-
-
+		auto addMesh = [this](const MeshInternal& mesh)
+		{
+			BLASArray& arr = m_blasArrayPerMesh[mesh.getID()];
+			addNewStructures(mesh, nullptr, 0);
+			arr.resize(mesh.getSubmeshCount());
+			m_temporaryContainers.newBlasArrays.push_back(&arr);
+		};
 
 		//the delta lists only cover the last commit, rebuild everything if commits were missed since the last update
 		uint64_t meshVersion = mngr.getVersion();
@@ -130,82 +165,132 @@ namespace YAPT
 
 		if (fullRebuild)
 		{
-			for (MeshBLASArray& arr : m_blasArrayPerMesh)
+			for (BLASArray& arr : m_blasArrayPerMesh)
 			{
 				arr.pushToArrayAndClear(blasHandlesToRelease);
 			}
 
 			MeshManager::MeshIterator iter = mngr.getMeshIterator();
-			const MeshInternal* mesh = iter.getCurrent();
-			
-			while (mesh != nullptr)
+			for (const MeshInternal* mesh = iter.getCurrent(); mesh != nullptr; mesh = iter.getNextValidEntry())
 			{
-				size_t subMeshCount = mesh->getSubmeshCount();
-				size_t offset = geomDefs.size();
-				geomDefs.resize(geomDefs.size() + subMeshCount);
-				fillGeometryDefinitions(mesh, geomDefs.data() + offset);
-				MeshIndex meshIndex = mesh->getID();
-				meshIndicesWithBLASBuilt.push_back(meshIndex);
-				m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
-
-				mesh = iter.getNextValidEntry();
+				addMesh(*mesh);
 			}
 		}
 		else if (!upToDate)
 		{
-			//create new entries
 			const MeshIndex* meshIndices;
 			size_t numberOfIndices;
 			mngr.getCreatedEntries(meshIndices, numberOfIndices);
-
 			for (size_t i = 0; i < numberOfIndices; ++i)
 			{
-				MeshIndex meshIndex = meshIndices[i];
-				const MeshInternal* mesh = mngr.getMeshInternal(meshIndex);
-				size_t subMeshCount = mesh->getSubmeshCount();
-
-				size_t offset = geomDefs.size();
-				geomDefs.resize(geomDefs.size() + subMeshCount);
-				fillGeometryDefinitions(mesh, geomDefs.data() + offset);
-				meshIndicesWithBLASBuilt.push_back(meshIndex);
-				m_blasArrayPerMesh[meshIndex].resize(subMeshCount);
+				addMesh(*mngr.getMeshInternal(meshIndices[i]));
 			}
 
-			//let go of old entries
 			mngr.getDestroyedEntries(meshIndices, numberOfIndices);
-
 			for (size_t i = 0; i < numberOfIndices; ++i)
 			{
-				MeshIndex meshIndex = meshIndices[i];
-
-				MeshBLASArray& arr = m_blasArrayPerMesh[meshIndex];
-				arr.pushToArrayAndClear(blasHandlesToRelease);
-
+				m_blasArrayPerMesh[meshIndices[i]].pushToArrayAndClear(blasHandlesToRelease);
 			}
 
-
-			//update changed (Should probably check if the change actually affects the blas)
+			//Should probably check if the change actually affects the blas
 			mngr.getModifiedEntries(meshIndices, numberOfIndices);
-
 			for (size_t i = 0; i < numberOfIndices; ++i)
 			{
-				MeshIndex meshIndex = meshIndices[i];
-
-				//let go of old
-				MeshBLASArray& arr = m_blasArrayPerMesh[meshIndex];
-				arr.pushToArrayAndClear(blasHandlesToRelease);
-
-				const MeshInternal* mesh = mngr.getMeshInternal(meshIndex);
-				size_t subMeshCount = mesh->getSubmeshCount();
-
-				size_t offset = geomDefs.size();
-				geomDefs.resize(geomDefs.size() + subMeshCount);
-				fillGeometryDefinitions(mesh, geomDefs.data() + offset);
-				meshIndicesWithBLASBuilt.push_back(meshIndex);
-				arr.resize(subMeshCount);
-
+				m_blasArrayPerMesh[meshIndices[i]].pushToArrayAndClear(blasHandlesToRelease);
+				addMesh(*mngr.getMeshInternal(meshIndices[i]));
 			}
 		}
+	}
+
+	void AccelerationStructureHelper::releaseOutdatedPoseSlotStructures()
+	{
+		const PoseSlotManager& slots = m_renderer->getPoseSlotManager();
+		if (slots.getVersion() == m_lastPoseSlotVersion) return;
+
+		auto& blasHandlesToRelease = m_temporaryContainers.blasHandlesToRelease;
+		if (slots.getDeltaBaseVersion() != m_lastPoseSlotVersion)
+		{
+			for (BLASArray& arr : m_blasArrayPerPoseSlot)
+			{
+				arr.pushToArrayAndClear(blasHandlesToRelease);
+			}
+			m_lastPoseVersion = 0;
+		}
+		else
+		{
+			const PoseSlotId* ids[2];
+			size_t counts[2];
+			slots.getDestroyedEntries(ids[0], counts[0]);
+			slots.getModifiedEntries(ids[1], counts[1]);
+			for (size_t list = 0; list < 2; ++list)
+			{
+				for (size_t i = 0; i < counts[list]; ++i)
+				{
+					if (ids[list][i] < m_blasArrayPerPoseSlot.size())
+					{
+						m_blasArrayPerPoseSlot[ids[list][i]].pushToArrayAndClear(blasHandlesToRelease);
+					}
+				}
+			}
+		}
+		m_lastPoseSlotVersion = slots.getVersion();
+	}
+
+	void AccelerationStructureHelper::updatePoseSlotStructures()
+	{
+		PoseSlotManager& slots = m_renderer->getPoseSlotManager();
+		if (slots.getPoseVersion() == m_lastPoseVersion) return;
+		m_lastPoseVersion = slots.getPoseVersion();
+		if (slots.getActiveEntriesCount() == 0) return;
+
+		size_t requiredSize = slots.getHighestAllocatedIndex() + 1;
+		if (m_blasArrayPerPoseSlot.size() < requiredSize)
+		{
+			m_blasArrayPerPoseSlot.resize(requiredSize);
+		}
+
+		PoseSlotManager::ConstPoseSlotIterator iter = slots.getPoseSlotIterator();
+		for (const PoseSlotInternal* slot = iter.getCurrent(); slot != nullptr; slot = iter.getNextValidEntry())
+		{
+			BLASArray& arr = m_blasArrayPerPoseSlot[slot->getID()];
+			if (arr.blasPerSubMesh.empty())
+			{
+				size_t submeshCount = 0;
+				for (size_t i = 0; i < slot->getMeshCount(); ++i)
+				{
+					const MeshInternal* mesh = m_renderer->getMeshManager().getMeshInternal(slot->getMesh(i).mesh);
+					addNewStructures(*mesh, slot, i);
+					submeshCount += mesh->getSubmeshCount();
+				}
+				arr.resize(submeshCount);
+				m_temporaryContainers.newBlasArrays.push_back(&arr);
+			}
+			else if (arr.poseVersion != slot->getPoseVersion())
+			{
+				for (BottomLevelAccelerationStructureHandle blas : arr.blasPerSubMesh)
+				{
+					m_temporaryContainers.blasHandles.push_back(blas);
+				}
+			}
+			arr.poseVersion = slot->getPoseVersion();
+		}
+	}
+
+	void AccelerationStructureHelper::updateBottomLevelStructures(CommandBufferHandle commandBuffer, bool traced)
+	{
+		m_temporaryContainers.clear();
+		auto& geomDefs = m_temporaryContainers.geomDefs;
+		auto& blasDefs = m_temporaryContainers.blasDefs;
+		auto& blasHandles = m_temporaryContainers.blasHandles;
+		auto& blasHandlesToRelease = m_temporaryContainers.blasHandlesToRelease;
+
+		updateMeshStructures();
+		releaseOutdatedPoseSlotStructures();
+		if (traced)
+		{
+			updatePoseSlotStructures();
+		}
+		m_isFirstUpdate = false;
 
 		if (blasHandlesToRelease.size() > 0)
 		{
@@ -213,39 +298,33 @@ namespace YAPT
 			m_blasHadChanges = true;
 		}
 
+		//blasHandles holds the structures that are built again in place so far
 		if (geomDefs.size() > 0)
 		{
-			YAPT_LOG_DEBUG("Building %zu bottom level acceleration structures", geomDefs.size());
+			YAPT_LOG_DEBUG("Building %zu new bottom level acceleration structures", geomDefs.size());
 			blasDefs.resize(geomDefs.size());
 			for (size_t i = 0; i < geomDefs.size(); ++i)
 			{
 				blasDefs[i].geometryDefinitionCount = 1;
 				blasDefs[i].geometryDefinitions = &geomDefs[i];
 			}
-			blasHandles.resize(blasDefs.size());
-
-			//for now do allocation and build at the same place
-			Gfx::allocateBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), blasDefs.data(), blasDefs.size(), blasHandles.data());
-			Gfx::buildBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), commandBuffer,  blasHandles.data(), blasDefs.size());
-
-			size_t blasOffset = 0;
-
-			for (size_t i = 0; i < meshIndicesWithBLASBuilt.size(); ++i)
+			size_t blasOffset = blasHandles.size();
+			blasHandles.resize(blasOffset + blasDefs.size());
+			Gfx::allocateBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), blasDefs.data(), blasDefs.size(), blasHandles.data() + blasOffset);
+			for (BLASArray* arr : m_temporaryContainers.newBlasArrays)
 			{
-				size_t meshIndex = meshIndicesWithBLASBuilt[i];
-				blasOffset += m_blasArrayPerMesh[meshIndex].fill(blasHandles.data() + blasOffset);
+				blasOffset += arr->fill(blasHandles.data() + blasOffset);
 			}
-
-			m_blasHadChanges = true;
-
 		}
 
+		if (blasHandles.size() > 0)
+		{
+			Gfx::buildBottomLevelAccelerationStructures(m_renderer->getGfxHandle(), commandBuffer, blasHandles.data(), blasHandles.size());
+			m_blasHadChanges = true;
+		}
 	}
 
-	
-
-
-	bool AccelerationStructureHelper::doesTopLevelAccelerationStructureNeedRebuild()
+	bool AccelerationStructureHelper::doesTopLevelAccelerationStructureNeedRebuild() const
 	{
 		if (m_tlasHandle == YAPT_NULL_HANDLE) return true;
 		bool renderObjectsHaveChanges = m_renderer->getRenderObjectManager().getVersion() != m_lastRenderObjectVersion;
@@ -267,6 +346,7 @@ namespace YAPT
 			size_t numberOfRenderObjects = mngr.getNumberOfObjects();
 
 			MeshIndex* meshes = mngr.getAllMeshes();
+			const RenderObjectPose* poses = mngr.getAllPoses();
 			mat4* transforms = mngr.getAllWorldMatrices();
 			const RenderObjectId* ids = mngr.getAllIds();
 
@@ -280,16 +360,18 @@ namespace YAPT
 
 			for (size_t i = 0; i < numberOfRenderObjects; ++i)
 			{
-				size_t meshIndex = meshes[i];
-				const MeshBLASArray& blasArray = m_blasArrayPerMesh[meshIndex];
+				const RenderObjectPose& pose = poses[i];
+				const BLASArray& meshBlasArray = m_blasArrayPerMesh[meshes[i]];
+				const BottomLevelAccelerationStructureHandle* blasPerSubmesh = pose.hasSlot() ? m_blasArrayPerPoseSlot[pose.slot].blasPerSubMesh.data() + pose.firstSubmesh : meshBlasArray.blasPerSubMesh.data();
+				size_t submeshCount = meshBlasArray.blasPerSubMesh.size();
 				size_t instanceDefsOffset = instanceDefs.size();
-				instanceDefs.resize(instanceDefs.size() + blasArray.blasPerSubMesh.size());
+				instanceDefs.resize(instanceDefs.size() + submeshCount);
 
-				for (size_t k = 0; k < blasArray.blasPerSubMesh.size(); ++k)
+				for (size_t k = 0; k < submeshCount; ++k)
 				{
 					AccelerationStructureInstanceDefinition& def = instanceDefs[instanceDefsOffset + k];
 					fillInstanceTransform(transforms[i], def.instanceToWorld);
-					def.blas = blasArray.blasPerSubMesh[k];
+					def.blas = blasPerSubmesh[k];
 					paramsCallback(userData, i, ids[i], k, def.instanceID, def.instanceMask, def.hitGroupShaderTableOffset, def.forceNonOpaque);
 				}
 			}
@@ -305,7 +387,7 @@ namespace YAPT
 
 			Gfx::allocateTopLevelAccelerationStructures(m_renderer->getGfxHandle(), &tlasDef, 1, &m_tlasHandle);
 			Gfx::buildTopLevelAccelerationStructures(m_renderer->getGfxHandle(), commandBuffer, &m_tlasHandle, 1);
+			m_blasHadChanges = false;
 		}
-		m_isFirstUpdate = false;
 	}
 }

@@ -24,6 +24,12 @@ namespace YAPT
 		getRenderable()->setMesh(m_mesh->getMesh());
 	}
 
+	void PyRenderObject::setPoseSlot(std::shared_ptr<PyPoseSlot> slot)
+	{
+		m_poseSlot = slot;
+		getRenderable()->setPoseSlot(slot ? slot->getPoseSlot() : nullptr);
+	}
+
 	void PyRenderObject::setMaterials(std::vector<std::shared_ptr<PyMaterial>> materials)
 	{
 		std::vector<Material*> mat;
@@ -58,11 +64,18 @@ namespace YAPT
 		return m_mesh;
 	}
 
+	std::shared_ptr<PyPoseSlot> PyRenderObject::getPoseSlot()
+	{
+		return m_poseSlot;
+	}
+
 
 	BINDING_FUNC(PyRenderObject, m)
 	{
 		auto renderObject = pybind11::class_<PyRenderObject, PySceneObject>(m, "RenderObject");
 		renderObject.def("setMesh", &PyRenderObject::setMesh)
+			.def("setPoseSlot", &PyRenderObject::setPoseSlot, pybind11::arg("slot").none(true))
+			.def("getPoseSlot", &PyRenderObject::getPoseSlot)
 			.def("setMaterial", &PyRenderObject::setMaterial)
 			.def("setMaterials", &PyRenderObject::setMaterials)
 			.def("getMaterials", &PyRenderObject::getMaterials)

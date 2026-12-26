@@ -5,9 +5,12 @@
 #include <Renderer/Shared/MeshInternal.h>
 #include <Renderer/Shared/MaterialInternal.h>
 #include <Renderer/Shared/MeshManager.h>
+#include <Renderer/Shared/PoseSlotManager.h>
+#include <Renderer/Shared/PoseSlotProxy.h>
 #include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/CommonUtilities.h>
 #include <Common/JobSystem.h>
+#include <Common/Logger.h>
 #include <array>
 
 namespace YAPT
@@ -28,10 +31,11 @@ namespace YAPT
 
 	const size_t RenderObjectManager::PEROBJECTDATA_GROW_COUNT = 256;
 
-	RenderObjectManager::RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr)
+	RenderObjectManager::RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr, const PoseSlotManager& poseSlotMngr)
 		:m_gfx(gfx),
 		m_meshMngr(meshMngr),
-		m_matMngr(matMngr)
+		m_matMngr(matMngr),
+		m_poseSlotMngr(poseSlotMngr)
 	{
 		for (size_t i = 0; i < RENDEROBJECT_RENDERDATA_BUCKETS_COUNT; ++i)
 		{
@@ -66,7 +70,7 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
-		std::vector<RenderObjectProxy*> waitingForMesh;
+		std::vector<RenderObjectProxy*> waiting;
 
 		for (size_t i = 0; i < m_changedRenderObjects.size(); ++i)
 		{
@@ -79,12 +83,17 @@ namespace YAPT
 				continue;
 			}
 
-			//meshes can complete later (e.g. async meshlet builds), keep the object pending until its mesh is committed
-			const bool needsMesh = (state & RenderObjectProxy::RENDEROBJECTSTATE_CREATED) != 0 || (state & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0;
+			//meshes can complete later (e.g. async meshlet builds), and pose slots wait for their meshes. Keep the object pending until both are committed
+			const bool destroyed = (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) != 0;
+			const bool needsMesh = (state & (RenderObjectProxy::RENDEROBJECTSTATE_CREATED | RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED)) != 0;
+			const bool needsPoseSlot = (state & (RenderObjectProxy::RENDEROBJECTSTATE_CREATED | RenderObjectProxy::RENDEROBJECTSTATE_POSE_SLOT_CHANGED)) != 0;
 			const MeshProxy* meshProxy = static_cast<const MeshProxy*>(ro->m_mesh.get());
-			if (needsMesh && (state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) == 0 && (meshProxy == nullptr || !meshProxy->isCommitted()))
+			const PoseSlotProxy* poseSlotProxy = static_cast<const PoseSlotProxy*>(ro->m_poseSlot.get());
+			const bool waitsForMesh = needsMesh && (meshProxy == nullptr || !meshProxy->isCommitted());
+			const bool waitsForPoseSlot = needsPoseSlot && poseSlotProxy != nullptr && !poseSlotProxy->isCommitted();
+			if (!destroyed && (waitsForMesh || waitsForPoseSlot))
 			{
-				waitingForMesh.push_back(ro);
+				waiting.push_back(ro);
 				continue;
 			}
 
@@ -93,15 +102,13 @@ namespace YAPT
 				ro->_id = createRenderObjectEntry(ro);
 				m_createdEntries.push_back(ro->_id);
 			}
-			else if ((state & RenderObjectProxy::RENDEROBJECTSTATE_MODIFIED) != 0)
+			else if ((state & RenderObjectProxy::RENDEROBJECTSTATE_MODIFIED) != 0 && !destroyed)
 			{
 				replicateChanges(ro, ro->_id);
 				m_modifiedEntries.push_back(ro->_id);
 			}
 
-
-
-			if ((state & RenderObjectProxy::RENDEROBJECTSTATE_DESTROYED) != 0)
+			if (destroyed)
 			{
 				m_destroyedEntries.push_back(ro->_id);
 				delete ro;
@@ -121,7 +128,7 @@ namespace YAPT
 			m_renderObjects.removeEntry(entry);
 		}
 
-		m_changedRenderObjects.swap(waitingForMesh);
+		m_changedRenderObjects.swap(waiting);
 		m_version.commit(hasChanges());
 	}
 
@@ -149,9 +156,26 @@ namespace YAPT
 		}
 	}
 
+	RenderObjectPose RenderObjectManager::findPose(const RenderObjectProxy& proxy) const
+	{
+		if (proxy.m_poseSlot.get() == nullptr) return {};
+
+		const PoseSlotInternal& slot = m_poseSlotMngr.getPoseSlotInternal(static_cast<const PoseSlotProxy*>(proxy.m_poseSlot.get())->getID());
+		const MeshIndex mesh = static_cast<MeshProxy*>(proxy.m_mesh.get())->getMeshInternal()->getID();
+		size_t firstSubmesh = 0;
+		for (size_t i = 0; i < slot.getMeshCount(); ++i)
+		{
+			if (slot.getMesh(i).mesh == mesh) return { uint32_t(slot.getID()), uint32_t(firstSubmesh) };
+			firstSubmesh += m_meshMngr.getMeshInternal(slot.getMesh(i).mesh)->getSubmeshCount();
+		}
+		YAPT_LOG_ERROR("The mesh of a render object is not one of its pose slot's meshes, showing it undeformed");
+		return {};
+	}
+
 	RenderObjectId RenderObjectManager::createRenderObjectEntry(RenderObjectProxy* proxy)
 	{
 		proxy->m_committedMesh = proxy->m_mesh;
+		proxy->m_committedPoseSlot = proxy->m_poseSlot;
 		proxy->m_committedMaterials = proxy->m_materials;
 
 		mat4 t = proxy->m_transform;
@@ -168,6 +192,7 @@ namespace YAPT
 			glm::inverse(t),
 			AABB::createEmpty(),
 			static_cast<MeshProxy*>(proxy->m_mesh.get())->getMeshInternal()->getID(),
+			findPose(*proxy),
 			matArray,
 			proxy->m_flags,
 			rData, rData, rData, rData, rData, rData
@@ -192,6 +217,12 @@ namespace YAPT
 			src->m_committedMesh = src->m_mesh;
 		}
 
+		if ((src->_renderObjectState & (RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED | RenderObjectProxy::RENDEROBJECTSTATE_POSE_SLOT_CHANGED)) != 0)
+		{
+			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Pose>(dstIndex) = findPose(*src);
+			src->m_committedPoseSlot = src->m_poseSlot;
+		}
+
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_TRANSFORM_CHANGED) != 0)
 		{
 			m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Transform>(dstIndex) = src->m_transform;
@@ -214,6 +245,10 @@ namespace YAPT
 	MeshIndex RenderObjectManager::getMeshForId(RenderObjectId id)
 	{
 		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Mesh>(id);
+	}
+	const RenderObjectPose& RenderObjectManager::getPoseForId(RenderObjectId id)
+	{
+		return m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Pose>(id);
 	}
 	MaterialPerSubmeshArray& RenderObjectManager::getMaterialForId(RenderObjectId id)
 	{
@@ -273,6 +308,10 @@ namespace YAPT
 	MeshIndex* RenderObjectManager::getAllMeshes()
 	{
 		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Mesh>();
+	}
+	const RenderObjectPose* RenderObjectManager::getAllPoses()
+	{
+		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Pose>();
 	}
 	MaterialPerSubmeshArray* RenderObjectManager::getAllMaterials()
 	{
@@ -350,6 +389,7 @@ namespace YAPT
 		YAPT::mat4* wMat = getAllWorldMatrices();
 		YAPT::mat4* wMatInverse = getAllWorldInverseMatrices();
 		MeshIndex* meshes = getAllMeshes();
+		const RenderObjectPose* poses = getAllPoses();
 		AABB* bounds = getAllBounds();
 		size_t count = getNumberOfObjects();
 		size_t numberOfJobs = max(size_t(1), min(size_t(MAX_JOBS), count / MIN_ITEMS_PER_JOB));
@@ -370,19 +410,18 @@ namespace YAPT
 			for (size_t i = 0; i < item->entryCount; ++i)
 			{
 				size_t index = item->entryOffset + i;
-				MeshIndex meshID = item->meshes[index];
-				MeshInternal* mesh = item->meshMngr->getMeshInternal(meshID);
+				const RenderObjectPose& pose = item->poses[index];
 				const mat4& t = item->transforms[index];
 
-				const AABB& meshBounds = mesh->getBounds();
+				const AABB& localBounds = pose.hasSlot() ? item->poseSlotMngr->getPoseSlotInternal(pose.slot).getBounds() : item->meshMngr->getMeshInternal(item->meshes[index])->getBounds();
 
 				AABB transformedBounds = AABB::createEmpty();
 
 				for (size_t c = 0; c < 8; ++c)
 				{
-					float x = (c % 2) == 0 ? meshBounds.min.x : meshBounds.max.x;
-					float y = ((c / 2) % 2) == 0 ? meshBounds.min.y : meshBounds.max.y;
-					float z = c < 4 ? meshBounds.min.z : meshBounds.max.z;
+					float x = (c % 2) == 0 ? localBounds.min.x : localBounds.max.x;
+					float y = ((c / 2) % 2) == 0 ? localBounds.min.y : localBounds.max.y;
+					float z = c < 4 ? localBounds.min.z : localBounds.max.z;
 
 					transformedBounds.encapsulate(t * glm::vec4(x, y, z, 1.f));
 				}
@@ -398,8 +437,10 @@ namespace YAPT
 		{
 			UpdateBoundsItem& item = m_updateBoundsJobItems[i];
 			item.meshMngr = &m_meshMngr;
+			item.poseSlotMngr = &m_poseSlotMngr;
 			item.bounds = bounds;
 			item.meshes = meshes;
+			item.poses = poses;
 			item.transforms = wMat;
 			item.transformsInv = wMatInverse;
 			item.entryOffset = offset;

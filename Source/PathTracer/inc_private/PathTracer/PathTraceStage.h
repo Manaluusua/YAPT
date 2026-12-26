@@ -99,6 +99,7 @@ namespace YAPT
 		uint64_t m_lastMeshVersion;
 		uint64_t m_lastMaterialVersion;
 		uint64_t m_lastRenderObjectVersion;
+		uint64_t m_lastPoseVersion;
 
 		bool m_accelerationStructureNeedsRebuild;
 		bool m_firstTimeUpdate;

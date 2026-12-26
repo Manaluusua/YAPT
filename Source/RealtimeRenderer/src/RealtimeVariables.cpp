@@ -7,7 +7,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };

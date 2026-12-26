@@ -10,6 +10,7 @@
 namespace YAPT
 {
 	class CRenderer;
+	class PoseSlotInternal;
 
 	class AccelerationStructureHelper
 	{
@@ -25,8 +26,11 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer);
 		RENDERER_MODULE_INTERFACE void deinit();
 
-		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(CommandBufferHandle commandBuffer);
+		//traced: something traces this frame. Other frames only maintain the structures of the meshes and release those of pose slots
+		RENDERER_MODULE_INTERFACE bool needsUpdate(bool traced) const;
+		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(CommandBufferHandle commandBuffer, bool traced);
 
+		//only in traced frames, after the bottom level
 		RENDERER_MODULE_INTERFACE void updateTopLevelStructures(CommandBufferHandle commandBuffer, PerInstanceParamsCallback paramsCallback, void* userData);
 
 		//paramsHandler(arrayIndex, id, submeshIndex, instanceIdOut, instanceMaskOut, hitGroupShaderTableOffset, forceNonOpaqueOut)
@@ -43,10 +47,10 @@ namespace YAPT
 		TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const { return m_tlasHandle; }
 	private:
 
-		RENDERER_MODULE_INTERFACE bool doesTopLevelAccelerationStructureNeedRebuild();
+		RENDERER_MODULE_INTERFACE bool doesTopLevelAccelerationStructureNeedRebuild() const;
 		RENDERER_MODULE_INTERFACE void fillInstanceTransform(const mat4& src, float dst[12]);
 
-		struct MeshBLASArray
+		struct BLASArray
 		{
 			void pushToArrayAndClear(Vector<BottomLevelAccelerationStructureHandle>& arr)
 			{
@@ -55,9 +59,9 @@ namespace YAPT
 					if (blasPerSubMesh[k] != YAPT_NULL_HANDLE)
 					{
 						arr.push_back(blasPerSubMesh[k]);
-						blasPerSubMesh[k] = YAPT_NULL_HANDLE;
 					}
 				}
+				blasPerSubMesh.clear();
 			}
 
 			void resize(size_t size)
@@ -65,20 +69,21 @@ namespace YAPT
 				blasPerSubMesh.resize(size);
 			}
 
-			size_t fill(BottomLevelAccelerationStructureHandle* dataInput)
+			size_t fill(const BottomLevelAccelerationStructureHandle* dataInput)
 			{
 				memcpy(blasPerSubMesh.data(), dataInput, sizeof(BottomLevelAccelerationStructureHandle) * blasPerSubMesh.size());
 				return blasPerSubMesh.size();
 			}
 
 			Vector<BottomLevelAccelerationStructureHandle> blasPerSubMesh;
+			uint64_t poseVersion = 0; //of the pose they were built from, only for pose slots
 		};
 
 		struct TemporaryContainers
 		{
 			Vector<AccelerationStructureGeometryDefinition> geomDefs;
 			Vector<AccelerationStructureInstanceDefinition> instanceDefs;
-			Vector<size_t> meshIndexOfBlas;
+			Vector<BLASArray*> newBlasArrays;
 			Vector<BottomLevelAccelerationStructureDefinition> blasDefs;
 			Vector<BottomLevelAccelerationStructureHandle> blasHandles;
 			Vector<BottomLevelAccelerationStructureHandle> blasHandlesToRelease;
@@ -87,24 +92,32 @@ namespace YAPT
 			{
 				geomDefs.clear();
 				instanceDefs.clear();
-				meshIndexOfBlas.clear();
+				newBlasArrays.clear();
 				blasDefs.clear();
 				blasHandles.clear();
 				blasHandlesToRelease.clear();
 			}
 		};
 
+		void updateMeshStructures();
+		void releaseOutdatedPoseSlotStructures();
+		void updatePoseSlotStructures();
+		void addNewStructures(const MeshInternal& mesh, const PoseSlotInternal* slot, size_t meshIndexInSlot);
+
 		TemporaryContainers m_temporaryContainers;
-		Vector<MeshBLASArray> m_blasArrayPerMesh;
+		Vector<BLASArray> m_blasArrayPerMesh;
+		Vector<BLASArray> m_blasArrayPerPoseSlot; //of the slot's meshes in order
 
 		CRenderer* m_renderer;
 		TopLevelAccelerationStructureHandle m_tlasHandle;
 
 		uint64_t m_lastMeshVersion;
+		uint64_t m_lastPoseSlotVersion;
+		uint64_t m_lastPoseVersion;
 		uint64_t m_lastRenderObjectVersion;
 		uint64_t m_lastAlphaMaskVersion;
 
-		bool m_blasHadChanges;
+		bool m_blasHadChanges; //since the top level was built
 		bool m_isFirstUpdate;
 
 	};

@@ -9,6 +9,7 @@
 #include <PyMaterial.h>
 #include <PyReadback.h>
 #include <PyMeshlet.h>
+#include <PyPoseSlot.h>
 #include <PyRenderPipeline.h>
 #include <stdexcept>
 
@@ -216,6 +217,28 @@ namespace YAPT
 		return std::make_shared<PyMesh>(m_renderer, name,  layouts, vertexCount, submeshCount, use16BitIndices);
 	}
 
+	std::shared_ptr<PyPoseSlot> PyRenderer::createPoseSlot(const std::vector<std::shared_ptr<PyMesh>>& meshes, size_t jointCount)
+	{
+		assert(m_renderer != nullptr);
+		std::vector<Mesh*> nativeMeshes;
+		for (const std::shared_ptr<PyMesh>& mesh : meshes)
+		{
+			if (!mesh)
+			{
+				throw pybind11::value_error("a mesh of the pose slot is None");
+			}
+			nativeMeshes.push_back(mesh->getMesh());
+		}
+		PoseSlot* slot = m_renderer->createPoseSlot(nativeMeshes.data(), nativeMeshes.size(), jointCount);
+		if (slot == nullptr)
+		{
+			throw std::runtime_error("creating the pose slot failed, see the log");
+		}
+		auto pySlot = std::make_shared<PyPoseSlot>(slot, meshes);
+		slot->Release();
+		return pySlot;
+	}
+
 	std::shared_ptr<PyReadbackObject> PyRenderer::readback(ReadbackTarget target)
 	{
 		assert(m_renderer != nullptr);
@@ -308,6 +331,7 @@ namespace YAPT
 			.def("createBuffer", &PyRenderer::createBuffer)
 			.def("createMesh", &PyRenderer::createMesh)
 			.def("createMaterial", &PyRenderer::createMaterial)
+			.def("createPoseSlot", &PyRenderer::createPoseSlot, pybind11::arg("meshes"), pybind11::arg("joint_count"))
 			.def("readback", &PyRenderer::readback)
 			.def("buildMeshlets", &PyRenderer::buildMeshlets,
 				pybind11::arg("indices"), pybind11::arg("index_count"), pybind11::arg("use_16bit_indices"),

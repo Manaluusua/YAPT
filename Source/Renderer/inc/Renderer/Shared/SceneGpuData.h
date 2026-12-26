@@ -27,7 +27,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE BindlessMaterialManager* getMaterialManager();
 		RENDERER_MODULE_INTERFACE BindlessMeshManager* getMeshManager();
 
-		//from a pipeline's prepare: the acceleration structures are built from this frame on, nothing pays for them before.
+		//from a pipeline's prepare, in every frame that traces: only then they follow the scene. Nothing pays for them before the first request,
+		//later frames without one still keep the structures of the meshes up to date.
 		//every instance uses its SceneInstanceData index as instance id and hit group offset, so pipelines lay their shader tables out the same way
 		RENDERER_MODULE_INTERFACE void requestAccelerationStructures();
 		//valid from the execute phase of the frame that requested them, may change whenever the scene does
@@ -35,12 +36,14 @@ namespace YAPT
 
 		//render thread, after the frame's executeBegin: skins the pose slots that changed, null when none did. Submitted ahead of everything that reads meshes
 		CommandBufferHandle recordSkinning();
-		//render thread, after the frame's executeBegin: records the BLAS and TLAS updates when they are wanted and the scene changed, null otherwise
+		//render thread, after the frame's executeBegin: records the BLAS and TLAS updates that the frame needs, null without any
 		CommandBufferHandle recordAccelerationStructureUpdates();
 		//render thread, after the command buffers above were submitted
 		void afterSubmit();
 
 	private:
+		void updateTopLevelStructure(CommandBufferHandle commands);
+
 		CRenderer* m_renderer;
 		BindlessMaterialManager m_materials;
 		BindlessMeshManager m_meshes;
@@ -49,10 +52,7 @@ namespace YAPT
 		AccelerationStructureHelper m_accelerationStructures;
 		CommandBufferPoolHandle m_accelerationStructureCommands;
 		Vector<size_t> m_instanceOffsets;
-		bool m_accelerationStructuresRequested;
-		bool m_accelerationStructuresBuilt;
-		uint64_t m_builtMeshVersion;
-		uint64_t m_builtRenderObjectVersion;
-		uint64_t m_builtAlphaMaskVersion;
+		bool m_accelerationStructuresRequested; //this frame
+		bool m_accelerationStructuresUsed; //by any frame so far
 	};
 }

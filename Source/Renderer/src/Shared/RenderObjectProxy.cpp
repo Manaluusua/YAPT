@@ -1,6 +1,7 @@
 #include <Renderer/Shared/RenderObjectProxy.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
+#include <Renderer/PoseSlot.h>
 
 
 namespace YAPT
@@ -23,6 +24,15 @@ namespace YAPT
 		m_mesh = mesh;
 		m_mngr->renderObjectChanged(this);
 		_renderObjectState |= RENDEROBJECTSTATE_MESH_CHANGED;
+	}
+
+	void RenderObjectProxy::setPoseSlot(PoseSlot* slot)
+	{
+		if (m_poseSlot.get() == slot) return;
+
+		m_poseSlot = slot;
+		m_mngr->renderObjectChanged(this);
+		_renderObjectState |= RENDEROBJECTSTATE_POSE_SLOT_CHANGED;
 	}
 
 	void RenderObjectProxy::setMaterials(RCObjectPtr<Material>* materials, size_t materialCount)

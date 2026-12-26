@@ -257,7 +257,7 @@ namespace YAPT
 					if (entry.isSource)
 					{
 						MeshIndex mesh = renderer->getPoseSlotManager().getPoseSlotInternal(id).getMesh(entry.meshIndex).mesh;
-						entry.gpuEntry = uint32_t(meshes->getEntryIndexForMeshIdAndSubmesh(mesh, entry.submeshIndex));
+						entry.gpuEntry = uint32_t(meshes->getFirstEntryIndex(mesh, RenderObjectPose()) + entry.submeshIndex);
 					}
 					else
 					{

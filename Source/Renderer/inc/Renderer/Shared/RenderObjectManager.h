@@ -27,6 +27,7 @@ namespace YAPT
 
 	class MeshManager;
 	class MaterialManager;
+	class PoseSlotManager;
 
 	//most objects have one material, so that one is stored without a heap allocation
 	struct MaterialPerSubmeshArray
@@ -55,6 +56,17 @@ namespace YAPT
 		Vector<MaterialIndex, 1> m_materials;
 	};
 
+	//what a render object shows instead of its undeformed mesh
+	struct RenderObjectPose
+	{
+		static constexpr uint32_t NO_SLOT = uint32_t(-1);
+
+		uint32_t slot = NO_SLOT;
+		uint32_t firstSubmesh = 0; //of the object's mesh, among the submeshes of all meshes of the slot
+
+		bool hasSlot() const { return slot != NO_SLOT; }
+	};
+
 	class RenderObjectManager
 	{
 		friend class RenderObjectProxy;
@@ -66,7 +78,7 @@ namespace YAPT
 			void* ptr;
 		};
 
-		RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr);
+		RenderObjectManager(GfxApiHandle gfx, MeshManager& meshMngr, MaterialManager& matMngr, const PoseSlotManager& poseSlotMngr);
 		~RenderObjectManager();
 
 		RenderObjectProxy* createRenderObject();
@@ -81,6 +93,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE mat4& getWorldMatrixForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE mat4& getWorldInverseMatrixForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE MeshIndex getMeshForId(RenderObjectId id);
+		RENDERER_MODULE_INTERFACE const RenderObjectPose& getPoseForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray& getMaterialForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE AABB& getBoundsForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE uint32_t getFlagsForId(RenderObjectId id);
@@ -91,6 +104,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE mat4* getAllWorldMatrices();
 		RENDERER_MODULE_INTERFACE mat4* getAllWorldInverseMatrices();
 		RENDERER_MODULE_INTERFACE MeshIndex* getAllMeshes();
+		RENDERER_MODULE_INTERFACE const RenderObjectPose* getAllPoses();
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray* getAllMaterials();
 		RENDERER_MODULE_INTERFACE AABB* getAllBounds();
 		RENDERER_MODULE_INTERFACE const uint32_t* getAllFlags();
@@ -119,6 +133,7 @@ namespace YAPT
 			Transform_Inverse,
 			Bounds,
 			Mesh,
+			Pose,
 			Material,
 			Flags,
 			RenderData0,
@@ -134,15 +149,17 @@ namespace YAPT
 		struct UpdateBoundsItem
 		{
 			MeshManager* meshMngr;
+			const PoseSlotManager* poseSlotMngr;
 			size_t entryOffset;
 			size_t entryCount;
 			const MeshIndex* meshes;
+			const RenderObjectPose* poses;
 			const mat4* transforms;
 			mat4* transformsInv;
 			AABB* bounds;
 		};
 
-		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, MaterialPerSubmeshArray, uint32_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
+		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, RenderObjectPose, MaterialPerSubmeshArray, uint32_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
 		static const size_t PEROBJECTDATA_GROW_COUNT;
 
 		void renderObjectChanged(RenderObjectProxy* obj);
@@ -150,11 +167,13 @@ namespace YAPT
 
 		RenderObjectId createRenderObjectEntry(RenderObjectProxy* proxy);
 		void replicateChanges(RenderObjectProxy* src, size_t destinationIndex);
+		RenderObjectPose findPose(const RenderObjectProxy& proxy) const;
 		void fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
 
 		GfxApiHandle m_gfx;
 		MeshManager& m_meshMngr;
 		MaterialManager& m_matMngr;
+		const PoseSlotManager& m_poseSlotMngr;
 
 		std::vector<RenderObjectId> m_createdEntries;
 		std::vector<RenderObjectId> m_modifiedEntries;

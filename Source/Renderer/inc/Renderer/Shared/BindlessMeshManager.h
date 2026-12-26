@@ -33,6 +33,7 @@ namespace YAPT
 	uvec2p packVertexStream(const MeshInternal& mesh, const AttributeMapping& mapping, size_t firstVertex);
 
 	class CRenderer;
+	struct RenderObjectPose;
 	//every mesh and pose slot keeps its place in the mesh entry and meshlet buffers for its whole life, the meshlets only move when their number changes.
 	//a slot has one entry per submesh of its meshes, in their order, and the meshlets in the order of the entries.
 	//the skinning pass writes into both buffers, so no render graph other than its own may bind them in a slot
@@ -68,7 +69,8 @@ namespace YAPT
 		//the last update wrote the meshlets of every slot again, with the bounds of the undeformed meshes
 		bool haveSlotMeshletBoundsBeenReset() const { return m_slotMeshletBoundsReset; }
 
-		size_t getEntryIndexForMeshIdAndSubmesh(MeshIndex id, size_t submeshIndex) { return m_meshRanges[id].entries.offset + submeshIndex; }
+		//of what a render object shows, followed by the entries of the mesh's other submeshes
+		RENDERER_MODULE_INTERFACE size_t getFirstEntryIndex(MeshIndex mesh, const RenderObjectPose& pose) const;
 
 	private:
 		//a mesh or a pose slot

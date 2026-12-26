@@ -397,14 +397,14 @@ namespace YAPT
 
 		m_meshMngr = new MeshManager(getGfxHandle());
 		m_materialMngr = new MaterialManager;
-		m_renderObjectManager = new RenderObjectManager(getGfxHandle(), *m_meshMngr, *m_materialMngr);
+		m_poseSlotManager = new PoseSlotManager(this);
+		m_renderObjectManager = new RenderObjectManager(getGfxHandle(), *m_meshMngr, *m_materialMngr, *m_poseSlotManager);
 		m_textureManager = new BindlessTextureManager(this);
 		m_textureManager->init(MAX_BINDLESS_TEXTURES_COUNT);
 		m_bufferManager = new BindlessBufferManager(this);
 		m_bufferManager->init(MAX_BINDLESS_BUFFERS_COUNT);
 
 		m_lightManager = new LightManager(this);
-		m_poseSlotManager = new PoseSlotManager(this);
 
 		m_sceneGpuData = new SceneGpuData();
 		m_sceneGpuData->init(this);

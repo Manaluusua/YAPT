@@ -12,10 +12,7 @@ namespace YAPT
 		m_skinning(nullptr),
 		m_accelerationStructureCommands(YAPT_NULL_HANDLE),
 		m_accelerationStructuresRequested(false),
-		m_accelerationStructuresBuilt(false),
-		m_builtMeshVersion(0),
-		m_builtRenderObjectVersion(0),
-		m_builtAlphaMaskVersion(0)
+		m_accelerationStructuresUsed(false)
 	{
 	}
 
@@ -86,17 +83,10 @@ namespace YAPT
 
 	CommandBufferHandle SceneGpuData::recordAccelerationStructureUpdates()
 	{
-		if (!m_accelerationStructuresRequested) return YAPT_NULL_HANDLE;
-
-		RenderObjectManager& renderObjects = m_renderer->getRenderObjectManager();
-		MaterialManager& materials = m_renderer->getMaterialManager();
-		uint64_t meshVersion = m_renderer->getMeshManager().getVersion();
-		uint64_t renderObjectVersion = renderObjects.getVersion();
-		uint64_t alphaMaskVersion = materials.getAlphaMaskVersion();
-		if (m_accelerationStructuresBuilt && meshVersion == m_builtMeshVersion && renderObjectVersion == m_builtRenderObjectVersion && alphaMaskVersion == m_builtAlphaMaskVersion)
-		{
-			return YAPT_NULL_HANDLE;
-		}
+		const bool traced = m_accelerationStructuresRequested;
+		m_accelerationStructuresRequested = false;
+		m_accelerationStructuresUsed |= traced;
+		if (!m_accelerationStructuresUsed || !m_accelerationStructures.needsUpdate(traced)) return YAPT_NULL_HANDLE;
 
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		if (m_accelerationStructureCommands == YAPT_NULL_HANDLE)
@@ -107,8 +97,24 @@ namespace YAPT
 		CommandBufferHandle commands = Gfx::startRecording(gfx, m_accelerationStructureCommands, 0);
 		GpuTimerId timer = Gfx::beginGpuTimer(gfx, commands, "Acceleration structures");
 
-		m_accelerationStructures.updateBottomLevelStructures(commands);
+		m_accelerationStructures.updateBottomLevelStructures(commands, traced);
+		if (traced)
+		{
+			updateTopLevelStructure(commands);
+		}
 
+		if (timer != INVALID_GPU_TIMER)
+		{
+			Gfx::endGpuTimer(gfx, commands, timer);
+		}
+		Gfx::stopRecording(gfx, commands);
+		return commands;
+	}
+
+	void SceneGpuData::updateTopLevelStructure(CommandBufferHandle commands)
+	{
+		RenderObjectManager& renderObjects = m_renderer->getRenderObjectManager();
+		MaterialManager& materials = m_renderer->getMaterialManager();
 		m_instanceOffsets.resize(renderObjects.getNumberOfObjects());
 		SceneInstanceData::computeInstanceOffsets(m_renderer, m_instanceOffsets.data());
 		MaterialPerSubmeshArray* materialsPerObject = renderObjects.getAllMaterials();
@@ -128,17 +134,5 @@ namespace YAPT
 				}
 			};
 		m_accelerationStructures.updateTopLevelStructures(commands, assignPerInstanceParams);
-
-		if (timer != INVALID_GPU_TIMER)
-		{
-			Gfx::endGpuTimer(gfx, commands, timer);
-		}
-		Gfx::stopRecording(gfx, commands);
-
-		m_builtMeshVersion = meshVersion;
-		m_builtRenderObjectVersion = renderObjectVersion;
-		m_builtAlphaMaskVersion = alphaMaskVersion;
-		m_accelerationStructuresBuilt = true;
-		return commands;
 	}
 }

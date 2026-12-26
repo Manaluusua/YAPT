@@ -60,7 +60,7 @@ namespace YAPT
 
 
 		//stride and offset are assumed in dwords (uint32/float32) in the shader
-		void writeShaderTableEntryAndConstantData(RenderObjectId id, const MaterialPerSubmeshArray& mat, const MeshIndex meshID, size_t submeshIndex, ShaderTableEntry* entry);
+		void writeShaderTableEntryAndConstantData(size_t shaderTableIndex, const MaterialPerSubmeshArray& mat, size_t firstMeshEntry, size_t submeshIndex, ShaderTableEntry* entry);
 
 		void executeRaytrace(const RenderGraphNodeExecutionContext& exec);
 

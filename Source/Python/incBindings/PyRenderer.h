@@ -16,6 +16,7 @@ namespace YAPT
 	class PyTexture;
 	class PyBuffer;
 	class PyMaterial;
+	class PyPoseSlot;
 	class PyReadbackObject;
 	class PyMeshletBuildResult;
 	class PyRenderPipeline;
@@ -40,6 +41,8 @@ namespace YAPT
 
 		std::shared_ptr<PyMaterial> createMaterial(const char* name);
 		std::shared_ptr<PyMesh> createMesh(const char* name, const std::vector<PyVertexBufferLayout>& layouts, size_t vertexCount, size_t submeshCount, bool use16BitIndices);
+
+		std::shared_ptr<PyPoseSlot> createPoseSlot(const std::vector<std::shared_ptr<PyMesh>>& meshes, size_t jointCount);
 
 		std::shared_ptr<PyReadbackObject> readback(ReadbackTarget target);
 

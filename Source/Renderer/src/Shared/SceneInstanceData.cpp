@@ -72,6 +72,7 @@ namespace YAPT
 		sceneData.ids = roMngr.getAllIds();
 		sceneData.materials = roMngr.getAllMaterials();
 		sceneData.meshes = roMngr.getAllMeshes();
+		sceneData.poses = roMngr.getAllPoses();
 		sceneData.instanceOffsetPerRenderObject = instanceOffsets;
 		sceneData.objectCount = roMngr.getNumberOfObjects();
 		sceneData.instancesCount = instanceCount;
@@ -100,6 +101,7 @@ namespace YAPT
 			for (size_t i = 0; i < sceneData.objectCount; ++i)
 			{
 				MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
+				size_t firstMeshEntry = m_meshMngr->getFirstEntryIndex(sceneData.meshes[i], sceneData.poses[i]);
 				size_t entryOffset = sceneData.instanceOffsetPerRenderObject[i];
 				m_instanceOffsetPerRenderObject[i] = entryOffset;
 
@@ -121,10 +123,9 @@ namespace YAPT
 					const MaterialPerSubmeshArray& mat = sceneData.materials[i];
 
 					size_t matId = mat.getMaterialIDForSubmeshIndex(k);
-					size_t meshId = mesh->getID();
 
 					size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(matId);
-					size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, k);
+					size_t meshIndex = firstMeshEntry + k;
 
 					uvec2p materialAndMeshIndices = uvec2p(matIndex, meshIndex);
 

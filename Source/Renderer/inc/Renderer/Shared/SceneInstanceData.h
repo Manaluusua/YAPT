@@ -33,6 +33,7 @@ namespace YAPT
 			const RenderObjectId* ids;
 			const MaterialPerSubmeshArray* materials;
 			const MeshIndex* meshes;
+			const RenderObjectPose* poses;
 			const size_t* instanceOffsetPerRenderObject;
 			const mat4* objToWorldMatrices;
 			const mat4* worldToObjMatrices;

@@ -60,27 +60,36 @@ namespace YAPT
 		uint32_t getMeshletCount() const { return m_meshletCount; }
 		uint32_t getMeshletChunkCount() const { return m_meshletChunkCount; }
 
-		//this frame's boxes whose shadow pages have to be rendered again: where shadow casting render objects were created, destroyed
-		//or changed since the last instance rebuild (old and new bounds), and every frame the casters flagged
+		//this frame's boxes whose shadow pages have to be rendered again: where shadow casting render objects were created, destroyed,
+		//changed or got a new pose since the last update (old and new bounds), and every frame the casters flagged
 		//RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE. The view has at least one entry
 		BufferViewHandle getShadowInvalidationsView() const { return m_shadowInvalidationBuffer.getBufferViewHandle(); }
 		uint32_t getShadowInvalidationCount() const { return (uint32_t)m_shadowInvalidations.size(); }
 
 	private:
 
-		//what a render object's shadow depends on, as of the last instance rebuild
+		//what a render object's shadow depends on, as of the last update
 		struct ShadowCasterState
 		{
 			mat4 objToWorld;
 			MeshIndex mesh;
+			uint32_t poseSlot;
+			uint64_t poseVersion;
 			AABB bounds;
 			bool castShadow;
 			uint64_t lastSeenRebuild;
 		};
 
+		struct PosedShadowCaster
+		{
+			size_t dataIndex;
+			ShadowCasterState* state;
+		};
+
 		bool hasSceneChanged();
 		void rebuildInstances();
 		void diffShadowCasters();
+		void diffPosedShadowCasters();
 		void addShadowInvalidation(const AABB& bounds);
 		void uploadShadowInvalidations();
 
@@ -103,10 +112,12 @@ namespace YAPT
 		uint64_t m_lastMeshVersion = 0;
 		uint64_t m_lastMaterialVersion = 0;
 		uint64_t m_lastRenderObjectVersion = 0;
+		uint64_t m_lastPoseVersion = 0;
 
 		std::unordered_map<RenderObjectId, ShadowCasterState> m_shadowCasters;
 		uint64_t m_rebuildCount = 0;
-		std::vector<AABB> m_alwaysInvalidateBounds;
+		std::vector<PosedShadowCaster> m_posedShadowCasters; //the ones with a pose slot, as of the last instance rebuild
+		std::vector<size_t> m_alwaysInvalidateCasters; //data indices
 		std::vector<ShadowInvalidationGPU> m_shadowInvalidations;
 		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
 	};

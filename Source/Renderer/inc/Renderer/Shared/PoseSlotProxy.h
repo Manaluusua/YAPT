@@ -33,6 +33,7 @@ namespace YAPT
 
 		//a new slot waits until its meshes are committed, InvalidPoseSlotId before that
 		RENDERER_MODULE_INTERFACE PoseSlotId getID() const;
+		bool isCommitted() const { return _id != InvalidPoseSlotId; }
 
 	protected:
 		virtual void allReferencesReleased() final;
