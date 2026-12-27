@@ -1,5 +1,5 @@
 #include <Math/RandUtility.h>
-#include <vector>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	namespace MathUtils
@@ -47,8 +47,8 @@ namespace YAPT
 
 
 		private:
-			std::vector<uint32_t> m_primePrefixSum;
-			std::vector<uint16_t> m_scrambledIndices;
+			Vector<uint32_t> m_primePrefixSum;
+			Vector<uint16_t> m_scrambledIndices;
 		};
 
 		static ScrambledPrimesUtility s_scrambledPrimesUtility;

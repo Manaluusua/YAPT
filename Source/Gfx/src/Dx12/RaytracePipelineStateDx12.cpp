@@ -164,20 +164,20 @@ namespace YAPT
 
 		struct SubObjectAssociation
 		{
-			std::vector<const WCHAR*> exportNamesArray;
+			Vector<const WCHAR*> exportNamesArray;
 			D3D12_SUBOBJECT_TO_EXPORTS_ASSOCIATION associationSruct;
 		};
 
-		std::vector<ShaderLibraryWithExports> shaderLibraryDescs;
+		Vector<ShaderLibraryWithExports> shaderLibraryDescs;
 		shaderLibraryDescs.resize(desc.numberOfShaders);
 
-		std::vector<HitGroupDef> hitGroups;
+		Vector<HitGroupDef> hitGroups;
 		hitGroups.resize(desc.numberOfHitGroupDescription);
 
-		std::vector<D3D12_RAYTRACING_SHADER_CONFIG> shaderConfigs;
+		Vector<D3D12_RAYTRACING_SHADER_CONFIG> shaderConfigs;
 		shaderConfigs.resize(desc.numberOfConfigs);
 
-		std::vector<SubObjectAssociation> subObjectAssociations;
+		Vector<SubObjectAssociation> subObjectAssociations;
 
 		size_t numberOfLocalRootsignatures = 0;
 
@@ -343,7 +343,7 @@ namespace YAPT
 	
 		totalNumberOfSubObjects += numberOfAssociations;
 
-		std::vector<D3D12_STATE_SUBOBJECT> subObjects;
+		Vector<D3D12_STATE_SUBOBJECT> subObjects;
 		subObjects.resize(totalNumberOfSubObjects);
 		size_t currentSubObjectIndex = 0;
 

@@ -168,23 +168,23 @@ namespace YAPT
 		RenderObjectId createRenderObjectEntry(RenderObjectProxy* proxy);
 		void replicateChanges(RenderObjectProxy* src, size_t destinationIndex);
 		RenderObjectPose findPose(const RenderObjectProxy& proxy) const;
-		void fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
+		void fillMaterials(const Vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
 
 		GfxApiHandle m_gfx;
 		MeshManager& m_meshMngr;
 		MaterialManager& m_matMngr;
 		const PoseSlotManager& m_poseSlotMngr;
 
-		std::vector<RenderObjectId> m_createdEntries;
-		std::vector<RenderObjectId> m_modifiedEntries;
-		std::vector<RenderObjectId> m_destroyedEntries;
+		Vector<RenderObjectId> m_createdEntries;
+		Vector<RenderObjectId> m_modifiedEntries;
+		Vector<RenderObjectId> m_destroyedEntries;
 		ChangeVersion m_version;
 
 		RenderObjectContainer m_renderObjects;
 		
-		std::vector<UpdateBoundsItem> m_updateBoundsJobItems;
+		Vector<UpdateBoundsItem> m_updateBoundsJobItems;
 
-		std::vector<RenderObjectProxy*> m_changedRenderObjects;
+		Vector<RenderObjectProxy*> m_changedRenderObjects;
 		bool m_freeRenderDataIndices[RENDEROBJECT_RENDERDATA_BUCKETS_COUNT];
 	};
 }

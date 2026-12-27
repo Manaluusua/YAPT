@@ -2,7 +2,7 @@
 
 #include <Renderer/RenderPipeline.h>
 #include <Renderer/ReadbackHandle.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -69,9 +69,9 @@ namespace YAPT
 		size_t m_frameCount;
 		RenderPipeline* m_output;
 
-		std::vector<RenderPipeline*> m_initializedPipelines;
-		std::vector<RetiredPipeline> m_retiredPipelines;
-		std::vector<JobHandle> m_jobHandles;
+		Vector<RenderPipeline*> m_initializedPipelines;
+		Vector<RetiredPipeline> m_retiredPipelines;
+		Vector<JobHandle> m_jobHandles;
 
 		PresentPipeline* m_presentPipeline;
 		SwapChainHandle m_swapChain;

@@ -10,7 +10,7 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <array>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -142,12 +142,12 @@ namespace YAPT
 		DynamicSizeGpuBufferHelper<float> m_instanceLightSelectionPDFs;
 		size_t m_instanceCount = 0;
 
-		std::vector<float> m_lightSelectionPDFs;
-		std::vector<float> m_lightAliasThresholds;
-		std::vector<uint32_t> m_lightAliasIndices;
-		std::vector<float> m_punctualSelectionPDFs;
-		std::vector<float> m_punctualAliasThresholds;
-		std::vector<uint32_t> m_punctualAliasIndices;
+		Vector<float> m_lightSelectionPDFs;
+		Vector<float> m_lightAliasThresholds;
+		Vector<uint32_t> m_lightAliasIndices;
+		Vector<float> m_punctualSelectionPDFs;
+		Vector<float> m_punctualAliasThresholds;
+		Vector<uint32_t> m_punctualAliasIndices;
 
 		std::array<CombineBoundsJobItem, COMBINE_BOUNDS_MAX_JOBS> m_combineBoundsJobs;
 		AABB m_worldBounds;

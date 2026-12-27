@@ -12,7 +12,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <shared_mutex>
-#include <vector>
+#include <Common/Vector.h>
 #include <memory>
 #include <unordered_map>
 
@@ -91,10 +91,10 @@ namespace YAPT
 		std::unique_ptr<AccelerationStructureBuilder> m_accStructureBuilder;
 		
 
-		std::vector<CommandListPoolerDx12*> m_commandListPoolers;
-		std::vector<ID3D12CommandList*> m_submittedCommandLists;
+		Vector<CommandListPoolerDx12*> m_commandListPoolers;
+		Vector<ID3D12CommandList*> m_submittedCommandLists;
 
-		std::vector<SwapChainDx12*> m_swapChainsToPresentAfterFrameEnd;
+		Vector<SwapChainDx12*> m_swapChainsToPresentAfterFrameEnd;
 
 		RCPtr<ID3D12CommandSignature> m_defaultDrawCommandSignature;
 		RCPtr<ID3D12CommandSignature> m_defaultDrawIndexedCommandSignature;
@@ -107,8 +107,8 @@ namespace YAPT
 		RCPtr<ID3D12QueryHeap> m_timestampQueryHeap;
 		RCPtr<ID3D12Resource> m_timestampReadback;
 		const uint64_t* m_mappedTimestamps;
-		std::vector<RCPtr<ID3D12CommandAllocator>> m_timestampResolveAllocators;
-		std::vector<RCPtr<GraphicsCommandListDx12>> m_timestampResolveLists;
+		Vector<RCPtr<ID3D12CommandAllocator>> m_timestampResolveAllocators;
+		Vector<RCPtr<GraphicsCommandListDx12>> m_timestampResolveLists;
 
 		SubmissionThreadDx12::SubmissionId m_lastSubmitId;
 		GfxApiInitConfig m_config;

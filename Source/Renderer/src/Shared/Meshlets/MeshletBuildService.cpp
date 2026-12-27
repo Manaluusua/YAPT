@@ -159,10 +159,10 @@ namespace YAPT
 
 	void MeshletBuildService::applyCompleted()
 	{
-		std::vector<Job*> completed;
+		Vector<Job*> completed;
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
-			completed.swap(m_completed);
+			std::swap(completed, m_completed);
 		}
 		for (Job* job : completed)
 		{

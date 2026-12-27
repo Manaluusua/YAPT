@@ -20,6 +20,7 @@
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
+#include <Common/Vector.h>
 #include <skinningTest/readMeshEntryTypes.h>
 #include <meshletTypes.h>
 #include <skinningTypes.h>
@@ -38,7 +39,6 @@
 #include <string.h>
 #include <string>
 #include <thread>
-#include <vector>
 
 namespace YAPT
 {
@@ -133,24 +133,24 @@ namespace YAPT
 		struct TestSubmesh
 		{
 			size_t firstVertex;
-			std::vector<uint32_t> indices; //as uploaded, relative to firstVertex
-			std::vector<MeshletDefinition> meshlets; //one for the whole submesh without meshlets
+			Vector<uint32_t> indices; //as uploaded, relative to firstVertex
+			Vector<MeshletDefinition> meshlets; //one for the whole submesh without meshlets
 			AABB bounds;
 		};
 
 		struct TestMesh
 		{
 			MeshParams params;
-			std::vector<TestVertex> vertices;
-			std::vector<TestSubmesh> submeshes;
+			Vector<TestVertex> vertices;
+			Vector<TestSubmesh> submeshes;
 			RCPtr<Mesh> mesh;
 		};
 
 		struct TestSlot
 		{
 			RCPtr<PoseSlot> slot;
-			std::vector<TestMesh*> meshes;
-			std::vector<mat3x4p> pose;
+			Vector<TestMesh*> meshes;
+			Vector<mat3x4p> pose;
 			AABB bounds;
 			bool usesMeshBounds; //until the first pose
 			bool isSkinnedNextFrame;
@@ -181,7 +181,7 @@ namespace YAPT
 		//shared by the main thread and the stage. The main thread only touches it while no frame runs that has the pipeline queued
 		struct TestContext
 		{
-			std::vector<ReadEntry> entries;
+			Vector<ReadEntry> entries;
 			size_t outputDwordCount;
 			BufferHandle readback;
 			FenceHandle fence;
@@ -549,7 +549,7 @@ namespace YAPT
 
 			void testSubmeshes()
 			{
-				std::vector<TestSlot*> slots;
+				Vector<TestSlot*> slots;
 				for (Meshlets meshlets : { Meshlets::NONE, Meshlets::BUILT, Meshlets::ONE_PER_TRIANGLE })
 				{
 					for (bool use16BitIndices : { true, false })
@@ -580,7 +580,7 @@ namespace YAPT
 				params[2].meshlets = Meshlets::NONE;
 				params[3].gridWidth = 2;
 				params[3].gridHeight = 2;
-				std::vector<TestMesh*> meshes;
+				Vector<TestMesh*> meshes;
 				for (MeshParams& p : params)
 				{
 					p.seed = uint32_t(meshes.size()) + 20;
@@ -665,7 +665,7 @@ namespace YAPT
 			{
 				const size_t meshCount = 100;
 				const size_t slotCount = 660;
-				std::vector<TestMesh*> meshes;
+				Vector<TestMesh*> meshes;
 				for (size_t i = 0; i < meshCount; ++i)
 				{
 					MeshParams params;
@@ -675,8 +675,8 @@ namespace YAPT
 					params.seed = uint32_t(i) + 100;
 					meshes.push_back(&createMesh(params));
 				}
-				std::vector<TestSlot*> slots;
-				std::vector<TestSlot*> checked;
+				Vector<TestSlot*> slots;
+				Vector<TestSlot*> checked;
 				for (size_t i = 0; i < slotCount; ++i)
 				{
 					slots.push_back(&createSlot(meshes));
@@ -689,7 +689,7 @@ namespace YAPT
 				check(checked, false);
 
 				//only some of them
-				std::vector<TestSlot*> updated;
+				Vector<TestSlot*> updated;
 				for (size_t i = 0; i < slots.size(); i += 8)
 				{
 					updated.push_back(slots[i]);
@@ -967,7 +967,7 @@ namespace YAPT
 				}
 			}
 
-			RCPtr<Buffer> createBuffer(const char* name, const std::vector<uint8_t>& data)
+			RCPtr<Buffer> createBuffer(const char* name, const Vector<uint8_t>& data)
 			{
 				RCPtr<Buffer> buffer = own(m_renderer->createBuffer(name, RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_VERTEX_BUFFER | RESOURCE_USAGE_INDEX_BUFFER | RESOURCE_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT, data.size()));
 				buffer->upload(0, data.size(), data.data());
@@ -975,10 +975,10 @@ namespace YAPT
 			}
 
 			template<typename T>
-			static void append(std::vector<uint8_t>& data, const T* values, size_t count)
+			static void append(Vector<uint8_t>& data, const T* values, size_t count)
 			{
 				const uint8_t* bytes = reinterpret_cast<const uint8_t*>(values);
-				data.insert(data.end(), bytes, bytes + sizeof(T) * count);
+				data.append(bytes, bytes + sizeof(T) * count);
 			}
 
 			//everything of the mesh but its layout and counts
@@ -988,8 +988,8 @@ namespace YAPT
 				generateVertices(mesh);
 				generateSubmeshes(mesh);
 
-				std::vector<uint8_t> vertices(params.leadingBytes, uint8_t(0xAB));
-				std::vector<uint8_t> influences(params.leadingBytes, uint8_t(0xAB));
+				Vector<uint8_t> vertices(params.leadingBytes, uint8_t(0xAB));
+				Vector<uint8_t> influences(params.leadingBytes, uint8_t(0xAB));
 				for (const TestVertex& vertex : mesh.vertices)
 				{
 					append(vertices, &vertex.position, 1);
@@ -1001,7 +1001,7 @@ namespace YAPT
 						append(influences, vertex.weights + i * 4, 4);
 					}
 				}
-				std::vector<uint8_t> indices(params.leadingBytes, uint8_t(0xAB));
+				Vector<uint8_t> indices(params.leadingBytes, uint8_t(0xAB));
 				for (const TestSubmesh& submesh : mesh.submeshes)
 				{
 					for (uint32_t index : submesh.indices)
@@ -1074,9 +1074,9 @@ namespace YAPT
 				}
 			}
 
-			TestSlot& createSlot(const std::vector<TestMesh*>& meshes)
+			TestSlot& createSlot(const Vector<TestMesh*>& meshes)
 			{
-				std::vector<Mesh*> meshPointers;
+				Vector<Mesh*> meshPointers;
 				size_t jointCount = 0;
 				for (TestMesh* mesh : meshes)
 				{
@@ -1124,10 +1124,10 @@ namespace YAPT
 				setPose(slot, mirrored, m_random.next());
 			}
 
-			void setPosesOnThreads(const std::vector<TestSlot*>& slots)
+			void setPosesOnThreads(const Vector<TestSlot*>& slots)
 			{
 				const uint32_t seed = m_random.next();
-				std::vector<std::thread> threads;
+				Vector<std::thread> threads;
 				for (size_t threadIndex = 0; threadIndex < 4; ++threadIndex)
 				{
 					threads.emplace_back([&slots, seed, threadIndex]()
@@ -1160,7 +1160,7 @@ namespace YAPT
 			//------------------------------------------------------------------------------------------------------------------------------
 
 			//renders a frame with everything that changed and compares the slots in it
-			void check(const std::vector<TestSlot*>& slots, bool checkSourceMeshes)
+			void check(const Vector<TestSlot*>& slots, bool checkSourceMeshes)
 			{
 				if (m_stopped) return;
 
@@ -1401,9 +1401,9 @@ namespace YAPT
 			GfxApiHandle m_gfx;
 			TestContext m_context;
 			RCPtr<RenderPipeline> m_pipeline;
-			std::vector<std::unique_ptr<TestMesh>> m_meshes;
-			std::vector<std::unique_ptr<TestSlot>> m_slots;
-			std::vector<uint32_t> m_output;
+			Vector<std::unique_ptr<TestMesh>> m_meshes;
+			Vector<std::unique_ptr<TestSlot>> m_slots;
+			Vector<uint32_t> m_output;
 			Random m_random;
 			uint32_t m_frameCount;
 			uint32_t m_failureCount;

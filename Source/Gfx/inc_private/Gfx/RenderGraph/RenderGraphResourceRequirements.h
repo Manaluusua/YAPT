@@ -2,7 +2,7 @@
 #define YAPT_SHARED_RENDERGRAPHRESOURCEREQUIREMENTS_H
 #include <Gfx/GfxApi.h>
 #include <Gfx/RenderGraph/RenderGraphNode.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -46,17 +46,17 @@ namespace YAPT
 
 		struct RenderGraphResourceUsagePerSlot
 		{
-			std::vector<RenderGraphResourceUsage> renderGraphResourceUsage;
+			Vector<RenderGraphResourceUsage> renderGraphResourceUsage;
 		};
 
 		struct NodeSlotToResourceIndexMapping
 		{
-			std::vector<size_t> resourceIndexPerSlot;
+			Vector<size_t> resourceIndexPerSlot;
 		};
 
 		struct ResourceIndextoNodeSlotMapping
 		{
-			std::vector<NodeSlotIdentifier> usedInNodeSlotIdentifiers;
+			Vector<NodeSlotIdentifier> usedInNodeSlotIdentifiers;
 		};
 
 		
@@ -73,11 +73,11 @@ namespace YAPT
 
 		bool appendNodeSlotDefinitionToResourceDescription(const RenderGraphNodeSlotDefinition& nodeSlotDefinition, RenderGraphResourceDescription& targetResource);
 
-		std::vector<RenderGraphResourceDescription> m_requiredRenderGraphResourceDescriptions;
-		std::vector<ResourceIndextoNodeSlotMapping> m_resourceIndexToNodeSlots;
+		Vector<RenderGraphResourceDescription> m_requiredRenderGraphResourceDescriptions;
+		Vector<ResourceIndextoNodeSlotMapping> m_resourceIndexToNodeSlots;
 
-		std::vector<RenderGraphResourceUsagePerSlot> m_perNodeResourceUsages;
-		std::vector<NodeSlotToResourceIndexMapping> m_nodeSlotToResourceIndex;
+		Vector<RenderGraphResourceUsagePerSlot> m_perNodeResourceUsages;
+		Vector<NodeSlotToResourceIndexMapping> m_nodeSlotToResourceIndex;
 	};
 	
 

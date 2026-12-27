@@ -2,6 +2,7 @@
 
 #include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <Gfx/Vk/QueueTransitionHelperVk.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -48,13 +49,13 @@ namespace YAPT
 			VkPipelineStageFlags srcStages;
 			VkPipelineStageFlags dstStages;
 
-			std::vector<VkMemoryBarrier> preGeneratedMemoryBarriers;
-			std::vector<VkBufferMemoryBarrier> preGeneratedBufferBarriers;
-			std::vector<VkImageMemoryBarrier> preGeneratedImageBarriers;
+			Vector<VkMemoryBarrier> preGeneratedMemoryBarriers;
+			Vector<VkBufferMemoryBarrier> preGeneratedBufferBarriers;
+			Vector<VkImageMemoryBarrier> preGeneratedImageBarriers;
 
-			std::vector<VkMemoryBarrier> currentMemoryBarriers;
-			std::vector<VkBufferMemoryBarrier> currentBufferBarriers;
-			std::vector<VkImageMemoryBarrier> currentImageBarriers;
+			Vector<VkMemoryBarrier> currentMemoryBarriers;
+			Vector<VkBufferMemoryBarrier> currentBufferBarriers;
+			Vector<VkImageMemoryBarrier> currentImageBarriers;
 
 			bool hasUavBarrier;
 			bool isFirstUsageForResource;
@@ -68,11 +69,11 @@ namespace YAPT
 
 		struct BarriersPerNode
 		{
-			std::vector<ResourceSlotBarrierDescription> perSlotDesc;
+			Vector<ResourceSlotBarrierDescription> perSlotDesc;
 
-			std::vector<VkMemoryBarrier> memBarriersCache;
-			std::vector<VkBufferMemoryBarrier> bufBarriersCache;
-			std::vector<VkImageMemoryBarrier> imgBarriersCache;
+			Vector<VkMemoryBarrier> memBarriersCache;
+			Vector<VkBufferMemoryBarrier> bufBarriersCache;
+			Vector<VkImageMemoryBarrier> imgBarriersCache;
 			
 		};
 		
@@ -132,15 +133,15 @@ namespace YAPT
 		static void fillBufferBarrier(const AccessFlagsAndLayout& from, const AccessFlagsAndLayout& to, VkBufferMemoryBarrier& barrierOut);
 		static void fillMemoryBarrier(const AccessFlagsAndLayout& from, const AccessFlagsAndLayout& to, VkMemoryBarrier& barrierOut);
 
-		std::vector<BarriersPerNode> m_barriers;
-		std::vector<GeneralPerResourceTransitionInformation> m_perResourceBarrierInfo;
+		Vector<BarriersPerNode> m_barriers;
+		Vector<GeneralPerResourceTransitionInformation> m_perResourceBarrierInfo;
 
-		std::vector<VkRenderPass> m_renderPasses;
-		std::vector<VkFramebuffer> m_frameBuffers;
+		Vector<VkRenderPass> m_renderPasses;
+		Vector<VkFramebuffer> m_frameBuffers;
 
-		std::vector<uint32_t> m_queueFamilyIndexPerNode;
+		Vector<uint32_t> m_queueFamilyIndexPerNode;
 
-		std::vector<VkImageLayout> m_scratchImageLayouts;
+		Vector<VkImageLayout> m_scratchImageLayouts;
 		QueueTransitionHelperVk m_queueTransitionHelper;
 
 

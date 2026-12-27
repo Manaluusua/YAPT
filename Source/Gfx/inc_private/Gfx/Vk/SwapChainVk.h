@@ -2,6 +2,7 @@
 
 #include <Gfx/Vk/ResourceHandlesVk.h>
 #include <Gfx/Vk/SyncUtilities.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -27,8 +28,8 @@ namespace YAPT
 	private:
 		SwapChainVk(RendererVk* rendererVk, VkSurfaceFormatKHR surfaceFormat, ResourceFormat yaptFormat, VkPresentModeKHR presentMode, uint32_t width, uint32_t height, VkSwapchainKHR swapChain);
 
-		std::vector<VkImage> m_swapChainImages;
-		std::vector<TextureHandleVk*> m_textureHandles;
+		Vector<VkImage> m_swapChainImages;
+		Vector<TextureHandleVk*> m_textureHandles;
 		RingSyncUtility m_beforeUsageSemaphores;
 		RingSyncUtility m_afterUsageSemaphores;
 		VkDevice m_device;

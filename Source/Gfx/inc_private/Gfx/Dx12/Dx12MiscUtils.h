@@ -3,6 +3,7 @@
 #include <d3d12.h>
 #include <Gfx/GfxBasicTypes.h>
 #include <string>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -103,10 +104,10 @@ namespace YAPT
 
 			size_t totalNumberOfSubresources = arraySliceCount * mipCount;
 
-			std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layoutsArray(totalNumberOfSubresources);
-			std::vector<UINT> numRowsArray(totalNumberOfSubresources);
-			std::vector<UINT64> rowSizeInBytesArray(totalNumberOfSubresources);
-			std::vector<size_t> perArraySliceOffsets(arraySliceCount);
+			Vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layoutsArray(totalNumberOfSubresources);
+			Vector<UINT> numRowsArray(totalNumberOfSubresources);
+			Vector<UINT64> rowSizeInBytesArray(totalNumberOfSubresources);
+			Vector<size_t> perArraySliceOffsets(arraySliceCount);
 			UINT64 totalBytes = 0;
 
 			//mips are always in continuous subresource indices so can ask all the mips for a slice at once. In case of resource with mipcount == 1, could copy the whole thing at once. 

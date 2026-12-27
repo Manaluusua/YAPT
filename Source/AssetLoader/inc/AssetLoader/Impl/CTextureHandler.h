@@ -2,7 +2,7 @@
 
 #include <AssetLoader/AssetLoader.h>
 #include <ktx.h>
-#include <vector>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class CKtxTexture : public TextureLoadingContext
@@ -23,7 +23,7 @@ namespace YAPT
 	private:
 		ktxTexture* m_tex;
 		TextureLoadInfo m_texInfo;
-		std::vector<SubTextureLoadInfo> m_subTextureInfo;
+		Vector<SubTextureLoadInfo> m_subTextureInfo;
 	};
 
 	

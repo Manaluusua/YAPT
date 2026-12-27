@@ -2,11 +2,11 @@
 //that keeps one flag per element. Prints the number of operations and errors and exits with 0 when there were none.
 
 #include <Common/CoalescingRangeAllocator.h>
+#include <Common/Vector.h>
 
 #include <algorithm>
 #include <random>
 #include <stdio.h>
-#include <vector>
 
 using namespace YAPT;
 
@@ -74,7 +74,7 @@ namespace
 		}
 
 	private:
-		std::vector<char> m_used;
+		Vector<char> m_used;
 	};
 
 	class Test
@@ -88,7 +88,7 @@ namespace
 
 			CoalescingRangeAllocator allocator;
 			Reference reference;
-			std::vector<Allocation> allocations;
+			Vector<Allocation> allocations;
 
 			check(allocator.allocate(1) == CoalescingRangeAllocator::INVALID_OFFSET, "an empty allocator handed out a range");
 
@@ -146,7 +146,7 @@ namespace
 		size_t getErrorCount() const { return m_errors; }
 
 	private:
-		static void freeOne(CoalescingRangeAllocator& allocator, Reference& reference, std::vector<Allocation>& allocations, size_t index)
+		static void freeOne(CoalescingRangeAllocator& allocator, Reference& reference, Vector<Allocation>& allocations, size_t index)
 		{
 			Allocation allocation = allocations[index];
 			allocations[index] = allocations.back();

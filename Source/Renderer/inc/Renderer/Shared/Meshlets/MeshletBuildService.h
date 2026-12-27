@@ -11,7 +11,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_set>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -61,8 +61,8 @@ namespace YAPT
 			RCObjectPtr<Mesh> mesh;
 			RCObjectPtr<Buffer> indexBuffer;
 			MeshletAsyncBuildRequest request;
-			std::vector<uint8_t> ownedIndices;
-			std::vector<uint8_t> ownedPositions;
+			Vector<uint8_t> ownedIndices;
+			Vector<uint8_t> ownedPositions;
 			MeshletBuildData result;
 			bool success = false;
 		};
@@ -73,12 +73,12 @@ namespace YAPT
 
 		RendererCache& m_cache;
 
-		std::vector<std::thread> m_workers;
+		Vector<std::thread> m_workers;
 		std::mutex m_mutex;
 		std::condition_variable m_workAvailable;
 		std::condition_variable m_keyReleased;
 		std::deque<Job*> m_queue;
-		std::vector<Job*> m_completed;
+		Vector<Job*> m_completed;
 		std::unordered_set<RendererCacheKey, KeyHash> m_buildingKeys;
 		std::atomic<uint32_t> m_pendingCount;
 		bool m_shutDown;

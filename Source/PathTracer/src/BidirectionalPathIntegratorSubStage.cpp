@@ -562,7 +562,7 @@ namespace YAPT
 
 		m_texelRemapTextureView = Gfx::getTextureView(m_renderer->getGfxHandle(), m_texelRemapTexture, texViewDesc);
 		
-		std::vector<uint32_t> remapping;
+		Vector<uint32_t> remapping;
 		remapping.resize(m_renderResolution.x * m_renderResolution.y);
 
 		//TODO: after proper job system make this threaded (can permutate rows and columns separately), for now done here (this is stupidly slow, could also look for another way to produce these permutations)

@@ -1,6 +1,7 @@
 #pragma once
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
+#include <Common/Vector.h>
 
 
 namespace YAPT
@@ -29,9 +30,9 @@ namespace YAPT
 		bool reflect();
 
 		ShaderModuleType m_moduleType;
-		std::vector<char> m_spirv;
-		std::vector<std::vector<ResourceBinding>> m_sortedBindings;
-		std::vector<InputAttributes> m_inputAttributes;
+		Vector<char> m_spirv;
+		Vector<Vector<ResourceBinding>> m_sortedBindings;
+		Vector<InputAttributes> m_inputAttributes;
 		uint32_t m_pushConstantSizeInBytes = 0;
 		VkShaderModule m_vkShaderModule;
 	};

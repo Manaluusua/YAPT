@@ -4,6 +4,7 @@
 #include <Common/GrowingMultiProducerPendingList.h>
 #include <Gfx/Dx12/UploadHeapDx12.h>
 #include <Gfx/Dx12/SubmissionThreadDx12.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 
@@ -34,7 +35,7 @@ namespace YAPT
 		
 
 		ResourceManagerDx12& m_resMngr;
-		std::vector<RCPtr<ID3D12CommandAllocator> > m_commandAllocators;
+		Vector<RCPtr<ID3D12CommandAllocator> > m_commandAllocators;
 		RCPtr<ID3D12GraphicsCommandList> m_commandList;
 		FrameCycleFenceHelper m_fenceHelper;
 		UploadHeapDx12 m_uploadHeap;

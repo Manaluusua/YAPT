@@ -435,7 +435,7 @@ namespace YAPT
 		m_resourceDataPerNodeSlot.resize(m_nodes.size());
 		for (size_t i = 0; i < m_resourceDataPerNodeSlot.size(); ++i)
 		{
-			std::vector<RenderGraphResourceView>& views = m_resourceDataPerNodeSlot[i].resourceViewPerSlot;
+			Vector<RenderGraphResourceView>& views = m_resourceDataPerNodeSlot[i].resourceViewPerSlot;
 			views.resize(m_nodes[i]->getNumberOfSlots());
 			for (RenderGraphResourceView& view : views)
 			{
@@ -758,7 +758,7 @@ namespace YAPT
 
 
 		assert(m_sortScratchSorted.size() == nodeCount);
-		m_nodes.swap(m_sortScratchSorted);
+		std::swap(m_nodes, m_sortScratchSorted);
 	}
 
 	size_t RenderGraphImpl::getNumberOfBoundResources(RenderGraphResourceId id) const

@@ -2,7 +2,7 @@
 #include <Gfx/Dx12/YaptToDx12Conversions.h>
 #include <Gfx/Dx12/ResourceManagerDx12.h>
 #include <Common/CommonUtilities.h>
-#include <vector>
+#include <Common/Vector.h>
 
 //D3D12_RAYTRACING_TRANSFORM3X4_BYTE_ALIGNMENT 
 //D3D12_RAYTRACING_INSTANCE_DESC_BYTE_ALIGNMENT 
@@ -70,10 +70,10 @@ namespace YAPT
 			totalNumberOfBlasDefinitions += definitions[blasGroupIndex].geometryDefinitionCount;
 		}
 
-		std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometryDescs;
+		Vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometryDescs;
 		geometryDescs.reserve(totalNumberOfBlasDefinitions);
 
-		std::vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
+		Vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
 		accStructureInputs.resize(numberOfDefinitions);
 
 		for (size_t blasGroupIndex = 0; blasGroupIndex < numberOfDefinitions; ++blasGroupIndex)
@@ -121,7 +121,7 @@ namespace YAPT
 
 		}
 
-		std::vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
+		Vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
 		prebuildInfoList.resize(numberOfDefinitions);
 
 		for (size_t blasGroupIndex = 0; blasGroupIndex < numberOfDefinitions; ++blasGroupIndex)
@@ -154,10 +154,10 @@ namespace YAPT
 			totalNumberOfBlasDefinitions += blasArray[blasGroupIndex]->definitions.size();
 		}
 
-		std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometryDescs;
+		Vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometryDescs;
 		geometryDescs.reserve(totalNumberOfBlasDefinitions);
 
-		std::vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
+		Vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
 		accStructureInputs.resize(numberOfDefinitions);
 
 		for (size_t blasGroupIndex = 0; blasGroupIndex < numberOfDefinitions; ++blasGroupIndex)
@@ -204,10 +204,10 @@ namespace YAPT
 
 		}
 
-		std::vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
+		Vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
 		prebuildInfoList.resize(numberOfDefinitions);
 
-		std::vector<D3D12_RESOURCE_BARRIER> uavBarriers;
+		Vector<D3D12_RESOURCE_BARRIER> uavBarriers;
 		uavBarriers.reserve(numberOfDefinitions);
 
 		size_t overallScrathSizeInBytes = 0;
@@ -276,7 +276,7 @@ namespace YAPT
 			totalNumberOfinstanceDefinitions += definitions[tlasGroupIndex].instanceDefinitionCount;
 		}
 
-		std::vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
+		Vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
 		accStructureInputs.resize(numberOfDefinitions);
 
 		for (size_t tlasGroupIndex = 0; tlasGroupIndex < numberOfDefinitions; ++tlasGroupIndex)
@@ -294,7 +294,7 @@ namespace YAPT
 			inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
 		}
 
-		std::vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
+		Vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
 		prebuildInfoList.resize(numberOfDefinitions);
 
 		for (size_t tlasGroupIndex = 0; tlasGroupIndex < numberOfDefinitions; ++tlasGroupIndex)
@@ -336,7 +336,7 @@ namespace YAPT
 		}
 
 
-		std::vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
+		Vector<D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS> accStructureInputs;
 		accStructureInputs.resize(numberOfDefinitions);
 
 		//somewhat silly but make sure the D3D12_RAYTRACING_INSTANCE_DESC has not changed and is aligned to D3D12_RAYTRACING_INSTANCE_DESCS_BYTE_ALIGNMENT
@@ -390,10 +390,10 @@ namespace YAPT
 		}
 		
 
-		std::vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
+		Vector<D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO> prebuildInfoList;
 		prebuildInfoList.resize(numberOfDefinitions);
 
-		std::vector<D3D12_RESOURCE_BARRIER> uavBarriers;
+		Vector<D3D12_RESOURCE_BARRIER> uavBarriers;
 		uavBarriers.reserve(numberOfDefinitions);
 
 		size_t overallScrathSizeInBytes = 0;

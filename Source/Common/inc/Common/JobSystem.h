@@ -4,7 +4,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
-#include <vector>
+#include <Common/Vector.h>
 #include <stdint.h>
 
 #include <Common/CommonUtilities.h>
@@ -68,7 +68,7 @@ namespace YAPT
 		std::atomic<uint32_t> m_nextJobIndex{ 0 };
 		uint32_t m_currentGeneration = 0;
 
-		std::vector<WaiterNode> m_waiterNodePool;
+		Vector<WaiterNode> m_waiterNodePool;
 		std::atomic<size_t> m_nextWaiterNode{ 0 };
 
 		std::atomic<uint64_t>* m_readyQueue = nullptr;
@@ -76,7 +76,7 @@ namespace YAPT
 		std::atomic<size_t> m_readyHead{ 0 };
 		std::atomic<size_t> m_readyTail{ 0 };
 
-		std::vector<std::thread> m_workers;
+		Vector<std::thread> m_workers;
 		std::mutex m_workAvailableMutex;
 		std::condition_variable m_workAvailableCV;
 

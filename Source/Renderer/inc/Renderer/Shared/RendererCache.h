@@ -4,7 +4,7 @@
 #include <Common/CommonUtilities.h>
 #include <atomic>
 #include <type_traits>
-#include <vector>
+#include <Common/Vector.h>
 
 struct XXH3_state_s;
 
@@ -52,7 +52,7 @@ namespace YAPT
 		bool loadImage(const char* name, const RendererCacheKey& imageKey, const RendererCacheProvider::ImageDefinition& def, void* dataOut);
 		void storeImage(const char* name, const RendererCacheKey& imageKey, const RendererCacheProvider::ImageDefinition& def, const void* data);
 
-		bool loadBlob(const char* category, const RendererCacheKey& key, std::vector<uint8_t>& dataOut);
+		bool loadBlob(const char* category, const RendererCacheKey& key, Vector<uint8_t>& dataOut);
 		void storeBlob(const char* category, const RendererCacheKey& key, const void* data, size_t sizeInBytes);
 
 		void logStatistics() const;

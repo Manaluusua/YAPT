@@ -141,7 +141,7 @@ namespace YAPT
 
 	void SubmissionThreadVk::submitLoop()
 	{
-		std::vector<VkPipelineStageFlags> waitDstFlags;
+		Vector<VkPipelineStageFlags> waitDstFlags;
 
 		while (m_submitThreadActive.load())
 		{

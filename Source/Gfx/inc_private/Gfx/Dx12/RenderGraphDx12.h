@@ -3,6 +3,7 @@
 #include <Gfx/RenderGraph/RenderGraphImpl.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <Gfx/Dx12/DescriptorHeapAllocatorDx12.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -21,32 +22,32 @@ namespace YAPT
 		struct ResourceSlotBarrierDescription
 		{
 			//pregenerated barriers for a resource that is bound to this slot (these are generated before any knowledge of the exact resource and the number of them)
-			std::vector<D3D12_RESOURCE_BARRIER> preGeneratedBeforeBarriersPerResource;
-			std::vector<D3D12_RESOURCE_BARRIER> preGeneratedAfterBarriersPerResource;
+			Vector<D3D12_RESOURCE_BARRIER> preGeneratedBeforeBarriersPerResource;
+			Vector<D3D12_RESOURCE_BARRIER> preGeneratedAfterBarriersPerResource;
 
 			//actual barriers generated for the resource in slot. Note that there might be more than 1 resource in this slot, so the number of these barriers can be more than the pregenerated one.
-			std::vector<D3D12_RESOURCE_BARRIER> currentBeforeBarriers;
-			std::vector<D3D12_RESOURCE_BARRIER> currentAfterBarriers;
+			Vector<D3D12_RESOURCE_BARRIER> currentBeforeBarriers;
+			Vector<D3D12_RESOURCE_BARRIER> currentAfterBarriers;
 
 			size_t numberOfTransitionBarriers;
 			D3D12_RESOURCE_STATES transitionedToState; //state transitioned to, redundantly stated here
 			bool hasUavBarrier;
 
 			//subresources no earlier slot in the graph uses, they are transitioned from the state the bound resource enters the graph in
-			std::vector<size_t> firstUsedSubResources;
+			Vector<size_t> firstUsedSubResources;
 			bool isFirstUsageForFullResource;
 		};
 
 		struct GeneralPerResourceTransitionInformation
 		{
-			std::vector<D3D12_RESOURCE_STATES> lastSubResourceStates;
-			std::vector<bool> subResourceUsedInGraph;
+			Vector<D3D12_RESOURCE_STATES> lastSubResourceStates;
+			Vector<bool> subResourceUsedInGraph;
 			bool allSubResourcesShareLastState;
 		};
 
 		struct BarriersPerNode
 		{
-			std::vector<ResourceSlotBarrierDescription> perSlotDesc;
+			Vector<ResourceSlotBarrierDescription> perSlotDesc;
 		};
 
 		virtual void resolveGraphDependenciesInternal() override;
@@ -89,16 +90,16 @@ namespace YAPT
 
 		const bool useSplitBarriers = false;
 
-		std::vector<BarriersPerNode> m_barriers;
-		std::vector<GeneralPerResourceTransitionInformation> m_perResourceBarrierInfo;
+		Vector<BarriersPerNode> m_barriers;
+		Vector<GeneralPerResourceTransitionInformation> m_perResourceBarrierInfo;
 
 		DescriptorHeapDx12* m_rtvHeap;
 		DescriptorHeapDx12* m_dsvHeap;
 		size_t m_rtvHeapCapacity;
 		size_t m_dsvHeapCapacity;
 
-		std::vector<size_t> m_scratchSubResourceIndices;
-		std::vector<size_t> m_scratchSubResourceIndicesToTransition;
+		Vector<size_t> m_scratchSubResourceIndices;
+		Vector<size_t> m_scratchSubResourceIndicesToTransition;
 	};
 	
 }

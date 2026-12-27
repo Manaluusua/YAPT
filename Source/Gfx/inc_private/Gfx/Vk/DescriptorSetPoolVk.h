@@ -5,6 +5,7 @@
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/DescriptorSetVk.h>
 #include <assert.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class RendererVk;
@@ -28,6 +29,6 @@ namespace YAPT
 		DescriptorSetPoolVk(RendererVk* renderer, VkDescriptorPool pool, DescriptorSetLayoutVk* layout, size_t numberOfSets, VkDescriptorSet* sets);
 		RendererVk* m_renderer;
 		VkDescriptorPool m_pool;
-		std::vector<DescriptorSetVk> m_sets;
+		Vector<DescriptorSetVk> m_sets;
 	};
 }

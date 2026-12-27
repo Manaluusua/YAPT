@@ -1,6 +1,6 @@
 #ifndef YAPT_SHARED_MATERIALMANAGER_H
 #define YAPT_SHARED_MATERIALMANAGER_H
-#include <vector>
+#include <Common/Vector.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/ChangeVersion.h>
 
@@ -54,9 +54,9 @@ namespace YAPT
 		MaterialIndex createMaterialEntry(const MaterialProxy* proxy);
 		void replicateChanges(const MaterialProxy* src, MaterialInternal& dst);
 
-		std::vector<MaterialIndex> m_createdEntries;
-		std::vector<MaterialIndex> m_modifiedEntries;
-		std::vector<MaterialIndex> m_destroyedEntries;
+		Vector<MaterialIndex> m_createdEntries;
+		Vector<MaterialIndex> m_modifiedEntries;
+		Vector<MaterialIndex> m_destroyedEntries;
 		bool m_alphaMaskChanged = false;
 		ChangeVersion m_version;
 		uint64_t m_alphaMaskVersion = 0;

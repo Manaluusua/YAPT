@@ -1,6 +1,7 @@
 #include <PyRenderObject.h>
 #include <pybind11/stl.h>
 #include <Renderer/RenderObject.h>
+#include <Common/Vector.h>
 
 
 
@@ -32,7 +33,7 @@ namespace YAPT
 
 	void PyRenderObject::setMaterials(std::vector<std::shared_ptr<PyMaterial>> materials)
 	{
-		std::vector<Material*> mat;
+		Vector<Material*> mat;
 		mat.resize(materials.size());
 		for (size_t i = 0; i < materials.size(); ++i)
 		{

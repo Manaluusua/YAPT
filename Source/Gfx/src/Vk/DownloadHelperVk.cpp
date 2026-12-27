@@ -47,11 +47,11 @@ namespace YAPT
 
 		if (def.textureReadbackCount > 0)
 		{
-			m_queuedTextureReadbacks.insert(m_queuedTextureReadbacks.end(), def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
+			m_queuedTextureReadbacks.append(def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
 		}
 		if (def.bufferReadbackCount > 0)
 		{
-			m_queuedBufferReadbacks.insert(m_queuedBufferReadbacks.end(), def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
+			m_queuedBufferReadbacks.append(def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
 		}
 
 		m_queuedBatches.push_back(batch);

@@ -5,7 +5,7 @@
 #include <comdef.h>
 #include <Common/CommonWindowsUtility.h>
 #include <Common/DynamicLibrary.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <string>
 namespace YAPT
 {
@@ -97,7 +97,7 @@ namespace YAPT
 		RCPtr<IDxcOperationResult> compilerOpResult;
 
 		//compiler arguments (currently none)
-		std::vector<LPCWSTR> compilerOptions;
+		Vector<LPCWSTR> compilerOptions;
 		compilerOptions.push_back(L"-res-may-alias");
 
 		for (size_t i = 0; i < extraParamsCount; ++i)
@@ -105,7 +105,7 @@ namespace YAPT
 			compilerOptions.push_back(extraParameters[i]);
 		}
 
-		std::vector<std::wstring> includeDirectories(options.includeDirectoryCount);
+		Vector<std::wstring> includeDirectories(options.includeDirectoryCount);
 		for (size_t i = 0; i < options.includeDirectoryCount; ++i)
 		{
 			std::wstring dir;

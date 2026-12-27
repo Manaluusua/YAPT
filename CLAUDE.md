@@ -234,6 +234,7 @@ Storage textures that are not RGBA32F need `[[vk::image_format("...")]]` in HLSL
 - Types are `PascalCase`; functions and methods are `camelCase`; private/protected member variables are prefixed `m_` (e.g. `m_frameIndex`, `m_renderPipelineMngr`).
 - Headers use `#pragma once`, except the per-module `CommonDefines.h` files which use classic `#ifndef YAPT_<MODULE>_COMMONDEFINES_H` include guards.
 - `.inl` files are used for template/inline definitions split out of a header (e.g. `Camera.inl`, `Transform.inl`, `JobSystem.inl`).
+- Use `Vector` (`Common/Vector.h`) instead of `std::vector`, also for locals and private members. The exception is what pybind11 converts: parameters and return values of bound functions, and members they store or return directly.
 - Logging goes through the `YAPT_LOG_DEBUG/WARNING/ERROR/FATAL_ERROR(fmt, ...)` printf-style macros in `Common/Logger.h`, not `std::cout`/`printf` directly.
 - CMake source lists (`HEADERS`/`SOURCE`) are maintained by hand per target and fed through `generateVSFilters()` (from `CMakeCommon.txt`) to mirror the folder layout as Visual Studio filters — new files must be added to the relevant `CMakeLists.txt` explicitly (no globbing), except shaders and Python scripts which are globbed for IDE visibility only.
 - Python code (`pythonScripts/yapt/`) uses `snake_case` functions/methods and a leading-underscore convention for "private" instance attributes (e.g. `self._renderer`, `self._scene`), following typical PySide6/Qt-application style rather than the C++ side's conventions.

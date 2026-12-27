@@ -9,6 +9,7 @@
 #include <dxgi1_4.h>
 #include <dxcapi.h>
 #include <Gfx/Dx12/d3dx12.h>
+#include <algorithm>
 #include <array>
 
 #define ENABLE_DEBUG_LAYERS_DX12
@@ -137,7 +138,8 @@ namespace YAPT
 	}
 	void RendererDx12::destroyCommandListPooler(CommandListPoolerDx12* pooler)
 	{
-		m_commandListPoolers.erase(std::remove(m_commandListPoolers.begin(), m_commandListPoolers.end(), pooler), m_commandListPoolers.end());
+		CommandListPoolerDx12** poolersEnd = std::remove(m_commandListPoolers.begin(), m_commandListPoolers.end(), pooler);
+		m_commandListPoolers.resize(poolersEnd - m_commandListPoolers.begin());
 		delete pooler;
 	}
 

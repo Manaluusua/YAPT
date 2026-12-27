@@ -5,6 +5,7 @@
 #include <Gfx/Vk/CopyHelperVk.h>
 #include <Gfx/Vk/UploadHeapVk.h>
 #include <map>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -32,7 +33,7 @@ namespace YAPT
 
 		struct TextureUpload
 		{
-			std::vector<VkBufferImageCopy> copyDescs;
+			Vector<VkBufferImageCopy> copyDescs;
 			VkBuffer srcBuffer;
 			TextureHandleVk* dstImage;
 			VkImageLayout layoutAfterCopy;

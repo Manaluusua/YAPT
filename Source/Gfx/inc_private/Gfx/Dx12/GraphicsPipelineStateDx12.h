@@ -3,6 +3,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <Gfx/Dx12/PipelineStateUtilityDx12.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class ResourceManagerDx12;
@@ -19,9 +20,9 @@ namespace YAPT
 		RCPtr<ID3D12RootSignature> m_signature;
 		RCPtr<ID3D12PipelineState> m_pipelineState;
 		RCPtr<PipelineLayoutDx12> m_layout;
-		std::vector<size_t> m_perVertexBufferStrides;
-		std::vector<D3D12_VIEWPORT> m_viewPorts;
-		std::vector<D3D12_RECT> m_scissors;
+		Vector<size_t> m_perVertexBufferStrides;
+		Vector<D3D12_VIEWPORT> m_viewPorts;
+		Vector<D3D12_RECT> m_scissors;
 		float m_blendFactor[4];
 		UINT m_stencilReference;
 		DynamicPipelineStates m_dynamicStates;

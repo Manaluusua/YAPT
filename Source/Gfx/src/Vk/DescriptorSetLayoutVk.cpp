@@ -12,8 +12,8 @@ namespace YAPT
 		VkDescriptorSetLayout layout = VK_NULL_HANDLE;
 		VkDescriptorSetLayoutCreateInfo info;
 		VkDescriptorSetLayoutBindingFlagsCreateInfo extraCreateInfo;
-		std::vector<VkDescriptorSetLayoutBinding> vkBindings;
-		std::vector<VkDescriptorBindingFlags> extraFlags;
+		Vector<VkDescriptorSetLayoutBinding> vkBindings;
+		Vector<VkDescriptorBindingFlags> extraFlags;
 
 		std::unordered_map<VkDescriptorType, uint32_t> countPerType;
 

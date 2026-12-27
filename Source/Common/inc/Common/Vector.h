@@ -164,10 +164,7 @@ namespace YAPT
 			if (newSize > m_size)
 			{
 				growForResize(newSize);
-				for (size_t i = m_size; i < newSize; ++i)
-				{
-					new (m_data + i) T();
-				}
+				constructDefault(m_data + m_size, newSize - m_size);
 			}
 			else
 			{
@@ -201,16 +198,30 @@ namespace YAPT
 			m_size = 0;
 		}
 
-		template<typename InputIt>
+		template<typename InputIt, std::enable_if_t<!std::is_integral_v<InputIt>, int> = 0>
 		void assign(InputIt first, InputIt last)
 		{
+			size_t count = (size_t)(last - first);
 			clear();
-			reserve((size_t)(last - first));
-			for (; first != last; ++first)
-			{
-				new (m_data + m_size) T(*first);
-				++m_size;
-			}
+			reserve(count);
+			constructFrom(m_data, first, count);
+			m_size = count;
+		}
+
+		void assign(size_t count, const T& value)
+		{
+			T copy(value);
+			clear();
+			resize(count, copy);
+		}
+
+		template<typename InputIt>
+		void append(InputIt first, InputIt last)
+		{
+			size_t count = (size_t)(last - first);
+			growForResize(m_size + count);
+			constructFrom(m_data + m_size, first, count);
+			m_size += count;
 		}
 
 		void push_back(const T& value)
@@ -289,6 +300,43 @@ namespace YAPT
 				for (; first != last; ++first)
 				{
 					first->~T();
+				}
+			}
+		}
+
+		static void constructDefault(T* dst, size_t count)
+		{
+			if constexpr (std::is_scalar_v<T> && !std::is_member_pointer_v<T>)
+			{
+				if (count > 0)
+				{
+					memset(dst, 0, count * sizeof(T));
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < count; ++i)
+				{
+					new (dst + i) T();
+				}
+			}
+		}
+
+		template<typename InputIt>
+		static void constructFrom(T* dst, InputIt src, size_t count)
+		{
+			if constexpr (std::is_trivially_copyable_v<T> && (std::is_same_v<InputIt, T*> || std::is_same_v<InputIt, const T*>))
+			{
+				if (count > 0)
+				{
+					memcpy(dst, src, count * sizeof(T));
+				}
+			}
+			else
+			{
+				for (size_t i = 0; i < count; ++i, ++src)
+				{
+					new (dst + i) T(*src);
 				}
 			}
 		}

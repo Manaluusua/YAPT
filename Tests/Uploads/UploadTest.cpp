@@ -13,6 +13,7 @@
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
+#include <Common/Vector.h>
 
 #include <windows.h>
 #include <timeapi.h>
@@ -23,7 +24,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <thread>
-#include <vector>
 
 namespace YAPT
 {
@@ -76,7 +76,7 @@ namespace YAPT
 			size_t duringRenderFrame;
 			bool readBack;
 
-			std::vector<uint32_t> data[UPLOAD_COUNT];
+			Vector<uint32_t> data[UPLOAD_COUNT];
 			BufferHandle buffers[UPLOAD_COUNT];
 			BufferHandle readbacks[UPLOAD_COUNT];
 			FenceHandle fence;

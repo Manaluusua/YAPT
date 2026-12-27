@@ -163,7 +163,7 @@ namespace YAPT
 		size_t fullscreenPrimitiveIndexSize = sizeof(uint32_t) * fullscreenPrim.indexCount;
 
 
-		std::vector<float> buff;
+		Vector<float> buff;
 		buff.reserve((fullscreenPrimitivePosSize + fullscreenPrimitiveUvSize) / 4);
 
 		{
@@ -196,7 +196,7 @@ namespace YAPT
 			constexpr uint32_t NOISE_LUT_VERSION = 1;
 			constexpr unsigned int NOISE_SEED = 1;
 			RendererCache& cache = m_renderer->getRendererCache();
-			std::vector<uint8_t> data(NOISE_TEXTURE_DIM * NOISE_TEXTURE_DIM * 4);
+			Vector<uint8_t> data(NOISE_TEXTURE_DIM * NOISE_TEXTURE_DIM * 4);
 			RendererCacheProvider::ImageDefinition def;
 			def.width = NOISE_TEXTURE_DIM;
 			def.height = NOISE_TEXTURE_DIM;

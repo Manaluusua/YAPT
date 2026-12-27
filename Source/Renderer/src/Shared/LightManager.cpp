@@ -205,7 +205,7 @@ namespace YAPT
 	
 		for (size_t i = 0; i < MAX_GATHER_JOBS; ++i)
 		{
-			const std::vector<LightReference>& references = m_gatherLightsJobs[i].referencesFound;
+			const Vector<LightReference>& references = m_gatherLightsJobs[i].referencesFound;
 			for (size_t k = 0; k < references.size(); ++k)
 			{
 				m_lightReferencesCache.push_back(references[k]);

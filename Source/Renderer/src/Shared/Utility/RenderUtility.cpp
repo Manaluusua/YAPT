@@ -1,6 +1,6 @@
 #include <Renderer/Shared/Utility/RenderUtility.h>
 #include <assert.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <algorithm>
 namespace YAPT
 {
@@ -37,7 +37,7 @@ namespace YAPT
 			size_t attributeIndex;
 		};
 
-		std::vector<FoundMapping> mappings;
+		Vector<FoundMapping> mappings;
 		mappings.reserve(numberOfAttributes);
 
 		for (size_t attributeIndex = 0; attributeIndex < numberOfAttributes; ++attributeIndex)

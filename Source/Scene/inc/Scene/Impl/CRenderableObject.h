@@ -8,7 +8,7 @@
 #include <Renderer/PoseSlot.h>
 #include <Renderer/RenderObject.h>
 #include <Scene/Transform.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -51,7 +51,7 @@ namespace YAPT
 		RCObjectPtr<RenderObject> m_rendererObject;
 		RCObjectPtr<Mesh> m_mesh;
 		RCObjectPtr<PoseSlot> m_poseSlot;
-		std::vector<RCObjectPtr<Material>> m_materials;
+		Vector<RCObjectPtr<Material>> m_materials;
 		uint32_t m_flags;
 		uint32_t m_dirtyMask;
 		size_t m_refreshSlot; //only valid while m_dirtyMask is set

@@ -4,7 +4,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Light.h>
 #include <Common/GrowingMultiProducerPendingList.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <array>
 
 namespace YAPT
@@ -79,7 +79,7 @@ namespace YAPT
 			size_t offset;
 			size_t count;
 
-			std::vector<LightReference> referencesFound;
+			Vector<LightReference> referencesFound;
 		};
 
 		void lightChanged(LightProxy* light);
@@ -91,11 +91,11 @@ namespace YAPT
 		CRenderer* m_renderer;
 		std::array<GatherLightsJob, MAX_GATHER_JOBS> m_gatherLightsJobs;
 
-		mutable std::vector<LightReference> m_lightReferencesCache;
+		mutable Vector<LightReference> m_lightReferencesCache;
 		mutable bool m_lightReferencesCacheValid;
 
-		std::vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array
-		std::vector<PunctualLightParameters> m_punctualLightsPacked;
+		Vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array
+		Vector<PunctualLightParameters> m_punctualLightsPacked;
 		GrowingMultiProducerPendingList<LightProxy*> m_changedLights;
 		bool m_punctualLightsChanged;
 		uint64_t m_punctualLightVersion = 0;

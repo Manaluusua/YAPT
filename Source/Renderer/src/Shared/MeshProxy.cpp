@@ -77,7 +77,7 @@ namespace YAPT
 	{
 		assert(submeshIndex < m_submeshes.size());
 		SubmeshDefinition& dst = m_submeshes[submeshIndex];
-		std::vector<MeshletDefinition>& meshlets = m_submeshMeshlets[submeshIndex];
+		Vector<MeshletDefinition>& meshlets = m_submeshMeshlets[submeshIndex];
 		dst = def;
 		dst.meshlets = nullptr;
 		dst.meshletCount = 0;

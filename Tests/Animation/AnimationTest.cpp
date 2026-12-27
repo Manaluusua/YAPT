@@ -10,6 +10,7 @@
 #include <Animation/Skin.h>
 #include <Common/JobSystem.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 
 #include <algorithm>
 #include <array>
@@ -21,7 +22,6 @@
 #include <string.h>
 #include <string>
 #include <utility>
-#include <vector>
 
 using namespace YAPT;
 
@@ -148,7 +148,7 @@ namespace
 		return getDifference(expected, toMatrix(actual));
 	}
 
-	double getDifference(const std::vector<mat3x4p>& a, const std::vector<mat3x4p>& b)
+	double getDifference(const Vector<mat3x4p>& a, const Vector<mat3x4p>& b)
 	{
 		double difference = a.size() == b.size() ? 0.0 : 1e30;
 		for (size_t i = 0; i < a.size() && i < b.size(); ++i) difference = std::max(difference, getDifference(toMatrix(a[i]), b[i]));
@@ -165,10 +165,10 @@ namespace
 		return glm::angleAxis(glm::radians(degrees), vec3p(0.f, 0.f, 1.f));
 	}
 
-	RCObjectPtr<Skeleton> makeSkeleton(const std::vector<uint32_t>& parents, const std::vector<BoneTransform>& rest, const char* prefix = "bone")
+	RCObjectPtr<Skeleton> makeSkeleton(const Vector<uint32_t>& parents, const Vector<BoneTransform>& rest, const char* prefix = "bone")
 	{
-		std::vector<std::string> names;
-		std::vector<BoneDefinition> bones;
+		Vector<std::string> names;
+		Vector<BoneDefinition> bones;
 		for (size_t i = 0; i < parents.size(); ++i) names.push_back(prefix + std::to_string(i));
 		for (size_t i = 0; i < parents.size(); ++i) bones.push_back({ names[i].c_str(), parents[i], rest[i] });
 		return own(createSkeleton("test", bones.data(), bones.size()));
@@ -177,7 +177,7 @@ namespace
 	//one joint per bone
 	RCObjectPtr<Skin> makeSkin(Skeleton* skeleton, const mat4p* inverseBindMatrices = nullptr)
 	{
-		std::vector<uint32_t> joints;
+		Vector<uint32_t> joints;
 		for (size_t i = 0; i < skeleton->getBoneCount(); ++i) joints.push_back(uint32_t(i));
 		return own(createSkin(skeleton, joints.data(), inverseBindMatrices, joints.size()));
 	}
@@ -185,14 +185,14 @@ namespace
 	class ClipBuilder
 	{
 	public:
-		void add(uint32_t bone, ChannelPath path, ChannelInterpolation interpolation, const std::vector<float>& times, const std::vector<float>& values)
+		void add(uint32_t bone, ChannelPath path, ChannelInterpolation interpolation, const Vector<float>& times, const Vector<float>& values)
 		{
 			m_channels.push_back({ bone, path, interpolation, times, values });
 		}
 
 		RCObjectPtr<AnimationClip> create(Skeleton* skeleton, float duration, const char* name = "clip") const
 		{
-			std::vector<AnimationChannelDefinition> definitions;
+			Vector<AnimationChannelDefinition> definitions;
 			for (const Channel& channel : m_channels)
 			{
 				definitions.push_back({ channel.bone, channel.path, channel.interpolation, channel.times.data(), channel.values.data(), channel.times.size() });
@@ -206,14 +206,14 @@ namespace
 			uint32_t bone;
 			ChannelPath path;
 			ChannelInterpolation interpolation;
-			std::vector<float> times;
-			std::vector<float> values;
+			Vector<float> times;
+			Vector<float> values;
 		};
-		std::vector<Channel> m_channels;
+		Vector<Channel> m_channels;
 	};
 
-	void append(std::vector<float>& values, const vec3p& v) { values.insert(values.end(), { v.x, v.y, v.z }); }
-	void append(std::vector<float>& values, const quatp& q) { values.insert(values.end(), { q.x, q.y, q.z, q.w }); }
+	void append(Vector<float>& values, const vec3p& v) { for (float value : { v.x, v.y, v.z }) values.push_back(value); }
+	void append(Vector<float>& values, const quatp& q) { for (float value : { q.x, q.y, q.z, q.w }) values.push_back(value); }
 
 	PlaySettings makeSettings(bool loop, float speed = 1.f, float startTime = 0.f, float fadeDuration = 0.f)
 	{
@@ -250,13 +250,13 @@ namespace
 	{
 		const char* name;
 		const char* hips;
-		std::vector<const char*> spine;
-		std::vector<const char*> neck;
+		Vector<const char*> spine;
+		Vector<const char*> neck;
 		const char* head;
 		//shoulder, upper arm, forearm, hand, thumb, middle finger, upper leg, lower leg, foot, toes
-		std::vector<const char*> left;
-		std::vector<const char*> right;
-		std::vector<const char*> others; //below the hips, for no part of the body
+		Vector<const char*> left;
+		Vector<const char*> right;
+		Vector<const char*> others; //below the hips, for no part of the body
 	};
 
 	const Naming MIXAMO = { "Mixamo", "mixamorig:Hips", { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }, { "mixamorig:Neck" }, "mixamorig:Head",
@@ -343,7 +343,7 @@ namespace
 
 			for (int side = 0; side < 2; ++side)
 			{
-				const std::vector<const char*>& names = side == 0 ? naming.left : naming.right;
+				const Vector<const char*>& names = side == 0 ? naming.left : naming.right;
 				const double x = side == 0 ? 1.0 : -1.0;
 				const glm::dvec3 down(x * glm::cos(glm::radians(shape.armAngle)), -glm::sin(glm::radians(shape.armAngle)), 0.0);
 				const glm::dvec3 shoulder(x * 0.18, hips + 0.45, 0.0);
@@ -392,13 +392,13 @@ namespace
 		RCObjectPtr<AnimationClip> createClip(uint32_t seed, float duration, float maxAngle, bool movesRoot = false) const
 		{
 			Random random(seed);
-			std::vector<float> times;
+			Vector<float> times;
 			for (int i = 0; i <= 6; ++i) times.push_back(duration * float(i) / 6.f);
 			ClipBuilder builder;
 			for (uint32_t bone = movesRoot ? 0 : 1; bone < m_bones.size(); ++bone)
 			{
 				const BoneTransform& rest = skeleton->getRestTransform(bone);
-				std::vector<float> rotations, translations;
+				Vector<float> rotations, translations;
 				for (size_t i = 0; i < times.size(); ++i)
 				{
 					const quatp turn = glm::angleAxis(glm::radians(random.range(0.f, maxAngle)), glm::normalize(random.vector(-1.f, 1.f) + vec3p(0.f, 0.f, 1e-3f)));
@@ -438,8 +438,8 @@ namespace
 			const glm::dquat none(1.0, 0.0, 0.0, 0.0);
 			const glm::dquat facing = glm::angleAxis(glm::radians(shape.facing), glm::dvec3(0.0, 1.0, 0.0));
 			const double scale = shape.isPlaced ? 0.01 : 1.0;
-			std::vector<glm::dquat> orientations;
-			std::vector<BoneDefinition> definitions;
+			Vector<glm::dquat> orientations;
+			Vector<BoneDefinition> definitions;
 			for (Bone& bone : m_bones)
 			{
 				const bool isRoot = bone.parent == INVALID_BONE;
@@ -465,7 +465,7 @@ namespace
 			skin = m_skin.get();
 		}
 
-		std::vector<Bone> m_bones;
+		Vector<Bone> m_bones;
 		RCObjectPtr<Skeleton> m_skeleton;
 		RCObjectPtr<Skin> m_skin;
 	};
@@ -498,15 +498,15 @@ namespace
 		}
 
 		//the pose at a time of the clock
-		std::vector<mat3x4p> evaluate(double time)
+		Vector<mat3x4p> evaluate(double time)
 		{
 			system->setPlaying(false);
 			system->setTime(time);
 			AnimationUpdateResult result = update(0.f);
-			std::vector<mat3x4p> matrices;
+			Vector<mat3x4p> matrices;
 			for (size_t i = 0; i < result.poseCount; ++i)
 			{
-				matrices.insert(matrices.end(), result.poses[i].jointMatrices, result.poses[i].jointMatrices + result.poses[i].jointCount);
+				matrices.append(result.poses[i].jointMatrices, result.poses[i].jointMatrices + result.poses[i].jointCount);
 			}
 			return matrices;
 		}
@@ -517,7 +517,7 @@ namespace
 		JobSystem m_jobs;
 	};
 
-	bool areIdentical(const std::vector<mat3x4p>& a, const std::vector<mat3x4p>& b)
+	bool areIdentical(const Vector<mat3x4p>& a, const Vector<mat3x4p>& b)
 	{
 		return a.size() == b.size() && memcmp(a.data(), b.data(), a.size() * sizeof(mat3x4p)) == 0;
 	}
@@ -617,7 +617,7 @@ namespace
 			PlaySettings settings;
 			settings.loop = false;
 			animator->play(clip, settings);
-			std::vector<mat3x4p> matrices = world.evaluate(time);
+			Vector<mat3x4p> matrices = world.evaluate(time);
 			if (matrices.size() != 1)
 			{
 				fail("%zu matrices at %.4f s", matrices.size(), time);
@@ -644,7 +644,7 @@ namespace
 		void testLinearKeys()
 		{
 			ClipBuilder builder;
-			std::vector<float> rotations;
+			Vector<float> rotations;
 			append(rotations, rotateZ(0.f));
 			append(rotations, rotateZ(90.f));
 			append(rotations, -rotateZ(180.f)); //the same rotation, but in the other hemisphere
@@ -669,7 +669,7 @@ namespace
 
 			//without tangents, halfway: the average of both keys, which is not a unit quaternion before it is normalized
 			ClipBuilder rotation;
-			std::vector<float> values;
+			Vector<float> values;
 			quatp zero(0.f, 0.f, 0.f, 0.f);
 			for (const quatp& value : { zero, rotateZ(0.f), zero, zero, rotateZ(120.f), zero }) append(values, value);
 			rotation.add(0, ChannelPath::ROTATION, ChannelInterpolation::CUBIC_SPLINE, { 0.f, 1.f }, values);
@@ -705,9 +705,9 @@ namespace
 			Random random(1);
 			for (int round = 0; round < 20; ++round)
 			{
-				std::vector<uint32_t> parents;
-				std::vector<BoneTransform> rest;
-				std::vector<mat4p> inverseBind;
+				Vector<uint32_t> parents;
+				Vector<BoneTransform> rest;
+				Vector<mat4p> inverseBind;
 				for (size_t i = 0; i < BONE_COUNT; ++i)
 				{
 					parents.push_back(i == 0 || i == 7 ? INVALID_BONE : uint32_t(random.index(i)));
@@ -720,15 +720,15 @@ namespace
 				RCObjectPtr<Skin> skin = makeSkin(skeleton, inverseBind.data());
 
 				//30 keys per second, so that every key is also a sample. A third of the bones stay in their rest pose
-				std::vector<std::vector<BoneTransform>> frames(FRAME_COUNT, rest);
-				std::vector<float> times;
+				Vector<Vector<BoneTransform>> frames(FRAME_COUNT, rest);
+				Vector<float> times;
 				for (size_t i = 0; i < FRAME_COUNT; ++i) times.push_back(float(i / 30.0));
 				ClipBuilder builder;
 				for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
 				{
 					if (bone % 3 == 2) continue;
-					std::vector<float> rotations, translations, scales;
-					for (std::vector<BoneTransform>& frame : frames)
+					Vector<float> rotations, translations, scales;
+					for (Vector<BoneTransform>& frame : frames)
 					{
 						frame[bone].rotation = random.rotation();
 						append(rotations, frame[bone].rotation);
@@ -758,14 +758,14 @@ namespace
 			}
 		}
 
-		void compareWithReference(const std::vector<mat3x4p>& matrices, const std::vector<uint32_t>& parents, const std::vector<BoneTransform>& pose, const std::vector<mat4p>& inverseBind)
+		void compareWithReference(const Vector<mat3x4p>& matrices, const Vector<uint32_t>& parents, const Vector<BoneTransform>& pose, const Vector<mat4p>& inverseBind)
 		{
 			if (matrices.size() != pose.size())
 			{
 				fail("%zu matrices for %zu joints", matrices.size(), pose.size());
 				return;
 			}
-			std::vector<Matrix> bones;
+			Vector<Matrix> bones;
 			for (size_t i = 0; i < pose.size(); ++i)
 			{
 				Matrix local = toMatrix(pose[i]);
@@ -797,8 +797,8 @@ namespace
 
 			for (size_t influences : { 4, 8 })
 			{
-				std::vector<uint32_t> parents;
-				std::vector<BoneTransform> rest;
+				Vector<uint32_t> parents;
+				Vector<BoneTransform> rest;
 				for (size_t i = 0; i < JOINT_COUNT; ++i)
 				{
 					parents.push_back(i == 0 ? INVALID_BONE : uint32_t(random.index(i)));
@@ -808,8 +808,8 @@ namespace
 				RCObjectPtr<Skin> skin = makeSkin(skeleton);
 
 				//two meshes. The last joint moves nothing, and unused influences have joints that don't exist.
-				std::vector<vec3p> positions;
-				std::vector<SkinnedVertex> vertices;
+				Vector<vec3p> positions;
+				Vector<SkinnedVertex> vertices;
 				AABB meshBounds = AABB::createEmpty();
 				for (int mesh = 0; mesh < 2; ++mesh)
 				{
@@ -839,7 +839,7 @@ namespace
 				}
 
 				World world;
-				std::vector<RCObjectPtr<Animator>> animators;
+				Vector<RCObjectPtr<Animator>> animators;
 				animators.push_back(world.createAnimator(skeleton, skin));
 				const PoseUpdate restPose = world.update(0.f).poses[0];
 				check(glm::all(glm::lessThan(glm::abs(restPose.bounds.min - meshBounds.min), vec3(1e-5f))) &&
@@ -851,7 +851,7 @@ namespace
 					ClipBuilder builder;
 					for (uint32_t bone = 0; bone < JOINT_COUNT; ++bone)
 					{
-						std::vector<float> rotation, translation, scale;
+						Vector<float> rotation, translation, scale;
 						append(rotation, random.rotation());
 						append(translation, random.vector(-1.f, 1.f));
 						vec3p size = random.vector(0.6f, 1.3f);
@@ -873,7 +873,7 @@ namespace
 			}
 		}
 
-		void checkVerticesInside(const PoseUpdate& pose, const std::vector<vec3p>& positions, const std::vector<SkinnedVertex>& vertices, size_t blocksPerVertex)
+		void checkVerticesInside(const PoseUpdate& pose, const Vector<vec3p>& positions, const Vector<SkinnedVertex>& vertices, size_t blocksPerVertex)
 		{
 			double tolerance = 1e-5 * (1.0 + glm::max(glm::length(pose.bounds.min), glm::length(pose.bounds.max)));
 			for (size_t i = 0; i < positions.size(); ++i)
@@ -981,11 +981,11 @@ namespace
 		{
 			//parts of a second that are exact in binary, so that both ways lead to the same time
 			Crowd reference(1, 5, 20);
-			std::vector<mat3x4p> expected = reference.evaluate(3.75);
+			Vector<mat3x4p> expected = reference.evaluate(3.75);
 			for (double step : { 0.25, 0.125, 0.0078125 })
 			{
 				Crowd crowd(1, 5, 20);
-				std::vector<mat3x4p> matrices;
+				Vector<mat3x4p> matrices;
 				for (double time = 0.0; time < 3.75; time += step)
 				{
 					matrices = crowd.update(float(step));
@@ -1064,7 +1064,7 @@ namespace
 				:skeleton(makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(7.f, 8.f, 9.f)) })),
 				skin(makeSkin(skeleton))
 			{
-				std::vector<float> rotations;
+				Vector<float> rotations;
 				append(rotations, getFirst(0.0).rotation);
 				append(rotations, getFirst(4.0).rotation);
 				ClipBuilder builder;
@@ -1097,7 +1097,7 @@ namespace
 			}
 
 			//the pose of a clip that plays alone
-			std::vector<mat3x4p> evaluateAlone(AnimationClip* clip, float time)
+			Vector<mat3x4p> evaluateAlone(AnimationClip* clip, float time)
 			{
 				World world;
 				RCObjectPtr<Animator> animator = world.createAnimator(skeleton, skin);
@@ -1111,7 +1111,7 @@ namespace
 			RCObjectPtr<AnimationClip> second;
 		};
 
-		void expectMatrix(const std::vector<mat3x4p>& matrices, const Matrix& expected, const char* what)
+		void expectMatrix(const Vector<mat3x4p>& matrices, const Matrix& expected, const char* what)
 		{
 			double difference = matrices.size() == 1 ? getDifference(expected, matrices[0]) : 1e30;
 			if (!(difference < 2e-6)) fail("%s: %zu matrices, difference %g", what, matrices.size(), difference);
@@ -1130,7 +1130,7 @@ namespace
 			animator->play(fader.second, makeSettings(false, 1.f, 0.25f, 0.5f));
 			check(animator->getClip() == fader.second.get() && animator->getTime() == 0.25f, "the new clip is not the current one");
 			check(areIdentical(world.evaluate(1.0), fader.evaluateAlone(fader.first, 1.f)), "a fade doesn't begin at the old clip");
-			std::vector<mat3x4p> middle;
+			Vector<mat3x4p> middle;
 			for (double time : { 0.0625, 0.25, 0.4375 })
 			{
 				middle = world.evaluate(1.0 + time);
@@ -1167,10 +1167,10 @@ namespace
 			animator->play(fader.first, makeSettings(false));
 			world.evaluate(1.0);
 			animator->play(fader.second, makeSettings(false, 1.f, 0.f, 1.f));
-			std::vector<mat3x4p> before = world.evaluate(1.5);
+			Vector<mat3x4p> before = world.evaluate(1.5);
 			animator->play(fader.first, makeSettings(false, 0.f, 3.f, 1.f));
 			check(areIdentical(world.evaluate(1.5), before), "the pose jumps when a fade is interrupted");
-			std::vector<mat3x4p> middle = world.evaluate(2.0);
+			Vector<mat3x4p> middle = world.evaluate(2.0);
 			for (int r = 0; r < 3 && middle.size() == 1; ++r)
 			{
 				double expected = 0.5 * before[0].rows[r].w + 0.5 * (r == 0 ? 3.0 : 0.0);
@@ -1182,7 +1182,7 @@ namespace
 			Crowd crowd(4, 6, 40);
 			Random random(7);
 			double time = 0.0;
-			std::vector<mat3x4p> last = crowd.evaluate(time);
+			Vector<mat3x4p> last = crowd.evaluate(time);
 			for (int i = 0; i < 300; ++i)
 			{
 				for (size_t k = 0; k < 10; ++k) crowd.playRandomClip(random);
@@ -1239,7 +1239,7 @@ namespace
 			animators[0]->play(fader.second, makeSettings(false, 1.f, 1.f, 0.3f));
 			animators[0]->play(nullptr, makeSettings(false, 1.f, 1.f, 0.1f));
 			for (RCObjectPtr<Animator>& animator : animators) animator->play(fader.second, makeSettings(false, 1.f, 0.f, 1.f));
-			std::vector<mat3x4p> matrices = world.evaluate(1.25);
+			Vector<mat3x4p> matrices = world.evaluate(1.25);
 			check(matrices.size() == 2 && memcmp(&matrices[0], &matrices[1], sizeof(mat3x4p)) == 0, "a clip that was never visible changes the fade");
 		}
 
@@ -1274,7 +1274,7 @@ namespace
 				glm::dmat4 armature = glm::translate(glm::dmat4(1.0), glm::dvec3(m_armature.translation)) * glm::mat4_cast(glm::dquat(m_armature.rotation)) *
 					glm::scale(glm::dmat4(1.0), glm::dvec3(m_armature.scale));
 				bool isMirrored = glm::determinant(armature) < 0.0;
-				std::vector<float> times, translations, rotations, legRotations;
+				Vector<float> times, translations, rotations, legRotations;
 				for (int i = 0; i <= 78; ++i)
 				{
 					double time = DURATION * i / 78.0;
@@ -1332,7 +1332,7 @@ namespace
 			}
 
 			//time of the clock. Returns the matrices in the world
-			std::vector<Matrix> evaluate(double time)
+			Vector<Matrix> evaluate(double time)
 			{
 				world.system->setTime(time);
 				AnimationUpdateResult result = world.update(0.f);
@@ -1341,7 +1341,7 @@ namespace
 					place = multiply(place, toMatrix(result.rootMotions[i]));
 					++motionCount;
 				}
-				std::vector<Matrix> matrices;
+				Vector<Matrix> matrices;
 				for (size_t i = 0; i < 3 && result.poseCount > 0; ++i)
 				{
 					pose[i] = result.poses[0].jointMatrices[i];
@@ -1421,8 +1421,8 @@ namespace
 						const Matrix start = toMatrix(extracted.evaluate(0.0).size() == 3 ? extracted.pose[1] : mat3x4p());
 						for (double time : { 0.0, 0.3, 0.31, 1.0, 0.777, 1.29, 1.3, 5.0 })
 						{
-							std::vector<Matrix> expected = kept.evaluate(time);
-							std::vector<Matrix> matrices = extracted.evaluate(time);
+							Vector<Matrix> expected = kept.evaluate(time);
+							Vector<Matrix> matrices = extracted.evaluate(time);
 							//the armature doesn't move, so only the bones below it count
 							for (size_t i = 1; i < 3; ++i)
 							{
@@ -1499,8 +1499,8 @@ namespace
 			Walker walker(1.4, 0.8);
 			Actor removed(walker, RootMotionMode::REMOVE, true);
 			removed.animator->play(walker.clip, makeSettings(true));
-			std::vector<Matrix> start = removed.evaluate(0.0);
-			std::vector<Matrix> later = removed.evaluate(1.0);
+			Vector<Matrix> start = removed.evaluate(0.0);
+			Vector<Matrix> later = removed.evaluate(1.0);
 			check(removed.motionCount == 0, "removed root motion moves the character");
 			check(std::abs(start[1].m[0][3] - later[1].m[0][3]) < 1e-5 && std::abs(start[1].m[2][3] - later[1].m[2][3]) < 1e-5, "root motion is not removed");
 			check(std::abs(start[1].m[1][3] - later[1].m[1][3]) > 1e-3, "the vertical movement is removed too");
@@ -1526,7 +1526,7 @@ namespace
 
 		//the pose of the only skeleton at a time of the clock, after the calls in setUp
 		template<typename Function>
-		std::vector<mat3x4p> evaluateNew(Fader& fader, double time, const Function& setUp)
+		Vector<mat3x4p> evaluateNew(Fader& fader, double time, const Function& setUp)
 		{
 			World world;
 			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
@@ -1548,13 +1548,13 @@ namespace
 				for (double time : { 0.0, 0.7, 3.999, 4.0, 11.3 })
 				{
 					const PlaySettings settings = makeSettings(loop, 1.3f, 0.2f);
-					std::vector<mat3x4p> alone = evaluateNew(fader, time, [&](Animator* animator) { animator->play(fader.first, settings); });
+					Vector<mat3x4p> alone = evaluateNew(fader, time, [&](Animator* animator) { animator->play(fader.first, settings); });
 					check(areIdentical(evaluateNew(fader, time, [&](Animator* animator) { playMix(animator, 2.f, 0.f, settings); }), alone), "a clip with a weight of 0 is visible");
 				}
 			}
 			for (float weight : { 0.25f, 0.5f, 0.9f })
 			{
-				std::vector<mat3x4p> matrices = evaluateNew(fader, 1.5, [&](Animator* animator) { playMix(animator, 3.f * (1.f - weight), 3.f * weight, PlaySettings()); });
+				Vector<mat3x4p> matrices = evaluateNew(fader, 1.5, [&](Animator* animator) { playMix(animator, 3.f * (1.f - weight), 3.f * weight, PlaySettings()); });
 				expectMatrix(matrices, Fader::blend(Fader::getFirst(1.5), Fader::getSecond(1.5), weight), "average of two clips");
 			}
 
@@ -1586,7 +1586,7 @@ namespace
 			animator->play(fader.first, makeSettings(false, 0.f, 1.f));
 			world.evaluate(2.0);
 			playMix(animator, 1.f, 1.f, makeSettings(false, 1.f, 0.f, 0.5f));
-			std::vector<mat3x4p> middle = world.evaluate(2.25);
+			Vector<mat3x4p> middle = world.evaluate(2.25);
 			const double x = 0.5 * 1.0 + 0.25 * 0.25;
 			if (middle.size() != 1 || !(std::abs(middle[0].rows[0].w - x) < 1e-6) || !(std::abs(middle[0].rows[2].w - 0.25) < 1e-6)) fail("half way into a mix");
 		}
@@ -1615,7 +1615,7 @@ namespace
 			RCObjectPtr<Skeleton> skeleton;
 			RCObjectPtr<Skin> skin;
 			RCObjectPtr<Animator> animator;
-			std::vector<RCObjectPtr<AnimationClip>> clips;
+			Vector<RCObjectPtr<AnimationClip>> clips;
 			mat3x4p matrix;
 		};
 
@@ -1629,10 +1629,10 @@ namespace
 			double speed = 1.0;
 
 			//follows the clock in small steps, while the weights change linearly
-			auto advance = [&](double seconds, const std::vector<double>& target, double fadeDuration, const char* what)
+			auto advance = [&](double seconds, const Vector<double>& target, double fadeDuration, const char* what)
 			{
 				constexpr int STEP_COUNT = 2000;
-				const std::vector<double> start(weights, weights + 3);
+				const Vector<double> start = { weights[0], weights[1], weights[2] };
 				for (int step = 0; step < STEP_COUNT; ++step)
 				{
 					const double middle = seconds * (step + 0.5) / STEP_COUNT;
@@ -1646,7 +1646,7 @@ namespace
 				}
 				for (int i = 0; i < 3; ++i) weights[i] = start[i] + (target[i] - start[i]) * (fadeDuration > 0.0 ? std::min(seconds / fadeDuration, 1.0) : 1.0);
 				clock += seconds;
-				std::vector<mat3x4p> matrices = phases.world.evaluate(clock);
+				Vector<mat3x4p> matrices = phases.world.evaluate(clock);
 				if (matrices.size() == 1) phases.matrix = matrices[0];
 				for (int i = 0; i < 3; ++i)
 				{
@@ -1656,7 +1656,7 @@ namespace
 				const double time = (phase + offsets[0] - std::floor(phase + offsets[0])) * Phases::getDuration(0);
 				if (!(std::abs(phases.animator->getTime() - time) < 2e-5)) fail("%s: time %f instead of %f", what, phases.animator->getTime(), time);
 			};
-			auto setWeights = [&](const std::vector<double>& target, double fadeDuration)
+			auto setWeights = [&](const Vector<double>& target, double fadeDuration)
 			{
 				const float values[] = { float(target[0]), float(target[1]), float(target[2]) };
 				phases.animator->setMixWeights(values, 3, float(fadeDuration));
@@ -1665,14 +1665,14 @@ namespace
 			MixEntry entries[3];
 			for (int i = 0; i < 3; ++i) entries[i] = { phases.clips[i].get(), float(weights[i]), offsets[i] };
 			phases.animator->playMix(entries, 3, makeSettings(true, 1.f, 0.2f));
-			const std::vector<double> first(weights, weights + 3);
-			const std::vector<double> second = { 0.1, 0.2, 0.7 };
-			const std::vector<double> third = { 0.25, 0.7, 0.05 };
+			const Vector<double> first = { weights[0], weights[1], weights[2] };
+			const Vector<double> second = { 0.1, 0.2, 0.7 };
+			const Vector<double> third = { 0.25, 0.7, 0.05 };
 			advance(0.3, first, 0.0, "constant weights");
 			advance(5.03, first, 0.0, "several loops");
 			setWeights(second, 0.5);
 			advance(0.2, second, 0.5, "during a fade");
-			const std::vector<double> between(weights, weights + 3);
+			const Vector<double> between = { weights[0], weights[1], weights[2] };
 			setWeights(third, 0.75);
 			advance(0.4, third, 0.75, "interrupted fade");
 			phases.animator->setSpeed(-1.5f);
@@ -1699,9 +1699,9 @@ namespace
 
 		void testBoneMasks()
 		{
-			std::vector<BoneTransform> rest(6, makeTransform(vec3p(1.f)));
+			Vector<BoneTransform> rest(6, makeTransform(vec3p(1.f)));
 			RCObjectPtr<Skeleton> skeleton = makeSkeleton({ INVALID_BONE, 0, 1, 2, 1, INVALID_BONE }, rest);
-			auto expectWeights = [this](BoneMask* mask, const std::vector<float>& expected, const char* what)
+			auto expectWeights = [this](BoneMask* mask, const Vector<float>& expected, const char* what)
 			{
 				if (mask == nullptr) return fail("%s: no mask", what);
 				for (size_t i = 0; i < expected.size(); ++i)
@@ -1743,7 +1743,7 @@ namespace
 			}
 			for (double time : { 0.1, 0.9, 5.3 })
 			{
-				std::vector<mat3x4p> matrices = crowd.evaluate(time);
+				Vector<mat3x4p> matrices = crowd.evaluate(time);
 				auto isSame = [&](size_t animator, size_t bone) { return memcmp(&matrices[bone], &matrices[animator * Crowd::BONE_COUNT + bone], sizeof(mat3x4p)) == 0; };
 				size_t maskedCount = 0;
 				for (size_t bone = 0; bone < Crowd::BONE_COUNT; ++bone)
@@ -1766,7 +1766,7 @@ namespace
 			struct Case { BoneMask* mask; float weight; double expected; };
 			for (const Case& test : { Case{ nullptr, 1.f, 1.0 }, Case{ nullptr, 0.3f, 0.3 }, Case{ halfMask.get(), 1.f, 0.5 }, Case{ halfMask.get(), 0.5f, 0.25 } })
 			{
-				std::vector<mat3x4p> matrices = evaluateNew(fader, 1.0, [&](Animator* animator)
+				Vector<mat3x4p> matrices = evaluateNew(fader, 1.0, [&](Animator* animator)
 				{
 					animator->play(fader.first, PlaySettings());
 					animator->play(fader.second, makeSettings(true, 1.f, 0.5f), animator->addLayer(LayerMode::OVERRIDE, test.mask, test.weight));
@@ -1847,8 +1847,11 @@ namespace
 			crowd.animators[1]->play(crowd.clips[0], PlaySettings());
 			for (double time : { 0.3, 1.9 })
 			{
-				std::vector<mat3x4p> matrices = crowd.evaluate(time);
-				double difference = getDifference({ matrices.begin(), matrices.begin() + Crowd::BONE_COUNT }, { matrices.begin() + Crowd::BONE_COUNT, matrices.end() });
+				Vector<mat3x4p> matrices = crowd.evaluate(time);
+				Vector<mat3x4p> onReference, alone;
+				onReference.assign(matrices.begin(), matrices.begin() + Crowd::BONE_COUNT);
+				alone.assign(matrices.begin() + Crowd::BONE_COUNT, matrices.end());
+				double difference = getDifference(onReference, alone);
 				if (!(difference < 2e-5)) fail("60 bones on top of their own reference differ by %g", difference);
 			}
 
@@ -1859,7 +1862,7 @@ namespace
 			expectMatrix(evaluate(fader.second, 2.f, PlaySettings(), 0.5f, 2.0), toMatrix(expected), "half of an additive clip");
 
 			//scales are added too, and nothing changes while the clip is at its reference
-			std::vector<mat3x4p> matrices = evaluateNew(fader, 3.0, [&](Animator* animator)
+			Vector<mat3x4p> matrices = evaluateNew(fader, 3.0, [&](Animator* animator)
 			{
 				animator->play(fader.first, makeSettings(false, 0.f, 1.f));
 				PlaySettings settings;
@@ -1905,7 +1908,7 @@ namespace
 				float last = 0.f;
 				auto getVisible = [&](double time)
 				{
-					std::vector<mat3x4p> matrices = world.evaluate(time);
+					Vector<mat3x4p> matrices = world.evaluate(time);
 					if (!matrices.empty()) last = matrices[0].rows[2].w / 5.f;
 					return double(last);
 				};
@@ -1985,7 +1988,7 @@ namespace
 			Crowd crowd(4, 13, ANIMATOR_COUNT);
 			Random random(14);
 			double time = 0.0;
-			std::vector<mat3x4p> last = crowd.evaluate(time);
+			Vector<mat3x4p> last = crowd.evaluate(time);
 			double largest = 0.0;
 			double largestAfter = 0.0;
 			for (int i = 0; i < 400; ++i)
@@ -2065,7 +2068,7 @@ namespace
 			for (int i = 0; i < 10; ++i) tenLoops = multiply(tenLoops, loop);
 			Walker sharper(2.0, -3.0);
 			RCObjectPtr<AnimationClip> other = sharper.createClip(turning.skeleton, 0.9);
-			std::vector<Matrix> places;
+			Vector<Matrix> places;
 			for (double step : { 0.0171, 0.25, 13.0 })
 			{
 				Actor same(turning, RootMotionMode::EXTRACT, true);
@@ -2159,19 +2162,19 @@ namespace
 
 		//the bones in model space while a clip plays on a skeleton. prepare gets the system before that
 		template<typename Prepare>
-		std::vector<mat3x4p> evaluateClip(Skeleton* skeleton, Skin* skin, AnimationClip* clip, double time, const Prepare& prepare)
+		Vector<mat3x4p> evaluateClip(Skeleton* skeleton, Skin* skin, AnimationClip* clip, double time, const Prepare& prepare)
 		{
 			World world;
 			prepare(world.system.get());
 			RCObjectPtr<Animator> animator = world.createAnimator(skeleton, skin);
 			if (clip != nullptr && !animator->play(clip, makeSettings(false))) fail("a clip was refused");
-			std::vector<mat3x4p> matrices = world.evaluate(time);
+			Vector<mat3x4p> matrices = world.evaluate(time);
 			if (matrices.size() != skeleton->getBoneCount()) fail("%zu matrices", matrices.size());
 			matrices.resize(skeleton->getBoneCount());
 			return matrices;
 		}
 
-		std::vector<mat3x4p> evaluateClip(const Humanoid& humanoid, AnimationClip* clip, double time)
+		Vector<mat3x4p> evaluateClip(const Humanoid& humanoid, AnimationClip* clip, double time)
 		{
 			return evaluateClip(humanoid.skeleton, humanoid.skin, clip, time, [](AnimationSystem*) {});
 		}
@@ -2181,8 +2184,8 @@ namespace
 			//no humanoid, and rest scales that also mirror
 			constexpr size_t BONE_COUNT = 24;
 			Random random(31);
-			std::vector<uint32_t> parents;
-			std::vector<BoneTransform> rest;
+			Vector<uint32_t> parents;
+			Vector<BoneTransform> rest;
 			for (size_t i = 0; i < BONE_COUNT; ++i)
 			{
 				parents.push_back(i == 0 ? INVALID_BONE : uint32_t(i - 1 - random.index(glm::min(i, size_t(4)))));
@@ -2198,8 +2201,8 @@ namespace
 			ClipBuilder builder;
 			for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
 			{
-				const std::vector<float> rotationTimes = bone % 2 == 0 ? std::vector<float>{ 0.f, 0.2f, 0.3f, 0.5f, 1.f } : std::vector<float>{ 0.f, 0.6f, 1.f };
-				std::vector<float> rotations, translations;
+				const Vector<float> rotationTimes = bone % 2 == 0 ? Vector<float>{ 0.f, 0.2f, 0.3f, 0.5f, 1.f } : Vector<float>{ 0.f, 0.6f, 1.f };
+				Vector<float> rotations, translations;
 				for (size_t i = 0; i < rotationTimes.size(); ++i)
 				{
 					append(rotations, random.rotation());
@@ -2211,15 +2214,15 @@ namespace
 			}
 			RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
 
-			std::vector<const char*> movingBones;
+			Vector<const char*> movingBones;
 			for (size_t i = 0; i < BONE_COUNT; ++i) movingBones.push_back(target->getBoneName(i));
 			RetargetSettings settings;
 			settings.movingBones = movingBones.data();
 			settings.movingBoneCount = movingBones.size();
 			for (double time : { 0.0, 0.31, 0.6, 0.99, 1.0 })
 			{
-				const std::vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, time, [](AnimationSystem*) {});
-				const std::vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, time, [&](AnimationSystem* system)
+				const Vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, time, [](AnimationSystem*) {});
+				const Vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, time, [&](AnimationSystem* system)
 				{
 					check(system->setRetargetSettings(source, target, settings), "the settings were refused");
 					const RetargetReport report = system->getRetargetReport(source, target);
@@ -2297,16 +2300,16 @@ namespace
 			{
 				const Humanoid source(*sourceNaming, sourceShape);
 				ClipBuilder rootBuilder;
-				std::vector<float> rootRotations;
+				Vector<float> rootRotations;
 				append(rootRotations, source.skeleton->getRestTransform(0).rotation);
 				append(rootRotations, glm::angleAxis(1.f, glm::normalize(vec3p(0.5f, 1.f, -0.3f))) * source.skeleton->getRestTransform(0).rotation);
 				rootBuilder.add(0, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f, 1.f }, rootRotations);
 				const RCObjectPtr<AnimationClip> clips[] = { source.createClip(8, 1.f, 70.f, true), rootBuilder.create(source.skeleton, 1.f) };
-				const std::vector<mat3x4p> sourceRest = evaluateClip(source, nullptr, 0.0);
+				const Vector<mat3x4p> sourceRest = evaluateClip(source, nullptr, 0.0);
 				for (const Shape& shape : shapes)
 				{
 					const Humanoid target(NAMINGS[2], shape);
-					const std::vector<mat3x4p> targetRest = evaluateClip(target, nullptr, 0.0);
+					const Vector<mat3x4p> targetRest = evaluateClip(target, nullptr, 0.0);
 					const glm::dmat3 turn = glm::mat3_cast(glm::angleAxis(glm::radians(shape.facing - sourceShape.facing), glm::dvec3(0.0, 1.0, 0.0)));
 					const double scale = (shape.upperLeg + shape.lowerLeg) / (sourceShape.upperLeg + sourceShape.lowerLeg);
 					World world;
@@ -2319,12 +2322,12 @@ namespace
 					{
 						const double time = double((i / 2) * 5) / 60.0;
 						AnimationClip* clip = clips[i % 2].get();
-						const std::vector<mat3x4p> s = evaluateClip(source, clip, time);
-						const std::vector<mat3x4p> t = evaluateClip(target, clip, time);
+						const Vector<mat3x4p> s = evaluateClip(source, clip, time);
+						const Vector<mat3x4p> t = evaluateClip(target, clip, time);
 
 						const std::string sourceChest = "spine" + std::to_string(source.getLength("spine") - 1);
 						const std::string sourceNeck = "neck" + std::to_string(source.getLength("neck") - 1);
-						std::vector<std::array<std::string, 4>> directions = { { "hips", "spine0", "hips", "spine0" }, { sourceNeck, "head", "neck0", "head" } };
+						Vector<std::array<std::string, 4>> directions = { { "hips", "spine0", "hips", "spine0" }, { sourceNeck, "head", "neck0", "head" } };
 						//a longer neck bends where the other one has no joint
 						if (source.getLength("neck") == 1) directions.push_back({ sourceChest, "neck0", "spine1", "neck0" });
 						const char* limbs[][2] = { { "shoulder", "upper arm" }, { "upper arm", "forearm" }, { "forearm", "hand" }, { "hand", "middle finger" }, { "upper leg", "lower leg" }, { "lower leg", "foot" } };
@@ -2375,7 +2378,7 @@ namespace
 
 						//without a match
 						const uint32_t tail = target.find("other Tail.001");
-						const auto getOffset = [&](const std::vector<mat3x4p>& pose) { return glm::transpose(getOrientation(pose[target.find("hips")])) * (getPosition(pose[tail]) - getPosition(pose[target.find("hips")])); };
+						const auto getOffset = [&](const Vector<mat3x4p>& pose) { return glm::transpose(getOrientation(pose[target.find("hips")])) * (getPosition(pose[tail]) - getPosition(pose[target.find("hips")])); };
 						if (!(glm::distance(getOffset(targetRest), getOffset(t)) < 1e-4)) fail("a bone without a match moved");
 					}
 				}
@@ -2395,12 +2398,12 @@ namespace
 				ClipBuilder builder;
 				for (uint32_t bone = 0; bone < 2; ++bone)
 				{
-					std::vector<float> translations;
+					Vector<float> translations;
 					append(translations, source->getRestTransform(bone).translation + movements[bone]);
 					builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f }, translations);
 				}
 				RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
-				const std::vector<mat3x4p> matrices = evaluateClip(target, skin, clip, 0.5, [](AnimationSystem*) {});
+				const Vector<mat3x4p> matrices = evaluateClip(target, skin, clip, 0.5, [](AnimationSystem*) {});
 				const double difference = glm::distance(getPosition(matrices[2]), glm::dvec3(up + direction * 3.f + 1.5f * (movements[0] + movements[1])));
 				if (!(difference < 1e-5)) fail("the end is %g away", difference);
 			}
@@ -2409,10 +2412,10 @@ namespace
 		void testMirroredRestPose()
 		{
 			const quatp none(1.f, 0.f, 0.f, 0.f);
-			const std::vector<vec3p> offsets = { vec3p(0.2f, 1.f, -0.1f), vec3p(0.5f, 0.3f, 0.2f), vec3p(0.1f, -0.4f, 0.6f), vec3p(0.f, 0.5f, 0.1f) };
+			const Vector<vec3p> offsets = { vec3p(0.2f, 1.f, -0.1f), vec3p(0.5f, 0.3f, 0.2f), vec3p(0.1f, -0.4f, 0.6f), vec3p(0.f, 0.5f, 0.1f) };
 			for (const vec3p& mirroring : { vec3p(-1.f, 1.f, 1.f), vec3p(1.f, -1.f, 1.f), vec3p(-1.f, 1.f, -1.f), vec3p(-1.f) })
 			{
-				std::vector<BoneTransform> sourceRest, targetRest;
+				Vector<BoneTransform> sourceRest, targetRest;
 				for (size_t i = 0; i < offsets.size(); ++i)
 				{
 					sourceRest.push_back(makeTransform(offsets[i], none, i == 0 ? mirroring : vec3p(1.f)));
@@ -2423,15 +2426,15 @@ namespace
 				ClipBuilder builder;
 				for (uint32_t bone = 0; bone < 3; ++bone)
 				{
-					std::vector<float> rotations;
+					Vector<float> rotations;
 					append(rotations, glm::angleAxis(0.8f, glm::normalize(vec3p(0.3f + float(bone), 1.f, -0.6f))));
 					builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
 				}
 				RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
 				RCObjectPtr<Skin> sourceSkin = makeSkin(source);
 				RCObjectPtr<Skin> targetSkin = makeSkin(target);
-				const std::vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, 0.5, [](AnimationSystem*) {});
-				const std::vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, 0.5, [](AnimationSystem*) {});
+				const Vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, 0.5, [](AnimationSystem*) {});
+				const Vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, 0.5, [](AnimationSystem*) {});
 				for (size_t i = 0; i < offsets.size(); ++i)
 				{
 					const double difference = glm::distance(getPosition(expected[i]), getPosition(actual[i]));
@@ -2449,9 +2452,9 @@ namespace
 			shape.spineBend = 0.1;
 			const Humanoid target(NAMINGS[7], shape);
 			RCObjectPtr<AnimationClip> clip = source.createClip(18, 1.f, 60.f);
-			const std::vector<mat3x4p> s = evaluateClip(source, clip, 0.5);
-			const std::vector<mat3x4p> t = evaluateClip(target, clip, 0.5);
-			const std::vector<mat3x4p> rest = evaluateClip(target, nullptr, 0.0);
+			const Vector<mat3x4p> s = evaluateClip(source, clip, 0.5);
+			const Vector<mat3x4p> t = evaluateClip(target, clip, 0.5);
+			const Vector<mat3x4p> rest = evaluateClip(target, nullptr, 0.0);
 			const glm::dvec3 expected = glm::normalize(getPosition(s[source.find("spine1")]) - getPosition(s[source.find("spine0")]));
 			for (const char* part : { "spine0", "spine1" })
 			{
@@ -2468,11 +2471,11 @@ namespace
 			RCObjectPtr<Skeleton> shortChain = own(createSkeleton("short", bones, 3));
 			RCObjectPtr<Skin> skin = makeSkin(shortChain);
 			ClipBuilder builder;
-			std::vector<float> rotations;
+			Vector<float> rotations;
 			append(rotations, rotateZ(30.f));
 			builder.add(2, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
 			RCObjectPtr<AnimationClip> turning = builder.create(longChain, 1.f);
-			const std::vector<mat3x4p> chain = evaluateClip(shortChain, skin, turning, 0.5, [](AnimationSystem*) {});
+			const Vector<mat3x4p> chain = evaluateClip(shortChain, skin, turning, 0.5, [](AnimationSystem*) {});
 			const double difference = getDifference(getOrientation(chain[2]), glm::mat3_cast(glm::dquat(rotateZ(30.f))));
 			if (!(difference < 1e-5)) fail("the end turned %g away", difference);
 		}
@@ -2555,7 +2558,7 @@ namespace
 			//only the end of the head moves, relative to the hips
 			ClipBuilder builder;
 			const vec3p rest = source.skeleton->getRestTransform(source.find("other mixamorig:HeadTop_End")).translation;
-			std::vector<float> translations;
+			Vector<float> translations;
 			append(translations, rest);
 			append(translations, rest + vec3p(0.f, 0.5f, 1.f));
 			builder.add(source.find("other mixamorig:HeadTop_End"), ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, 1.f }, translations);
@@ -2563,14 +2566,14 @@ namespace
 			for (bool isMoving : { false, true })
 			{
 				settings.movingBoneCount = isMoving ? 1 : 0;
-				const std::vector<mat3x4p> matrices = evaluateClip(target.skeleton, target.skin, clip, 0.5, [&](AnimationSystem* other) { other->setRetargetSettings(source.skeleton, target.skeleton, settings); });
+				const Vector<mat3x4p> matrices = evaluateClip(target.skeleton, target.skin, clip, 0.5, [&](AnimationSystem* other) { other->setRetargetSettings(source.skeleton, target.skeleton, settings); });
 				const glm::dvec3 expected = getPosition(evaluateClip(target, nullptr, 0.0)[tail]) + (isMoving ? glm::angleAxis(1.25, glm::dvec3(0.0, 1.0, 0.0)) * glm::dvec3(0.0, 0.5, 1.0) : glm::dvec3(0.0));
 				if (!(glm::distance(expected, getPosition(matrices[tail])) < 1e-5)) fail("the tail is %g away", glm::distance(expected, getPosition(matrices[tail])));
 			}
 
 			//only the bones that the clip turns, or that point elsewhere in the rest pose, replace what is below a layer
 			ClipBuilder kneeBuilder;
-			std::vector<float> rotations;
+			Vector<float> rotations;
 			append(rotations, rotateZ(45.f));
 			kneeBuilder.add(source.find("lower leg left"), ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
 			RCObjectPtr<AnimationClip> kneeClip = kneeBuilder.create(source.skeleton, 1.f);
@@ -2579,8 +2582,8 @@ namespace
 			animator->play(bodyClip, makeSettings(false));
 			animator->play(kneeClip, makeSettings(true), animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f));
 			system->setRetargetSettings(source.skeleton, target.skeleton, RetargetSettings());
-			const std::vector<mat3x4p> layered = world.evaluate(0.4);
-			const std::vector<mat3x4p> body = evaluateClip(target, bodyClip, 0.4);
+			const Vector<mat3x4p> layered = world.evaluate(0.4);
+			const Vector<mat3x4p> body = evaluateClip(target, bodyClip, 0.4);
 			for (const char* part : { "hips", "upper leg left", "upper leg right", "lower leg right", "foot right" })
 			{
 				const uint32_t bone = target.find(part);
@@ -2634,7 +2637,7 @@ namespace
 			//also while the clock is stopped, and without an update in between
 			world.system->setRetargetSettings(source.skeleton, target.skeleton, RetargetSettings());
 			world.system->setRetargetSettings(source.skeleton, target.skeleton, changed);
-			std::vector<mat3x4p> matrices = world.evaluate(0.3);
+			Vector<mat3x4p> matrices = world.evaluate(0.3);
 			check(matrices.size() == target.getBoneCount(), "not only the retargeted pose was evaluated again");
 			check(areIdentical(matrices, evaluate(changed)), "the new settings give another pose when they come later");
 			check(getDifference(evaluate(changed), evaluate(RetargetSettings())) > 0.01, "the settings have no effect");
@@ -2670,13 +2673,13 @@ namespace
 			World world;
 			RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
 			animator->play(clip, makeSettings(false));
-			std::vector<std::vector<float>> rotations(skeleton.getBoneCount());
-			std::vector<float> times, translations;
+			Vector<Vector<float>> rotations(skeleton.getBoneCount());
+			Vector<float> times, translations;
 			const int count = int(std::round(clip->getDuration() * 60.f));
 			for (int i = 0; i <= count; ++i)
 			{
 				times.push_back(clip->getDuration() * float(i) / float(count));
-				const std::vector<mat3x4p> matrices = world.evaluate(clip->getDuration() * double(i) / double(count));
+				const Vector<mat3x4p> matrices = world.evaluate(clip->getDuration() * double(i) / double(count));
 				for (uint32_t bone = 0; bone < matrices.size(); ++bone)
 				{
 					const glm::dmat3 parent = skeleton.getParent(bone) != INVALID_BONE ? getOrientation(matrices[skeleton.getParent(bone)]) : glm::dmat3(1.0);
@@ -2702,7 +2705,7 @@ namespace
 			shape.armAngle = 30.0;
 			shape.axesSeed = 22;
 			const Humanoid target(MIXAMO, shape);
-			std::vector<RCObjectPtr<AnimationClip>> clips, baked;
+			Vector<RCObjectPtr<AnimationClip>> clips, baked;
 			for (uint32_t i = 0; i < 3; ++i)
 			{
 				clips.push_back(source.createClip(40 + i, 1.f + 0.5f * float(i), 60.f));
@@ -2711,7 +2714,7 @@ namespace
 
 			const char* maskedBone = target.skeleton->getBoneName(target.find("spine1"));
 			RCObjectPtr<BoneMask> mask = own(createBoneMask(target.skeleton, &maskedBone, nullptr, 1));
-			const auto evaluate = [&](const std::vector<RCObjectPtr<AnimationClip>>& used, double time, glm::dvec3& movement)
+			const auto evaluate = [&](const Vector<RCObjectPtr<AnimationClip>>& used, double time, glm::dvec3& movement)
 			{
 				World world;
 				RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
@@ -2730,7 +2733,9 @@ namespace
 				world.system->setTime(time);
 				const AnimationUpdateResult result = world.update(0.f);
 				movement = result.rootMotionCount == 1 ? glm::dvec3(result.rootMotions[0].translation) : glm::dvec3(0.0);
-				return std::vector<mat3x4p>(result.poses[0].jointMatrices, result.poses[0].jointMatrices + result.poses[0].jointCount);
+				Vector<mat3x4p> matrices;
+				matrices.assign(result.poses[0].jointMatrices, result.poses[0].jointMatrices + result.poses[0].jointCount);
+				return matrices;
 			};
 			for (double time : { 0.2, 0.45, 1.3 })
 			{
@@ -2750,9 +2755,9 @@ namespace
 				:world(threadCount)
 			{
 				Random random(seed);
-				std::vector<uint32_t> parents;
-				std::vector<BoneTransform> rest;
-				std::vector<mat4p> inverseBind;
+				Vector<uint32_t> parents;
+				Vector<BoneTransform> rest;
+				Vector<mat4p> inverseBind;
 				for (size_t i = 0; i < BONE_COUNT; ++i)
 				{
 					parents.push_back(i == 0 ? INVALID_BONE : uint32_t(i - 1 - random.index(glm::min(i, size_t(4)))));
@@ -2770,8 +2775,8 @@ namespace
 				}
 				otherSkeleton = makeSkeleton(parents, rest, "rig|Bone_");
 
-				std::vector<vec3p> positions;
-				std::vector<SkinnedVertex> vertices;
+				Vector<vec3p> positions;
+				Vector<SkinnedVertex> vertices;
 				for (size_t i = 0; i < BONE_COUNT * 4; ++i)
 				{
 					positions.push_back(random.vector(-1.f, 1.f));
@@ -2798,12 +2803,12 @@ namespace
 
 			static RCObjectPtr<AnimationClip> createClip(Random& random, float duration, Skeleton* skeleton)
 			{
-				std::vector<float> times;
+				Vector<float> times;
 				for (float time = 0.f; time < duration; time += 1.f / 30.f) times.push_back(time);
 				ClipBuilder builder;
 				for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
 				{
-					std::vector<float> rotations, translations;
+					Vector<float> rotations, translations;
 					for (size_t k = 0; k < times.size(); ++k)
 					{
 						append(rotations, random.rotation());
@@ -2879,13 +2884,13 @@ namespace
 			}
 
 			//all matrices, also those of poses that didn't change
-			std::vector<mat3x4p> update(float seconds)
+			Vector<mat3x4p> update(float seconds)
 			{
 				collect(world.update(seconds));
 				return m_matrices;
 			}
 
-			std::vector<mat3x4p> evaluate(double time)
+			Vector<mat3x4p> evaluate(double time)
 			{
 				world.system->setPlaying(false);
 				world.system->setTime(time);
@@ -2897,10 +2902,10 @@ namespace
 			RCObjectPtr<Skeleton> skeleton;
 			RCObjectPtr<Skeleton> otherSkeleton;
 			RCObjectPtr<Skin> skin;
-			std::vector<RCObjectPtr<AnimationClip>> clips;
-			std::vector<RCObjectPtr<Animator>> animators;
-			std::vector<AABB> bounds;
-			std::vector<std::pair<Animator*, Matrix>> rootMotions; //of the last update
+			Vector<RCObjectPtr<AnimationClip>> clips;
+			Vector<RCObjectPtr<Animator>> animators;
+			Vector<AABB> bounds;
+			Vector<std::pair<Animator*, Matrix>> rootMotions; //of the last update
 
 		private:
 			void collect(const AnimationUpdateResult& result)
@@ -2917,7 +2922,7 @@ namespace
 				}
 			}
 
-			std::vector<mat3x4p> m_matrices;
+			Vector<mat3x4p> m_matrices;
 		};
 
 		void testThreads()
@@ -2941,8 +2946,8 @@ namespace
 					one.changeRandomLayer(randomOne);
 					eight.changeRandomLayer(randomEight);
 				}
-				std::vector<mat3x4p> expected = one.update(0.0171f);
-				std::vector<mat3x4p> matrices = eight.update(0.0171f);
+				Vector<mat3x4p> expected = one.update(0.0171f);
+				Vector<mat3x4p> matrices = eight.update(0.0171f);
 				if (!areIdentical(expected, matrices)) fail("frame %d: the matrices differ", frame);
 				if (one.rootMotions.empty() || one.rootMotions.size() != eight.rootMotions.size()) fail("frame %d: %zu and %zu root motions", frame, one.rootMotions.size(), eight.rootMotions.size());
 				for (size_t i = 0; i < one.rootMotions.size() && i < eight.rootMotions.size(); ++i)
@@ -2994,7 +2999,7 @@ namespace
 					if (measured.hasRootMotion) crowd.setRootMotion(i, true);
 					if (measured.isFading) crowd.animators[i]->play(crowd.clips[i % crowd.clips.size()], makeSettings(true, 1.f, 0.f, 1000.f));
 				}
-				std::vector<double> times; //per pose, clips that have ended are not evaluated anymore
+				Vector<double> times; //per pose, clips that have ended are not evaluated anymore
 				for (int frame = 0; frame < FRAME_COUNT; ++frame)
 				{
 					auto start = std::chrono::steady_clock::now();

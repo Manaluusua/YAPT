@@ -114,8 +114,8 @@ namespace YAPT
 		stringToWString(filepath, filePathWStr);
 		stringToWString(entryPoint, entryPointWStr);
 
-		std::vector<DxcDefine> definesDxc;
-		std::vector<std::wstring> defineWstr;
+		Vector<DxcDefine> definesDxc;
+		Vector<std::wstring> defineWstr;
 		size_t defineCountFinal = defineCount + 1;
 
 		definesDxc.resize(defineCountFinal);
@@ -169,9 +169,9 @@ namespace YAPT
 		SpvReflectResult result = spvReflectCreateShaderModule(m_spirv.size(), m_spirv.data(), &module);
 		if (result != SPV_REFLECT_RESULT_SUCCESS) return false;
 
-		std::vector<SpvReflectInterfaceVariable*> inputVariables;
-		std::vector<SpvReflectDescriptorSet*> descSets;
-		std::vector<SpvReflectDescriptorBinding*> descBindings;
+		Vector<SpvReflectInterfaceVariable*> inputVariables;
+		Vector<SpvReflectDescriptorSet*> descSets;
+		Vector<SpvReflectDescriptorBinding*> descBindings;
 		// input variables
 		if(result == SPV_REFLECT_RESULT_SUCCESS && m_moduleType == ShaderModuleType::VERTEX_MODULE)
 		{
@@ -242,7 +242,7 @@ namespace YAPT
 			uint32_t pushConstantBlockCount = 0;
 			if (spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, NULL) == SPV_REFLECT_RESULT_SUCCESS && pushConstantBlockCount > 0)
 			{
-				std::vector<SpvReflectBlockVariable*> pushConstantBlocks(pushConstantBlockCount);
+				Vector<SpvReflectBlockVariable*> pushConstantBlocks(pushConstantBlockCount);
 				spvReflectEnumeratePushConstantBlocks(&module, &pushConstantBlockCount, pushConstantBlocks.data());
 				for (SpvReflectBlockVariable* block : pushConstantBlocks)
 				{
@@ -265,7 +265,7 @@ namespace YAPT
 				{
 					size_t descSetIndex = descSets[i]->set;
 
-					std::vector<ResourceBinding>& bindings = m_sortedBindings[descSetIndex];
+					Vector<ResourceBinding>& bindings = m_sortedBindings[descSetIndex];
 					SpvReflectDescriptorSet& descSetRefl = *descSets[i];
 
 					bindings.resize(descSetRefl.binding_count);

@@ -264,7 +264,7 @@ namespace YAPT
 		}
 
 		//turns light power estimates into selection probabilities. A share is spread uniformly so that lights with a poor estimate are still found
-		void calculateSelectionPDFs(std::vector<float>& weightsToPDFs)
+		void calculateSelectionPDFs(Vector<float>& weightsToPDFs)
 		{
 			constexpr float UNIFORM_SHARE = 0.1f;
 			size_t count = weightsToPDFs.size();
@@ -283,15 +283,15 @@ namespace YAPT
 		}
 
 		//Vose's alias method: entry i is picked with probability threshold, otherwise its alias
-		void buildAliasTable(const std::vector<float>& pdfs, std::vector<float>& thresholds, std::vector<uint32_t>& aliases)
+		void buildAliasTable(const Vector<float>& pdfs, Vector<float>& thresholds, Vector<uint32_t>& aliases)
 		{
 			size_t count = pdfs.size();
 			thresholds.resize(count);
 			aliases.resize(count);
 
-			std::vector<float> scaled(count);
-			std::vector<uint32_t> smallEntries;
-			std::vector<uint32_t> largeEntries;
+			Vector<float> scaled(count);
+			Vector<uint32_t> smallEntries;
+			Vector<uint32_t> largeEntries;
 			for (size_t i = 0; i < count; ++i)
 			{
 				scaled[i] = pdfs[i] * count;

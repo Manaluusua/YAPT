@@ -2,7 +2,7 @@
 
 #include <Renderer/Meshlet.h>
 #include <Renderer/RendererCacheProvider.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <stdint.h>
 
 namespace YAPT
@@ -11,8 +11,8 @@ namespace YAPT
 
 	struct MeshletBuildData
 	{
-		std::vector<uint8_t> indices; // reordered, same format as the input
-		std::vector<MeshletDefinition> meshlets;
+		Vector<uint8_t> indices; // reordered, same format as the input
+		Vector<MeshletDefinition> meshlets;
 		vec3p boundsMin = vec3p(0.f);
 		vec3p boundsMax = vec3p(0.f);
 		size_t indexCount = 0;
@@ -33,7 +33,7 @@ namespace YAPT
 		static bool buildCached(RendererCache& cache, const MeshletBuildInput& input, MeshletBuildData& out);
 		static bool buildCached(RendererCache& cache, const MeshletBuildInput& input, const RendererCacheKey& key, MeshletBuildData& out);
 
-		static void serialize(const MeshletBuildData& data, uint32_t vertexCount, std::vector<uint8_t>& out);
+		static void serialize(const MeshletBuildData& data, uint32_t vertexCount, Vector<uint8_t>& out);
 		static bool deserialize(const uint8_t* data, size_t size, const MeshletBuildInput& source, MeshletBuildData& out);
 
 		// Bounds of the referenced vertices, used when no meshlets could be built.

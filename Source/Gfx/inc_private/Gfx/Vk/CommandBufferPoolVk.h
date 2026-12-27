@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Gfx/Vk/CommonVk.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -28,10 +28,10 @@ namespace YAPT
 		struct CommandBufferPoolEntry
 		{
 			VkCommandPool pool;
-			std::vector<VkCommandBuffer> buffers;
+			Vector<VkCommandBuffer> buffers;
 		};
 
-		std::vector<CommandBufferPoolEntry> m_pools;
+		Vector<CommandBufferPoolEntry> m_pools;
 		VkDevice m_device;
 		bool m_secondary;
 	};

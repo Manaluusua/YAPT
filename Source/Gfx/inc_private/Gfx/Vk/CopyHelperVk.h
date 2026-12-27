@@ -5,7 +5,7 @@
 #include <Gfx/Vk/SyncUtilities.h>
 #include <Gfx/Vk/CommandBufferPoolVk.h>
 #include <Gfx/Vk/QueueTransitionHelperVk.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -56,14 +56,14 @@ namespace YAPT
 		void issuePipelineBarriers(VkCommandBuffer cmdBuff, VkPipelineStageFlags srcStages, VkPipelineStageFlags dstStages);
 		void reverseBarriers();
 
-		std::vector<SubmissionThreadVk::SubmissionId> m_submissionIDs;
+		Vector<SubmissionThreadVk::SubmissionId> m_submissionIDs;
 		CommandBufferPoolVk m_commandBuffersPool;
-		std::vector<RingSyncUtility> m_syncUtilities; 
+		Vector<RingSyncUtility> m_syncUtilities; 
 		QueueTransitionHelperVk m_queueTransitionHelper;
 
-		std::vector<VkBufferMemoryBarrier> m_allBufferBarriers;
-		std::vector<VkImageMemoryBarrier> m_allImageBarriers;
-		std::vector<VkImageLayout> m_afterCopyLayout;
+		Vector<VkBufferMemoryBarrier> m_allBufferBarriers;
+		Vector<VkImageMemoryBarrier> m_allImageBarriers;
+		Vector<VkImageLayout> m_afterCopyLayout;
 
 		size_t m_frameIndex;
 		size_t m_batchIndexInFrame;

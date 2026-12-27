@@ -2,7 +2,7 @@
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Gfx/RenderGraph/RenderGraphResourceRequirements.h>
 #include <Common/ChunkedArenaAllocator.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <atomic>
 
 namespace YAPT
@@ -74,26 +74,26 @@ namespace YAPT
 		{
 			BoundResourceType type = BoundResourceType::UNASSIGNED;
 
-			std::vector<TextureHandle> textureHandles;
-			std::vector<BufferHandle> bufferHandles;
+			Vector<TextureHandle> textureHandles;
+			Vector<BufferHandle> bufferHandles;
 			bool boundInThisFrame = true;
 		};
 
 		struct RenderGraphResourceView
 		{
 			BoundResourceType type = BoundResourceType::UNASSIGNED;
-			std::vector<TextureViewHandle> textureViews;
-			std::vector<BufferHandle> bufferHandles;
+			Vector<TextureViewHandle> textureViews;
+			Vector<BufferHandle> bufferHandles;
 		};
 
 		struct RenderGraphResourceDataPerNodeSlot
 		{
-			std::vector<RenderGraphResourceView> resourceViewPerSlot;
+			Vector<RenderGraphResourceView> resourceViewPerSlot;
 		};
 
 		struct ClearsPerNode
 		{
-			std::vector<size_t> slotsToClear;
+			Vector<size_t> slotsToClear;
 		};
 
 		struct RenderNodeSequence
@@ -104,7 +104,7 @@ namespace YAPT
 
 		struct ScheduledRenderNodesPerBuffer
 		{
-			std::vector<RenderNodeSequence> renderNodeSequence;
+			Vector<RenderNodeSequence> renderNodeSequence;
 		};
 
 		struct ResolveBarriersJob
@@ -179,26 +179,26 @@ namespace YAPT
 
 		RenderGraphResourceRequirements m_resourceRequirements;
 
-		std::vector<ResourceStateDescription> m_lastStateInGraph;
+		Vector<ResourceStateDescription> m_lastStateInGraph;
 		
 		CommandBufferPoolHandle m_cmdBufferPool;
-		std::vector<CommandBufferHandle> m_commandBuffersRecording;
+		Vector<CommandBufferHandle> m_commandBuffersRecording;
 		size_t m_numberOfCmdBuffersPerFrame;
 		size_t m_cmdBufferPoolSize;
-		std::vector<ScheduledRenderNodesPerBuffer> m_scheduledRenderGraphNodeGroups;
+		Vector<ScheduledRenderNodesPerBuffer> m_scheduledRenderGraphNodeGroups;
 
 		ChunkedArenaAllocator m_graphArena;
 
-		std::vector<RenderGraphNode*> m_nodes;
-		std::vector<CustomNode*> m_customNodes;
+		Vector<RenderGraphNode*> m_nodes;
+		Vector<CustomNode*> m_customNodes;
 
-		std::vector<size_t> m_sortScratchInputCounts;
-		std::vector<RenderGraphNode*> m_sortScratchRoots;
-		std::vector<RenderGraphNode*> m_sortScratchSorted;
+		Vector<size_t> m_sortScratchInputCounts;
+		Vector<RenderGraphNode*> m_sortScratchRoots;
+		Vector<RenderGraphNode*> m_sortScratchSorted;
 
-		std::vector<RenderGraphResourceBindings> m_boundRenderGraphResources;
-		std::vector<RenderGraphResourceDataPerNodeSlot> m_resourceDataPerNodeSlot;
-		std::vector<ClearsPerNode> m_clearsPerNode;
+		Vector<RenderGraphResourceBindings> m_boundRenderGraphResources;
+		Vector<RenderGraphResourceDataPerNodeSlot> m_resourceDataPerNodeSlot;
+		Vector<ClearsPerNode> m_clearsPerNode;
 
 		ResolveBarriersJob m_barriersJob;
 		ExecutionPhase m_executionPhase;

@@ -546,8 +546,8 @@ namespace YAPT
 		stringToWString(filepath, filePathWStr);
 		stringToWString(entryPoint, entryPointWStr);
 
-		std::vector<DxcDefine> definesDxc;
-		std::vector<std::wstring> defineWstr;
+		Vector<DxcDefine> definesDxc;
+		Vector<std::wstring> defineWstr;
 		size_t defineCountFinal = defineCount + 1;
 
 		definesDxc.resize(defineCountFinal);

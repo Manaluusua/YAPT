@@ -85,6 +85,6 @@ namespace YAPT
 
 		RCObjectPtr<AnimationSystem> m_animations;
 		Vector<std::unique_ptr<PyRenderObject>> m_parts;
-		std::vector<std::vector<Clip>> m_clips; //by layer
+		Vector<std::vector<Clip>> m_clips; //by layer
 	};
 }

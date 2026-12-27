@@ -99,7 +99,7 @@ namespace YAPT
 		//CIE XYZ Deg2 color matching coeffs
 		{
 
-			std::vector<float> cieXYZCoeffs;
+			Vector<float> cieXYZCoeffs;
 			cieXYZCoeffs.resize(CIE_LUT_RESOLUTION * 4);
 			for (size_t i = 0; i < CIE_LUT_RESOLUTION; ++i)
 			{
@@ -120,7 +120,7 @@ namespace YAPT
 		//D65 Illuminant
 		{
 
-			std::vector<float> illuminantD65;
+			Vector<float> illuminantD65;
 			illuminantD65.resize(CIE_LUT_RESOLUTION);
 			for (size_t i = 0; i < CIE_LUT_RESOLUTION; ++i)
 			{
@@ -137,8 +137,8 @@ namespace YAPT
 
 		//RGB to SPD (SRGB)
 		{
-			std::vector<vec3p> rgbToSPD;
-			std::vector<vec4p> rgbToSPD4Components;
+			Vector<vec3p> rgbToSPD;
+			Vector<vec4p> rgbToSPD4Components;
 			rgbToSPD.resize(SRGB_TO_SPD_RES * SRGB_TO_SPD_RES * SRGB_TO_SPD_RES);
 			if (!loadRGBToSPDLUT(rgbToSPD.data(), ColorSpace::SRGB))
 			{
@@ -164,8 +164,8 @@ namespace YAPT
 
 		//RGB to SPD (REC2020)
 		{
-			std::vector<vec3p> rgbToSPD;
-			std::vector<vec4p> rgbToSPD4Components;
+			Vector<vec3p> rgbToSPD;
+			Vector<vec4p> rgbToSPD4Components;
 			rgbToSPD.resize(REC2020_TO_SPD_RES * REC2020_TO_SPD_RES * REC2020_TO_SPD_RES);
 			if (!loadRGBToSPDLUT(rgbToSPD.data(), ColorSpace::REC2020))
 			{
@@ -263,7 +263,7 @@ namespace YAPT
 		uint32_t rgbTableRes = getResolution(s);;
 
 		//generate conversion LUT
-		std::vector<dvec3> conversionLut;
+		Vector<dvec3> conversionLut;
 		conversionLut.resize(CIE_LUT_RESOLUTION);
 
 		{
@@ -339,7 +339,7 @@ namespace YAPT
 		}
 
 		//Generate LUT Data
-		std::vector<double> lutErrors;
+		Vector<double> lutErrors;
 		lutErrors.resize(rgbTableRes * rgbTableRes * rgbTableRes);
 
 		{

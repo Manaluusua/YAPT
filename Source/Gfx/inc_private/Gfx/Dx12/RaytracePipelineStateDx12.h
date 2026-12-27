@@ -1,6 +1,7 @@
 #pragma once
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -48,9 +49,9 @@ namespace YAPT
 		RCPtr<ID3D12RootSignature> m_rayGenLocalSignature;
 		RCPtr<ID3D12RootSignature> m_missLocalSignature;
 
-		std::vector<ShaderRecordInfo> m_hitGroupShaderIdentifiers;
-		std::vector<ShaderRecordInfo> m_missShaderIdentifiers;
-		std::vector<ShaderRecordInfo> m_rayGenShaderIdentifiers;
+		Vector<ShaderRecordInfo> m_hitGroupShaderIdentifiers;
+		Vector<ShaderRecordInfo> m_missShaderIdentifiers;
+		Vector<ShaderRecordInfo> m_rayGenShaderIdentifiers;
 
 		RCPtr<ID3D12RootSignature> m_globalRootSignature;
 		RCPtr<PipelineLayoutDx12> m_globalLayout;

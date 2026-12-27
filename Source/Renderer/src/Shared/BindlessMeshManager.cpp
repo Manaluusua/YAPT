@@ -5,7 +5,7 @@
 #include <Math/MathUtility.h>
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <algorithm>
-#include <vector>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	static constexpr size_t MESH_BUFFER_INITIAL_SIZE = 128;
@@ -288,7 +288,7 @@ namespace YAPT
 		{
 			for (size_t i = 0; i < mesh.getSubmeshCount(); ++i)
 			{
-				const std::vector<MeshletDefinition>& meshlets = mesh.getSubmeshMeshlets(i);
+				const Vector<MeshletDefinition>& meshlets = mesh.getSubmeshMeshlets(i);
 				memcpy(dst, meshlets.data(), meshlets.size() * sizeof(MeshletDefinition));
 				if (owner.isSlot)
 				{

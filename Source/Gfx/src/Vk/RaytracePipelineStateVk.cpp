@@ -29,10 +29,10 @@ namespace YAPT
 
 		createInfo.maxPipelineRayRecursionDepth = (uint32_t)desc.maxTraceRecursionDepth;
 
-		std::vector<VkRayTracingShaderGroupCreateInfoKHR> groupsArray;
+		Vector<VkRayTracingShaderGroupCreateInfoKHR> groupsArray;
 		groupsArray.resize(desc.numberOfHitGroupDescription + desc.numberOfRayGenerationDescription + desc.numberOfRayMissDescription);
 
-		std::vector<VkPipelineShaderStageCreateInfo> stagesArray;
+		Vector<VkPipelineShaderStageCreateInfo> stagesArray;
 		stagesArray.reserve(desc.numberOfHitGroupDescription * 3 + desc.numberOfRayGenerationDescription + desc.numberOfRayMissDescription);
 
 		auto addShaderStage = [&](size_t indexInModulearray, ShaderStageBits stage) -> uint32_t

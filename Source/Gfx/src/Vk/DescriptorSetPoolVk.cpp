@@ -15,7 +15,7 @@ namespace YAPT
 		uint32_t descSetTypesCount = (uint32_t)layout->getDescriptorTypesCount();
 		const VkDescriptorPoolSize* layoutPoolSizes = layout->getDescriptorCountPerType();
 
-		std::vector<VkDescriptorPoolSize> descsPerType;
+		Vector<VkDescriptorPoolSize> descsPerType;
 		descsPerType.resize(descSetTypesCount);
 		for (size_t i = 0; i < descSetTypesCount; ++i)
 		{
@@ -32,9 +32,9 @@ namespace YAPT
 		if (res != VK_SUCCESS) return nullptr;
 
 		
-		std::vector<VkDescriptorSet> descSets;
+		Vector<VkDescriptorSet> descSets;
 		descSets.resize(numberOfDescriptorSets);
-		std::vector<VkDescriptorSetLayout> layoutArray;
+		Vector<VkDescriptorSetLayout> layoutArray;
 		layoutArray.resize(numberOfDescriptorSets, layout->getLayout());
 
 		VkDescriptorSetAllocateInfo allocInfo;

@@ -110,7 +110,7 @@ namespace YAPT
 	PyRendererVar PyRenderer::registerOptionsVariable(const char* name, uint32_t defaultOption, const std::vector<std::string>& options)
 	{
 		assert(m_renderer != nullptr);
-		std::vector<const char*> optionPtrs;
+		Vector<const char*> optionPtrs;
 		for (const std::string& option : options)
 		{
 			optionPtrs.push_back(option.c_str());

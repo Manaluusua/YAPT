@@ -2,7 +2,7 @@
 
 #include <Common/RCObject.h>
 #include <cassert>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -42,6 +42,6 @@ namespace YAPT
 		}
 
 	private:
-		std::vector<T*> m_objects; //canceled slots are null
+		Vector<T*> m_objects; //canceled slots are null
 	};
 }

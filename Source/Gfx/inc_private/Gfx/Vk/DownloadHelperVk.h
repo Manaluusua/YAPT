@@ -2,6 +2,7 @@
 
 
 #include <Gfx/Vk/CopyHelperVk.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -41,9 +42,9 @@ namespace YAPT
 
 		//readbacks are only ever queued from the thread executing the render graph, so unlike the uploads these do not
 		//need the multi producer pending lists
-		std::vector<TextureReadbackDefinition> m_queuedTextureReadbacks;
-		std::vector<BufferReadbackDefinition> m_queuedBufferReadbacks;
-		std::vector<QueuedDownloadBatch> m_queuedBatches;
+		Vector<TextureReadbackDefinition> m_queuedTextureReadbacks;
+		Vector<BufferReadbackDefinition> m_queuedBufferReadbacks;
+		Vector<QueuedDownloadBatch> m_queuedBatches;
 	};
 
 }

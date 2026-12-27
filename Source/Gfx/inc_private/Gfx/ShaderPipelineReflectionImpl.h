@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Gfx/ShaderPipelineReflection.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <string>
 #include <unordered_map>
 
@@ -35,7 +35,7 @@ namespace YAPT
 
 		struct DescriptorSetReflection
 		{
-			std::vector<ResourceBinding> bindingDefinitions;
+			Vector<ResourceBinding> bindingDefinitions;
 		};
 
 		struct ShaderTableBufferEntry
@@ -44,9 +44,9 @@ namespace YAPT
 			uint32_t bindingPoint;
 		};
 
-		std::vector<DescriptorSetReflection> m_reflectionDataPerDescSet;
+		Vector<DescriptorSetReflection> m_reflectionDataPerDescSet;
 		std::unordered_map<std::string, NameMapping> m_nameMappings[(size_t)ShaderModuleType::LAST];
-		std::vector<AttributeSemantic> m_inputAttributes;
+		Vector<AttributeSemantic> m_inputAttributes;
 		bool m_hasShaderTableBuffer;
 		uint32_t m_pushConstantSizeInBytes;
 	};

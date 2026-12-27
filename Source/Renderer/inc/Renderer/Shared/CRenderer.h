@@ -15,7 +15,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <string>
-#include <vector>
+#include <Common/Vector.h>
 
 
 namespace YAPT
@@ -169,9 +169,9 @@ namespace YAPT
 
 		//touched only from the submitting thread, or while the render thread is idle
 		std::thread::id m_submittingThread;
-		std::vector<RegisteredPipelineType> m_pipelineTypes;
+		Vector<RegisteredPipelineType> m_pipelineTypes;
 		//one reference each, a pipeline nobody else references is retired at the next handover
-		std::vector<RenderPipeline*> m_livePipelines;
+		Vector<RenderPipeline*> m_livePipelines;
 		QueuedPipeline m_pendingFrame[MAX_QUEUED_PIPELINES];
 		size_t m_pendingFrameCount = 0;
 		QueuedPipeline m_renderFrame[MAX_QUEUED_PIPELINES];

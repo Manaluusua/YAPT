@@ -452,32 +452,32 @@ namespace YAPT
         
 	void MultiScatteringLUTs::initializeLUTContents()
 	{
-		std::vector<float> singleScatterDirAlbedo;
+		Vector<float> singleScatterDirAlbedo;
 		singleScatterDirAlbedo.resize(SS_ALBEDO_LUT_DIM * SS_ALBEDO_LUT_DIM);
 		     
 
-		std::vector<float> singleScatterAvgDirAlbedo;
+		Vector<float> singleScatterAvgDirAlbedo;
 		singleScatterAvgDirAlbedo.resize(SS_ALBEDO_LUT_DIM);
 
-		std::vector<float> singleAndMultiScatterDirAlbedo;
+		Vector<float> singleAndMultiScatterDirAlbedo;
 		singleAndMultiScatterDirAlbedo.resize(SSMS_ALBEDO_LUT_DIM * SSMS_ALBEDO_LUT_DIM * SSMS_ALBEDO_LUT_DIM);
 
-		std::vector<float> multiScatterAvgDirAlbedo;
+		Vector<float> multiScatterAvgDirAlbedo;
 		multiScatterAvgDirAlbedo.resize(SSMS_ALBEDO_LUT_DIM * SSMS_ALBEDO_LUT_DIM);
 
-		std::vector<float> singleScatterTranslucentDirAlbedoDenser;
+		Vector<float> singleScatterTranslucentDirAlbedoDenser;
 		singleScatterTranslucentDirAlbedoDenser.resize(SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM);
 
-		std::vector<float> singleScatterTranslucentDirAlbedoLighter;
+		Vector<float> singleScatterTranslucentDirAlbedoLighter;
 		singleScatterTranslucentDirAlbedoLighter.resize(SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM);
 
-		std::vector<float> singleScatterTranslucentAvgAlbedoDenser;
+		Vector<float> singleScatterTranslucentAvgAlbedoDenser;
 		singleScatterTranslucentAvgAlbedoDenser.resize(SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM);
 		  
-		std::vector<float> singleScatterTranslucentAvgAlbedoLighter;
+		Vector<float> singleScatterTranslucentAvgAlbedoLighter;
 		singleScatterTranslucentAvgAlbedoLighter.resize(SS_ALBEDO_TRANSLUCENT_LUT_DIM * SS_ALBEDO_TRANSLUCENT_LUT_DIM);
 
-		std::vector<float> dirAlbedoSheen;
+		Vector<float> dirAlbedoSheen;
 		dirAlbedoSheen.resize(SS_ALBEDO_SHEEN_LUT_DIM * SS_ALBEDO_SHEEN_LUT_DIM);
 
 		RendererCache& cache = m_renderer->getRendererCache();

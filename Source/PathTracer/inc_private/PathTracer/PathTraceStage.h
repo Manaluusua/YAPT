@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 
 #include <PathTracer/RaytraceCommonResources.h>
@@ -73,7 +73,7 @@ namespace YAPT
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
 
-		std::vector<size_t> m_instanceOffsetPerRenderObject;
+		Vector<size_t> m_instanceOffsetPerRenderObject;
 		size_t m_totalInstanceCount;
 
 		PathIntegratorSubStage* m_rtStage;

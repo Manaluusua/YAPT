@@ -123,7 +123,7 @@ namespace YAPT
 		std::filesystem::path json(jsonPath);
 		std::string resolvedJsonPath = json.is_absolute() ? json.string() : (std::filesystem::path(root) / json).lexically_normal().string();
 
-		std::vector<std::string> loadedNames;
+		Vector<std::string> loadedNames;
 		if (!parsePipelineDefinitions(resolvedJsonPath, root, loadedNames))
 		{
 			return false;
@@ -138,9 +138,9 @@ namespace YAPT
 
 	void ShaderLibrary::compilePipeline(ShaderPipelineInternal& shaderPipelineDef)
 	{
-		std::vector<ShaderModuleDefine> definesTemp;
-		std::vector<ShaderModuleHandle> shaderModHandles;
-		std::vector<const char*> includeDirectories;
+		Vector<ShaderModuleDefine> definesTemp;
+		Vector<ShaderModuleHandle> shaderModHandles;
+		Vector<const char*> includeDirectories;
 		for (const std::string& dir : m_sourceDirectories)
 		{
 			includeDirectories.push_back(dir.c_str());
@@ -177,7 +177,7 @@ namespace YAPT
 		shaderPipelineDef.info.reflection = Gfx::createShaderPipelineReflection(m_gfx, shaderModHandles.data(), shaderModHandles.size());
 	}
 
-	bool ShaderLibrary::parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, std::vector<std::string>& loadedNamesOut)
+	bool ShaderLibrary::parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, Vector<std::string>& loadedNamesOut)
 	{
 		std::ifstream ifs(jsonPath);
 		if (!ifs.is_open())

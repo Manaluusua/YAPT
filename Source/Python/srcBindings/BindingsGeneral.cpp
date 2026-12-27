@@ -1,6 +1,7 @@
 #include <PyBindingsCommon.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
+#include <algorithm>
 
 struct RegisterPythonClassEntry
 {
@@ -9,7 +10,7 @@ struct RegisterPythonClassEntry
 	int baseType;
 };
 
-static std::vector<RegisterPythonClassEntry> s_registerPythonClassFuncs;
+static YAPT::Vector<RegisterPythonClassEntry> s_registerPythonClassFuncs;
 
 
 void addPythonRegisterFunc(RegisterPythonClassFunc f, int typeID, int baseTypeID)
@@ -44,9 +45,9 @@ PYBIND11_MODULE(py_yapt, m)
     m.doc() = "YAPT Python bindings module"; 
 
 	//a naive sort to initialise bases before their inherited registrars
-	std::vector<int> typeToBase;
-	std::vector<int> typeToRegisterFuncs;
-	std::vector<int> typeToRank;
+	YAPT::Vector<int> typeToBase;
+	YAPT::Vector<int> typeToRegisterFuncs;
+	YAPT::Vector<int> typeToRank;
 	typeToBase.resize(s_registerPythonClassFuncs.size(), -1);
 	typeToRegisterFuncs.resize(s_registerPythonClassFuncs.size());
 	typeToRank.resize(s_registerPythonClassFuncs.size(), -1);
@@ -63,7 +64,7 @@ PYBIND11_MODULE(py_yapt, m)
 		typeToRank[i] = getRankForEntryIndex((int)i, typeToBase.data(), typeToRank.data());
 	}
 
-	std::vector<std::pair<int, int>> sortArray;
+	YAPT::Vector<std::pair<int, int>> sortArray;
 	sortArray.reserve(typeToRank.size());
 	for (size_t i = 0; i < typeToRank.size(); ++i)
 	{

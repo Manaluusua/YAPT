@@ -5,6 +5,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/RendererVk.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class DescriptorSetLayoutVk;
@@ -39,12 +40,12 @@ namespace YAPT
 		VkDescriptorSet m_set;
 		DescriptorSetLayoutVk* m_layout;
 
-		std::vector<VkWriteDescriptorSet> m_descSetWritesCache;
-		std::vector<VkWriteDescriptorSetAccelerationStructureKHR> m_accStructWriteCache;
-		std::vector<VkDescriptorBufferInfo> m_descriptorBufferInfoScratch;
-		std::vector<VkDescriptorImageInfo> m_descriptoImageInfoScratch;
-		std::vector<VkBufferView> m_descriptorTexelBufferScratch;
-		std::vector<VkAccelerationStructureKHR> m_accelerationStructureRefScratch;
+		Vector<VkWriteDescriptorSet> m_descSetWritesCache;
+		Vector<VkWriteDescriptorSetAccelerationStructureKHR> m_accStructWriteCache;
+		Vector<VkDescriptorBufferInfo> m_descriptorBufferInfoScratch;
+		Vector<VkDescriptorImageInfo> m_descriptoImageInfoScratch;
+		Vector<VkBufferView> m_descriptorTexelBufferScratch;
+		Vector<VkAccelerationStructureKHR> m_accelerationStructureRefScratch;
 
 		size_t m_frameLastUsed;
 		bool m_inUse;

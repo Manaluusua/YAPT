@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 
 #include <Renderer/Mesh.h>
 #include <Renderer/Shared/MeshManager.h>
@@ -54,10 +54,10 @@ namespace YAPT
 
 		MeshManager* m_mngr;
 
-		std::vector<MeshBufferBinding> m_vertexBuffers;
+		Vector<MeshBufferBinding> m_vertexBuffers;
 		MeshBufferBinding m_indexBuffer;
-		std::vector<SubmeshDefinition> m_submeshes;
-		std::vector<std::vector<MeshletDefinition>> m_submeshMeshlets;
+		Vector<SubmeshDefinition> m_submeshes;
+		Vector<Vector<MeshletDefinition>> m_submeshMeshlets;
 
 		MeshLayoutInfo m_data;
 		uint32_t m_vertexBuffersNotSet;

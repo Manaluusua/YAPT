@@ -173,11 +173,11 @@ namespace YAPT
 		public:
 			CRendererVariableOptions(CRendererConfiguration& configMngr, uint32_t selectedOption, const char* const* options, size_t optionCount)
 				:m_mngr(configMngr),
-				m_options(options, options + optionCount),
 				m_selection(selectedOption),
 				m_newSelection(selectedOption),
 				m_dirty(false)
 			{
+				m_options.assign(options, options + optionCount);
 				m_optionsChar.reserve(optionCount);
 				for (const std::string& option : m_options)
 				{
@@ -236,8 +236,8 @@ namespace YAPT
 			}
 
 			CRendererConfiguration& m_mngr;
-			std::vector<std::string> m_options;
-			std::vector<const char*> m_optionsChar;
+			Vector<std::string> m_options;
+			Vector<const char*> m_optionsChar;
 			uint32_t m_selection;
 			uint32_t m_newSelection;
 			bool m_dirty;

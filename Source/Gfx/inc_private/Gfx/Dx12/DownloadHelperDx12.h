@@ -5,7 +5,7 @@
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
 #include <Gfx/Dx12/FenceHelperDx12.h>
 #include <Gfx/Dx12/SubmissionThreadDx12.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -36,19 +36,19 @@ namespace YAPT
 		ResourceManagerDx12& m_resMngr;
 		SubmissionThreadDx12* m_submissionThread;
 
-		std::vector<RCPtr<ID3D12CommandAllocator>> m_commandAllocators;
+		Vector<RCPtr<ID3D12CommandAllocator>> m_commandAllocators;
 		RCPtr<GraphicsCommandListDx12> m_commandList;
 		SubmissionThreadDx12::SubmissionId m_lastSubmission;
 
 		//readbacks are only ever queued from the thread executing the render graph, so these do not need the multi
 		//producer pending lists the uploads use
-		std::vector<TextureReadbackDefinition> m_queuedTextureReadbacks;
-		std::vector<BufferReadbackDefinition> m_queuedBufferReadbacks;
+		Vector<TextureReadbackDefinition> m_queuedTextureReadbacks;
+		Vector<BufferReadbackDefinition> m_queuedBufferReadbacks;
 		//one per queueDownloads() call, the target value is captured at queue time
-		std::vector<FenceValueDx12> m_fencesToSignal;
+		Vector<FenceValueDx12> m_fencesToSignal;
 
-		std::vector<D3D12_RESOURCE_BARRIER> m_toCopyBarriers;
-		std::vector<D3D12_RESOURCE_BARRIER> m_restoreBarriers;
+		Vector<D3D12_RESOURCE_BARRIER> m_toCopyBarriers;
+		Vector<D3D12_RESOURCE_BARRIER> m_restoreBarriers;
 	};
 
 }

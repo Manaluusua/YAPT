@@ -4,7 +4,7 @@
 #include <Gfx/Vk/YaptToVkConversions.h>
 #include <Gfx/Vk/ResourceHandlesVk.h>
 
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -81,7 +81,7 @@ namespace YAPT
 		buildInfo.geometryCount = (uint32_t)m_geometries.size();
 		buildInfo.pGeometries = m_geometries.data();
 
-		std::vector<uint32_t> primitiveCounts(m_buildRanges.size());
+		Vector<uint32_t> primitiveCounts(m_buildRanges.size());
 		for (uint32_t i = 0; i < m_buildRanges.size(); i++)
 		{
 			primitiveCounts[i] = m_buildRanges[i].primitiveCount;

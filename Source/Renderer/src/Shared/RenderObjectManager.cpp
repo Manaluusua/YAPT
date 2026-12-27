@@ -70,7 +70,7 @@ namespace YAPT
 		m_modifiedEntries.clear();
 		m_destroyedEntries.clear();
 
-		std::vector<RenderObjectProxy*> waiting;
+		Vector<RenderObjectProxy*> waiting;
 
 		for (size_t i = 0; i < m_changedRenderObjects.size(); ++i)
 		{
@@ -128,7 +128,7 @@ namespace YAPT
 			m_renderObjects.removeEntry(entry);
 		}
 
-		m_changedRenderObjects.swap(waiting);
+		std::swap(m_changedRenderObjects, waiting);
 		m_version.commit(hasChanges());
 	}
 
@@ -146,7 +146,7 @@ namespace YAPT
 		}
 	}
 
-	void RenderObjectManager::fillMaterials(const std::vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst)
+	void RenderObjectManager::fillMaterials(const Vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst)
 	{
 		dst.resize(src.size());
 

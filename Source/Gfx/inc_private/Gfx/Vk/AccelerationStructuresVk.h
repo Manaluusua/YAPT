@@ -4,6 +4,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/SimpleBufferAllocationUtility.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -21,8 +22,8 @@ namespace YAPT
 		VkDeviceAddress getAccelerationStructureDeviceAddress() const { return m_accStructBuffer.deviceAddress; }
 	private:
 		ResourceManagerVk& m_resMngr;
-		std::vector<VkAccelerationStructureGeometryKHR> m_geometries;
-		std::vector<VkAccelerationStructureBuildRangeInfoKHR> m_buildRanges;
+		Vector<VkAccelerationStructureGeometryKHR> m_geometries;
+		Vector<VkAccelerationStructureBuildRangeInfoKHR> m_buildRanges;
 		VkBuildAccelerationStructureModeKHR m_buildMode;
 		VkBuildAccelerationStructureFlagsKHR m_flags;
 		VkAccelerationStructureBuildSizesInfoKHR m_sizesInfo;
@@ -45,7 +46,7 @@ namespace YAPT
 
 	private:
 		ResourceManagerVk& m_resMngr;
-		std::vector<VkAccelerationStructureInstanceKHR> m_instances;
+		Vector<VkAccelerationStructureInstanceKHR> m_instances;
 		VkAccelerationStructureGeometryInstancesDataKHR m_instanceStructsDef;
 		VkAccelerationStructureGeometryKHR m_accStructGeometry;
 		VkAccelerationStructureBuildRangeInfoKHR m_buildRange;

@@ -9,7 +9,6 @@
 #include <Math/AABB.h>
 #include <Common/Vector.h>
 #include <unordered_map>
-#include <vector>
 
 namespace YAPT
 {
@@ -101,7 +100,7 @@ namespace YAPT
 		SceneInstanceData m_instanceData;
 		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
 
-		std::vector<size_t> m_instanceOffsetPerRenderObject;
+		Vector<size_t> m_instanceOffsetPerRenderObject;
 		uint32_t m_instanceCount;
 		uint32_t m_meshletCount;
 		uint32_t m_meshletChunkCount;
@@ -119,7 +118,7 @@ namespace YAPT
 		uint64_t m_rebuildCount = 0;
 		Vector<PosedShadowCaster> m_posedShadowCasters; //the ones with a pose slot, as of the last instance rebuild
 		Vector<size_t> m_alwaysInvalidateCasters; //data indices
-		std::vector<ShadowInvalidationGPU> m_shadowInvalidations;
+		Vector<ShadowInvalidationGPU> m_shadowInvalidations;
 		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
 	};
 }

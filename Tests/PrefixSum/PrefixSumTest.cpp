@@ -13,6 +13,7 @@
 #include <Renderer/Shared/Utility/PrefixSumUtility.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
+#include <Common/Vector.h>
 #include <prefixSumTypes.h>
 
 #include <windows.h>
@@ -24,7 +25,6 @@
 #include <chrono>
 #include <filesystem>
 #include <thread>
-#include <vector>
 
 namespace YAPT
 {
@@ -85,7 +85,7 @@ namespace YAPT
 			//the current run
 			uint32_t updateCount;
 			Offsets offsets;
-			std::vector<uint32_t> initial[BUFFER_TYPE_COUNT]; //empty when the options don't use the buffer
+			Vector<uint32_t> initial[BUFFER_TYPE_COUNT]; //empty when the options don't use the buffer
 
 			BufferHandle readbacks[BUFFER_TYPE_COUNT];
 			FenceHandle fence;
@@ -146,7 +146,7 @@ namespace YAPT
 				{
 					if (m_buffers[i] != YAPT_NULL_HANDLE)
 					{
-						const std::vector<uint32_t>& initial = m_context->initial[i];
+						const Vector<uint32_t>& initial = m_context->initial[i];
 						Gfx::uploadBuffer(getRenderer()->getGfxHandle(), m_buffers[i], 0, initial.size() * sizeof(uint32_t), initial.data(), GpuUploadStage::DURING_RENDER);
 					}
 				}
@@ -305,7 +305,7 @@ namespace YAPT
 			void createNoise(size_t count)
 			{
 				Random random;
-				for (std::vector<uint32_t>& noise : m_noise)
+				for (Vector<uint32_t>& noise : m_noise)
 				{
 					noise.resize(count);
 					for (uint32_t& value : noise)
@@ -320,7 +320,7 @@ namespace YAPT
 				//the stage sizes its buffers by these
 				m_context.desc = desc;
 				m_context.initial[BUFFER_VALUES] = m_noise[BUFFER_VALUES];
-				m_context.initial[BUFFER_SUMS] = desc.inPlace ? std::vector<uint32_t>() : m_noise[BUFFER_SUMS];
+				m_context.initial[BUFFER_SUMS] = desc.inPlace ? Vector<uint32_t>() : m_noise[BUFFER_SUMS];
 				m_context.initial[BUFFER_COUNT].assign(desc.gpuCount ? COUNT_BUFFER_UINTS : 0, ~0u);
 
 				RCPtr<RenderPipeline> pipeline = m_renderer->createRenderPipeline(PIPELINE_TYPE_NAME);
@@ -404,7 +404,7 @@ namespace YAPT
 
 			void setValues(Pattern pattern, uint32_t offset, uint32_t count)
 			{
-				std::vector<uint32_t>& initial = m_context.initial[BUFFER_VALUES];
+				Vector<uint32_t>& initial = m_context.initial[BUFFER_VALUES];
 				initial = m_noise[BUFFER_VALUES];
 				uint32_t* values = initial.data() + offset;
 				if (pattern == PATTERN_FULL_RANGE)
@@ -439,7 +439,7 @@ namespace YAPT
 				for (size_t i = 0; i < BUFFER_TYPE_COUNT && !failed; ++i)
 				{
 					//nothing else than the sums may change
-					const std::vector<uint32_t>& expected = i == sumsBuffer ? m_expectedSums : m_context.initial[i];
+					const Vector<uint32_t>& expected = i == sumsBuffer ? m_expectedSums : m_context.initial[i];
 					if (expected.empty())
 					{
 						continue;
@@ -521,8 +521,8 @@ namespace YAPT
 			Renderer* m_renderer;
 			GfxApiHandle m_gfx;
 			TestContext m_context;
-			std::vector<uint32_t> m_noise[2]; //BUFFER_VALUES and BUFFER_SUMS
-			std::vector<uint32_t> m_expectedSums;
+			Vector<uint32_t> m_noise[2]; //BUFFER_VALUES and BUFFER_SUMS
+			Vector<uint32_t> m_expectedSums;
 			uint32_t m_runCount;
 			uint32_t m_failureCount;
 			bool m_timedOut;

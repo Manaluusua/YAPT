@@ -1,7 +1,7 @@
 #include <Gfx/Vk/AccelerationStructureBuilderVk.h>
 #include <Common/CommonUtilities.h>
 #include <algorithm>
-#include <vector>
+#include <Common/Vector.h>
 #include <Gfx/Vk/AccelerationStructuresVk.h>
 #include <Gfx/Vk/ResourceManagerVk.h>
 
@@ -50,8 +50,8 @@ namespace YAPT
 	{
 		if (numberOfStructures == 0) return;
 
-		std::vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo(numberOfStructures);
-		std::vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges(numberOfStructures);
+		Vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo(numberOfStructures);
+		Vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges(numberOfStructures);
 
 		auto flush = [&](size_t entryOffset, size_t count, VkPipelineStageFlags dstStages)
 		{

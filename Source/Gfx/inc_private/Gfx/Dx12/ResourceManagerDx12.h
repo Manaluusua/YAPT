@@ -14,7 +14,7 @@
 #include <Gfx/Common/SyncPrimitiveManager.h>
 
 #include <memory>
-#include <vector>
+#include <Common/Vector.h>
 
 
 #define DEFAULT_UPLOAD_HEAP_SIZE 256 * 1e6
@@ -191,9 +191,9 @@ namespace YAPT
 		SubmissionThreadDx12* m_submissionThread;
 
 		//pending destruction lists, the mutex guards all of them and the index
-		std::vector<std::vector<RCPtr<ID3D12Object>>> m_pendingDestroyedObjects;
-		std::vector<std::vector<Allocation*>> m_pendingFreedAllocations;
-		std::vector<std::vector<DeferredDelete>> m_pendingDeletes;
+		Vector<Vector<RCPtr<ID3D12Object>>> m_pendingDestroyedObjects;
+		Vector<Vector<Allocation*>> m_pendingFreedAllocations;
+		Vector<Vector<DeferredDelete>> m_pendingDeletes;
 		std::mutex m_destroyObjectsMutex;
 		size_t m_destroyPendingListIndex;
 

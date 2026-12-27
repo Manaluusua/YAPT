@@ -4,20 +4,21 @@
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
 	class ResourceManagerDx12;
 	struct BottomLevelAccelerationStructureDx12
 	{
-		std::vector<AccelerationStructureGeometryDefinition> definitions;
+		Vector<AccelerationStructureGeometryDefinition> definitions;
 		RCPtr<ID3D12Resource> accelerationStructure;
 		Allocation* allocation;
 	};
 
 	struct TopLevelAccelerationStructureDx12
 	{
-		std::vector<AccelerationStructureInstanceDefinition> definitions;
+		Vector<AccelerationStructureInstanceDefinition> definitions;
 		BufferViewDx12 accelerationStructure;
 		Allocation* allocation;
 	};

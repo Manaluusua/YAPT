@@ -1,5 +1,4 @@
 #include <Renderer/Shared/Utility/DescriptorSetUtility.h>
-#include <vector>
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/Shared/CRenderer.h>

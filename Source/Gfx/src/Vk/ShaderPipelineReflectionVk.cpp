@@ -34,7 +34,7 @@ namespace YAPT
 		m_reflectionDataPerDescSet.resize(highestDescSetIndex + 1);
 
 		std::unordered_map<uint64_t, ShaderPipelineReflection::ResourceBinding> tempBindings;
-		std::unordered_map<uint64_t, std::vector<std::pair<const char*, ShaderModuleType>>> tempNameMappings;
+		std::unordered_map<uint64_t, Vector<std::pair<const char*, ShaderModuleType>>> tempNameMappings;
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
@@ -43,7 +43,7 @@ namespace YAPT
 
 			for (size_t descSetIndex = 0; descSetIndex < mod->m_sortedBindings.size(); ++descSetIndex)
 			{
-				const std::vector<ShaderModuleVk::ResourceBinding>& bindingsVk = mod->m_sortedBindings[descSetIndex];
+				const Vector<ShaderModuleVk::ResourceBinding>& bindingsVk = mod->m_sortedBindings[descSetIndex];
 				for (size_t bindingInd = 0; bindingInd < bindingsVk.size(); ++bindingInd)
 				{
 					const ShaderModuleVk::ResourceBinding& bindingVk = bindingsVk[bindingInd];
@@ -64,7 +64,7 @@ namespace YAPT
 
 			if (mod->m_moduleType == ShaderModuleType::VERTEX_MODULE)
 			{
-				std::vector<ShaderModuleVk::InputAttributes> &inputData = mod->m_inputAttributes;
+				Vector<ShaderModuleVk::InputAttributes> &inputData = mod->m_inputAttributes;
 
 				for (size_t i = 0; i < inputData.size(); ++i)
 				{

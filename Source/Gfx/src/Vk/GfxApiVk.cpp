@@ -315,7 +315,7 @@ namespace YAPT
 			info.pPushConstantRanges = desc.pushConstantSizeInBytes > 0 ? &pushConstantRange : nullptr;
 			info.pushConstantRangeCount = desc.pushConstantSizeInBytes > 0 ? 1 : 0;
 
-			std::vector<VkDescriptorSetLayout> layouts(desc.numberOfDescSetLayouts);
+			Vector<VkDescriptorSetLayout> layouts(desc.numberOfDescSetLayouts);
 			for (size_t i = 0; i < desc.numberOfDescSetLayouts; ++i)
 			{
 				layouts[i] = native(desc.descSetLayouts[i])->getLayout();

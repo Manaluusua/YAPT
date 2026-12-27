@@ -6,7 +6,7 @@
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <memory>
 #include <d3d12.h>
-#include <vector>
+#include <Common/Vector.h>
 struct IDXGISwapChain3;
 struct IDXGIFactory4;
 namespace YAPT
@@ -31,7 +31,7 @@ namespace YAPT
 		IDXGIFactory4& m_factory;
 		ResourceManagerDx12& m_resourceManager;
 		RCPtr<IDXGISwapChain3> m_swapChain;
-		mutable std::vector<TextureHandleDx12*> m_swapChainImages;
+		mutable Vector<TextureHandleDx12*> m_swapChainImages;
 		size_t m_currentFrameIndex;
 		size_t m_swapChainFrameCount;
 		size_t m_swapChainWidth;

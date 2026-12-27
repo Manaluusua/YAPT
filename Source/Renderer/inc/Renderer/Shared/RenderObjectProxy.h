@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 
 #include <Renderer/RenderObject.h>
 #include <Renderer/Shared/RenderObjectManager.h>
@@ -45,14 +45,14 @@ namespace YAPT
 
 		RCObjectPtr<Mesh> m_mesh;
 		RCObjectPtr<PoseSlot> m_poseSlot;
-		std::vector<RCObjectPtr<Material>> m_materials;
+		Vector<RCObjectPtr<Material>> m_materials;
 		mat4 m_transform;
 		uint32_t m_flags;
 
 		//what the committed entry renders, kept alive until the entry is updated or destroyed
 		RCObjectPtr<Mesh> m_committedMesh;
 		RCObjectPtr<PoseSlot> m_committedPoseSlot;
-		std::vector<RCObjectPtr<Material>> m_committedMaterials;
+		Vector<RCObjectPtr<Material>> m_committedMaterials;
 
 		RenderObjectManager* m_mngr;
 
