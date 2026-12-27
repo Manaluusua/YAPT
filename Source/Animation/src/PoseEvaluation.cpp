@@ -127,8 +127,8 @@ namespace YAPT
 
 	void PoseRecipe::append(const PoseRecipe& other)
 	{
-		sources.insert(sources.end(), other.sources.begin(), other.sources.end());
-		steps.insert(steps.end(), other.steps.begin(), other.steps.end());
+		for (const PoseSource& source : other.sources) sources.push_back(source);
+		for (const PoseStep& step : other.steps) steps.push_back(step);
 	}
 
 	void PoseRecipe::clear()

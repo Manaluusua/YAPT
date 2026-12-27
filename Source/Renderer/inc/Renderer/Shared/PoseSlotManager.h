@@ -5,7 +5,7 @@
 #include <Renderer/Shared/PoseSlotInternal.h>
 #include <Common/BubbleArray.h>
 #include <Common/GrowingMultiProducerPendingList.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -50,7 +50,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE uint64_t getPoseVersionForId(PoseSlotId id) const;
 
 		//created, modified or a new pose in the last commit. Only for the skinning pass, which runs after every commit
-		const std::vector<PoseSlotId>& getUpdatedEntries() const { return m_updatedEntries; }
+		const Vector<PoseSlotId>& getUpdatedEntries() const { return m_updatedEntries; }
 		const SkinnedVertexMemory& getVertexMemory() const { return *m_vertexMemory; }
 
 	private:
@@ -65,15 +65,15 @@ namespace YAPT
 		CRenderer* m_renderer;
 		SkinnedVertexMemory* m_vertexMemory;
 
-		std::vector<PoseSlotId> m_createdEntries;
-		std::vector<PoseSlotId> m_modifiedEntries;
-		std::vector<PoseSlotId> m_destroyedEntries;
-		std::vector<PoseSlotId> m_updatedEntries;
+		Vector<PoseSlotId> m_createdEntries;
+		Vector<PoseSlotId> m_modifiedEntries;
+		Vector<PoseSlotId> m_destroyedEntries;
+		Vector<PoseSlotId> m_updatedEntries;
 
 		BubbleArray<PoseSlotInternal> m_slots;
 
 		GrowingMultiProducerPendingList<PoseSlotProxy*> m_changedSlots;
-		std::vector<PoseSlotProxy*> m_slotsWaitingForMeshes;
+		Vector<PoseSlotProxy*> m_slotsWaitingForMeshes;
 
 		ChangeVersion m_version;
 		uint64_t m_poseVersion;

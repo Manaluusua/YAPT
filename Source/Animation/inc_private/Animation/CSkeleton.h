@@ -1,8 +1,8 @@
 #pragma once
 
 #include <Animation/Skeleton.h>
+#include <Common/Vector.h>
 #include <string>
-#include <vector>
 
 namespace YAPT
 {
@@ -29,8 +29,8 @@ namespace YAPT
 
 	private:
 		std::string m_name;
-		std::vector<std::string> m_boneNames;
-		std::vector<uint32_t> m_parents;
-		std::vector<BoneTransform> m_restPose;
+		Vector<std::string> m_boneNames;
+		Vector<uint32_t> m_parents;
+		Vector<BoneTransform> m_restPose;
 	};
 }

@@ -6,6 +6,7 @@
 #include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/Logger.h>
 #include <algorithm>
+#include <utility>
 
 namespace YAPT
 {
@@ -67,7 +68,7 @@ namespace YAPT
 			return nullptr;
 		}
 
-		std::vector<PoseSlotMesh> streams(meshCount);
+		Vector<PoseSlotMesh> streams(meshCount);
 		size_t dwordCount = 0;
 		auto addStream = [&dwordCount](bool exists, size_t sizeInDwords)
 		{
@@ -141,8 +142,7 @@ namespace YAPT
 		m_destroyedEntries.clear();
 		m_updatedEntries.clear();
 
-		std::vector<PoseSlotProxy*> changed;
-		changed.swap(m_slotsWaitingForMeshes);
+		Vector<PoseSlotProxy*> changed(std::move(m_slotsWaitingForMeshes));
 		for (PoseSlotProxy* slot : m_changedSlots.getAll())
 		{
 			changed.push_back(slot);
@@ -179,7 +179,7 @@ namespace YAPT
 			}
 
 			PoseSlotInternal& committed = m_slots.getDataEntryWithId(slot->_id);
-			committed.m_jointMatrices.swap(slot->m_jointMatrices);
+			std::swap(committed.m_jointMatrices, slot->m_jointMatrices);
 			committed.m_usesMeshBounds = slot->m_usesMeshBounds;
 			committed.m_bounds = slot->m_usesMeshBounds ? getBoundsOfMeshes(committed) : slot->m_bounds;
 			m_updatedEntries.push_back(slot->_id);
@@ -215,17 +215,17 @@ namespace YAPT
 		meshes.getModifiedEntries(modifiedMeshes, modifiedMeshCount);
 		if (modifiedMeshCount == 0 || m_slots.getNumberOfActiveEntries() == 0) return;
 
-		std::vector<bool> isModified(meshes.getHighestAllocatedIndex() + 1, false);
+		Vector<bool> isModified(meshes.getHighestAllocatedIndex() + 1, false);
 		for (size_t i = 0; i < modifiedMeshCount; ++i)
 		{
 			isModified[modifiedMeshes[i]] = true;
 		}
-		std::vector<bool> isCreated(m_slots.getHighestIndexAllocated() + 1, false);
+		Vector<bool> isCreated(m_slots.getHighestIndexAllocated() + 1, false);
 		for (PoseSlotId id : m_createdEntries)
 		{
 			isCreated[id] = true;
 		}
-		std::vector<bool> isUpdated(m_slots.getHighestIndexAllocated() + 1, false);
+		Vector<bool> isUpdated(m_slots.getHighestIndexAllocated() + 1, false);
 		for (PoseSlotId id : m_updatedEntries)
 		{
 			isUpdated[id] = true;

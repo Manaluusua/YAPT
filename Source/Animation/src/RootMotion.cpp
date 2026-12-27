@@ -21,7 +21,7 @@ namespace YAPT
 		}
 
 		//of the parent that the last bone has, in model space
-		void calculateParentTransform(const std::vector<uint32_t>& bones, const BoneTransform* pose, glm::dmat3& linear, glm::dvec3& origin)
+		void calculateParentTransform(const Vector<uint32_t>& bones, const BoneTransform* pose, glm::dmat3& linear, glm::dvec3& origin)
 		{
 			linear = glm::dmat3(1.0);
 			origin = glm::dvec3(0.0);
@@ -35,7 +35,7 @@ namespace YAPT
 		}
 
 		//replaces changes that are only rounding by the first value
-		void removeNoise(std::vector<GroundMotion>& samples, double GroundMotion::* value, double tolerance)
+		void removeNoise(Vector<GroundMotion>& samples, double GroundMotion::* value, double tolerance)
 		{
 			auto isLess = [value](const GroundMotion& a, const GroundMotion& b) { return a.*value < b.*value; };
 			auto range = std::minmax_element(samples.begin(), samples.end(), isLess);
@@ -107,7 +107,8 @@ namespace YAPT
 		}
 		std::reverse(m_bones.begin(), m_bones.end());
 
-		std::vector<BoneTransform> pose(skeleton.getRestPose(), skeleton.getRestPose() + skeleton.getBoneCount());
+		Vector<BoneTransform> pose;
+		pose.assign(skeleton.getRestPose(), skeleton.getRestPose() + skeleton.getBoneCount());
 		glm::dmat3 fromStart(1.0);
 		double distance = 0.0;
 		for (size_t i = 0; i < m_samples.size(); ++i)

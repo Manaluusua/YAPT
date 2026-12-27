@@ -1,4 +1,9 @@
 #include <PyAnimation.h>
+#include <Animation/Retargeting.h>
+#include <Common/Vector.h>
+#include <Math/Math.h>
+#include <set>
+#include <stdio.h>
 
 namespace YAPT
 {
@@ -23,7 +28,7 @@ namespace YAPT
 
 	std::shared_ptr<PySkeleton> PySkeleton::create(const std::string& name, const std::vector<Bone>& bones)
 	{
-		std::vector<BoneDefinition> definitions;
+		Vector<BoneDefinition> definitions;
 		definitions.reserve(bones.size());
 		for (const Bone& bone : bones)
 		{
@@ -37,6 +42,13 @@ namespace YAPT
 			definitions.push_back(definition);
 		}
 		return wrap(createSkeleton(name.c_str(), definitions.data(), definitions.size()), &PySkeleton::m_skeleton, "skeleton " + name);
+	}
+
+	std::shared_ptr<PySkeleton> PySkeleton::wrapSkeleton(Skeleton* skeleton)
+	{
+		std::shared_ptr<PySkeleton> wrapper = std::make_shared<PySkeleton>();
+		wrapper->m_skeleton = skeleton;
+		return wrapper;
 	}
 
 	std::vector<std::string> PySkeleton::getBoneNames() const
@@ -71,7 +83,7 @@ namespace YAPT
 
 	std::shared_ptr<PyAnimationClip> PyAnimationClip::create(const std::string& name, const PySkeleton& skeleton, const std::vector<Channel>& channels, float duration)
 	{
-		std::vector<AnimationChannelDefinition> definitions;
+		Vector<AnimationChannelDefinition> definitions;
 		definitions.reserve(channels.size());
 		for (const Channel& channel : channels)
 		{
@@ -94,10 +106,67 @@ namespace YAPT
 		return wrap(createAnimationClip(name.c_str(), skeleton.getSkeleton(), definitions.data(), definitions.size(), duration), &PyAnimationClip::m_clip, "clip " + name);
 	}
 
+	PyRetargetReport::PyRetargetReport(AnimationSystem* system, Skeleton* sourceSkeleton, Skeleton* targetSkeleton)
+		:source(sourceSkeleton->getName()),
+		target(targetSkeleton->getName())
+	{
+		const RetargetReport report = system->getRetargetReport(sourceSkeleton, targetSkeleton);
+		id = report.id;
+		turn = glm::degrees(report.turn);
+		movementScale = report.movementScale;
+		if (id == 0) return;
+
+		Vector<bool> isUsed(sourceSkeleton->getBoneCount());
+		for (size_t i = 0; i < targetSkeleton->getBoneCount(); ++i)
+		{
+			const uint32_t match = report.matches[i].sourceBone;
+			std::optional<std::string>& name = matches[targetSkeleton->getBoneName(i)];
+			if (match != INVALID_BONE)
+			{
+				name = sourceSkeleton->getBoneName(match);
+				isUsed[match] = true;
+			}
+			else
+			{
+				bonesWithoutMatch.push_back(targetSkeleton->getBoneName(i));
+			}
+		}
+		for (size_t i = 0; i < isUsed.size(); ++i)
+		{
+			if (!isUsed[i]) unusedBones.push_back(sourceSkeleton->getBoneName(i));
+		}
+	}
+
+	std::string PyRetargetReport::toString() const
+	{
+		if (id == 0) return "clips of " + source + " fit " + target + " as they are";
+
+		const auto list = [](const std::vector<std::string>& names)
+		{
+			constexpr size_t MAX_NAMES = 12;
+			std::string text;
+			for (size_t i = 0; i < names.size() && i < MAX_NAMES; ++i) text += (i > 0 ? ", " : "") + names[i];
+			return names.empty() ? "none" : names.size() > MAX_NAMES ? text + " and " + std::to_string(names.size() - MAX_NAMES) + " more" : text;
+		};
+		char numbers[128];
+		snprintf(numbers, sizeof(numbers), "%zu of %zu bones have a match, turned by %.1f degrees, movement scaled by %.3f", matches.size() - bonesWithoutMatch.size(), matches.size(), turn, movementScale);
+		return "retargeting clips of " + source + " to " + target + ": " + numbers + "\n  bones without a match: " + list(bonesWithoutMatch) + "\n  unused bones of the clips: " + list(unusedBones);
+	}
+
+	void PyRetargetReport::printOnce(AnimationSystem* system, Skeleton* source, Skeleton* target)
+	{
+		static std::set<uint64_t> s_printedReports = { 0 };
+		if (s_printedReports.insert(system->getRetargetReport(source, target).id).second)
+		{
+			pybind11::print(PyRetargetReport(system, source, target).toString());
+		}
+	}
+
 	BINDING_FUNC(PySkeleton, m)
 	{
 		pybind11::class_<PySkeleton, std::shared_ptr<PySkeleton>>(m, "Skeleton")
 			.def(pybind11::init(&PySkeleton::create), pybind11::arg("name"), pybind11::arg("bones"))
+			.def("getName", &PySkeleton::getName)
 			.def("getBoneCount", &PySkeleton::getBoneCount)
 			.def("getBoneNames", &PySkeleton::getBoneNames);
 
@@ -119,6 +188,16 @@ namespace YAPT
 		pybind11::class_<PyAnimationClip, std::shared_ptr<PyAnimationClip>>(m, "AnimationClip")
 			.def(pybind11::init(&PyAnimationClip::create), pybind11::arg("name"), pybind11::arg("skeleton"), pybind11::arg("channels"), pybind11::arg("duration"))
 			.def("getName", &PyAnimationClip::getName)
+			.def("getSkeleton", &PyAnimationClip::getSkeleton)
 			.def("getDuration", &PyAnimationClip::getDuration);
+
+		pybind11::class_<PyRetargetReport>(m, "RetargetReport")
+			.def_property_readonly("isRetargeted", [](const PyRetargetReport& report) { return report.id != 0; })
+			.def_readonly("matches", &PyRetargetReport::matches)
+			.def_readonly("bonesWithoutMatch", &PyRetargetReport::bonesWithoutMatch)
+			.def_readonly("unusedBones", &PyRetargetReport::unusedBones)
+			.def_readonly("turn", &PyRetargetReport::turn)
+			.def_readonly("movementScale", &PyRetargetReport::movementScale)
+			.def("__str__", &PyRetargetReport::toString);
 	}
 }

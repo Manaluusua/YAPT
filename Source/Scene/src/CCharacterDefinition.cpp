@@ -33,15 +33,15 @@ namespace YAPT
 
 	CCharacterDefinition::CCharacterDefinition(Skeleton* skeleton, Skin* const* skins, size_t skinCount, const CharacterPart* parts, size_t partCount)
 		:m_skeleton(skeleton),
-		m_skins(skins, skins + skinCount),
-		m_parts(parts, parts + partCount),
 		m_meshesOfSkins(skinCount)
 	{
+		m_skins.assign(skins, skins + skinCount);
+		m_parts.assign(parts, parts + partCount);
 		m_meshes.reserve(partCount);
 		for (const CharacterPart& part : m_parts)
 		{
 			m_meshes.push_back(part.mesh);
-			std::vector<Mesh*>& meshes = m_meshesOfSkins[part.skinIndex];
+			Vector<Mesh*>& meshes = m_meshesOfSkins[part.skinIndex];
 			if (std::find(meshes.begin(), meshes.end(), part.mesh) == meshes.end())
 			{
 				meshes.push_back(part.mesh);

@@ -37,7 +37,7 @@ namespace YAPT
 		return m_parts[index].get();
 	}
 
-	void CCharacterObject::setPoseSlots(const std::vector<RCObjectPtr<PoseSlot>>& slots)
+	void CCharacterObject::setPoseSlots(const Vector<RCObjectPtr<PoseSlot>>& slots)
 	{
 		for (size_t i = 0; i < m_parts.size(); ++i)
 		{

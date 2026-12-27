@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Animation/Skeleton.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -37,8 +37,8 @@ namespace YAPT
 		void removeFrom(BoneTransform* pose, double time, bool withTurning) const;
 
 	private:
-		std::vector<uint32_t> m_bones; //from the root to the one that moves
+		Vector<uint32_t> m_bones; //from the root to the one that moves
 		double m_samplesPerSecond;
-		std::vector<GroundMotion> m_samples; //position in model space, angle since the first one
+		Vector<GroundMotion> m_samples; //position in model space, angle since the first one
 	};
 }

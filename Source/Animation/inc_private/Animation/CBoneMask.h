@@ -3,14 +3,14 @@
 #include <Animation/BoneMask.h>
 #include <Animation/CSkeleton.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
 	class CBoneMask final : public BoneMask
 	{
 	public:
-		CBoneMask(CSkeleton* skeleton, std::vector<float>&& weights);
+		CBoneMask(CSkeleton* skeleton, Vector<float>&& weights);
 
 		virtual Skeleton* getSkeleton() const final { return m_skeleton.get(); }
 		virtual float getWeight(size_t bone) const final;
@@ -23,6 +23,6 @@ namespace YAPT
 
 	private:
 		RCObjectPtr<CSkeleton> m_skeleton;
-		std::vector<float> m_weights;
+		Vector<float> m_weights;
 	};
 }

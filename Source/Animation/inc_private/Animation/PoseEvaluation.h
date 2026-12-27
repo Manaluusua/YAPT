@@ -2,8 +2,8 @@
 
 #include <Animation/Animator.h>
 #include <Animation/Skeleton.h>
+#include <Common/Vector.h>
 #include <Math/AABB.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -61,8 +61,8 @@ namespace YAPT
 	//starts at the rest pose
 	struct PoseRecipe
 	{
-		std::vector<PoseSource> sources;
-		std::vector<PoseStep> steps;
+		Vector<PoseSource> sources;
+		Vector<PoseStep> steps;
 
 		void append(const PoseRecipe& other);
 		void clear();

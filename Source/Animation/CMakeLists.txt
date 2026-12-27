@@ -8,6 +8,7 @@ set(HEADERS
 	inc/Animation/Skin.h
 	inc/Animation/AnimationClip.h
 	inc/Animation/BoneMask.h
+	inc/Animation/Retargeting.h
 	inc/Animation/Animator.h
 	inc/Animation/AnimationSystem.h
 
@@ -15,6 +16,8 @@ set(HEADERS
 	inc_private/Animation/CSkin.h
 	inc_private/Animation/CAnimationClip.h
 	inc_private/Animation/CBoneMask.h
+	inc_private/Animation/BoneLabels.h
+	inc_private/Animation/Retargeter.h
 	inc_private/Animation/BoundClip.h
 	inc_private/Animation/RootMotion.h
 	inc_private/Animation/Motion.h
@@ -29,6 +32,8 @@ set(SOURCE
 	src/CSkin.cpp
 	src/CAnimationClip.cpp
 	src/CBoneMask.cpp
+	src/BoneLabels.cpp
+	src/Retargeter.cpp
 	src/BoundClip.cpp
 	src/RootMotion.cpp
 	src/Motion.cpp

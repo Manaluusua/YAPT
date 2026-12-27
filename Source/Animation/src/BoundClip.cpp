@@ -2,6 +2,7 @@
 #include <Animation/CAnimationClip.h>
 #include <Animation/CSkeleton.h>
 #include <Animation/PoseEvaluation.h>
+#include <Common/Atomic.h>
 #include <Common/Profiler.h>
 #include <assert.h>
 
@@ -14,6 +15,8 @@ namespace YAPT
 
 		//compared with the bone that a clip moves the most. Many files have keys for bones that don't move
 		constexpr float MIN_ROOT_MOVEMENT = 0.01f;
+
+		Atomic<uint64_t> s_nextId;
 
 		vec3p readValue(const float* values, size_t index, vec3p*)
 		{
@@ -65,45 +68,58 @@ namespace YAPT
 				getValue(key + 1) * (3.f * t2 - 2.f * t3) + inTangent * ((t3 - t2) * interval);
 		}
 
+		float getSampleTime(float duration, size_t sample, size_t sampleCount)
+		{
+			return sample + 1 == sampleCount ? duration : float(double(duration) * double(sample) / double(sampleCount - 1));
+		}
+
 		template<typename T>
 		void convertChannel(const AnimationChannelDefinition& channel, float duration, size_t sampleCount, size_t trackCount, T* samples)
 		{
 			size_t key = 0;
 			for (size_t i = 0; i < sampleCount; ++i)
 			{
-				float time = i + 1 == sampleCount ? duration : float(double(duration) * double(i) / double(sampleCount - 1));
 				T* sample = samples + i * trackCount;
-				*sample = finishSample(evaluateChannel<T>(channel, time, key), i > 0 ? sample - trackCount : nullptr);
+				*sample = finishSample(evaluateChannel<T>(channel, getSampleTime(duration, i, sampleCount), key), i > 0 ? sample - trackCount : nullptr);
 			}
 		}
 	}
 
 	BoundClip::BoundClip()
-		:m_sampleCount(0),
+		:m_id(s_nextId.fetchAdd(1)),
+		m_sampleCount(0),
 		m_samplesPerSecond(0.0),
 		m_isMovingBoneKnown(false),
 		m_movingBone(INVALID_BONE)
 	{
 	}
 
-	void BoundClip::reserve(const CAnimationClip& clip)
+	void BoundClip::setLength(double duration)
 	{
 		//the tolerance keeps rounded durations from getting an interval more
-		double duration = clip.getDuration();
 		size_t intervals = duration > 0.0 ? glm::max(size_t(glm::ceil(duration * SAMPLES_PER_SECOND - 1e-3)), size_t(1)) : 0;
 		m_sampleCount = intervals + 1;
 		m_samplesPerSecond = duration > 0.0 ? double(intervals) / duration : 0.0;
+	}
 
-		for (size_t i = 0; i < clip.getChannelCount(); ++i)
-		{
-			const AnimationChannelDefinition& channel = clip.getChannel(i);
-			std::vector<uint32_t>& bones = channel.path == ChannelPath::ROTATION ? m_rotations.bones :
-				channel.path == ChannelPath::TRANSLATION ? m_translations.bones : m_scales.bones;
-			bones.push_back(channel.bone);
-		}
+	void BoundClip::reserveSamples()
+	{
 		m_rotations.samples.resize(m_rotations.bones.size() * m_sampleCount);
 		m_translations.samples.resize(m_translations.bones.size() * m_sampleCount);
 		m_scales.samples.resize(m_scales.bones.size() * m_sampleCount);
+	}
+
+	void BoundClip::reserve(const CAnimationClip& clip)
+	{
+		setLength(clip.getDuration());
+		for (size_t i = 0; i < clip.getChannelCount(); ++i)
+		{
+			const AnimationChannelDefinition& channel = clip.getChannel(i);
+			Vector<uint32_t>& bones = channel.path == ChannelPath::ROTATION ? m_rotations.bones :
+				channel.path == ChannelPath::TRANSLATION ? m_translations.bones : m_scales.bones;
+			bones.push_back(channel.bone);
+		}
+		reserveSamples();
 	}
 
 	void BoundClip::convert(const CAnimationClip& clip)
@@ -129,6 +145,55 @@ namespace YAPT
 				break;
 			}
 		}
+	}
+
+	void BoundClip::reserveRetargeted(const CAnimationClip& clip, const Retargeter& retargeter)
+	{
+		setLength(clip.getDuration());
+		retargeter.findAnimatedBones(clip, m_rotations.bones, m_translations.bones);
+		reserveSamples();
+	}
+
+	void BoundClip::convertRetargeted(const CAnimationClip& clip, const Retargeter& retargeter, Retargeter::Scratch& scratch)
+	{
+		YAPT_PROFILE_SCOPE("Retarget clip");
+
+		const size_t rotationCount = m_rotations.bones.size();
+		for (size_t i = 0; i < m_sampleCount; ++i)
+		{
+			const float time = getSampleTime(clip.getDuration(), i, m_sampleCount);
+			for (size_t k = 0; k < clip.getChannelCount(); ++k)
+			{
+				const AnimationChannelDefinition& channel = clip.getChannel(k);
+				BoneTransform& transform = scratch.sourcePose[channel.bone];
+				if (channel.path == ChannelPath::ROTATION)
+				{
+					transform.rotation = glm::normalize(evaluateChannel<quatp>(channel, time, scratch.channelKeys[k]));
+				}
+				else if (channel.path == ChannelPath::TRANSLATION)
+				{
+					transform.translation = evaluateChannel<vec3p>(channel, time, scratch.channelKeys[k]);
+				}
+			}
+
+			quatp* rotations = m_rotations.samples.data() + i * rotationCount;
+			retargeter.retarget(m_rotations.bones, m_translations.bones, scratch, rotations, m_translations.samples.data() + i * m_translations.bones.size());
+			for (size_t k = 0; k < rotationCount; ++k)
+			{
+				rotations[k] = finishSample(rotations[k], i > 0 ? rotations + k - rotationCount : nullptr);
+			}
+		}
+	}
+
+	BoundClip* BoundClip::getDifference(const BoundClip& reference, float time)
+	{
+		RCObjectPtr<BoundClip>& difference = m_differences[{ reference.m_id, time }];
+		if (difference.get() == nullptr)
+		{
+			difference = new BoundClip();
+			difference->Release();
+		}
+		return difference.get();
 	}
 
 	void BoundClip::reserveDifference(const BoundClip& clip, const CSkeleton& skeleton)
@@ -248,7 +313,7 @@ namespace YAPT
 			size_t depth;
 			float movement; //in model space
 		};
-		std::vector<Candidate> candidates;
+		Vector<Candidate> candidates;
 		float largestMovement = 0.f;
 		const size_t trackCount = m_translations.bones.size();
 		for (size_t i = 0; i < trackCount; ++i)

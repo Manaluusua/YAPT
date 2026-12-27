@@ -5,7 +5,7 @@
 
 namespace YAPT
 {
-	PoseSlotProxy::PoseSlotProxy(PoseSlotManager* mngr, Mesh* const* meshes, const std::vector<PoseSlotMesh>& streams, size_t jointCount, const SkinnedVertexRange& vertices)
+	PoseSlotProxy::PoseSlotProxy(PoseSlotManager* mngr, Mesh* const* meshes, const Vector<PoseSlotMesh>& streams, size_t jointCount, const SkinnedVertexRange& vertices)
 		:m_mngr(mngr),
 		m_jointCount(jointCount),
 		m_bounds(AABB::createEmpty()),
@@ -21,7 +21,7 @@ namespace YAPT
 		identity.rows[0] = vec4p(1.f, 0.f, 0.f, 0.f);
 		identity.rows[1] = vec4p(0.f, 1.f, 0.f, 0.f);
 		identity.rows[2] = vec4p(0.f, 0.f, 1.f, 0.f);
-		m_jointMatrices.assign(jointCount, identity);
+		m_jointMatrices.resize(jointCount, identity);
 	}
 
 	PoseSlotProxy::~PoseSlotProxy()

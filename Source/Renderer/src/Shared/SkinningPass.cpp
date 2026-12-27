@@ -223,7 +223,7 @@ namespace YAPT
 	void SkinningPass::gatherSlots(const BindlessMeshManager& meshes)
 	{
 		const PoseSlotManager& slotManager = m_renderer->getPoseSlotManager();
-		std::vector<PoseSlotId> updated = slotManager.getUpdatedEntries();
+		Vector<PoseSlotId> updated = slotManager.getUpdatedEntries();
 		std::sort(updated.begin(), updated.end(), [&](PoseSlotId a, PoseSlotId b)
 			{
 				return slotManager.getPoseSlotInternal(a).getVertexRange().page < slotManager.getPoseSlotInternal(b).getVertexRange().page;
@@ -235,7 +235,7 @@ namespace YAPT
 
 		if (!meshes.haveSlotMeshletBoundsBeenReset()) return;
 
-		std::vector<bool> isUpdated(slotManager.getHighestAllocatedIndex() + 1, false);
+		Vector<bool> isUpdated(slotManager.getHighestAllocatedIndex() + 1, false);
 		for (PoseSlotId id : updated)
 		{
 			isUpdated[id] = true;
@@ -439,7 +439,7 @@ namespace YAPT
 	{
 		if (m_slots.empty()) return YAPT_NULL_HANDLE;
 
-		std::vector<BufferHandle> pages;
+		Vector<BufferHandle> pages;
 		for (BufferHandle page : m_renderer->getPoseSlotManager().getVertexMemory().getCommittedPages())
 		{
 			if (page != YAPT_NULL_HANDLE)
@@ -486,7 +486,7 @@ namespace YAPT
 
 	void SkinningPass::executeSkinVertices(CommandBufferHandle commandBuffer)
 	{
-		const std::vector<BufferHandle>& pages = m_renderer->getPoseSlotManager().getVertexMemory().getCommittedPages();
+		const Vector<BufferHandle>& pages = m_renderer->getPoseSlotManager().getVertexMemory().getCommittedPages();
 		for (const PageChunks& chunks : m_pageChunks)
 		{
 			BufferViewHandle jobList = m_jobs.getBufferViewHandle();
@@ -524,7 +524,7 @@ namespace YAPT
 		m_lastStatsFrame = frame;
 
 		const PoseSlotManager& slotManager = m_renderer->getPoseSlotManager();
-		const std::vector<BufferHandle>& pages = slotManager.getVertexMemory().getCommittedPages();
+		const Vector<BufferHandle>& pages = slotManager.getVertexMemory().getCommittedPages();
 		size_t pageCount = pages.size() - std::count(pages.begin(), pages.end(), BufferHandle(YAPT_NULL_HANDLE));
 		YAPT_LOG_DEBUG("Skinning: %zu pose slots in %zu pages. This frame: %zu slots with %llu vertices skinned, %u meshlets updated. The meshlets of all slots were written again %llu times",
 			slotManager.getActiveEntriesCount(), pageCount, slotManager.getUpdatedEntries().size(), (unsigned long long)m_skinnedVertexCount, m_counts.meshlets, (unsigned long long)m_boundsResetCount);

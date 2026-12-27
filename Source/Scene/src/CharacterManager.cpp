@@ -45,7 +45,7 @@ namespace YAPT
 		startJobSystem();
 
 		const CharacterDefinition* definition = character->getDefinition();
-		std::vector<Skin*> skins(definition->getSkinCount());
+		Vector<Skin*> skins(definition->getSkinCount());
 		for (size_t i = 0; i < skins.size(); ++i)
 		{
 			skins[i] = definition->getSkin(i);
@@ -157,7 +157,7 @@ namespace YAPT
 		pose.slots.resize(pose.definition->getSkinCount());
 		for (size_t i = 0; i < pose.slots.size(); ++i)
 		{
-			const std::vector<Mesh*>& meshes = pose.definition->getMeshesOfSkin(i);
+			const Vector<Mesh*>& meshes = pose.definition->getMeshesOfSkin(i);
 			PoseSlot* slot = m_renderer->createPoseSlot(meshes.data(), meshes.size(), pose.definition->getSkin(i)->getJointCount());
 			if (slot != nullptr)
 			{

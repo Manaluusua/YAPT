@@ -7,6 +7,7 @@
 #include <Animation/Animator.h>
 #include <Animation/BoneMask.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <Scene/CharacterDefinition.h>
 #include <Scene/CharacterObject.h>
 #include <memory>
@@ -26,6 +27,7 @@ namespace YAPT
 
 		const std::vector<Part>& getParts() const { return m_parts; }
 		CharacterDefinition* getDefinition() const { return m_definition.get(); }
+		std::shared_ptr<PySkeleton> getSkeleton() const { return PySkeleton::wrapSkeleton(m_definition->getSkeleton()); }
 
 	private:
 		RCObjectPtr<CharacterDefinition> m_definition;
@@ -51,7 +53,7 @@ namespace YAPT
 
 		typedef std::shared_ptr<PyAnimationClip> Clip;
 
-		PyCharacterObject(const char* name, CharacterObject* obj, const PyCharacterDefinition& definition);
+		PyCharacterObject(const char* name, CharacterObject* obj, const PyCharacterDefinition& definition, AnimationSystem* animations);
 		PyCharacterObject(const PyCharacterObject&) = delete;
 
 		std::vector<PyRenderObject*> getParts() const;
@@ -81,7 +83,8 @@ namespace YAPT
 		//raises an error when it doesn't have the layer
 		Animator* getAnimator(uint32_t layer) const;
 
-		std::vector<std::unique_ptr<PyRenderObject>> m_parts;
+		RCObjectPtr<AnimationSystem> m_animations;
+		Vector<std::unique_ptr<PyRenderObject>> m_parts;
 		std::vector<std::vector<Clip>> m_clips; //by layer
 	};
 }

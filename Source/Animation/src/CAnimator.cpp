@@ -9,7 +9,7 @@ namespace YAPT
 	namespace
 	{
 		//with a sum of 1, empty when all of them are 0
-		std::vector<float> normalizeWeights(std::vector<float> weights)
+		Vector<float> normalizeWeights(Vector<float> weights)
 		{
 			float sum = 0.f;
 			for (float& weight : weights)
@@ -62,7 +62,7 @@ namespace YAPT
 		AnimationLayer& layer = m_layers[layerIndex];
 		const bool isAdditive = layer.getMode() == LayerMode::ADDITIVE;
 		if (isAdditive && settings.referenceClip != nullptr && !isPlayable(settings.referenceClip)) return false;
-		std::vector<float> weights;
+		Vector<float> weights;
 		for (size_t i = 0; i < entryCount; ++i)
 		{
 			if (!isPlayable(entries[i].clip)) return false;
@@ -86,13 +86,13 @@ namespace YAPT
 			m_system->convertRequestedClips(nullptr);
 		}
 
-		std::vector<MotionClip> clips;
+		Vector<MotionClip> clips;
 		for (size_t i = 0; i < entryCount; ++i)
 		{
 			CAnimationClip* clip = static_cast<CAnimationClip*>(entries[i].clip);
 			CAnimationClip* reference = settings.referenceClip != nullptr ? static_cast<CAnimationClip*>(settings.referenceClip) : clip;
-			BoundClip* samples = isAdditive ? m_system->requestDifference(clip, reference, settings.referenceTime) : m_system->requestClip(clip);
-			clips.push_back({ clip, samples, entries[i].phaseOffset, weights[i], weights[i] });
+			clips.push_back({ clip, isAdditive ? reference : nullptr, settings.referenceTime, nullptr, entries[i].phaseOffset, weights[i], weights[i] });
+			clips.back().samples = requestSamples(clips.back());
 		}
 
 		double fadeDuration = glm::max(settings.fadeDuration, 0.f);
@@ -115,17 +115,42 @@ namespace YAPT
 
 	bool CAnimator::isPlayable(const AnimationClip* clip) const
 	{
-		const CSkeleton* skeleton = static_cast<CSkeleton*>(clip->getSkeleton());
-		if (skeleton->isEqual(*m_skeleton)) return true;
+		CSkeleton* skeleton = static_cast<CSkeleton*>(clip->getSkeleton());
+		const Retargeter* retargeter = m_system->getRetargeter(skeleton, m_skeleton.get());
+		if (retargeter == nullptr || retargeter->getReport().matchCount > 0) return true;
 
-		YAPT_LOG_ERROR("Animation clip %s is made for skeleton %s and can't be played on %s", clip->getName(), skeleton->getName(), m_skeleton->getName());
+		YAPT_LOG_ERROR("Animation clip %s is made for skeleton %s, which has no bones in common with %s", clip->getName(), skeleton->getName(), m_skeleton->getName());
 		return false;
+	}
+
+	BoundClip* CAnimator::requestSamples(const MotionClip& clip)
+	{
+		return clip.reference.get() != nullptr ? m_system->requestDifference(clip.clip.get(), clip.reference.get(), clip.referenceTime, m_skeleton.get()) :
+			m_system->requestClip(clip.clip.get(), m_skeleton.get());
+	}
+
+	void CAnimator::requestClips()
+	{
+		for (AnimationLayer& layer : m_layers)
+		{
+			for (Motion* motion : { &layer.getPreviousMotion(), &layer.getMotion() })
+			{
+				for (MotionClip& clip : motion->getClips())
+				{
+					BoundClip* samples = requestSamples(clip);
+					_needsEvaluation = _needsEvaluation || samples != clip.samples.get();
+					clip.samples = samples;
+				}
+			}
+		}
 	}
 
 	void CAnimator::setMixWeights(const float* weights, size_t weightCount, float fadeDuration, uint32_t layer)
 	{
 		assert(weightCount == getClipCount(layer));
-		const std::vector<float> normalized = normalizeWeights({ weights, weights + weightCount });
+		Vector<float> normalized;
+		normalized.assign(weights, weights + weightCount);
+		normalized = normalizeWeights(std::move(normalized));
 		if (!normalized.empty())
 		{
 			getMotionForChange(layer).setWeights(normalized, glm::max(fadeDuration, 0.f), m_system->getTime());
@@ -134,7 +159,7 @@ namespace YAPT
 
 	AnimationClip* CAnimator::getClip(size_t index, uint32_t layer) const
 	{
-		const std::vector<MotionClip>& clips = getMotion(layer).getClips();
+		const Vector<MotionClip>& clips = getMotion(layer).getClips();
 		return index < clips.size() ? clips[index].clip.get() : nullptr;
 	}
 
@@ -204,7 +229,7 @@ namespace YAPT
 		}
 	}
 
-	void CAnimator::takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips)
+	void CAnimator::takeSnapshotRecipe(PoseRecipe& recipe, Vector<RCObjectPtr<BoundClip>>& clips)
 	{
 		for (AnimationLayer& layer : m_layers)
 		{

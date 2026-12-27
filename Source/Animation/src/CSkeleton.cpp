@@ -80,10 +80,11 @@ namespace YAPT
 	bool CSkeleton::isEqual(const CSkeleton& other) const
 	{
 		if (this == &other) return true;
-		if (m_parents != other.m_parents || m_boneNames != other.m_boneNames) return false;
+		if (m_parents.size() != other.m_parents.size()) return false;
 
 		for (size_t i = 0; i < m_restPose.size(); ++i)
 		{
+			if (m_parents[i] != other.m_parents[i] || m_boneNames[i] != other.m_boneNames[i]) return false;
 			const BoneTransform& a = m_restPose[i];
 			const BoneTransform& b = other.m_restPose[i];
 			if (!areClose(a.rotation, b.rotation) || !areClose(a.translation, b.translation) || !areClose(a.scale, b.scale)) return false;

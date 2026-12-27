@@ -5,12 +5,12 @@ namespace YAPT
 {
 	std::shared_ptr<PyCharacterDefinition> PyCharacterDefinition::create(const PySkeleton& skeleton, const std::vector<std::shared_ptr<PySkin>>& skins, const std::vector<Part>& parts)
 	{
-		std::vector<Skin*> nativeSkins;
+		Vector<Skin*> nativeSkins;
 		for (const std::shared_ptr<PySkin>& skin : skins)
 		{
 			nativeSkins.push_back(skin->getSkin());
 		}
-		std::vector<CharacterPart> nativeParts;
+		Vector<CharacterPart> nativeParts;
 		for (const Part& part : parts)
 		{
 			nativeParts.push_back({ part.first->getMesh(), part.second });
@@ -34,7 +34,7 @@ namespace YAPT
 		{
 			throw pybind11::value_error("a bone mask needs a weight for every name");
 		}
-		std::vector<const char*> names;
+		Vector<const char*> names;
 		for (const std::string& name : boneNames)
 		{
 			names.push_back(name.c_str());
@@ -52,8 +52,9 @@ namespace YAPT
 
 	DEFINE_BINDING_CLASS_WITH_BASE(PyCharacterObject, PySceneObject);
 
-	PyCharacterObject::PyCharacterObject(const char* name, CharacterObject* obj, const PyCharacterDefinition& definition)
+	PyCharacterObject::PyCharacterObject(const char* name, CharacterObject* obj, const PyCharacterDefinition& definition, AnimationSystem* animations)
 		:PySceneObject(name, obj),
+		m_animations(animations),
 		m_clips(1)
 	{
 		for (size_t i = 0; i < obj->getPartCount(); ++i)
@@ -93,7 +94,7 @@ namespace YAPT
 		{
 			throw pybind11::value_error("a mix needs clips, and a weight and phase offset for each of them");
 		}
-		std::vector<MixEntry> entries;
+		Vector<MixEntry> entries;
 		for (size_t i = 0; i < clips.size(); ++i)
 		{
 			if (!clips[i])
@@ -113,9 +114,14 @@ namespace YAPT
 		settings.referenceTime = referenceTime;
 		if (!getAnimator(layer)->playMix(entries.data(), entries.size(), settings, layer))
 		{
-			throw pybind11::value_error(std::string(getName()) + " can't play this. A clip is made for a skeleton with other bones or another rest pose, or all weights are 0. The log has the reason");
+			throw pybind11::value_error(std::string(getName()) + " can't play this. A clip is made for a skeleton without any bones in common, or all weights are 0. The log has the reason");
 		}
 		m_clips[layer] = clips;
+
+		for (const Clip& clip : clips)
+		{
+			PyRetargetReport::printOnce(m_animations.get(), clip->getClip()->getSkeleton(), getAnimator()->getSkeleton());
+		}
 	}
 
 	void PyCharacterObject::setMixWeights(const std::vector<float>& weights, float fadeDuration, uint32_t layer)
@@ -193,7 +199,8 @@ namespace YAPT
 			.value("ADDITIVE", LayerMode::ADDITIVE);
 
 		pybind11::class_<PyCharacterDefinition, std::shared_ptr<PyCharacterDefinition>>(m, "CharacterDefinition")
-			.def(pybind11::init(&PyCharacterDefinition::create), pybind11::arg("skeleton"), pybind11::arg("skins"), pybind11::arg("parts"));
+			.def(pybind11::init(&PyCharacterDefinition::create), pybind11::arg("skeleton"), pybind11::arg("skins"), pybind11::arg("parts"))
+			.def("getSkeleton", &PyCharacterDefinition::getSkeleton);
 
 		pybind11::class_<PyBoneMask, std::shared_ptr<PyBoneMask>>(m, "BoneMask")
 			.def(pybind11::init(&PyBoneMask::create), pybind11::arg("definition"), pybind11::arg("boneNames"), pybind11::arg("weights") = pybind11::none());

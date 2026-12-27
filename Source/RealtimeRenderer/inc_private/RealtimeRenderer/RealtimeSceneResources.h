@@ -7,6 +7,7 @@
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Renderer/Shared/RenderObjectManager.h>
 #include <Math/AABB.h>
+#include <Common/Vector.h>
 #include <unordered_map>
 #include <vector>
 
@@ -116,8 +117,8 @@ namespace YAPT
 
 		std::unordered_map<RenderObjectId, ShadowCasterState> m_shadowCasters;
 		uint64_t m_rebuildCount = 0;
-		std::vector<PosedShadowCaster> m_posedShadowCasters; //the ones with a pose slot, as of the last instance rebuild
-		std::vector<size_t> m_alwaysInvalidateCasters; //data indices
+		Vector<PosedShadowCaster> m_posedShadowCasters; //the ones with a pose slot, as of the last instance rebuild
+		Vector<size_t> m_alwaysInvalidateCasters; //data indices
 		std::vector<ShadowInvalidationGPU> m_shadowInvalidations;
 		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
 	};

@@ -4,7 +4,7 @@
 #include <Renderer/Mesh.h>
 #include <Renderer/Shared/PoseSlotInternal.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -23,7 +23,7 @@ namespace YAPT
 			POSESLOTSTATE_DESTROYED = YAPTBIT(3)
 		};
 
-		PoseSlotProxy(PoseSlotManager* mngr, Mesh* const* meshes, const std::vector<PoseSlotMesh>& streams, size_t jointCount, const SkinnedVertexRange& vertices);
+		PoseSlotProxy(PoseSlotManager* mngr, Mesh* const* meshes, const Vector<PoseSlotMesh>& streams, size_t jointCount, const SkinnedVertexRange& vertices);
 		virtual ~PoseSlotProxy();
 
 		virtual size_t getMeshCount() const final { return m_meshes.size(); }
@@ -40,15 +40,15 @@ namespace YAPT
 
 	private:
 		PoseSlotManager* m_mngr;
-		std::vector<RCPtr<Mesh>> m_meshes;
+		Vector<RCPtr<Mesh>> m_meshes;
 		size_t m_jointCount;
 
-		std::vector<mat3x4p> m_jointMatrices;
+		Vector<mat3x4p> m_jointMatrices;
 		AABB m_bounds;
 		bool m_usesMeshBounds;
 
 		//Handled by PoseSlotManager
-		std::vector<PoseSlotMesh> _streams;
+		Vector<PoseSlotMesh> _streams;
 		SkinnedVertexRange _vertices;
 		size_t _state;
 		PoseSlotId _id;

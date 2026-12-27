@@ -3,7 +3,7 @@
 #include <Animation/CBoneMask.h>
 #include <Animation/Motion.h>
 #include <Animation/PoseEvaluation.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -16,6 +16,7 @@ namespace YAPT
 		LayerMode getMode() const { return m_mode; }
 		Motion& getMotion() { return m_motion; }
 		const Motion& getMotion() const { return m_motion; }
+		Motion& getPreviousMotion() { return m_previousMotion; }
 
 		//while one motion fades into another one, both are partly visible
 		bool isFading(double clock) const;
@@ -24,7 +25,7 @@ namespace YAPT
 		void setWeight(float weight, double fadeDuration, double clock);
 
 		//what snapshots have to be calculated from first, if anything. The clips are needed until then
-		void takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips);
+		void takeSnapshotRecipe(PoseRecipe& recipe, Vector<RCObjectPtr<BoundClip>>& clips);
 		void appendTo(PoseRecipe& recipe, double clock, const RootMotionSource* rootMotion) const;
 
 		//from can't be after to
@@ -49,9 +50,9 @@ namespace YAPT
 		Motion m_previousMotion;
 		//replaces the previous motion when a fade was interrupted
 		bool m_fadesFromSnapshot;
-		std::vector<LayerBone> m_snapshot;
+		Vector<LayerBone> m_snapshot;
 		GroundMotion m_snapshotVelocity; //per second
 		PoseRecipe m_snapshotRecipe; //empty when the snapshot is up to date
-		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips;
+		Vector<RCObjectPtr<BoundClip>> m_snapshotClips;
 	};
 }

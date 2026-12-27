@@ -3,8 +3,8 @@
 #include <Renderer/Shared/PoseSlotInternal.h>
 #include <Common/CoalescingRangeAllocator.h>
 #include <Common/CommonUtilities.h>
+#include <Common/Vector.h>
 #include <Gfx/GfxTypes.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -30,7 +30,7 @@ namespace YAPT
 		void releaseEmptyPages();
 
 		//as of the last commit, by page index, null handles for indices without a page
-		const std::vector<BufferHandle>& getCommittedPages() const { return m_committedPages; }
+		const Vector<BufferHandle>& getCommittedPages() const { return m_committedPages; }
 
 	private:
 		struct Page
@@ -42,7 +42,7 @@ namespace YAPT
 		bool isEmpty(const Page& page) const;
 
 		CRenderer* m_renderer;
-		std::vector<Page> m_pages;
-		std::vector<BufferHandle> m_committedPages;
+		Vector<Page> m_pages;
+		Vector<BufferHandle> m_committedPages;
 	};
 }

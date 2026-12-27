@@ -24,12 +24,12 @@ namespace YAPT
 
 	CSkin::CSkin(CSkeleton* skeleton, const uint32_t* jointBones, const mat4p* inverseBindMatrices, size_t jointCount)
 		:m_skeleton(skeleton),
-		m_jointBones(jointBones, jointBones + jointCount),
 		m_inverseBindMatrices(jointCount),
 		m_jointBounds(jointCount, AABB::createEmpty()),
 		m_jointBoxes(jointCount, { vec3p(0.f), vec3p(-1.f) }),
 		m_isUsedByAnimator(false)
 	{
+		m_jointBones.assign(jointBones, jointBones + jointCount);
 		for (size_t i = 0; i < jointCount; ++i)
 		{
 			mat4p matrix = inverseBindMatrices ? inverseBindMatrices[i] : mat4p(1.f);

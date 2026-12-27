@@ -2,7 +2,7 @@
 
 namespace YAPT
 {
-	PoseSlotInternal::PoseSlotInternal(PoseSlotId id, const SkinnedVertexRange& vertices, const std::vector<PoseSlotMesh>& meshes)
+	PoseSlotInternal::PoseSlotInternal(PoseSlotId id, const SkinnedVertexRange& vertices, const Vector<PoseSlotMesh>& meshes)
 		:m_id(id),
 		m_vertices(vertices),
 		m_meshes(meshes),

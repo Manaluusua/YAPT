@@ -158,8 +158,8 @@ namespace YAPT
 			size_t firstOwner;
 			size_t ownerCount;
 		};
-		std::vector<Owner> owners;
-		std::vector<Upload> uploads;
+		Vector<Owner> owners;
+		Vector<Upload> uploads;
 
 		auto addOwner = [&](const Owner& owner)
 		{
@@ -318,8 +318,8 @@ namespace YAPT
 	{
 		struct ChangedIds
 		{
-			std::vector<size_t> changed;
-			std::vector<size_t> destroyed;
+			Vector<size_t> changed;
+			Vector<size_t> destroyed;
 		};
 	}
 
@@ -330,7 +330,7 @@ namespace YAPT
 		ChangedIds ids;
 		if (missedCommit)
 		{
-			std::vector<bool> exists(rangeCount, false);
+			Vector<bool> exists(rangeCount, false);
 			for (auto* entry = iter.getCurrent(); entry != nullptr; entry = iter.getNextValidEntry())
 			{
 				ids.changed.push_back(entry->getID());
@@ -353,7 +353,7 @@ namespace YAPT
 		manager.getCreatedEntries(entries, count);
 		ids.changed.assign(entries, entries + count);
 		manager.getModifiedEntries(entries, count);
-		ids.changed.insert(ids.changed.end(), entries, entries + count);
+		for (size_t i = 0; i < count; ++i) ids.changed.push_back(entries[i]);
 		return ids;
 	}
 
@@ -391,7 +391,7 @@ namespace YAPT
 			resizeRanges(m_slotRanges[id], 0, 0);
 		}
 
-		std::vector<Owner> changedOwners;
+		Vector<Owner> changedOwners;
 		for (MeshIndex id : meshes.changed)
 		{
 			const MeshInternal& mesh = *meshManager.getMeshInternal(id);

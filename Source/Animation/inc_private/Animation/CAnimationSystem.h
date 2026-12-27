@@ -1,14 +1,16 @@
 #pragma once
 
 #include <Animation/AnimationSystem.h>
+#include <Animation/BoundClip.h>
 #include <Animation/PoseEvaluation.h>
+#include <Animation/Retargeter.h>
 #include <Animation/Skeleton.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
+#include <memory>
 
 namespace YAPT
 {
-	class BoundClip;
 	class CAnimationClip;
 	class CAnimator;
 
@@ -29,12 +31,17 @@ namespace YAPT
 		virtual double getTime() const final { return m_time; }
 		virtual void setTimeScale(double scale) final;
 
+		virtual bool setRetargetSettings(Skeleton* source, Skeleton* target, const RetargetSettings& settings) final;
+		virtual RetargetReport getRetargetReport(Skeleton* source, Skeleton* target) final;
+
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) final;
 
 		void animatorReleased(CAnimator* animator);
-		//Converted by the next update. The samples of the clip, or of its difference from a pose of the reference
-		BoundClip* requestClip(CAnimationClip* clip);
-		BoundClip* requestDifference(CAnimationClip* clip, CAnimationClip* reference, float referenceTime);
+		//nullptr when the skeletons are equal, so that clips fit as they are
+		Retargeter* getRetargeter(CSkeleton* source, CSkeleton* target);
+		//Converted by the next update. The samples of the clip for a skeleton, or of its difference from a pose of the reference
+		BoundClip* requestClip(CAnimationClip* clip, CSkeleton* skeleton);
+		BoundClip* requestDifference(CAnimationClip* clip, CAnimationClip* reference, float referenceTime, CSkeleton* skeleton);
 		//jobs nullptr: on this thread, for calls between two updates that can't wait
 		void convertRequestedClips(JobScheduler* jobs);
 		bool isUpdating() const { return m_isUpdating; }
@@ -58,12 +65,21 @@ namespace YAPT
 			size_t end;
 		};
 
+		struct ClipRequest
+		{
+			RCObjectPtr<BoundClip> samples;
+			RCObjectPtr<CAnimationClip> clip;
+			const Retargeter* retargeter; //can be nullptr
+			Retargeter::Scratch scratch;
+		};
+
 		struct DifferenceRequest
 		{
-			BoundClip* samples;
-			RCObjectPtr<CAnimationClip> clip;
-			RCObjectPtr<CAnimationClip> reference;
+			RCObjectPtr<BoundClip> samples;
+			RCObjectPtr<BoundClip> clip;
+			RCObjectPtr<BoundClip> reference;
 			float referenceTime;
+			RCObjectPtr<CSkeleton> skeleton;
 		};
 
 		struct DuePose
@@ -85,34 +101,35 @@ namespace YAPT
 		void convertDifferences(const Batch& batch);
 		void evaluatePoses(const Batch& batch);
 
-		std::vector<CAnimator*> m_animators;
+		Vector<CAnimator*> m_animators;
 		bool m_isPlaying;
 		double m_time;
 		double m_timeScale;
 		bool m_isUpdating;
 
 		uint32_t m_poseCount; //ids handed out so far
-		std::vector<uint32_t> m_freePoses;
-		std::vector<uint32_t> m_releasedPoses; //since the last update
-		std::vector<uint32_t> m_unusedPoses; //in the result of the last update
-		std::vector<AnimatorPoseChange> m_changedAnimators;
-		std::vector<RootMotion> m_rootMotions;
+		Vector<uint32_t> m_freePoses;
+		Vector<uint32_t> m_releasedPoses; //since the last update
+		Vector<uint32_t> m_unusedPoses; //in the result of the last update
+		Vector<AnimatorPoseChange> m_changedAnimators;
+		Vector<RootMotion> m_rootMotions;
 
-		std::vector<RCObjectPtr<CAnimationClip>> m_requestedClips;
-		std::vector<CAnimationClip*> m_clipsToConvert;
-		std::vector<DifferenceRequest> m_requestedDifferences;
-		std::vector<const DifferenceRequest*> m_differencesToConvert;
-		std::vector<DuePose> m_duePoses;
+		Vector<std::unique_ptr<Retargeter>> m_retargeters; //of all skeletons that clips were retargeted between
+		Vector<ClipRequest> m_requestedClips;
+		Vector<ClipRequest*> m_clipsToConvert;
+		Vector<DifferenceRequest> m_requestedDifferences;
+		Vector<const DifferenceRequest*> m_differencesToConvert;
+		Vector<DuePose> m_duePoses;
 		PoseRecipe m_recipe; //of all due poses
-		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips; //nobody else may need them anymore
-		std::vector<PoseUpdate> m_poseUpdates;
-		std::vector<mat3x4p> m_jointMatrices;
+		Vector<RCObjectPtr<BoundClip>> m_snapshotClips; //nobody else may need them anymore
+		Vector<PoseUpdate> m_poseUpdates;
+		Vector<mat3x4p> m_jointMatrices;
 
 		//per batch, for the largest skeleton that is due. Two poses each
 		size_t m_scratchBoneCount;
-		std::vector<BoneTransform> m_scratchPoses;
-		std::vector<LayerBone> m_scratchLayers;
-		std::vector<mat3x4p> m_scratchMatrices;
+		Vector<BoneTransform> m_scratchPoses;
+		Vector<LayerBone> m_scratchLayers;
+		Vector<mat3x4p> m_scratchMatrices;
 		Batch m_batches[MAX_BATCHES];
 	};
 }

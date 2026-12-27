@@ -7,6 +7,7 @@
 #include <Common/Profiler.h>
 #include <algorithm>
 #include <assert.h>
+#include <utility>
 
 namespace YAPT
 {
@@ -99,23 +100,59 @@ namespace YAPT
 		m_timeScale = scale;
 	}
 
-	BoundClip* CAnimationSystem::requestClip(CAnimationClip* clip)
+	bool CAnimationSystem::setRetargetSettings(Skeleton* source, Skeleton* target, const RetargetSettings& settings)
 	{
-		if (!clip->getBoundClip().isReserved())
+		assert(!m_isUpdating);
+		Retargeter* retargeter = getRetargeter(static_cast<CSkeleton*>(source), static_cast<CSkeleton*>(target));
+		if (retargeter == nullptr)
 		{
-			m_requestedClips.push_back(clip);
+			YAPT_LOG_ERROR("Clips of skeleton %s are not retargeted for %s, they are equal", source->getName(), target->getName());
+			return false;
 		}
-		return &clip->getBoundClip();
+
+		//what happened until now was with the old settings
+		for (CAnimator* animator : m_animators) animator->settleRootMotion();
+		if (!retargeter->setSettings(settings)) return false;
+		for (CAnimator* animator : m_animators) animator->requestClips();
+		return true;
 	}
 
-	BoundClip* CAnimationSystem::requestDifference(CAnimationClip* clip, CAnimationClip* reference, float referenceTime)
+	RetargetReport CAnimationSystem::getRetargetReport(Skeleton* source, Skeleton* target)
 	{
-		BoundClip* samples = &clip->getDifference(*reference, referenceTime);
+		const Retargeter* retargeter = getRetargeter(static_cast<CSkeleton*>(source), static_cast<CSkeleton*>(target));
+		return retargeter != nullptr ? retargeter->getReport() : RetargetReport{ 0, nullptr, 0, 0.f, 1.f };
+	}
+
+	Retargeter* CAnimationSystem::getRetargeter(CSkeleton* source, CSkeleton* target)
+	{
+		if (source->isEqual(*target)) return nullptr;
+		for (const std::unique_ptr<Retargeter>& retargeter : m_retargeters)
+		{
+			if (retargeter->isFor(*source, *target)) return retargeter.get();
+		}
+		m_retargeters.push_back(std::make_unique<Retargeter>(source, target));
+		return m_retargeters.back().get();
+	}
+
+	BoundClip* CAnimationSystem::requestClip(CAnimationClip* clip, CSkeleton* skeleton)
+	{
+		const Retargeter* retargeter = getRetargeter(static_cast<CSkeleton*>(clip->getSkeleton()), skeleton);
+		BoundClip* samples = clip->getBoundClip(retargeter);
 		if (!samples->isReserved())
 		{
-			requestClip(clip);
-			requestClip(reference);
-			m_requestedDifferences.push_back({ samples, clip, reference, referenceTime });
+			m_requestedClips.push_back({ samples, clip, retargeter });
+		}
+		return samples;
+	}
+
+	BoundClip* CAnimationSystem::requestDifference(CAnimationClip* clip, CAnimationClip* reference, float referenceTime, CSkeleton* skeleton)
+	{
+		BoundClip* clipSamples = requestClip(clip, skeleton);
+		BoundClip* referenceSamples = requestClip(reference, skeleton);
+		BoundClip* samples = clipSamples->getDifference(*referenceSamples, referenceTime);
+		if (!samples->isReserved())
+		{
+			m_requestedDifferences.push_back({ samples, clipSamples, referenceSamples, referenceTime, skeleton });
 		}
 		return samples;
 	}
@@ -123,12 +160,20 @@ namespace YAPT
 	void CAnimationSystem::convertRequestedClips(JobScheduler* jobs)
 	{
 		m_clipsToConvert.clear();
-		for (const RCObjectPtr<CAnimationClip>& clip : m_requestedClips)
+		for (ClipRequest& request : m_requestedClips)
 		{
 			//can be in the list more than once
-			if (clip->getBoundClip().isReserved()) continue;
-			clip->getBoundClip().reserve(*clip);
-			m_clipsToConvert.push_back(clip.get());
+			if (request.samples->isReserved()) continue;
+			if (request.retargeter != nullptr)
+			{
+				request.samples->reserveRetargeted(*request.clip, *request.retargeter);
+				request.scratch = request.retargeter->createScratch(*request.clip);
+			}
+			else
+			{
+				request.samples->reserve(*request.clip);
+			}
+			m_clipsToConvert.push_back(&request);
 		}
 		runInBatches(jobs, m_clipsToConvert.size(), 1, &CAnimationSystem::convertClips);
 		m_requestedClips.clear();
@@ -137,7 +182,7 @@ namespace YAPT
 		for (const DifferenceRequest& request : m_requestedDifferences)
 		{
 			if (request.samples->isReserved()) continue;
-			request.samples->reserveDifference(request.clip->getBoundClip(), *static_cast<CSkeleton*>(request.clip->getSkeleton()));
+			request.samples->reserveDifference(*request.clip, *request.skeleton);
 			m_differencesToConvert.push_back(&request);
 		}
 		runInBatches(jobs, m_differencesToConvert.size(), 1, &CAnimationSystem::convertDifferences);
@@ -177,8 +222,8 @@ namespace YAPT
 
 	void CAnimationSystem::assignPoses()
 	{
-		m_freePoses.insert(m_freePoses.end(), m_unusedPoses.begin(), m_unusedPoses.end());
-		m_unusedPoses.swap(m_releasedPoses);
+		for (uint32_t pose : m_unusedPoses) m_freePoses.push_back(pose);
+		std::swap(m_unusedPoses, m_releasedPoses);
 		m_releasedPoses.clear();
 
 		m_changedAnimators.clear();
@@ -216,8 +261,8 @@ namespace YAPT
 				m_rootMotions.push_back(rootMotion);
 			}
 
-			std::vector<PoseSource>& sources = m_recipe.sources;
-			std::vector<PoseStep>& steps = m_recipe.steps;
+			Vector<PoseSource>& sources = m_recipe.sources;
+			Vector<PoseStep>& steps = m_recipe.steps;
 			const size_t firstSource = sources.size();
 			const size_t firstStep = steps.size();
 			animator->takeSnapshotRecipe(m_recipe, m_snapshotClips);
@@ -305,7 +350,15 @@ namespace YAPT
 	{
 		for (size_t i = batch.begin; i < batch.end; ++i)
 		{
-			m_clipsToConvert[i]->getBoundClip().convert(*m_clipsToConvert[i]);
+			ClipRequest& request = *m_clipsToConvert[i];
+			if (request.retargeter != nullptr)
+			{
+				request.samples->convertRetargeted(*request.clip, *request.retargeter, request.scratch);
+			}
+			else
+			{
+				request.samples->convert(*request.clip);
+			}
 		}
 	}
 
@@ -314,7 +367,7 @@ namespace YAPT
 		for (size_t i = batch.begin; i < batch.end; ++i)
 		{
 			const DifferenceRequest& request = *m_differencesToConvert[i];
-			request.samples->convertDifference(request.clip->getBoundClip(), request.reference->getBoundClip(), request.referenceTime);
+			request.samples->convertDifference(*request.clip, *request.reference, request.referenceTime);
 		}
 	}
 

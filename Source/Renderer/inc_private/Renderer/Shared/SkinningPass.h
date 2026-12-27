@@ -5,7 +5,7 @@
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -110,8 +110,8 @@ namespace YAPT
 		DynamicSizeGpuBufferHelper<mat3x4p> m_jointMatrices;
 
 		//this frame's work
-		std::vector<SlotLists> m_slots;
-		std::vector<PageChunks> m_pageChunks;
+		Vector<SlotLists> m_slots;
+		Vector<PageChunks> m_pageChunks;
 		ListCounts m_counts;
 		uint32_t m_skinnedFrame;
 		bool m_isRecorded;

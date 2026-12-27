@@ -5,12 +5,14 @@
 #include <Animation/AnimationSystem.h>
 #include <Animation/Animator.h>
 #include <Animation/BoneMask.h>
+#include <Animation/Retargeting.h>
 #include <Animation/Skeleton.h>
 #include <Animation/Skin.h>
 #include <Common/JobSystem.h>
 #include <Common/RCObjectPtr.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <random>
@@ -223,6 +225,251 @@ namespace
 		return settings;
 	}
 
+	glm::dvec3 getPosition(const mat3x4p& matrix)
+	{
+		return glm::dvec3(matrix.rows[0].w, matrix.rows[1].w, matrix.rows[2].w);
+	}
+
+	//without scale
+	glm::dmat3 getOrientation(const mat3x4p& matrix)
+	{
+		glm::dmat3 result;
+		for (int c = 0; c < 3; ++c) result[c] = glm::normalize(glm::dvec3(matrix.rows[0][c], matrix.rows[1][c], matrix.rows[2][c]));
+		return result;
+	}
+
+	double getDifference(const glm::dmat3& a, const glm::dmat3& b)
+	{
+		double difference = 0.0;
+		for (int c = 0; c < 3; ++c) difference = glm::max(difference, glm::length(a[c] - b[c]));
+		return difference;
+	}
+
+	//how a rig calls the bones of a body, nullptr for those that it doesn't have
+	struct Naming
+	{
+		const char* name;
+		const char* hips;
+		std::vector<const char*> spine;
+		std::vector<const char*> neck;
+		const char* head;
+		//shoulder, upper arm, forearm, hand, thumb, middle finger, upper leg, lower leg, foot, toes
+		std::vector<const char*> left;
+		std::vector<const char*> right;
+		std::vector<const char*> others; //below the hips, for no part of the body
+	};
+
+	const Naming MIXAMO = { "Mixamo", "mixamorig:Hips", { "mixamorig:Spine", "mixamorig:Spine1", "mixamorig:Spine2" }, { "mixamorig:Neck" }, "mixamorig:Head",
+		{ "mixamorig:LeftShoulder", "mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand", "mixamorig:LeftHandThumb1", "mixamorig:LeftHandMiddle1",
+			"mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot", "mixamorig:LeftToeBase" },
+		{ "mixamorig:RightShoulder", "mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand", "mixamorig:RightHandThumb1", "mixamorig:RightHandMiddle1",
+			"mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot", "mixamorig:RightToeBase" },
+		{ "mixamorig:HeadTop_End", "mixamorig:LeftToe_End", "mixamorig:LeftHandMiddle4" } };
+	const Naming UNREAL = { "Unreal", "pelvis", { "spine_01", "spine_02", "spine_03", "spine_04", "spine_05" }, { "neck_01", "neck_02" }, "head",
+		{ "clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "thumb_01_l", "middle_01_l", "thigh_l", "calf_l", "foot_l", "ball_l" },
+		{ "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r", "thumb_01_r", "middle_01_r", "thigh_r", "calf_r", "foot_r", "ball_r" },
+		{ "upperarm_twist_01_l", "ik_foot_root", "ik_hand_gun", "middle_metacarpal_l", "thigh_correctiveRoot_l" } };
+	const Naming NAMINGS[] =
+	{
+		MIXAMO,
+		UNREAL,
+		{ "Blender", "Hips", { "Spine", "Chest" }, { "Neck" }, "Head",
+			{ "Shoulder.L", "UpperArm.L", "LowerArm.L", "Hand.L", "Thumb1.L", "Middle1.L", "UpperLeg.L", "LowerLeg.L", "Foot.L", "Toe.L" },
+			{ "Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R", "Thumb1.R", "Middle1.R", "UpperLeg.R", "LowerLeg.R", "Foot.R", "Toe.R" }, { "Tail.001" } },
+		{ "Rigify", "DEF-spine", { "DEF-spine.001", "DEF-spine.002", "DEF-spine.003" }, { "DEF-spine.004", "DEF-spine.005" }, "DEF-spine.006",
+			{ "DEF-shoulder.L", "DEF-upper_arm.L", "DEF-forearm.L", "DEF-hand.L", "DEF-thumb.01.L", "DEF-f_middle.01.L", "DEF-thigh.L", "DEF-shin.L", "DEF-foot.L", "DEF-toe.L" },
+			{ "DEF-shoulder.R", "DEF-upper_arm.R", "DEF-forearm.R", "DEF-hand.R", "DEF-thumb.01.R", "DEF-f_middle.01.R", "DEF-thigh.R", "DEF-shin.R", "DEF-foot.R", "DEF-toe.R" },
+			{ "DEF-pelvis.L", "DEF-pelvis.R" } },
+		{ "VRM", "J_Bip_C_Hips", { "J_Bip_C_Spine", "J_Bip_C_Chest", "J_Bip_C_UpperChest" }, { "J_Bip_C_Neck" }, "J_Bip_C_Head",
+			{ "J_Bip_L_Shoulder", "J_Bip_L_UpperArm", "J_Bip_L_LowerArm", "J_Bip_L_Hand", "J_Bip_L_Thumb1", "J_Bip_L_Middle1", "J_Bip_L_UpperLeg", "J_Bip_L_LowerLeg", "J_Bip_L_Foot", "J_Bip_L_ToeBase" },
+			{ "J_Bip_R_Shoulder", "J_Bip_R_UpperArm", "J_Bip_R_LowerArm", "J_Bip_R_Hand", "J_Bip_R_Thumb1", "J_Bip_R_Middle1", "J_Bip_R_UpperLeg", "J_Bip_R_LowerLeg", "J_Bip_R_Foot", "J_Bip_R_ToeBase" },
+			{ "J_Sec_Hair1_01" } },
+		{ "Biped", "Bip001 Pelvis", { "Bip001 Spine", "Bip001 Spine1" }, { "Bip001 Neck" }, "Bip001 Head",
+			{ "Bip001 L Clavicle", "Bip001 L UpperArm", "Bip001 L Forearm", "Bip001 L Hand", nullptr, nullptr, "Bip001 L Thigh", "Bip001 L Calf", "Bip001 L Foot", "Bip001 L Toe0" },
+			{ "Bip001 R Clavicle", "Bip001 R UpperArm", "Bip001 R Forearm", "Bip001 R Hand", nullptr, nullptr, "Bip001 R Thigh", "Bip001 R Calf", "Bip001 R Foot", "Bip001 R Toe0" }, {} },
+		{ "joints", "Pelvis", { "Spine1", "Spine2", "Spine3" }, { "Neck" }, "Head",
+			{ "L_Collar", "L_Shoulder", "L_Elbow", "L_Wrist", nullptr, nullptr, "L_Hip", "L_Knee", "L_Ankle", "L_Foot" },
+			{ "R_Collar", "R_Shoulder", "R_Elbow", "R_Wrist", nullptr, nullptr, "R_Hip", "R_Knee", "R_Ankle", "R_Foot" }, {} },
+		{ "lower case", "hips", { "spine", "spine1", "spine2", "spine3" }, { "neck" }, "head",
+			{ "leftshoulder", "leftarm", "leftforearm", "lefthand", "lefthandthumb1", "lefthandmiddle1", "leftupleg", "leftleg", "leftfoot", "lefttoebase" },
+			{ "rightshoulder", "rightarm", "rightforearm", "righthand", "righthandthumb1", "righthandmiddle1", "rightupleg", "rightleg", "rightfoot", "righttoebase" },
+			{ "leftcollarbone", "abdomen" } },
+		{ "CesiumMan", "Skeleton_torso_joint_1", { "Skeleton_torso_joint_2", "torso_joint_3" }, { "Skeleton_neck_joint_1" }, "Skeleton_neck_joint_2",
+			{ nullptr, "Skeleton_arm_joint_L__4_", "Skeleton_arm_joint_L__3_", "Skeleton_arm_joint_L__2_", nullptr, nullptr, "leg_joint_L_1", "leg_joint_L_2", "leg_joint_L_3", "leg_joint_L_5" },
+			{ nullptr, "Skeleton_arm_joint_R", "Skeleton_arm_joint_R__2_", "Skeleton_arm_joint_R__3_", nullptr, nullptr, "leg_joint_R_1", "leg_joint_R_2", "leg_joint_R_3", "leg_joint_R_5" }, {} }
+	};
+
+	//how a body is built, in meters and degrees
+	struct Shape
+	{
+		double upperLeg = 0.45;
+		double lowerLeg = 0.42;
+		double ankle = 0.08;
+		double arm = 0.28;
+		double armAngle = 0.0; //below the horizontal
+		double facing = 0.0; //around y, 0 is z
+		bool isPlaced = false; //by a node that turns and scales, like in many files
+		uint32_t axesSeed = 0; //0: all bones have the axes of the model
+		glm::dvec3 root = glm::dvec3(0.0);
+		double spineBend = 0.03;
+		size_t skirtLength = 0; //bones that hang down from the hips
+	};
+
+	//a skeleton with the bones of a naming, the left side is x when it faces z
+	class Humanoid
+	{
+	public:
+		Humanoid(const Naming& naming, const Shape& shape)
+		{
+			const double hips = shape.ankle + shape.lowerLeg + shape.upperLeg + 0.05;
+			add("root", "placement", "", shape.root);
+			add(naming.hips, "hips", "placement", glm::dvec3(0.0, hips, 0.0));
+			std::string parent = "hips";
+			for (size_t i = 0; i < naming.spine.size(); ++i)
+			{
+				const double t = double(i) / double(naming.spine.size());
+				const std::string part = "spine" + std::to_string(i);
+				add(naming.spine[i], part, parent, glm::dvec3(0.0, hips + 0.1 + 0.4 * t, shape.spineBend * glm::sin(3.0 * t)));
+				parent = part;
+			}
+			const std::string chest = parent;
+			for (size_t i = 0; i < naming.neck.size(); ++i)
+			{
+				const std::string part = "neck" + std::to_string(i);
+				add(naming.neck[i], part, parent, glm::dvec3(0.0, hips + 0.5 + 0.06 * double(i), 0.01 + 0.01 * double(i)));
+				parent = part;
+			}
+			add(naming.head, "head", parent, glm::dvec3(0.0, hips + 0.65, 0.05));
+
+			for (int side = 0; side < 2; ++side)
+			{
+				const std::vector<const char*>& names = side == 0 ? naming.left : naming.right;
+				const double x = side == 0 ? 1.0 : -1.0;
+				const glm::dvec3 down(x * glm::cos(glm::radians(shape.armAngle)), -glm::sin(glm::radians(shape.armAngle)), 0.0);
+				const glm::dvec3 shoulder(x * 0.18, hips + 0.45, 0.0);
+				const glm::dvec3 hand = shoulder + down * (shape.arm * 1.9);
+				const glm::dvec3 leg(x * 0.1, hips - 0.05, 0.0);
+				const glm::dvec3 knee = leg - glm::dvec3(0.0, shape.upperLeg, 0.0);
+				const glm::dvec3 foot = knee - glm::dvec3(0.0, shape.lowerLeg, 0.0);
+				const std::pair<std::string, glm::dvec3> positions[] = { { chest, glm::dvec3(x * 0.04, hips + 0.45, 0.01) }, { "shoulder", shoulder }, { "upper arm", shoulder + down * shape.arm }, { "forearm", hand },
+					{ "hand", hand + down * 0.03 + glm::dvec3(0.0, 0.0, 0.04) }, { "hand", hand + down * 0.09 },
+					{ "hips", leg }, { "upper leg", knee }, { "lower leg", foot }, { "foot", foot + glm::dvec3(0.0, 0.03 - shape.ankle, 0.12) } };
+				for (size_t i = 0; i < SIDE_PART_COUNT; ++i)
+				{
+					if (names[i] == nullptr) continue;
+					std::string above = i == 0 || i == 6 ? positions[i].first : positions[i].first + SIDES[side];
+					if (i == 1 && names[0] == nullptr) above = chest;
+					add(names[i], SIDE_PARTS[i] + std::string(SIDES[side]), above, positions[i].second);
+				}
+			}
+			for (const char* name : naming.others) add(name, std::string("other ") + name, "hips", glm::dvec3(0.1, hips, 0.2));
+			for (size_t i = 0; i < shape.skirtLength; ++i)
+			{
+				const std::string number = std::to_string(i);
+				add(("skirt_" + number).c_str(), "skirt" + number, i > 0 ? "skirt" + std::to_string(i - 1) : "hips", glm::dvec3(0.0, hips - 0.01 * double(i + 1), 0.1 + shape.arm));
+			}
+			create(shape);
+		}
+
+		//INVALID_BONE when the naming doesn't have it
+		uint32_t find(const std::string& part) const
+		{
+			for (uint32_t i = 0; i < m_bones.size(); ++i)
+			{
+				if (m_bones[i].part == part) return i;
+			}
+			return INVALID_BONE;
+		}
+		size_t getBoneCount() const { return m_bones.size(); }
+		const std::string& getPart(size_t bone) const { return m_bones[bone].part; }
+		//how many bones a chain has, "spine" or "neck"
+		size_t getLength(const char* chain) const
+		{
+			return size_t(std::count_if(m_bones.begin(), m_bones.end(), [&](const Bone& bone) { return bone.part.compare(0, strlen(chain), chain) == 0; }));
+		}
+
+		//every bone turns by up to an angle in degrees, and the hips move. The root only with movesRoot
+		RCObjectPtr<AnimationClip> createClip(uint32_t seed, float duration, float maxAngle, bool movesRoot = false) const
+		{
+			Random random(seed);
+			std::vector<float> times;
+			for (int i = 0; i <= 6; ++i) times.push_back(duration * float(i) / 6.f);
+			ClipBuilder builder;
+			for (uint32_t bone = movesRoot ? 0 : 1; bone < m_bones.size(); ++bone)
+			{
+				const BoneTransform& rest = skeleton->getRestTransform(bone);
+				std::vector<float> rotations, translations;
+				for (size_t i = 0; i < times.size(); ++i)
+				{
+					const quatp turn = glm::angleAxis(glm::radians(random.range(0.f, maxAngle)), glm::normalize(random.vector(-1.f, 1.f) + vec3p(0.f, 0.f, 1e-3f)));
+					append(rotations, turn * rest.rotation);
+					append(translations, rest.translation + random.vector(-0.3f, 0.3f) * glm::length(rest.translation));
+				}
+				builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations);
+				if (bone <= 1) builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, translations);
+			}
+			return builder.create(skeleton, duration);
+		}
+
+		Skeleton* skeleton;
+		Skin* skin;
+
+	private:
+		static constexpr const char* SIDES[] = { " left", " right" };
+		static constexpr size_t SIDE_PART_COUNT = 10;
+		static constexpr const char* SIDE_PARTS[] = { "shoulder", "upper arm", "forearm", "hand", "thumb", "middle finger", "upper leg", "lower leg", "foot", "toes" };
+
+		struct Bone
+		{
+			std::string name;
+			std::string part;
+			uint32_t parent;
+			glm::dvec3 position; //in model space
+		};
+
+		void add(const char* name, const std::string& part, const std::string& parent, const glm::dvec3& position)
+		{
+			m_bones.push_back({ name, part, find(parent), position });
+		}
+
+		void create(const Shape& shape)
+		{
+			Random random(shape.axesSeed);
+			const glm::dquat none(1.0, 0.0, 0.0, 0.0);
+			const glm::dquat facing = glm::angleAxis(glm::radians(shape.facing), glm::dvec3(0.0, 1.0, 0.0));
+			const double scale = shape.isPlaced ? 0.01 : 1.0;
+			std::vector<glm::dquat> orientations;
+			std::vector<BoneDefinition> definitions;
+			for (Bone& bone : m_bones)
+			{
+				const bool isRoot = bone.parent == INVALID_BONE;
+				glm::dquat orientation = shape.axesSeed != 0 ? glm::dquat(random.rotation()) : none;
+				if (isRoot) orientation = shape.isPlaced ? glm::angleAxis(glm::radians(-90.0), glm::dvec3(1.0, 0.0, 0.0)) : none;
+				bone.position = facing * bone.position;
+				BoneDefinition definition;
+				definition.name = bone.name.c_str();
+				definition.parent = bone.parent;
+				definition.rest = makeTransform(vec3p(bone.position), quatp(orientation), vec3p(isRoot ? float(scale) : 1.f));
+				if (!isRoot)
+				{
+					const glm::dquat toParent = glm::conjugate(orientations[bone.parent]);
+					definition.rest.translation = vec3p(toParent * (bone.position - m_bones[bone.parent].position) / scale);
+					definition.rest.rotation = quatp(toParent * orientation);
+				}
+				orientations.push_back(orientation);
+				definitions.push_back(definition);
+			}
+			m_skeleton = own(createSkeleton("humanoid", definitions.data(), definitions.size()));
+			skeleton = m_skeleton.get();
+			m_skin = makeSkin(skeleton);
+			skin = m_skin.get();
+		}
+
+		std::vector<Bone> m_bones;
+		RCObjectPtr<Skeleton> m_skeleton;
+		RCObjectPtr<Skin> m_skin;
+	};
+
 	struct SkinnedVertex
 	{
 		uint16_t joints[4];
@@ -313,6 +560,16 @@ namespace
 				{ "layers begin and end without a jump", &AnimationTest::testLayerFades },
 				{ "changed mixes and layers don't jump", &AnimationTest::testLayerChanges },
 				{ "root motion of mixes", &AnimationTest::testRootMotionMixes },
+				{ "retargeting between equal skeletons with other names", &AnimationTest::testRetargetingToEqual },
+				{ "names of bones are matched", &AnimationTest::testBoneMatching },
+				{ "retargeting between different bodies", &AnimationTest::testRetargeting },
+				{ "retargeting between opposite directions", &AnimationTest::testOppositeDirections },
+				{ "retargeting from mirrored skeletons", &AnimationTest::testMirroredRestPose },
+				{ "retargeting between spines of other lengths", &AnimationTest::testSpinesOfOtherLengths },
+				{ "similar names of bones", &AnimationTest::testSimilarNames },
+				{ "settings for retargeting", &AnimationTest::testRetargetSettings },
+				{ "changed settings for retargeting", &AnimationTest::testRetargetSettingsWhilePlaying },
+				{ "retargeted clips are like others", &AnimationTest::testBakedClips },
 				{ "pose ids", &AnimationTest::testPoseIds },
 				{ "invalid definitions are refused", &AnimationTest::testInvalidDefinitions },
 				{ "one and eight threads give the same bits", &AnimationTest::testThreads },
@@ -1885,18 +2142,602 @@ namespace
 			noKeys.add(0, ChannelPath::SCALE, ChannelInterpolation::LINEAR, {}, {});
 			check(noKeys.create(mover.skeleton, 1.f).get() == nullptr, "a channel without keys was accepted");
 
-			//clips of an equal skeleton can be played, others are refused and the old clip goes on
+			//clips of a skeleton without a common bone are refused and the old clip goes on
 			RCObjectPtr<Skeleton> equal = makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f)) });
 			RCObjectPtr<Skeleton> otherName = makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f)) }, "other");
 			RCObjectPtr<Skeleton> otherRest = makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f, 0.1f, 0.f)) });
 			RCObjectPtr<AnimationClip> equalClip = ClipBuilder().create(equal, 1.f);
 			mover.animator->play(equalClip, PlaySettings());
+			check(!mover.animator->play(ClipBuilder().create(otherName, 1.f), PlaySettings()) && mover.animator->getClip() == equalClip.get(), "the clip of a skeleton with other bones was accepted");
+			check(mover.animator->play(ClipBuilder().create(otherRest, 1.f), PlaySettings()), "the clip of a skeleton with another rest pose was refused");
 			for (Skeleton* skeleton : { otherName.get(), otherRest.get() })
 			{
-				mover.animator->play(ClipBuilder().create(skeleton, 1.f), PlaySettings());
-				check(mover.animator->getClip() == equalClip.get(), "the clip of another skeleton was accepted");
 				Skin* skin = mover.skin.get();
 				check(own(mover.world.system->createAnimator(skeleton, &skin, 1)).get() == nullptr, "the skin of another skeleton was accepted");
+			}
+		}
+
+		//the bones in model space while a clip plays on a skeleton. prepare gets the system before that
+		template<typename Prepare>
+		std::vector<mat3x4p> evaluateClip(Skeleton* skeleton, Skin* skin, AnimationClip* clip, double time, const Prepare& prepare)
+		{
+			World world;
+			prepare(world.system.get());
+			RCObjectPtr<Animator> animator = world.createAnimator(skeleton, skin);
+			if (clip != nullptr && !animator->play(clip, makeSettings(false))) fail("a clip was refused");
+			std::vector<mat3x4p> matrices = world.evaluate(time);
+			if (matrices.size() != skeleton->getBoneCount()) fail("%zu matrices", matrices.size());
+			matrices.resize(skeleton->getBoneCount());
+			return matrices;
+		}
+
+		std::vector<mat3x4p> evaluateClip(const Humanoid& humanoid, AnimationClip* clip, double time)
+		{
+			return evaluateClip(humanoid.skeleton, humanoid.skin, clip, time, [](AnimationSystem*) {});
+		}
+
+		void testRetargetingToEqual()
+		{
+			//no humanoid, and rest scales that also mirror
+			constexpr size_t BONE_COUNT = 24;
+			Random random(31);
+			std::vector<uint32_t> parents;
+			std::vector<BoneTransform> rest;
+			for (size_t i = 0; i < BONE_COUNT; ++i)
+			{
+				parents.push_back(i == 0 ? INVALID_BONE : uint32_t(i - 1 - random.index(glm::min(i, size_t(4)))));
+				const vec3p mirroring(random.index(4) == 0 ? -1.f : 1.f, random.index(4) == 0 ? -1.f : 1.f, random.index(4) == 0 ? -1.f : 1.f);
+				rest.push_back(makeTransform(random.vector(-1.f, 1.f), random.rotation(), mirroring * random.range(0.8f, 1.2f)));
+			}
+			RCObjectPtr<Skeleton> source = makeSkeleton(parents, rest, "rig:Part");
+			RCObjectPtr<Skeleton> target = makeSkeleton(parents, rest, "part_");
+			RCObjectPtr<Skin> sourceSkin = makeSkin(source);
+			RCObjectPtr<Skin> targetSkin = makeSkin(target);
+
+			//some bones have no keys
+			ClipBuilder builder;
+			for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
+			{
+				const std::vector<float> rotationTimes = bone % 2 == 0 ? std::vector<float>{ 0.f, 0.2f, 0.3f, 0.5f, 1.f } : std::vector<float>{ 0.f, 0.6f, 1.f };
+				std::vector<float> rotations, translations;
+				for (size_t i = 0; i < rotationTimes.size(); ++i)
+				{
+					append(rotations, random.rotation());
+					append(translations, random.vector(-1.f, 1.f));
+				}
+				if (bone % 5 != 3) builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, rotationTimes, rotations);
+				translations.resize(9);
+				if (bone % 3 == 0) builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, 0.6f, 1.f }, translations);
+			}
+			RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
+
+			std::vector<const char*> movingBones;
+			for (size_t i = 0; i < BONE_COUNT; ++i) movingBones.push_back(target->getBoneName(i));
+			RetargetSettings settings;
+			settings.movingBones = movingBones.data();
+			settings.movingBoneCount = movingBones.size();
+			for (double time : { 0.0, 0.31, 0.6, 0.99, 1.0 })
+			{
+				const std::vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, time, [](AnimationSystem*) {});
+				const std::vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, time, [&](AnimationSystem* system)
+				{
+					check(system->setRetargetSettings(source, target, settings), "the settings were refused");
+					const RetargetReport report = system->getRetargetReport(source, target);
+					check(report.matchCount == BONE_COUNT && report.matches[7].sourceBone == 7 && report.matches[7].type == BoneMatchType::SIMILAR_NAME, "wrong matches");
+					check(report.turn == 0.f && glm::abs(report.movementScale - 1.f) < 1e-6f, "equal skeletons need a turn or a scale");
+				});
+				const double difference = getDifference(expected, actual);
+				if (!(difference < 1e-5)) fail("difference %g at %.2f s", difference, time);
+			}
+		}
+
+		void testBoneMatching()
+		{
+			for (const Naming& sourceNaming : NAMINGS)
+			{
+				const Humanoid source(sourceNaming, Shape());
+				for (const Naming& targetNaming : NAMINGS)
+				{
+					if (&sourceNaming == &targetNaming) continue;
+					Shape shape;
+					shape.arm = 0.3; //so that they are never equal
+					const Humanoid target(targetNaming, shape);
+					World world;
+					const RetargetReport report = world.system->getRetargetReport(source.skeleton, target.skeleton);
+					size_t matchCount = 0;
+					for (uint32_t i = 0; i < target.getBoneCount(); ++i)
+					{
+						std::string part = target.getPart(i);
+						for (const char* chain : { "spine", "neck" })
+						{
+							if (part.compare(0, strlen(chain), chain) != 0) continue;
+							const double count = double(target.getLength(chain));
+							const double index = std::stod(part.substr(strlen(chain)));
+							const double last = double(source.getLength(chain) - 1);
+							part = chain + std::to_string(int(std::round(count > 1.0 ? index / (count - 1.0) * last : last)));
+						}
+						const uint32_t expected = part.compare(0, 5, "other") == 0 ? INVALID_BONE : source.find(part);
+						matchCount += expected != INVALID_BONE;
+						const BoneMatch& match = report.matches[i];
+						if (match.sourceBone != expected || (match.type == BoneMatchType::NONE) != (expected == INVALID_BONE))
+						{
+							fail("%s to %s: %s got %s", sourceNaming.name, targetNaming.name, target.skeleton->getBoneName(i), match.sourceBone != INVALID_BONE ? source.skeleton->getBoneName(match.sourceBone) : "nothing");
+						}
+					}
+					if (report.matchCount != matchCount) fail("%s to %s: %zu matches instead of %zu", sourceNaming.name, targetNaming.name, report.matchCount, matchCount);
+				}
+			}
+		}
+
+		void testRetargeting()
+		{
+			//made in an A-pose, looking to the side, with other axes, and in the units of another program
+			Shape sourceShape;
+			sourceShape.armAngle = 50.0;
+			sourceShape.facing = 90.0;
+			sourceShape.isPlaced = true;
+			sourceShape.axesSeed = 5;
+			sourceShape.root = glm::dvec3(0.3, 0.1, -0.2);
+			sourceShape.skirtLength = 30;
+			Shape shapes[3];
+			shapes[0].axesSeed = 6;
+			shapes[0].skirtLength = 30;
+			shapes[0].arm = 0.25;
+			shapes[1].upperLeg = 0.7;
+			shapes[1].lowerLeg = 0.6;
+			shapes[1].ankle = 0.12;
+			shapes[1].arm = 0.2;
+			shapes[1].facing = -60.0;
+			shapes[1].isPlaced = true;
+			shapes[1].axesSeed = 7;
+			shapes[2].armAngle = 85.0;
+			shapes[2].upperLeg = 0.3;
+
+			for (const Naming* sourceNaming : { &UNREAL, &MIXAMO })
+			{
+				const Humanoid source(*sourceNaming, sourceShape);
+				ClipBuilder rootBuilder;
+				std::vector<float> rootRotations;
+				append(rootRotations, source.skeleton->getRestTransform(0).rotation);
+				append(rootRotations, glm::angleAxis(1.f, glm::normalize(vec3p(0.5f, 1.f, -0.3f))) * source.skeleton->getRestTransform(0).rotation);
+				rootBuilder.add(0, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f, 1.f }, rootRotations);
+				const RCObjectPtr<AnimationClip> clips[] = { source.createClip(8, 1.f, 70.f, true), rootBuilder.create(source.skeleton, 1.f) };
+				const std::vector<mat3x4p> sourceRest = evaluateClip(source, nullptr, 0.0);
+				for (const Shape& shape : shapes)
+				{
+					const Humanoid target(NAMINGS[2], shape);
+					const std::vector<mat3x4p> targetRest = evaluateClip(target, nullptr, 0.0);
+					const glm::dmat3 turn = glm::mat3_cast(glm::angleAxis(glm::radians(shape.facing - sourceShape.facing), glm::dvec3(0.0, 1.0, 0.0)));
+					const double scale = (shape.upperLeg + shape.lowerLeg) / (sourceShape.upperLeg + sourceShape.lowerLeg);
+					World world;
+					const RetargetReport report = world.system->getRetargetReport(source.skeleton, target.skeleton);
+					if (!(glm::abs(std::remainder(double(report.turn) - glm::radians(shape.facing - sourceShape.facing), glm::two_pi<double>())) < 1e-5)) fail("a turn of %f", report.turn);
+					if (!(glm::abs(report.movementScale - scale) < 1e-5)) fail("a movement scale of %f instead of %f", report.movementScale, scale);
+
+					//at samples, because in between the parts of a rotation are interpolated, and there are not as many of them
+					for (int i = 0; i < 24; ++i)
+					{
+						const double time = double((i / 2) * 5) / 60.0;
+						AnimationClip* clip = clips[i % 2].get();
+						const std::vector<mat3x4p> s = evaluateClip(source, clip, time);
+						const std::vector<mat3x4p> t = evaluateClip(target, clip, time);
+
+						const std::string sourceChest = "spine" + std::to_string(source.getLength("spine") - 1);
+						const std::string sourceNeck = "neck" + std::to_string(source.getLength("neck") - 1);
+						std::vector<std::array<std::string, 4>> directions = { { "hips", "spine0", "hips", "spine0" }, { sourceNeck, "head", "neck0", "head" } };
+						//a longer neck bends where the other one has no joint
+						if (source.getLength("neck") == 1) directions.push_back({ sourceChest, "neck0", "spine1", "neck0" });
+						const char* limbs[][2] = { { "shoulder", "upper arm" }, { "upper arm", "forearm" }, { "forearm", "hand" }, { "hand", "middle finger" }, { "upper leg", "lower leg" }, { "lower leg", "foot" } };
+						for (const char* side : { " left", " right" })
+						{
+							for (const auto& limb : limbs) directions.push_back({ limb[0] + std::string(side), limb[1] + std::string(side), limb[0] + std::string(side), limb[1] + std::string(side) });
+						}
+						for (const std::array<std::string, 4>& bones : directions)
+						{
+							const glm::dvec3 expected = turn * glm::normalize(getPosition(s[source.find(bones[1])]) - getPosition(s[source.find(bones[0])]));
+							const glm::dvec3 actual = glm::normalize(getPosition(t[target.find(bones[3])]) - getPosition(t[target.find(bones[2])]));
+							if (!(glm::distance(expected, actual) < 1e-4)) fail("%s points %g away from the source", bones[2].c_str(), glm::distance(expected, actual));
+						}
+
+						//these stay flat when they are flat in the source
+						const auto getTurnOfSource = [&](const std::string& part)
+						{
+							const uint32_t bone = source.find(part);
+							return turn * getOrientation(s[bone]) * glm::transpose(getOrientation(sourceRest[bone])) * glm::transpose(turn);
+						};
+						const auto getTurnOfTarget = [&](const std::string& part)
+						{
+							const uint32_t bone = target.find(part);
+							return getOrientation(t[bone]) * glm::transpose(getOrientation(targetRest[bone]));
+						};
+						for (const char* part : { "placement", "head", "foot left", "foot right", "toes left", "toes right" })
+						{
+							const double difference = getDifference(getTurnOfSource(part), getTurnOfTarget(part));
+							if (!(difference < 1e-4)) fail("%s turned %g away from the source", part, difference);
+						}
+						//the last bones have no direction and keep the difference that their parent has
+						for (const char* side : { " left", " right" })
+						{
+							const glm::dmat3 difference = glm::transpose(getTurnOfSource(std::string("hand") + side)) * getTurnOfTarget(std::string("hand") + side);
+							for (const char* finger : { "thumb", "middle finger" })
+							{
+								const glm::dmat3 expected = getTurnOfSource(std::string(finger) + side) * difference;
+								if (!(getDifference(expected, getTurnOfTarget(std::string(finger) + side)) < 1e-4)) fail("a finger turned another way");
+							}
+						}
+
+						for (const char* part : { "placement", "hips" })
+						{
+							const glm::dvec3 movement = getPosition(s[source.find(part)]) - getPosition(sourceRest[source.find(part)]);
+							const glm::dvec3 expected = getPosition(targetRest[target.find(part)]) + turn * movement * scale;
+							if (!(glm::distance(expected, getPosition(t[target.find(part)])) < 1e-4)) fail("%s is %g away", part, glm::distance(expected, getPosition(t[target.find(part)])));
+						}
+
+						//without a match
+						const uint32_t tail = target.find("other Tail.001");
+						const auto getOffset = [&](const std::vector<mat3x4p>& pose) { return glm::transpose(getOrientation(pose[target.find("hips")])) * (getPosition(pose[tail]) - getPosition(pose[target.find("hips")])); };
+						if (!(glm::distance(getOffset(targetRest), getOffset(t)) < 1e-4)) fail("a bone without a match moved");
+					}
+				}
+			}
+		}
+
+		void testOppositeDirections()
+		{
+			const vec3p up(0.f, 1.f, 0.f);
+			for (const vec3p& direction : { up, -up, vec3p(1.f, 0.f, 0.f), vec3p(0.f, 0.f, -1.f) })
+			{
+				RCObjectPtr<Skeleton> source = makeSkeleton({ INVALID_BONE, 0, 1 }, { makeTransform(up), makeTransform(direction), makeTransform(direction) }, "a:part");
+				RCObjectPtr<Skeleton> target = makeSkeleton({ INVALID_BONE, 0, 1 }, { makeTransform(up), makeTransform(-direction), makeTransform(-direction * 2.f) }, "b:part");
+				RCObjectPtr<Skin> skin = makeSkin(target);
+				//the first two move, their movement grows with the size
+				const vec3p movements[] = { vec3p(0.3f, 0.2f, -0.1f), vec3p(-0.1f, 0.4f, 0.2f) };
+				ClipBuilder builder;
+				for (uint32_t bone = 0; bone < 2; ++bone)
+				{
+					std::vector<float> translations;
+					append(translations, source->getRestTransform(bone).translation + movements[bone]);
+					builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f }, translations);
+				}
+				RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
+				const std::vector<mat3x4p> matrices = evaluateClip(target, skin, clip, 0.5, [](AnimationSystem*) {});
+				const double difference = glm::distance(getPosition(matrices[2]), glm::dvec3(up + direction * 3.f + 1.5f * (movements[0] + movements[1])));
+				if (!(difference < 1e-5)) fail("the end is %g away", difference);
+			}
+		}
+
+		void testMirroredRestPose()
+		{
+			const quatp none(1.f, 0.f, 0.f, 0.f);
+			const std::vector<vec3p> offsets = { vec3p(0.2f, 1.f, -0.1f), vec3p(0.5f, 0.3f, 0.2f), vec3p(0.1f, -0.4f, 0.6f), vec3p(0.f, 0.5f, 0.1f) };
+			for (const vec3p& mirroring : { vec3p(-1.f, 1.f, 1.f), vec3p(1.f, -1.f, 1.f), vec3p(-1.f, 1.f, -1.f), vec3p(-1.f) })
+			{
+				std::vector<BoneTransform> sourceRest, targetRest;
+				for (size_t i = 0; i < offsets.size(); ++i)
+				{
+					sourceRest.push_back(makeTransform(offsets[i], none, i == 0 ? mirroring : vec3p(1.f)));
+					targetRest.push_back(makeTransform(i == 0 ? offsets[i] : offsets[i] * mirroring));
+				}
+				RCObjectPtr<Skeleton> source = makeSkeleton({ INVALID_BONE, 0, 1, 2 }, sourceRest, "a:part");
+				RCObjectPtr<Skeleton> target = makeSkeleton({ INVALID_BONE, 0, 1, 2 }, targetRest, "b:part");
+				ClipBuilder builder;
+				for (uint32_t bone = 0; bone < 3; ++bone)
+				{
+					std::vector<float> rotations;
+					append(rotations, glm::angleAxis(0.8f, glm::normalize(vec3p(0.3f + float(bone), 1.f, -0.6f))));
+					builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
+				}
+				RCObjectPtr<AnimationClip> clip = builder.create(source, 1.f);
+				RCObjectPtr<Skin> sourceSkin = makeSkin(source);
+				RCObjectPtr<Skin> targetSkin = makeSkin(target);
+				const std::vector<mat3x4p> expected = evaluateClip(source, sourceSkin, clip, 0.5, [](AnimationSystem*) {});
+				const std::vector<mat3x4p> actual = evaluateClip(target, targetSkin, clip, 0.5, [](AnimationSystem*) {});
+				for (size_t i = 0; i < offsets.size(); ++i)
+				{
+					const double difference = glm::distance(getPosition(expected[i]), getPosition(actual[i]));
+					if (!(difference < 1e-5)) fail("bone %zu is %g away", i, difference);
+				}
+			}
+		}
+
+		void testSpinesOfOtherLengths()
+		{
+			//of 2 and 4 bones
+			const Humanoid source(NAMINGS[2], Shape());
+			Shape shape;
+			shape.axesSeed = 17;
+			shape.spineBend = 0.1;
+			const Humanoid target(NAMINGS[7], shape);
+			RCObjectPtr<AnimationClip> clip = source.createClip(18, 1.f, 60.f);
+			const std::vector<mat3x4p> s = evaluateClip(source, clip, 0.5);
+			const std::vector<mat3x4p> t = evaluateClip(target, clip, 0.5);
+			const std::vector<mat3x4p> rest = evaluateClip(target, nullptr, 0.0);
+			const glm::dvec3 expected = glm::normalize(getPosition(s[source.find("spine1")]) - getPosition(s[source.find("spine0")]));
+			for (const char* part : { "spine0", "spine1" })
+			{
+				const uint32_t bone = target.find(part);
+				const glm::dmat3 turn = getOrientation(t[bone]) * glm::transpose(getOrientation(rest[bone]));
+				const glm::dvec3 actual = turn * glm::normalize(getPosition(rest[target.find("spine2")]) - getPosition(rest[bone]));
+				if (!(glm::distance(expected, actual) < 1e-4)) fail("%s points %g away from the source", part, glm::distance(expected, actual));
+			}
+
+			//only a bone that the target doesn't have turns, all point the same way
+			const vec3p up(0.f, 1.f, 0.f);
+			RCObjectPtr<Skeleton> longChain = makeSkeleton({ INVALID_BONE, 0, 1, 2 }, { makeTransform(up), makeTransform(up), makeTransform(up), makeTransform(up) }, "a:part");
+			const BoneDefinition bones[] = { { "part0", INVALID_BONE, makeTransform(up) }, { "part1", 0, makeTransform(up) }, { "part3", 1, makeTransform(up * 2.f) } };
+			RCObjectPtr<Skeleton> shortChain = own(createSkeleton("short", bones, 3));
+			RCObjectPtr<Skin> skin = makeSkin(shortChain);
+			ClipBuilder builder;
+			std::vector<float> rotations;
+			append(rotations, rotateZ(30.f));
+			builder.add(2, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
+			RCObjectPtr<AnimationClip> turning = builder.create(longChain, 1.f);
+			const std::vector<mat3x4p> chain = evaluateClip(shortChain, skin, turning, 0.5, [](AnimationSystem*) {});
+			const double difference = getDifference(getOrientation(chain[2]), glm::mat3_cast(glm::dquat(rotateZ(30.f))));
+			if (!(difference < 1e-5)) fail("the end turned %g away", difference);
+		}
+
+		void testSimilarNames()
+		{
+			struct Names
+			{
+				const char* source;
+				const char* target;
+				bool isSame;
+			};
+			const Names names[] = { { "Bip001 Tail", "tail", true }, { "Bip001 Tail2", "Tail.002", true }, { "Tail.001", "Tail.002", false }, { "rig|DEF-Tail.L.003", "LeftTail3", true },
+				{ "Tail_L", "Tail_R", false }, { "Prop01", "prop1", true }, { "Prop", "Tail", false } };
+			for (const Names& pair : names)
+			{
+				const BoneDefinition source = { pair.source, INVALID_BONE, makeTransform(vec3p(0.f)) };
+				const BoneDefinition target = { pair.target, INVALID_BONE, makeTransform(vec3p(1.f)) };
+				RCObjectPtr<Skeleton> sourceSkeleton = own(createSkeleton("source", &source, 1));
+				RCObjectPtr<Skeleton> targetSkeleton = own(createSkeleton("target", &target, 1));
+				World world;
+				const bool isSame = world.system->getRetargetReport(sourceSkeleton, targetSkeleton).matches[0].type == BoneMatchType::SIMILAR_NAME;
+				if (isSame != pair.isSame) fail("%s and %s are%s the same", pair.source, pair.target, isSame ? "" : " not");
+			}
+		}
+
+		void testRetargetSettings()
+		{
+			const Humanoid source(MIXAMO, Shape());
+			Shape shape;
+			shape.armAngle = 40.0;
+			shape.upperLeg = 0.9;
+			shape.lowerLeg = 0.84;
+			const Humanoid target(NAMINGS[2], shape);
+			World world;
+			AnimationSystem* system = world.system.get();
+			const RetargetReport before = system->getRetargetReport(source.skeleton, target.skeleton);
+			check(before.id != 0 && before.id == system->getRetargetReport(source.skeleton, target.skeleton).id, "the id changed without a reason");
+			check(system->getRetargetReport(target.skeleton, source.skeleton).id != before.id, "both directions have the same id");
+
+			//what is refused changes nothing
+			RetargetSettings settings;
+			const BoneOverride wrongSource = { "Hand.L", "missing" };
+			const BoneOverride wrongTarget = { "missing", "mixamorig:Head" };
+			const char* wrongBone = "missing";
+			settings.overrideCount = 1;
+			for (const BoneOverride* wrong : { &wrongSource, &wrongTarget })
+			{
+				settings.overrides = wrong;
+				check(!system->setRetargetSettings(source.skeleton, target.skeleton, settings), "a missing bone was accepted");
+			}
+			settings = RetargetSettings();
+			settings.movingBones = &wrongBone;
+			settings.movingBoneCount = 1;
+			check(!system->setRetargetSettings(source.skeleton, target.skeleton, settings), "a missing moving bone was accepted");
+			check(system->getRetargetReport(source.skeleton, target.skeleton).id == before.id, "refused settings changed something");
+			const Humanoid equal(MIXAMO, Shape());
+			check(!system->setRetargetSettings(source.skeleton, equal.skeleton, RetargetSettings()), "settings for equal skeletons were accepted");
+			const RetargetReport none = system->getRetargetReport(source.skeleton, equal.skeleton);
+			check(none.id == 0 && none.matches == nullptr && none.movementScale == 1.f, "equal skeletons are retargeted");
+
+			//the left arm follows the right one, the head nothing, and the tail moves like the end of the head
+			const BoneOverride overrides[] = { { "UpperArm.L", "mixamorig:RightArm" }, { "Head", nullptr }, { "Tail.001", "mixamorig:HeadTop_End" } };
+			const char* movingBone = "Tail.001";
+			settings.overrides = overrides;
+			settings.overrideCount = 3;
+			settings.movingBones = &movingBone;
+			settings.findTurn = false;
+			settings.turn = 1.25f;
+			check(system->setRetargetSettings(source.skeleton, target.skeleton, settings), "settings were refused");
+			const RetargetReport report = system->getRetargetReport(source.skeleton, target.skeleton);
+			check(report.id != before.id && report.turn == 1.25f && glm::abs(report.movementScale - 2.f) < 1e-5f, "wrong report");
+			const uint32_t head = target.find("head");
+			const uint32_t arm = target.find("upper arm left");
+			const uint32_t tail = target.find("other Tail.001");
+			check(report.matches[arm].sourceBone == source.find("upper arm right") && report.matches[arm].type == BoneMatchType::SETTINGS, "the override has no effect");
+			check(report.matches[head].sourceBone == INVALID_BONE && report.matches[head].type == BoneMatchType::NONE, "the bone still has a match");
+			check(report.matches[tail].sourceBone == source.find("other mixamorig:HeadTop_End"), "the tail has no match");
+
+			//only the end of the head moves, relative to the hips
+			ClipBuilder builder;
+			const vec3p rest = source.skeleton->getRestTransform(source.find("other mixamorig:HeadTop_End")).translation;
+			std::vector<float> translations;
+			append(translations, rest);
+			append(translations, rest + vec3p(0.f, 0.5f, 1.f));
+			builder.add(source.find("other mixamorig:HeadTop_End"), ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, 1.f }, translations);
+			RCObjectPtr<AnimationClip> clip = builder.create(source.skeleton, 1.f);
+			for (bool isMoving : { false, true })
+			{
+				settings.movingBoneCount = isMoving ? 1 : 0;
+				const std::vector<mat3x4p> matrices = evaluateClip(target.skeleton, target.skin, clip, 0.5, [&](AnimationSystem* other) { other->setRetargetSettings(source.skeleton, target.skeleton, settings); });
+				const glm::dvec3 expected = getPosition(evaluateClip(target, nullptr, 0.0)[tail]) + (isMoving ? glm::angleAxis(1.25, glm::dvec3(0.0, 1.0, 0.0)) * glm::dvec3(0.0, 0.5, 1.0) : glm::dvec3(0.0));
+				if (!(glm::distance(expected, getPosition(matrices[tail])) < 1e-5)) fail("the tail is %g away", glm::distance(expected, getPosition(matrices[tail])));
+			}
+
+			//only the bones that the clip turns, or that point elsewhere in the rest pose, replace what is below a layer
+			ClipBuilder kneeBuilder;
+			std::vector<float> rotations;
+			append(rotations, rotateZ(45.f));
+			kneeBuilder.add(source.find("lower leg left"), ChannelPath::ROTATION, ChannelInterpolation::LINEAR, { 0.f }, rotations);
+			RCObjectPtr<AnimationClip> kneeClip = kneeBuilder.create(source.skeleton, 1.f);
+			RCObjectPtr<AnimationClip> bodyClip = target.createClip(9, 1.f, 60.f);
+			RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
+			animator->play(bodyClip, makeSettings(false));
+			animator->play(kneeClip, makeSettings(true), animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f));
+			system->setRetargetSettings(source.skeleton, target.skeleton, RetargetSettings());
+			const std::vector<mat3x4p> layered = world.evaluate(0.4);
+			const std::vector<mat3x4p> body = evaluateClip(target, bodyClip, 0.4);
+			for (const char* part : { "hips", "upper leg left", "upper leg right", "lower leg right", "foot right" })
+			{
+				const uint32_t bone = target.find(part);
+				if (!(getDifference(toMatrix(body[bone]), layered[bone]) < 1e-5)) fail("%s was replaced", part);
+			}
+			check(getDifference(toMatrix(body[target.find("foot left")]), layered[target.find("foot left")]) > 1e-2, "the layer has no effect");
+		}
+
+		void testRetargetSettingsWhilePlaying()
+		{
+			const Humanoid source(UNREAL, Shape());
+			Shape shape;
+			shape.upperLeg = 0.6;
+			shape.axesSeed = 3;
+			const Humanoid target(MIXAMO, shape);
+			RCObjectPtr<AnimationClip> clip = source.createClip(12, 2.f, 50.f);
+			RCObjectPtr<AnimationClip> second = source.createClip(13, 2.f, 50.f);
+			RCObjectPtr<AnimationClip> ownClip = target.createClip(14, 2.f, 50.f);
+			const BoneOverride overrides[] = { { "mixamorig:LeftArm", "upperarm_r" }, { "mixamorig:Neck", nullptr } };
+			RetargetSettings changed;
+			changed.overrides = overrides;
+			changed.overrideCount = 2;
+			changed.findTurn = false;
+			changed.turn = 0.7f;
+
+			const auto play = [&](Animator* animator)
+			{
+				animator->play(clip, makeSettings(true));
+				animator->play(second, makeSettings(true, 1.f, 0.f, 1.f));
+				PlaySettings settings;
+				settings.referenceClip = second.get();
+				settings.referenceTime = 0.5f;
+				animator->play(clip, settings, animator->addLayer(LayerMode::ADDITIVE, nullptr, 0.5f));
+			};
+			//with the settings from the beginning
+			const auto evaluate = [&](const RetargetSettings& settings)
+			{
+				World world;
+				world.system->setRetargetSettings(source.skeleton, target.skeleton, settings);
+				RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
+				play(animator.get());
+				return world.evaluate(0.3);
+			};
+
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
+			RCObjectPtr<Animator> other = world.createAnimator(target.skeleton, target.skin);
+			other->play(ownClip, makeSettings(true));
+			play(animator.get());
+			world.evaluate(0.3);
+			//also while the clock is stopped, and without an update in between
+			world.system->setRetargetSettings(source.skeleton, target.skeleton, RetargetSettings());
+			world.system->setRetargetSettings(source.skeleton, target.skeleton, changed);
+			std::vector<mat3x4p> matrices = world.evaluate(0.3);
+			check(matrices.size() == target.getBoneCount(), "not only the retargeted pose was evaluated again");
+			check(areIdentical(matrices, evaluate(changed)), "the new settings give another pose when they come later");
+			check(getDifference(evaluate(changed), evaluate(RetargetSettings())) > 0.01, "the settings have no effect");
+			world.system->setRetargetSettings(source.skeleton, target.skeleton, RetargetSettings());
+			check(areIdentical(world.evaluate(0.3), evaluate(RetargetSettings())), "the old settings give another pose the second time");
+
+			//an equal skeleton is the same target
+			const Humanoid copy(MIXAMO, shape);
+			world.system->setRetargetSettings(source.skeleton, copy.skeleton, changed);
+			check(areIdentical(world.evaluate(0.3), evaluate(changed)), "the settings for an equal skeleton have no effect");
+
+			//movement from before the change stays as it was
+			World moving;
+			RCObjectPtr<Animator> mover = moving.createAnimator(target.skeleton, target.skin);
+			RootMotionSettings rootMotion;
+			rootMotion.mode = RootMotionMode::EXTRACT;
+			mover->setRootMotion(rootMotion);
+			mover->play(clip, makeSettings(true));
+			moving.evaluate(0.0);
+			moving.system->setTime(0.5);
+			moving.system->setRetargetSettings(source.skeleton, target.skeleton, changed);
+			const AnimationUpdateResult result = moving.update(0.f);
+			const vec3p movement = result.rootMotionCount == 1 ? result.rootMotions[0].translation : vec3p(0.f);
+			const uint32_t hips = target.find("hips");
+			const glm::dvec3 expected = getPosition(evaluateClip(target, clip, 0.5)[hips]) - getPosition(evaluateClip(target, clip, 0.0)[hips]);
+			if (!(glm::distance(glm::dvec3(expected.x, 0.0, expected.z), glm::dvec3(movement)) < 1e-4)) fail("moved by %f, %f instead of %f, %f", movement.x, movement.z, expected.x, expected.z);
+		}
+
+		//the same clip with keys for the target, made from what the retargeted one shows
+		RCObjectPtr<AnimationClip> bake(const Humanoid& target, AnimationClip* clip)
+		{
+			const Skeleton& skeleton = *target.skeleton;
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
+			animator->play(clip, makeSettings(false));
+			std::vector<std::vector<float>> rotations(skeleton.getBoneCount());
+			std::vector<float> times, translations;
+			const int count = int(std::round(clip->getDuration() * 60.f));
+			for (int i = 0; i <= count; ++i)
+			{
+				times.push_back(clip->getDuration() * float(i) / float(count));
+				const std::vector<mat3x4p> matrices = world.evaluate(clip->getDuration() * double(i) / double(count));
+				for (uint32_t bone = 0; bone < matrices.size(); ++bone)
+				{
+					const glm::dmat3 parent = skeleton.getParent(bone) != INVALID_BONE ? getOrientation(matrices[skeleton.getParent(bone)]) : glm::dmat3(1.0);
+					append(rotations[bone], quatp(glm::quat_cast(glm::transpose(parent) * getOrientation(matrices[bone]))));
+					if (bone == target.find("hips")) append(translations, vec3p(glm::transpose(parent) * getPosition(matrices[bone])));
+				}
+			}
+			ClipBuilder builder;
+			for (uint32_t bone = 0; bone < rotations.size(); ++bone) builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations[bone]);
+			builder.add(target.find("hips"), ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, translations);
+			return builder.create(target.skeleton, clip->getDuration());
+		}
+
+		void testBakedClips()
+		{
+			Shape sourceShape;
+			sourceShape.isPlaced = true;
+			sourceShape.axesSeed = 21;
+			sourceShape.facing = 180.0;
+			const Humanoid source(UNREAL, sourceShape);
+			Shape shape;
+			shape.upperLeg = 0.6;
+			shape.armAngle = 30.0;
+			shape.axesSeed = 22;
+			const Humanoid target(MIXAMO, shape);
+			std::vector<RCObjectPtr<AnimationClip>> clips, baked;
+			for (uint32_t i = 0; i < 3; ++i)
+			{
+				clips.push_back(source.createClip(40 + i, 1.f + 0.5f * float(i), 60.f));
+				baked.push_back(bake(target, clips.back()));
+			}
+
+			const char* maskedBone = target.skeleton->getBoneName(target.find("spine1"));
+			RCObjectPtr<BoneMask> mask = own(createBoneMask(target.skeleton, &maskedBone, nullptr, 1));
+			const auto evaluate = [&](const std::vector<RCObjectPtr<AnimationClip>>& used, double time, glm::dvec3& movement)
+			{
+				World world;
+				RCObjectPtr<Animator> animator = world.createAnimator(target.skeleton, target.skin);
+				RootMotionSettings rootMotion;
+				rootMotion.mode = RootMotionMode::EXTRACT;
+				animator->setRootMotion(rootMotion);
+				const MixEntry entries[] = { { used[0].get(), 0.4f, 0.f }, { used[1].get(), 0.6f, 0.2f } };
+				animator->playMix(entries, 2, makeSettings(true));
+				animator->play(used[2].get(), makeSettings(true, 1.f, 0.3f), animator->addLayer(LayerMode::OVERRIDE, mask, 0.7f));
+				PlaySettings settings;
+				settings.referenceClip = used[1].get();
+				settings.referenceTime = 0.25f;
+				animator->play(used[0].get(), settings, animator->addLayer(LayerMode::ADDITIVE, nullptr, 0.3f));
+				world.evaluate(0.0);
+				animator->play(used[2].get(), makeSettings(true, 1.f, 0.f, 0.5f));
+				world.system->setTime(time);
+				const AnimationUpdateResult result = world.update(0.f);
+				movement = result.rootMotionCount == 1 ? glm::dvec3(result.rootMotions[0].translation) : glm::dvec3(0.0);
+				return std::vector<mat3x4p>(result.poses[0].jointMatrices, result.poses[0].jointMatrices + result.poses[0].jointCount);
+			};
+			for (double time : { 0.2, 0.45, 1.3 })
+			{
+				glm::dvec3 expectedMovement, movement;
+				const double difference = getDifference(evaluate(baked, time, expectedMovement), evaluate(clips, time, movement));
+				if (!(difference < 1e-4)) fail("difference %g at %.2f s", difference, time);
+				if (!(glm::distance(expectedMovement, movement) < 1e-4) || !(glm::length(movement) > 0.01)) fail("root motion differs by %g at %.2f s", glm::distance(expectedMovement, movement), time);
 			}
 		}
 
@@ -1920,6 +2761,14 @@ namespace
 				}
 				skeleton = makeSkeleton(parents, rest);
 				skin = makeSkin(skeleton, inverseBind.data());
+				Random otherRandom(seed + 100);
+				for (BoneTransform& transform : rest)
+				{
+					//only a bit different, so that blending with the other clips doesn't meet opposite rotations
+					const quatp turn = glm::angleAxis(otherRandom.range(0.f, 0.1f), glm::normalize(otherRandom.vector(0.1f, 1.f)));
+					transform = makeTransform(transform.translation * otherRandom.range(0.5f, 1.5f), turn * transform.rotation);
+				}
+				otherSkeleton = makeSkeleton(parents, rest, "rig|Bone_");
 
 				std::vector<vec3p> positions;
 				std::vector<SkinnedVertex> vertices;
@@ -1932,22 +2781,8 @@ namespace
 
 				for (int i = 0; i < 6; ++i)
 				{
-					float duration = random.range(0.7f, 3.f);
-					std::vector<float> times;
-					for (float time = 0.f; time < duration; time += 1.f / 30.f) times.push_back(time);
-					ClipBuilder builder;
-					for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
-					{
-						std::vector<float> rotations, translations;
-						for (size_t k = 0; k < times.size(); ++k)
-						{
-							append(rotations, random.rotation());
-							append(translations, random.vector(-1.f, 1.f));
-						}
-						builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations);
-						if (bone == 0) builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, translations);
-					}
-					clips.push_back(builder.create(skeleton, duration));
+					//two of them are retargeted
+					clips.push_back(createClip(random, random.range(0.7f, 3.f), i < 4 ? skeleton : otherSkeleton));
 				}
 
 				for (size_t i = 0; i < animatorCount; ++i)
@@ -1959,6 +2794,25 @@ namespace
 					settings.startTime = random.range(0.f, 0.7f);
 					animators.back()->play(clips[random.index(clips.size())], settings);
 				}
+			}
+
+			static RCObjectPtr<AnimationClip> createClip(Random& random, float duration, Skeleton* skeleton)
+			{
+				std::vector<float> times;
+				for (float time = 0.f; time < duration; time += 1.f / 30.f) times.push_back(time);
+				ClipBuilder builder;
+				for (uint32_t bone = 0; bone < BONE_COUNT; ++bone)
+				{
+					std::vector<float> rotations, translations;
+					for (size_t k = 0; k < times.size(); ++k)
+					{
+						append(rotations, random.rotation());
+						append(translations, random.vector(-1.f, 1.f));
+					}
+					builder.add(bone, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations);
+					if (bone == 0) builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, translations);
+				}
+				return builder.create(skeleton, duration);
 			}
 
 			void setRootMotion(size_t animator, bool withTurning)
@@ -2041,6 +2895,7 @@ namespace
 
 			World world;
 			RCObjectPtr<Skeleton> skeleton;
+			RCObjectPtr<Skeleton> otherSkeleton;
 			RCObjectPtr<Skin> skin;
 			std::vector<RCObjectPtr<AnimationClip>> clips;
 			std::vector<RCObjectPtr<Animator>> animators;
@@ -2149,6 +3004,26 @@ namespace
 				std::sort(times.begin(), times.end());
 				double median = times[times.size() / 2];
 				printf("    %s, %zu thread%s: %.2f us per pose of %zu bones, %.2f ms for 1000 poses\n", measured.name, threadCount, threadCount == 1 ? "" : "s", median, Crowd::BONE_COUNT, median);
+			}
+
+			//the update that converts new clips
+			for (size_t threadCount : { 1, 8 })
+			{
+				for (bool isRetargeted : { false, true })
+				{
+					constexpr size_t CLIP_COUNT = 64;
+					Crowd crowd(threadCount, 4, CLIP_COUNT);
+					crowd.world.update(0.f);
+					Random random(5);
+					for (size_t i = 0; i < CLIP_COUNT; ++i)
+					{
+						crowd.animators[i]->play(Crowd::createClip(random, 5.f, isRetargeted ? crowd.otherSkeleton : crowd.skeleton), makeSettings(true));
+					}
+					auto start = std::chrono::steady_clock::now();
+					crowd.world.update(0.f);
+					const double time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+					printf("    %zu %s of 5 s, %zu thread%s: %.2f ms per clip\n", CLIP_COUNT, isRetargeted ? "retargeted clips" : "clips", threadCount, threadCount == 1 ? "" : "s", time / double(CLIP_COUNT));
+				}
 			}
 		}
 

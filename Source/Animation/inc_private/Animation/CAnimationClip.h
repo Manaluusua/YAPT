@@ -4,10 +4,9 @@
 #include <Animation/BoundClip.h>
 #include <Animation/CSkeleton.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <map>
 #include <string>
-#include <utility>
-#include <vector>
 
 namespace YAPT
 {
@@ -23,22 +22,24 @@ namespace YAPT
 		size_t getChannelCount() const { return m_channels.size(); }
 		const AnimationChannelDefinition& getChannel(size_t index) const { return m_channels[index]; }
 
-		//the same for all skeletons that are equal to the clip's, converted by the first update that needs it
-		BoundClip& getBoundClip() { return m_boundClip; }
-		//from the reference at a time in seconds
-		BoundClip& getDifference(const CAnimationClip& reference, float time) { return m_differences[{ reference.m_id, time }]; }
+		//Converted by the first update that needs it. Another one after the settings of the retargeter changed. nullptr: for skeletons that are equal to the clip's
+		BoundClip* getBoundClip(const Retargeter* retargeter);
 
 	protected:
 		virtual ~CAnimationClip() {}
 
 	private:
-		uint64_t m_id;
+		struct Binding
+		{
+			uint64_t version = 0;
+			RCObjectPtr<BoundClip> samples;
+		};
+
 		std::string m_name;
 		RCObjectPtr<CSkeleton> m_skeleton;
 		float m_duration;
-		std::vector<AnimationChannelDefinition> m_channels; //times and values point into m_data
-		std::vector<float> m_data;
-		BoundClip m_boundClip;
-		std::map<std::pair<uint64_t, float>, BoundClip> m_differences; //by the id of the reference, which can be released before this clip
+		Vector<AnimationChannelDefinition> m_channels; //times and values point into m_data
+		Vector<float> m_data;
+		std::map<uint64_t, Binding> m_boundClips; //by the id of the retargeter, 0 without one
 	};
 }

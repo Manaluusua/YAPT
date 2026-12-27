@@ -104,11 +104,11 @@ class Resources:
             self._characters[cache_key] = characters[0]
         return self._characters[cache_key]
 
-    #name -> clip, for characters with the same skeleton as the file
+    #name -> clip, made for the skeleton of the file. Characters with another one can play them too, see SceneWrapper.set_retarget_settings
     def load_animations(self, path):
         path_str = str(Path(resolve_asset_path(path)))
         if path_str not in self._animations:
-            self._animations[path_str] = load_animations(GLTF2().load(path_str))
+            self._animations[path_str] = load_animations(GLTF2().load(path_str), Path(path_str).stem)
         return self._animations[path_str]
 
     ###TEXTURES INTERNAL###

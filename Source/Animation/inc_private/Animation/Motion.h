@@ -4,7 +4,7 @@
 #include <Animation/CAnimationClip.h>
 #include <Animation/RootMotion.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -33,7 +33,9 @@ namespace YAPT
 	struct MotionClip
 	{
 		RCObjectPtr<CAnimationClip> clip;
-		BoundClip* samples; //of the clip, or of its difference from a pose
+		RCObjectPtr<CAnimationClip> reference; //nullptr: the clip is played as it is, otherwise as the difference from a pose of this one
+		float referenceTime;
+		RCObjectPtr<BoundClip> samples; //for the skeleton of the animator
 		double phaseOffset;
 		//at the ends of the fade, all of the motion have a sum of 1
 		float startWeight;
@@ -46,9 +48,10 @@ namespace YAPT
 	{
 	public:
 		Motion(); //shows nothing
-		Motion(std::vector<MotionClip>&& clips, const PlaySettings& settings, double clock);
+		Motion(Vector<MotionClip>&& clips, const PlaySettings& settings, double clock);
 
-		const std::vector<MotionClip>& getClips() const { return m_clips; }
+		const Vector<MotionClip>& getClips() const { return m_clips; }
+		Vector<MotionClip>& getClips() { return m_clips; }
 		float getWeight(const MotionClip& clip, double clock) const;
 		double getClipTime(const MotionClip& clip, double clock) const { return getClipTimeAt(clip, getPosition(clock)); }
 
@@ -57,7 +60,7 @@ namespace YAPT
 		double getSpeed() const { return m_speed; }
 		void setSpeed(double speed, double clock);
 		//one per clip, with a sum of 1
-		void setWeights(const std::vector<float>& weights, double fadeDuration, double clock);
+		void setWeights(const Vector<float>& weights, double fadeDuration, double clock);
 
 		//for a motion that doesn't loop: it becomes invisible at its end instead of holding the last frame
 		void setFadeOut(double duration);
@@ -79,7 +82,7 @@ namespace YAPT
 		GroundMotion calculateMovement(const RootMotionSource& source, const MotionClip& clip, double from, double to) const;
 		GroundMotion calculateMovementAt(const RootMotionSource& source, double weightClock, double from, double to) const;
 
-		std::vector<MotionClip> m_clips;
+		Vector<MotionClip> m_clips;
 		size_t m_leadingClip;
 		double m_length;
 		bool m_loop;

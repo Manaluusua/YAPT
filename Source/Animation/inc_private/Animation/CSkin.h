@@ -3,8 +3,8 @@
 #include <Animation/CSkeleton.h>
 #include <Animation/Skin.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <Math/AABB.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -36,10 +36,10 @@ namespace YAPT
 
 	private:
 		RCObjectPtr<CSkeleton> m_skeleton;
-		std::vector<uint32_t> m_jointBones;
-		std::vector<mat3x4p> m_inverseBindMatrices;
-		std::vector<AABB> m_jointBounds;
-		std::vector<JointBox> m_jointBoxes;
+		Vector<uint32_t> m_jointBones;
+		Vector<mat3x4p> m_inverseBindMatrices;
+		Vector<AABB> m_jointBounds;
+		Vector<JointBox> m_jointBoxes;
 		bool m_isUsedByAnimator;
 	};
 }

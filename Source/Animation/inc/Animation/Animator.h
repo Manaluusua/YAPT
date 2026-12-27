@@ -66,8 +66,8 @@ namespace YAPT
 		virtual size_t getSkinCount() const = 0;
 		virtual Skin* getSkin(size_t index) const = 0;
 
-		//The clip's skeleton has to have the same bones and rest pose, otherwise an error is logged and nothing changes.
-		//nullptr: nothing, so the base layer shows the rest pose
+		//Clips of a skeleton with other bones or another rest pose are retargeted, see AnimationSystem::setRetargetSettings. When no bone has a match,
+		//an error is logged and nothing changes. nullptr: nothing, so the base layer shows the rest pose
 		virtual bool play(AnimationClip* clip, const PlaySettings& settings, uint32_t layer = 0) = 0;
 		//Several clips at once, whose loops stay in step. All of them run at the average of their loops per second. At least one weight has to be above 0
 		virtual bool playMix(const MixEntry* entries, size_t entryCount, const PlaySettings& settings, uint32_t layer = 0) = 0;

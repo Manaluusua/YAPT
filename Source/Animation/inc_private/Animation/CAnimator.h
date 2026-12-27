@@ -8,8 +8,8 @@
 #include <Animation/PoseEvaluation.h>
 #include <Animation/RootMotion.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <deque>
-#include <vector>
 
 namespace YAPT
 {
@@ -48,9 +48,13 @@ namespace YAPT
 		//The following are for the update, when the clips are converted. The pose at the system's current time:
 		void appendTo(PoseRecipe& recipe) const;
 		//the snapshots that have to be calculated before the pose, if any. The clips are needed until then
-		void takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips);
+		void takeSnapshotRecipe(PoseRecipe& recipe, Vector<RCObjectPtr<BoundClip>>& clips);
 		//since the last call
 		GroundMotion takeRootMotion();
+
+		//When the settings for retargeting change: the first one before, the second one after it
+		void settleRootMotion();
+		void requestClips();
 
 		//owned by the system
 		size_t _index;
@@ -69,13 +73,13 @@ namespace YAPT
 		//before a call changes how the layer goes on
 		Motion& getMotionForChange(uint32_t layer);
 		bool isPlayable(const AnimationClip* clip) const;
+		BoundClip* requestSamples(const MotionClip& clip);
 		//nullptr when the movement stays in the clips
 		const RootMotionSource* getRootMotionSource(uint32_t layer) const;
-		void settleRootMotion();
 
 		RCObjectPtr<CAnimationSystem> m_system;
 		RCObjectPtr<CSkeleton> m_skeleton;
-		std::vector<RCObjectPtr<CSkin>> m_skins;
+		Vector<RCObjectPtr<CSkin>> m_skins;
 
 		std::deque<AnimationLayer> m_layers; //recipes point to their snapshots
 		bool m_hasPlayed;

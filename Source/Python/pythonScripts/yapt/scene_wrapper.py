@@ -1,9 +1,14 @@
 from py_yapt import BoneMask, CharacterObject, Scene, vec3
+from yapt.animation_loader import CharacterAsset
 from yapt.camera_controller import CameraController
 
 #options of Animation.Playback
 PLAYBACK_PLAYING = 0
 PLAYBACK_STOPPED = 1
+
+#of a CharacterAsset or an AnimationClip
+def _get_skeleton(source):
+    return (source.definition if isinstance(source, CharacterAsset) else source).getSkeleton()
 
 class SceneWrapper:
     def __init__(self, renderer):
@@ -66,6 +71,18 @@ class SceneWrapper:
     #for CharacterObject.addLayer. The weights (1 by default) also count for the bones below, bones that are not below a named one get 0
     def create_bone_mask(self, asset, bone_names, weights=None):
         return BoneMask(asset.definition, bone_names, weights)
+
+    #For clips of a skeleton with other bones or another rest pose. source: one of the clips or the CharacterAsset that they are made for,
+    #target: the CharacterAsset that plays them. Clips that are already playing change too.
+    #bones: {bone of the target: bone of the source, or None for no match}, where the names don't say enough
+    #moving_bones: bones of the target that also move relative to their parent, such as props
+    #turn: of the source around y in degrees, None: found from where the legs are
+    def set_retarget_settings(self, source, target, bones=None, moving_bones=(), turn=None):
+        self.get_scene().setRetargetSettings(_get_skeleton(source), _get_skeleton(target), bones or {}, list(moving_bones), turn)
+
+    #which bones belong together, also printed when a character plays such a clip for the first time
+    def get_retarget_report(self, source, target):
+        return self.get_scene().getRetargetReport(_get_skeleton(source), _get_skeleton(target))
 
     #the clock that all characters follow, in seconds. Both also work while the animation is stopped
     def set_animation_time(self, seconds):

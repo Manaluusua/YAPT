@@ -4,11 +4,11 @@
 #include <Common/JobSystem.h>
 #include <Common/RCObject.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <Renderer/PoseSlot.h>
 #include <Scene/CCharacterDefinition.h>
 #include <deque>
 #include <unordered_map>
-#include <vector>
 
 namespace YAPT
 {
@@ -45,7 +45,7 @@ namespace YAPT
 		struct Pose
 		{
 			RCObjectPtr<CCharacterDefinition> definition;
-			std::vector<RCObjectPtr<PoseSlot>> slots; //one per skin, null when the renderer couldn't create it
+			Vector<RCObjectPtr<PoseSlot>> slots; //one per skin, null when the renderer couldn't create it
 		};
 
 		struct UnusedPose
@@ -82,7 +82,7 @@ namespace YAPT
 		UploadJob m_uploadJobs[MAX_UPLOAD_JOBS];
 
 		std::unordered_map<Animator*, CCharacterObject*> m_characters;
-		std::vector<Pose> m_poses; //by pose id
+		Vector<Pose> m_poses; //by pose id
 		//slots to use again, creating one also creates mesh entries and BLASes. The oldest are at the front
 		std::unordered_map<CCharacterDefinition*, std::deque<UnusedPose>> m_unusedPoses;
 

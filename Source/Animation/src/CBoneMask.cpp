@@ -9,7 +9,7 @@ namespace YAPT
 	{
 		CSkeleton* skeleton = static_cast<CSkeleton*>(skeletonInterface);
 		constexpr float INHERITED = -1.f;
-		std::vector<float> boneWeights(skeleton->getBoneCount(), INHERITED);
+		Vector<float> boneWeights(skeleton->getBoneCount(), INHERITED);
 		for (size_t i = 0; i < count; ++i)
 		{
 			const uint32_t bone = skeleton->findBone(boneNames[i]);
@@ -30,7 +30,7 @@ namespace YAPT
 		return new CBoneMask(skeleton, std::move(boneWeights));
 	}
 
-	CBoneMask::CBoneMask(CSkeleton* skeleton, std::vector<float>&& weights)
+	CBoneMask::CBoneMask(CSkeleton* skeleton, Vector<float>&& weights)
 		:m_skeleton(skeleton),
 		m_weights(std::move(weights))
 	{

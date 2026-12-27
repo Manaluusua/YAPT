@@ -4,8 +4,8 @@
 #include <Animation/Skeleton.h>
 #include <Animation/Skin.h>
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 #include <Renderer/Mesh.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -21,16 +21,16 @@ namespace YAPT
 		virtual const CharacterPart& getPart(size_t index) const final;
 
 		//what goes into the pose slot of the skin
-		const std::vector<Mesh*>& getMeshesOfSkin(size_t skin) const { return m_meshesOfSkins[skin]; }
+		const Vector<Mesh*>& getMeshesOfSkin(size_t skin) const { return m_meshesOfSkins[skin]; }
 
 	protected:
 		virtual ~CCharacterDefinition() {}
 
 	private:
 		RCObjectPtr<Skeleton> m_skeleton;
-		std::vector<RCObjectPtr<Skin>> m_skins;
-		std::vector<CharacterPart> m_parts;
-		std::vector<RCObjectPtr<Mesh>> m_meshes; //of the parts
-		std::vector<std::vector<Mesh*>> m_meshesOfSkins; //without duplicates
+		Vector<RCObjectPtr<Skin>> m_skins;
+		Vector<CharacterPart> m_parts;
+		Vector<RCObjectPtr<Mesh>> m_meshes; //of the parts
+		Vector<Vector<Mesh*>> m_meshesOfSkins; //without duplicates
 	};
 }

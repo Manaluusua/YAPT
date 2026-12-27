@@ -9,6 +9,8 @@
   - humanoid_moves.glb: more clips for these bones: "run", whose loop is in step with the one of "walk", "wave" with the
     right arm and "breathe", which are made for a figure that stands
   - humanoid_nodes.glb: the figure and its walk without a skin, every bone has a mesh of its own
+  - humanoid_source.glb and humanoid_tall.glb: figures with other bones, proportions and rest poses, see figure_assets.py
+  - humanoid_clips.glb: only the bones of humanoid_source.glb, with the clips "walk_forward", "crouch" and "wave"
   - node_matrices.glb and node_transforms.glb: the same static objects, placed with matrices and with translation, rotation
     and scale
   - moving_nodes.glb: a static object, two that the clip "drive" turns and that have the same mesh, one of them mirrored,
@@ -31,12 +33,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import figure_assets
 import glb_writer
 import tube_assets
+from figure_assets import MATERIALS, SHIRT, SKIN, TROUSERS, add_skinned_boxes, create_box
 from glb_writer import GlbWriter, around, compose, conjugate, from_y_to, multiply, to_matrix
 
 ASSET_DIR = Path(__file__).resolve().parent / "assets"
-SCRIPTS = [__file__, glb_writer.__file__, tube_assets.__file__]
+SCRIPTS = [__file__, figure_assets.__file__, glb_writer.__file__, tube_assets.__file__]
 
 ARMATURE_POSITION = [0.3, 0.0, 0.0]
 #z up -> y up
@@ -44,7 +48,6 @@ ARMATURE_ROTATION = [-math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5)]
 ARMATURE_SCALE = 0.01
 
 #name, parent, joint and end of the bone in meters (y up, facing z), box width and depth, material
-SKIN, SHIRT, TROUSERS = range(3)
 BONES = [
     ("Hips", None, (0.0, 0.95, 0.0), (0.0, 1.07, 0.0), 0.30, 0.18, TROUSERS),
     ("Spine", "Hips", (0.0, 1.07, 0.0), (0.0, 1.27, 0.0), 0.28, 0.17, SHIRT),
@@ -61,7 +64,6 @@ for side, x in (("Left", 1.0), ("Right", -1.0)):
         (f"{side}Leg", f"{side}UpLeg", (0.09 * x, 0.50, 0.0), (0.09 * x, 0.08, 0.0), 0.12, 0.13, TROUSERS),
         (f"{side}Foot", f"{side}Leg", (0.09 * x, 0.08, 0.0), (0.09 * x, 0.04, 0.19), 0.11, 0.08, SKIN),
     ]
-MATERIALS = [("skin", [0.75, 0.45, 0.3]), ("shirt", [0.1, 0.35, 0.6]), ("trousers", [0.15, 0.15, 0.18])]
 
 WALK_DURATION = 1.1
 WALK_KEYS = 23
@@ -106,24 +108,6 @@ def get_local(rest, bone):
     return to_matrix(parent_rotation).T @ (position - parent_position), multiply(conjugate(parent_rotation), rotation)
 
 
-def create_box(low, high):
-    """24 positions, normals and uvs, 36 indices."""
-    positions, normals, indices = [], [], []
-    for axis in range(3):
-        for sign in (-1.0, 1.0):
-            normal = np.zeros(3)
-            normal[axis] = sign
-            u, v = np.roll([1.0, 0.0, 0.0], axis + 1), np.roll([1.0, 0.0, 0.0], axis + 2)
-            corners = [normal - u - v, normal + u - v, normal + u + v, normal - u + v]
-            base = len(positions)
-            positions += [np.where(corner < 0.0, low, high) for corner in corners]
-            normals += [normal] * 4
-            triangles = [0, 1, 2, 0, 2, 3] if sign > 0.0 else [0, 2, 1, 0, 3, 2]
-            indices += [base + corner for corner in triangles]
-    uvs = np.tile([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], (6, 1))
-    return np.array(positions), np.array(normals), uvs, np.array(indices)
-
-
 def create_body():
     """Per bone: the material, the box (see create_box) and the inverse bind matrix, in the space of the armature."""
     body = []
@@ -164,30 +148,8 @@ def write_humanoid_nodes(path):
 def write_humanoid(path):
     writer = GlbWriter()
     armature, nodes = add_armature(writer)
-
-    inverse_bind = []
-    parts = [[] for _ in MATERIALS]
-    for bone, (material, box, matrix) in enumerate(create_body()):
-        inverse_bind.append(matrix.T)
-        parts[material].append((bone, *box))
-
-    primitives = []
-    for (name, color), boxes in zip(MATERIALS, parts):
-        joints = np.zeros((24 * len(boxes), 4), dtype=np.uint8)
-        joints[:, 0] = np.repeat([box[0] for box in boxes], 24)
-        weights = np.zeros((len(joints), 4), dtype=np.float32)
-        weights[:, 0] = 1.0
-        primitives.append({
-            "indices": writer.add(np.concatenate([box[4] + 24 * i for i, box in enumerate(boxes)]).astype(np.uint16)),
-            "material": writer.add_material(name, color),
-            "attributes": {
-                "POSITION": writer.add(np.concatenate([box[1] for box in boxes]).astype(np.float32)),
-                "NORMAL": writer.add(np.concatenate([box[2] for box in boxes]).astype(np.float32)),
-                "TEXCOORD_0": writer.add(np.concatenate([box[3] for box in boxes]).astype(np.float32)),
-                "JOINTS_0": writer.add(joints), "WEIGHTS_0": writer.add(weights)}})
-
-    skin = writer.add_to("skins", {"joints": nodes, "inverseBindMatrices": writer.add(np.array(inverse_bind, dtype=np.float32)), "skeleton": nodes[0]})
-    writer.add_node({"name": "Humanoid", "mesh": writer.add_to("meshes", {"name": "Humanoid", "primitives": primitives}), "skin": skin}, armature)
+    body = create_body()
+    add_skinned_boxes(writer, "Humanoid", [(material, box) for material, box, _ in body], nodes, [matrix for _, _, matrix in body], armature)
     add_stick(writer, nodes)
     writer.save(path)
 
@@ -414,6 +376,9 @@ WRITERS = {
     "humanoid_walk.glb": write_walk,
     "humanoid_moves.glb": write_moves,
     "humanoid_nodes.glb": write_humanoid_nodes,
+    "humanoid_source.glb": figure_assets.SOURCE.write,
+    "humanoid_tall.glb": figure_assets.TALL.write,
+    "humanoid_clips.glb": figure_assets.write_clips,
     "node_matrices.glb": lambda path: write_nodes(path, True),
     "node_transforms.glb": lambda path: write_nodes(path, False),
     "moving_nodes.glb": write_moving_nodes,

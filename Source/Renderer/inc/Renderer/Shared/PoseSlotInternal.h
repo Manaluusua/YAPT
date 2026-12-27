@@ -3,9 +3,9 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/MeshInternal.h>
 #include <Common/BubbleArray.h>
+#include <Common/Vector.h>
 #include <Math/Math.h>
 #include <Math/AABB.h>
-#include <vector>
 
 namespace YAPT
 {
@@ -38,7 +38,7 @@ namespace YAPT
 	{
 		friend class PoseSlotManager;
 	public:
-		PoseSlotInternal(PoseSlotId id, const SkinnedVertexRange& vertices, const std::vector<PoseSlotMesh>& meshes);
+		PoseSlotInternal(PoseSlotId id, const SkinnedVertexRange& vertices, const Vector<PoseSlotMesh>& meshes);
 
 		RENDERER_MODULE_INTERFACE PoseSlotId getID() const;
 		RENDERER_MODULE_INTERFACE const SkinnedVertexRange& getVertexRange() const;
@@ -58,8 +58,8 @@ namespace YAPT
 	private:
 		PoseSlotId m_id;
 		SkinnedVertexRange m_vertices;
-		std::vector<PoseSlotMesh> m_meshes;
-		std::vector<mat3x4p> m_jointMatrices;
+		Vector<PoseSlotMesh> m_meshes;
+		Vector<mat3x4p> m_jointMatrices;
 		AABB m_bounds;
 		bool m_usesMeshBounds; //until the first setPose
 		uint64_t m_poseVersion;

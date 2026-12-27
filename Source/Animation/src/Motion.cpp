@@ -41,7 +41,7 @@ namespace YAPT
 	{
 	}
 
-	Motion::Motion(std::vector<MotionClip>&& clips, const PlaySettings& settings, double clock)
+	Motion::Motion(Vector<MotionClip>&& clips, const PlaySettings& settings, double clock)
 		:Motion()
 	{
 		m_clips = std::move(clips);
@@ -148,7 +148,7 @@ namespace YAPT
 		}
 	}
 
-	void Motion::setWeights(const std::vector<float>& weights, double fadeDuration, double clock)
+	void Motion::setWeights(const Vector<float>& weights, double fadeDuration, double clock)
 	{
 		restart(clock);
 		for (size_t i = 0; i < m_clips.size(); ++i)

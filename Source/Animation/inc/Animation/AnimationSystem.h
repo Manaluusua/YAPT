@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Animation/CommonDefines.h>
+#include <Animation/Retargeting.h>
 #include <Common/RCObject.h>
 #include <Math/Math.h>
 #include <Math/AABB.h>
@@ -78,6 +79,11 @@ namespace YAPT
 
 		//speed of the clock, 1 by default. Counts for update, not for step
 		virtual void setTimeScale(double scale) = 0;
+
+		//How clips of one skeleton play on another one, for these two and all skeletons that are equal to them. Clips that are already playing change too.
+		//false and a logged error when a skeleton doesn't have a bone, or when the skeletons are equal
+		virtual bool setRetargetSettings(Skeleton* source, Skeleton* target, const RetargetSettings& settings) = 0;
+		virtual RetargetReport getRetargetReport(Skeleton* source, Skeleton* target) = 0;
 
 		//moves the clock by at most 0.25 seconds before scaling, so that a pause doesn't make everything jump
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) = 0;

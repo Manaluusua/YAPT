@@ -1,5 +1,4 @@
 #include <Animation/CAnimationClip.h>
-#include <Common/Atomic.h>
 #include <Common/Logger.h>
 #include <string.h>
 
@@ -7,8 +6,6 @@ namespace YAPT
 {
 	namespace
 	{
-		Atomic<uint64_t> s_nextClipId;
-
 		size_t getFloatsPerKey(const AnimationChannelDefinition& channel)
 		{
 			size_t components = channel.path == ChannelPath::ROTATION ? 4 : 3;
@@ -44,12 +41,11 @@ namespace YAPT
 	}
 
 	CAnimationClip::CAnimationClip(const char* name, CSkeleton* skeleton, const AnimationChannelDefinition* channels, size_t channelCount, float duration)
-		:m_id(s_nextClipId.fetchAdd(1)),
-		m_name(name),
+		:m_name(name),
 		m_skeleton(skeleton),
-		m_duration(duration),
-		m_channels(channels, channels + channelCount)
+		m_duration(duration)
 	{
+		m_channels.assign(channels, channels + channelCount);
 		size_t floatCount = 0;
 		for (const AnimationChannelDefinition& channel : m_channels)
 		{
@@ -68,5 +64,18 @@ namespace YAPT
 			channel.values = data;
 			data += valueCount;
 		}
+	}
+
+	BoundClip* CAnimationClip::getBoundClip(const Retargeter* retargeter)
+	{
+		Binding& binding = m_boundClips[retargeter != nullptr ? retargeter->getId() : 0];
+		const uint64_t version = retargeter != nullptr ? retargeter->getVersion() : 0;
+		if (binding.samples.get() == nullptr || binding.version != version)
+		{
+			binding.version = version;
+			binding.samples = new BoundClip();
+			binding.samples->Release();
+		}
+		return binding.samples.get();
 	}
 }

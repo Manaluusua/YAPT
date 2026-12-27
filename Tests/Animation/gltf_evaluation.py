@@ -49,6 +49,70 @@ def multiply_rotations(a, b):
     return np.append(a[3] * b[:3] + b[3] * a[:3] + np.cross(a[:3], b[:3]), a[3] * b[3] - np.dot(a[:3], b[:3]))
 
 
+#where a bone of retarget_pose points: like its parent, or like in its own rest pose
+LIKE_PARENT, LIKE_REST = "parent", "rest"
+
+
+def retarget_pose(source, pose, target, matches, turn, movement_scale):
+    """A pose of the target that points like a pose of the source.
+
+    matches: name of a node of the target -> (name of the node of the source, pointing). pointing has the names of the nodes that
+    both point to, or it is LIKE_PARENT or LIKE_REST. The first match are the hips. turn is a 3x3 matrix for the source."""
+    source_index = {node.get("name"): i for i, node in enumerate(source.json["nodes"])}
+    target_index = {node.get("name"): i for i, node in enumerate(target.json["nodes"])}
+    source_rest, source_world = source.get_world_matrices(source.get_rest_pose()), source.get_world_matrices(pose)
+    target_rest = target.get_world_matrices(target.get_rest_pose())
+    rest_pose = target.get_rest_pose()
+    parents = {child: i for i, node in enumerate(target.json["nodes"]) for child in node.get("children", [])}
+    by_node = {target_index[name]: (source_index[match], pointing) for name, (match, pointing) in matches.items()}
+    hips = target_index[next(iter(matches))]
+
+    result, world, alignments = list(rest_pose), {}, {}
+
+    def visit(node):
+        parent = parents.get(node)
+        parent_world = np.eye(4) if parent is None else world[parent]
+        alignments[node] = np.eye(3) if parent is None else alignments[parent]
+        local = target._compose(rest_pose[node])
+        if node in by_node:
+            match, pointing = by_node[node]
+            if pointing == LIKE_REST:
+                alignments[node] = np.eye(3)
+            elif pointing != LIKE_PARENT:
+                ends = [matrices[index[name]][:3, 3] - matrices[start][:3, 3] for matrices, index, name, start in
+                        ((target_rest, target_index, pointing[0], node), (source_rest, source_index, pointing[1], match))]
+                alignments[node] = _turn_onto(ends[0], turn @ ends[1])
+            since_rest = _get_rotation(source_world[match]) @ _get_rotation(source_rest[match]).T
+            wanted = turn @ since_rest @ turn.T @ alignments[node] @ _get_rotation(target_rest[node])
+            scale = np.linalg.norm(local[:3, :3], axis=0)
+            local[:3, :3] = _get_rotation(parent_world).T @ wanted * scale
+        if node == hips:
+            movement = source_world[by_node[node][0]][:3, 3] - source_rest[by_node[node][0]][:3, 3]
+            position = target_rest[node][:3, 3] + movement_scale * turn @ movement
+            local[:3, 3] = (np.linalg.inv(parent_world) @ np.append(position, 1.0))[:3]
+        result[node] = {"matrix": local}
+        world[node] = parent_world @ local
+        for child in target.json["nodes"][node].get("children", []):
+            visit(child)
+
+    for root in target.json["scenes"][target.json.get("scene", 0)]["nodes"]:
+        visit(root)
+    return result
+
+
+def _get_rotation(matrix):
+    u, _, v = np.linalg.svd(matrix[:3, :3])
+    return u @ v
+
+
+def _turn_onto(a, b):
+    """The shortest rotation from one direction to another one that is not the opposite."""
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    x, y, z = np.cross(a, b)
+    cross = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+    return np.eye(3) + cross + cross @ cross / (1.0 + np.dot(a, b))
+
+
 class SkinnedPrimitive:
     """The vertices in the space of the scene. normals are per vertex, uvs None when the file has none."""
 
@@ -86,9 +150,13 @@ class GlbFile:
             found += self._nodes[index].get("children", [])
         return found
 
-    def get_pose(self, clip, time, clip_file=None):
+    def get_rest_pose(self):
         """Per node: translation, rotation and scale (or the matrix) relative to its parent."""
-        transforms = [self._get_transform(node) for node in self._nodes]
+        return [self._get_transform(node) for node in self._nodes]
+
+    def get_pose(self, clip, time, clip_file=None):
+        """The same at a time of a clip."""
+        transforms = self.get_rest_pose()
         clip_file = clip_file or self
         nodes_by_name = {node.get("name"): i for i, node in enumerate(self._nodes)}
         animation = clip_file.json["animations"][clip]
@@ -99,8 +167,8 @@ class GlbFile:
                 transforms[node][target["path"]] = clip_file._sample(animation["samplers"][channel["sampler"]], target["path"], time)
         return transforms
 
-    def get_primitives(self, transforms):
-        """The primitives in a pose."""
+    def get_world_matrices(self, transforms):
+        """Per node, None for those that are not in the scene."""
         world = [None] * len(self._nodes)
 
         def visit(index, parent):
@@ -110,7 +178,11 @@ class GlbFile:
 
         for root in self.json["scenes"][self.json.get("scene", 0)]["nodes"]:
             visit(root, np.eye(4))
+        return world
 
+    def get_primitives(self, transforms):
+        """The primitives in a pose."""
+        world = self.get_world_matrices(transforms)
         primitives = []
         for index, node in enumerate(self._nodes):
             if world[index] is None or "mesh" not in node:

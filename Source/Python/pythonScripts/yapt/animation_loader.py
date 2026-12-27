@@ -92,14 +92,13 @@ def load_clips(gltf, reader, bones):
     return clips
 
 
-def load_animations(gltf):
+def load_animations(gltf, name):
     """The clips of a file for the skeleton of its first character. Without meshes the animated nodes are the skeleton."""
     prepare_moving_meshes(gltf)
     groups = _group_skins(gltf, range(len(gltf.skins)))
     moving_nodes = _get_moving_nodes(gltf, groups[0]) if groups else _get_all_animated_nodes(gltf)
     if not moving_nodes:
         return {}
-    name = gltf.nodes[min(moving_nodes)].name or "skeleton"
     bones = Bones(gltf, name, moving_nodes)
     _report_ignored_channels(gltf, set(bones.nodes))
     return load_clips(gltf, GltfReader(gltf), bones)

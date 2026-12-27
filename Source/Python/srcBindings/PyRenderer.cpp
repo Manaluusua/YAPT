@@ -1,6 +1,7 @@
 #include <PyRenderer.h>
 #include <Renderer/Renderer.h>
 #include <Renderer/RendererConfiguration.h>
+#include <Common/Vector.h>
 #include <pybind11/stl.h>
 #include <assert.h>
 #include <PyRendererCache.h>
@@ -220,7 +221,7 @@ namespace YAPT
 	std::shared_ptr<PyPoseSlot> PyRenderer::createPoseSlot(const std::vector<std::shared_ptr<PyMesh>>& meshes, size_t jointCount)
 	{
 		assert(m_renderer != nullptr);
-		std::vector<Mesh*> nativeMeshes;
+		Vector<Mesh*> nativeMeshes;
 		for (const std::shared_ptr<PyMesh>& mesh : meshes)
 		{
 			if (!mesh)

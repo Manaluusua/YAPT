@@ -63,16 +63,16 @@ namespace YAPT
 		appendStep(m_snapshotRecipe, clock, rootMotion, 1.f, m_snapshot.data());
 		for (const Motion* motion : { &m_previousMotion, &m_motion })
 		{
-			for (const MotionClip& clip : motion->getClips()) m_snapshotClips.push_back(clip.clip);
+			for (const MotionClip& clip : motion->getClips()) m_snapshotClips.push_back(clip.samples);
 		}
 		m_previousMotion = Motion();
 		m_fadesFromSnapshot = true;
 	}
 
-	void AnimationLayer::takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips)
+	void AnimationLayer::takeSnapshotRecipe(PoseRecipe& recipe, Vector<RCObjectPtr<BoundClip>>& clips)
 	{
 		recipe.append(m_snapshotRecipe);
-		clips.insert(clips.end(), m_snapshotClips.begin(), m_snapshotClips.end());
+		for (const RCObjectPtr<BoundClip>& clip : m_snapshotClips) clips.push_back(clip);
 		m_snapshotRecipe.clear();
 		m_snapshotClips.clear();
 	}
@@ -106,7 +106,7 @@ namespace YAPT
 		for (const MotionClip& clip : motion.getClips())
 		{
 			PoseSource source;
-			source.clip = clip.samples;
+			source.clip = clip.samples.get();
 			source.snapshot = nullptr;
 			source.rootMotion = nullptr;
 			source.withTurning = false;

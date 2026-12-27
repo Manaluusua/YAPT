@@ -5,7 +5,7 @@
 #include <Scene/Impl/CRenderableObject.h>
 #include <Animation/Animator.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -24,12 +24,12 @@ namespace YAPT
 
 		CCharacterDefinition* getDefinitionInternal() const { return m_definition.get(); }
 		//one slot per skin
-		void setPoseSlots(const std::vector<RCObjectPtr<PoseSlot>>& slots);
+		void setPoseSlots(const Vector<RCObjectPtr<PoseSlot>>& slots);
 
 	private:
 		RCObjectPtr<CharacterManager> m_manager;
 		RCObjectPtr<CCharacterDefinition> m_definition;
 		RCObjectPtr<Animator> m_animator;
-		std::vector<RCObjectPtr<CRenderableObject>> m_parts;
+		Vector<RCObjectPtr<CRenderableObject>> m_parts;
 	};
 }
