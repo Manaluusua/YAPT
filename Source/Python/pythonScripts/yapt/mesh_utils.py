@@ -8,6 +8,7 @@ from pygltflib import GLTF2
 import numpy as np
 
 TRIANGLES = 4 #glTF primitive mode
+UINT8 = 5121 #glTF component type
 
 class MeshUtility:
     def __init__(self):
@@ -157,9 +158,17 @@ class MeshLoader:
         return True
 
     def _add_missing_data(self, gltf, cache, primitive):
-        #flat normals, which need a vertex per triangle corner, and indices
+        #flat normals, which need a vertex per triangle corner, and indices. Sparse accessors and 8 bit indices are unpacked
         reader = self._get_reader(gltf, cache)
         attributes = primitive.attributes
+        for name, index in vars(attributes).items():
+            if index is not None:
+                setattr(attributes, name, reader.get_plain_accessor(index))
+        if primitive.indices is not None:
+            primitive.indices = reader.get_plain_accessor(primitive.indices)
+            if gltf.accessors[primitive.indices].componentType == UINT8:
+                primitive.indices = reader.add(reader.read(primitive.indices).astype(np.uint16), "SCALAR")
+
         if attributes.NORMAL is None:
             attributes.TANGENT = None
             if primitive.indices is not None:
@@ -182,6 +191,11 @@ class MeshLoader:
         if primitive.indices is None:
             count = gltf.accessors[attributes.POSITION].count // 3 * 3
             primitive.indices = reader.add(np.arange(count, dtype=np.uint16 if count <= 0xFFFF else np.uint32), "SCALAR")
+
+        #see yapt/rigid_parts.py
+        if getattr(primitive, "is_mirrored", False):
+            triangles = reader.read(primitive.indices)[:gltf.accessors[primitive.indices].count // 3 * 3].reshape(-1, 3)
+            primitive.indices = reader.add(triangles[:, [0, 2, 1]].reshape(-1), "SCALAR")
 
     def _collect_indexed_attribute_names(self, attributes, prefix):
         names = [

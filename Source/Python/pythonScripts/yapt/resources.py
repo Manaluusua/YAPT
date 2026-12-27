@@ -5,6 +5,7 @@ from pathlib import Path
 from yapt.texture_loader_ktx import TextureLoader, KtxToolInvocationError
 from yapt.settings import resolve_asset_path, MESHLET_MODE
 from yapt.animation_loader import load_animations
+from yapt.rigid_parts import prepare_moving_meshes
 from yapt.scene_loader import SceneLoader
 from cffi import FFI
 ffi = FFI()
@@ -71,6 +72,7 @@ class Resources:
         self._meshlet_mode = mode
 
     def load_meshes_from_gltf(self, gltf, cache_name, verbose = False):
+        prepare_moving_meshes(gltf)
 
         #meshes loaded with another meshlet mode are not reused, so toggling the mode and reloading takes effect
         meshlet_mode = self._meshlet_mode

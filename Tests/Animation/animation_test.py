@@ -17,9 +17,10 @@ import sys
 
 import numpy as np
 
-from generate_test_assets import ARMATURE_POSITION, BEND_ANGLES, BEND_DIRECTION, get_asset
+from generate_test_assets import ARMATURE_POSITION, get_asset
 from gltf_evaluation import GlbFile
 from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
+from tube_assets import BEND_ANGLES, BEND_DIRECTION
 
 WINDOW_SIZE = (640, 480)
 PATH_TRACER = "BPT_WITH_NEE"

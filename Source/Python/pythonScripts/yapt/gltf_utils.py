@@ -9,6 +9,9 @@ from pygltflib import Accessor, Buffer, BufferView
 COMPONENT_TYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 COMPONENT_COUNTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
 
+#the animation channels that move nodes
+TRANSFORM_PATHS = ("translation", "rotation", "scale")
+
 MAX_INFLUENCES = 8
 WEIGHT_SUM = 65535
 
@@ -17,6 +20,7 @@ class GltfReader:
     def __init__(self, gltf):
         self._gltf = gltf
         self._buffers = {}
+        self._plain_accessors = {}
 
     def get_buffer(self, buffer_index):
         """The bytes of a buffer. They stay valid as long as the returned array."""
@@ -41,14 +45,22 @@ class GltfReader:
     def read(self, accessor_index):
         """(element count, component count) in the type that the file has."""
         accessor = self._gltf.accessors[accessor_index]
-        if accessor.sparse is not None or accessor.bufferView is None:
-            raise ValueError(f"accessor {accessor_index} is sparse, which is not supported")
-        dtype = np.dtype(COMPONENT_TYPES[accessor.componentType])
-        shape = (accessor.count, COMPONENT_COUNTS[accessor.type])
-        view = self._gltf.bufferViews[accessor.bufferView]
-        stride = view.byteStride or shape[1] * dtype.itemsize
-        return np.ndarray(shape, dtype, self.get_buffer(view.buffer), (view.byteOffset or 0) + (accessor.byteOffset or 0),
-                          (stride, dtype.itemsize))
+        components = COMPONENT_COUNTS[accessor.type]
+        data = self._read_view(accessor, accessor.componentType, accessor.count, components)
+        sparse = accessor.sparse
+        if sparse is not None:
+            data = data.copy()
+            changed = self._read_view(sparse.indices, sparse.indices.componentType, sparse.count, 1).reshape(-1)
+            data[changed] = self._read_view(sparse.values, accessor.componentType, sparse.count, components)
+        return data
+
+    def _read_view(self, source, component_type, count, components):
+        dtype = np.dtype(COMPONENT_TYPES[component_type])
+        if source.bufferView is None:
+            return np.zeros((count, components), dtype)
+        view = self._gltf.bufferViews[source.bufferView]
+        return np.ndarray((count, components), dtype, self.get_buffer(view.buffer), (view.byteOffset or 0) + (source.byteOffset or 0),
+                          (view.byteStride or components * dtype.itemsize, dtype.itemsize))
 
     def read_floats(self, accessor_index):
         """read() as float32. Normalized integers are converted to -1..1 or 0..1."""
@@ -56,6 +68,15 @@ class GltfReader:
         if data.dtype == np.float32 or not self._gltf.accessors[accessor_index].normalized:
             return data.astype(np.float32)
         return np.maximum(data.astype(np.float32) / np.iinfo(data.dtype).max, -1.0)
+
+    def get_plain_accessor(self, accessor_index):
+        """The accessor itself when a buffer has all of its elements. Otherwise (sparse) the index of a copy for which that is true."""
+        accessor = self._gltf.accessors[accessor_index]
+        if accessor.sparse is None and accessor.bufferView is not None:
+            return accessor_index
+        if accessor_index not in self._plain_accessors:
+            self._plain_accessors[accessor_index] = self.add(self.read(accessor_index), accessor.type, accessor.normalized)
+        return self._plain_accessors[accessor_index]
 
     def add(self, data, accessor_type, normalized=False):
         """Adds an array to the file in memory, with a buffer of its own. Returns the index of the new accessor."""
@@ -104,11 +125,29 @@ def read_influences(reader, primitive):
 def get_node_transform(node):
     """Translation, rotation (x, y, z, w) and scale as lists. Matrices are split."""
     if node.matrix is not None:
-        return _split_matrix(np.array(node.matrix, dtype=np.float64).reshape(4, 4).T, node.name)
+        return split_matrix(get_node_matrix(node), node.name)
     return node.translation or [0.0, 0.0, 0.0], node.rotation or [0.0, 0.0, 0.0, 1.0], node.scale or [1.0, 1.0, 1.0]
 
 
-def _split_matrix(matrix, name):
+def get_node_matrix(node):
+    """(4, 4), for column vectors."""
+    if node.matrix is not None:
+        return np.array(node.matrix, dtype=np.float64).reshape(4, 4).T
+    return compose_transform(*get_node_transform(node))
+
+
+def get_matrix_above(gltf, parents, node, stop_nodes=()):
+    """The nearest of stop_nodes that is the node itself or above it, and the node's matrix relative to that one. Without
+    any the result is None and the matrix relative to the scene."""
+    matrix = np.eye(4)
+    while node is not None and node not in stop_nodes:
+        matrix = get_node_matrix(gltf.nodes[node]) @ matrix
+        node = parents.get(node)
+    return node, matrix
+
+
+def split_matrix(matrix, name):
+    """Translation, rotation (x, y, z, w) and scale as lists."""
     linear = matrix[:3, :3]
     translation = matrix[:3, 3].tolist()
     scale = np.linalg.norm(linear, axis=0)
@@ -139,9 +178,23 @@ def compose_transform(translation, rotation, scale):
     return matrix
 
 
+def get_animated_nodes(animation):
+    return {channel.target.node for channel in animation.channels if channel.target.node is not None and channel.target.path in TRANSFORM_PATHS}
+
+
 def get_parents(gltf):
     """Node index -> index of the parent, without the root nodes."""
     return {child: index for index, node in enumerate(gltf.nodes) for child in node.children or []}
+
+
+def get_nodes_above(parents, nodes):
+    """The nodes and everything above them."""
+    result = set()
+    for node in nodes:
+        while node is not None and node not in result:
+            result.add(node)
+            node = parents.get(node)
+    return result
 
 
 def get_scene_nodes(gltf):

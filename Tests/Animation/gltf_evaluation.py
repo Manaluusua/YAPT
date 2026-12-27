@@ -36,7 +36,7 @@ class GlbFile:
         return [max(self._read(sampler["input"]).max() for sampler in clip["samplers"]) for clip in self.json.get("animations", [])]
 
     def evaluate(self, clip, time, clip_file=None):
-        """The skinned primitives at a time of a clip. The clip can be from a file with nodes of the same names."""
+        """The primitives at a time of a clip, in the order of their nodes. The clip can be from a file with nodes of the same names."""
         transforms = [self._get_transform(node) for node in self._nodes]
         clip_file = clip_file or self
         nodes_by_name = {node.get("name"): i for i, node in enumerate(self._nodes)}
@@ -59,12 +59,15 @@ class GlbFile:
 
         primitives = []
         for index, node in enumerate(self._nodes):
-            if world[index] is not None and "mesh" in node and "skin" in node:
+            if world[index] is None or "mesh" not in node:
+                continue
+            matrices = None
+            if "skin" in node:
                 skin = self.json["skins"][node["skin"]]
                 matrices = np.array([world[joint] for joint in skin["joints"]])
                 if "inverseBindMatrices" in skin:
                     matrices = matrices @ self._read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
-                primitives += [self._skin(primitive, matrices) for primitive in self.json["meshes"][node["mesh"]]["primitives"]]
+            primitives += [self._transform(primitive, matrices, world[index]) for primitive in self.json["meshes"][node["mesh"]]["primitives"]]
         return primitives
 
     def _read(self, accessor_index):
@@ -130,12 +133,9 @@ class GlbFile:
             return (1.0 - t) * a + t * b
         return (np.sin((1.0 - t) * angle) * a + np.sin(t * angle) * b) / np.sin(angle)
 
-    def _skin(self, primitive, matrices):
-        attributes = primitive["attributes"]
-        positions = self._read(attributes["POSITION"])
-        uvs = self._read(attributes["TEXCOORD_0"]) if "TEXCOORD_0" in attributes else None
-        blended = np.zeros((len(positions), 4, 4))
-        weight_sum = np.zeros(len(positions))
+    def _blend(self, attributes, matrices, count):
+        blended = np.zeros((count, 4, 4))
+        weight_sum = np.zeros(count)
         level = 0
         while f"JOINTS_{level}" in attributes:
             joints = self._read(attributes[f"JOINTS_{level}"]).astype(int)
@@ -144,7 +144,14 @@ class GlbFile:
                 blended += weights[:, influence, None, None] * matrices[joints[:, influence]]
                 weight_sum += weights[:, influence]
             level += 1
-        blended /= weight_sum[:, None, None]
+        return blended / weight_sum[:, None, None]
+
+    def _transform(self, primitive, matrices, node_matrix):
+        """matrices are those of the joints, None without a skin."""
+        attributes = primitive["attributes"]
+        positions = self._read(attributes["POSITION"])
+        uvs = self._read(attributes["TEXCOORD_0"]) if "TEXCOORD_0" in attributes else None
+        blended = np.tile(node_matrix, (len(positions), 1, 1)) if matrices is None else self._blend(attributes, matrices, len(positions))
 
         indices = self._read(primitive["indices"])[:, 0].astype(np.uint32) if "indices" in primitive else np.arange(len(positions), dtype=np.uint32)
         if "NORMAL" in attributes:
@@ -160,4 +167,6 @@ class GlbFile:
         positions = np.einsum("vij,vj->vi", blended[:, :3, :3], positions) + blended[:, :3, 3]
         normals = np.einsum("vji,vj->vi", np.linalg.inv(blended[:, :3, :3]), normals)
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        if np.linalg.det(blended[0, :3, :3]) < 0.0:
+            indices = indices.reshape(-1, 3)[:, ::-1].reshape(-1)
         return SkinnedPrimitive(positions, normals, uvs, indices, primitive.get("material"))

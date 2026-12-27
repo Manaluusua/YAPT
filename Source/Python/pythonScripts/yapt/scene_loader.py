@@ -1,6 +1,6 @@
 from py_yapt import Material, Light, vec4, vec3, vec2
-from yapt.animation_loader import load_characters
-from yapt.gltf_utils import GltfReader, get_node_transform
+from yapt.animation_loader import is_character_part, load_characters
+from yapt.gltf_utils import GltfReader, get_matrix_above, get_node_transform, get_nodes_above, get_parents, get_scene_nodes, split_matrix
 from yapt.utility import *
 from yapt.settings import resolve_asset_path
 from PySide6.QtGui import QQuaternion, QVector3D
@@ -27,7 +27,7 @@ class SceneLoader:
         self._objects = {}
         self._default_mat = None
         self._bone_nodes = set()
-        self._part_nodes = set()
+        self._moving_nodes = set()
 
     #relative paths are resolved against ASSET_PATH (see yapt/settings.py), absolute ones are used as is
     #returns the objects of the root nodes in gltf_scene.nodes order, with their child nodes parented under them, and then
@@ -37,17 +37,20 @@ class SceneLoader:
 
         gltf_scene = self._gltf.scenes[self._gltf.scene or 0]
         objects = [self._create_node_tree(node_index) for node_index in gltf_scene.nodes if self._needs_object(node_index)]
-        for asset in assets:
+        characters = []
+        for asset, _ in assets:
             character = self._scene.create_character(asset.name, asset)
             if asset.clips:
                 character.play(next(iter(asset.clips.values())))
-            objects.append(character)
-        return objects
+            characters.append(character)
+        self._create_character_lights(list(zip(characters, [bones for _, bones in assets])))
+        return objects + characters
 
     #CharacterAssets of a file, without creating objects
     def load_character_assets(self, scene_path, verbose = False):
-        return self._load_file(scene_path, verbose)
+        return [asset for asset, _ in self._load_file(scene_path, verbose)]
 
+    #returns the characters, see load_characters
     def _load_file(self, scene_path, verbose):
         path = Path(resolve_asset_path(scene_path))
         path_str = str(path)
@@ -89,14 +92,10 @@ class SceneLoader:
                 print(f"mesh {mesh.name} has a normal map but no tangents, the normal map will look wrong")
 
         #characters
-        assets = []
-        self._bone_nodes = set()
-        self._part_nodes = set()
-        for asset, bone_nodes, part_nodes in load_characters(gltf, self._mesh_groups, self._get_mesh_materials):
-            assets.append(asset)
-            self._bone_nodes.update(bone_nodes)
-            self._part_nodes.update(part_nodes)
-        return assets
+        characters = load_characters(gltf, self._mesh_groups, self._get_mesh_materials)
+        self._bone_nodes = {node for _, bones in characters for node in bones.nodes}
+        self._moving_nodes = {node for _, bones in characters for node in bones.moving_nodes}
+        return characters
 
     def get_gltf(self):
         return self._gltf
@@ -381,19 +380,41 @@ class SceneLoader:
             materials[mesh_index][submesh_index] = self._materials[prim.material] if prim.material is not None else self._get_default_material()
         return [[mats[submesh_index] for submesh_index in sorted(mats)] for mats in materials]
 
-    #characters have their bones and skinned meshes, these nodes only get objects if others below them need their transforms
+    #characters have their bones, their meshes and everything below a moving bone. The other nodes of bones only get objects if
+    #something else needs their transforms
     def _needs_object(self, node_index):
-        if node_index not in self._bone_nodes and node_index not in self._part_nodes:
-            return True
+        if node_index in self._moving_nodes:
+            return False
         node = self._gltf.nodes[node_index]
-        if node.mesh is not None and node_index not in self._part_nodes:
+        is_part = is_character_part(self._gltf, node)
+        if not is_part and (node_index not in self._bone_nodes or node.mesh is not None):
             return True
-        has_light = "KHR_lights_punctual" in (getattr(node, "extensions", None) or {})
-        return has_light or any(self._needs_object(child_index) for child_index in node.children or [])
+        return self._has_light(node) or any(self._needs_object(child_index) for child_index in node.children or [])
+
+    def _has_light(self, node):
+        return "KHR_lights_punctual" in (getattr(node, "extensions", None) or {})
+
+    #lights below a bone move with the character, but not with the bone
+    def _create_character_lights(self, characters_with_bones):
+        parents = get_parents(self._gltf)
+        for node_index in get_scene_nodes(self._gltf):
+            node = self._gltf.nodes[node_index]
+            if not self._has_light(node):
+                continue
+            above = get_nodes_above(parents, [node_index])
+            for character, bones in characters_with_bones:
+                if above & bones.moving_nodes:
+                    _, matrix = get_matrix_above(self._gltf, parents, node_index)
+                    matrix[:3, 3] -= bones.position
+                    obj = self._create_scene_object(node)
+                    self._set_transform_parts(obj, *split_matrix(matrix, node.name))
+                    obj.getTransform().setParent(character.getTransform())
+                    self._create_light_for_node(node, obj)
+                    break
 
     def _create_node_tree(self, node_index):
         node = self._gltf.nodes[node_index]
-        obj = self._create_object(node, node_index in self._part_nodes)
+        obj = self._create_object(node, is_character_part(self._gltf, node))
         for child_index in node.children or []:
             if not self._needs_object(child_index):
                 continue
@@ -464,10 +485,7 @@ class SceneLoader:
 
     def _setTransform(self, obj, node):
         if(node.matrix):
-            translation, rotation, scale = get_node_transform(node)
-            obj.getTransform().setTranslation(vec3(translation))
-            obj.getTransform().setScale(vec3(scale))
-            obj.getTransform().setOrientation(vec4(rotation))
+            self._set_transform_parts(obj, *get_node_transform(node))
         else:
             if(node.translation):
                 obj.getTransform().setTranslation(vec3(node.translation))
@@ -475,6 +493,11 @@ class SceneLoader:
                 obj.getTransform().setScale(vec3(node.scale))
             if(node.rotation):
                 obj.getTransform().setOrientation(vec4(node.rotation))
+
+    def _set_transform_parts(self, obj, translation, rotation, scale):
+        obj.getTransform().setTranslation(vec3(translation))
+        obj.getTransform().setScale(vec3(scale))
+        obj.getTransform().setOrientation(vec4(rotation))
 
     def _has_transform(self, node):
         return True

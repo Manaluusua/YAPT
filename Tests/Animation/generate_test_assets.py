@@ -1,17 +1,19 @@
 """Writes the glb files that the animation tests and examples use into Tests/Animation/assets (not in git).
 
-  - tube.glb: the bending tube and its ball (yapt/bending_tube.py), two meshes with one skin. The two primitives of the
-    tube share their vertex data, so they become submeshes of one mesh. The clip "bend" goes from BEND_ANGLES[0] to
-    BEND_ANGLES[1] in one second
+  - tube.glb and tube_<variant>.glb: see tube_assets.py
   - humanoid.glb: a figure made of boxes in a T-pose, with bones named and oriented like those of Mixamo, in centimeters
-    and z up below an armature node that turns and scales them. A mesh per material, no tangents, no clips
+    and z up below an armature node that turns and scales them. A mesh per material, no tangents, no clips. It holds a
+    stick in one hand, which is a mesh without a skin
   - humanoid_walk.glb: only the bones of the figure, with the clip "walk"
+  - humanoid_nodes.glb: the figure and its walk without a skin, every bone has a mesh of its own
   - node_matrices.glb and node_transforms.glb: the same static objects, placed with matrices and with translation, rotation
     and scale
+  - moving_nodes.glb: a static object, two that the clip "drive" turns and that have the same mesh, one of them mirrored,
+    and one that the clip "wave" turns. There are no skins
   - textures_embedded.glb, textures_external.glb and textures_none.glb: the same two boxes with textures inside of the
     file (in a buffer and as a data URI), in image files next to it, and without them
 
-Tests and examples call get_asset(name), which writes the files again when this script is newer. To write them by hand
+Tests and examples call get_asset(name), which writes a file again when the scripts are newer. To write them by hand
 (YAPT_BIN_DIR picks the build, like for the tests):
 
     python Tests/Animation/generate_test_assets.py
@@ -19,19 +21,19 @@ Tests and examples call get_asset(name), which writes the files again when this 
 
 import base64
 import io
-import json
 import math
-import struct
 import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-ASSET_DIR = Path(__file__).resolve().parent / "assets"
+import glb_writer
+import tube_assets
+from glb_writer import GlbWriter, around, compose, conjugate, from_y_to, multiply, to_matrix
 
-BEND_ANGLES = (-1.0, 2.0)
-BEND_DIRECTION = 0.6
+ASSET_DIR = Path(__file__).resolve().parent / "assets"
+SCRIPTS = [__file__, glb_writer.__file__, tube_assets.__file__]
 
 ARMATURE_POSITION = [0.3, 0.0, 0.0]
 #z up -> y up
@@ -60,122 +62,6 @@ MATERIALS = [("skin", [0.75, 0.45, 0.3]), ("shirt", [0.1, 0.35, 0.6]), ("trouser
 
 WALK_DURATION = 1.1
 WALK_KEYS = 23
-
-
-class GlbWriter:
-    COMPONENT_TYPES = {"uint8": 5121, "uint16": 5123, "uint32": 5125, "float32": 5126}
-    TYPES = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4", 16: "MAT4"}
-
-    def __init__(self):
-        self.content = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "bufferViews": [], "accessors": []}
-        self._data = bytearray()
-
-    def add(self, data, normalized=False):
-        """Returns the index of the accessor. One row per element."""
-        data = np.ascontiguousarray(data)
-        rows = data.reshape(len(data), -1)
-        self.content["accessors"].append({
-            "bufferView": self.add_view(data.tobytes()), "componentType": self.COMPONENT_TYPES[data.dtype.name],
-            "count": len(rows), "type": self.TYPES[rows.shape[1]], "normalized": normalized,
-            "min": rows.min(axis=0).tolist(), "max": rows.max(axis=0).tolist()})
-        return len(self.content["accessors"]) - 1
-
-    def add_view(self, data):
-        self.content["bufferViews"].append({"buffer": 0, "byteOffset": len(self._data), "byteLength": len(data)})
-        self._data += data
-        self._data += bytes(-len(self._data) % 4)
-        return len(self.content["bufferViews"]) - 1
-
-    def add_node(self, node, parent=None):
-        self.content["nodes"].append(node)
-        index = len(self.content["nodes"]) - 1
-        siblings = self.content["scenes"][0]["nodes"] if parent is None else self.content["nodes"][parent].setdefault("children", [])
-        siblings.append(index)
-        return index
-
-    def add_to(self, collection, element):
-        self.content.setdefault(collection, []).append(element)
-        return len(self.content[collection]) - 1
-
-    def add_material(self, name, color):
-        return self.add_to("materials", {"name": name, "pbrMetallicRoughness": {
-            "baseColorFactor": [*color, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.6}})
-
-    def save(self, path):
-        self.content["buffers"] = [{"byteLength": len(self._data)}]
-        text = json.dumps(self.content).encode()
-        text += b" " * (-len(text) % 4)
-        chunks = struct.pack("<II", len(text), 0x4E4F534A) + text + struct.pack("<II", len(self._data), 0x004E4942) + bytes(self._data)
-        path.write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks)
-
-
-# ---------------------------------------------------------------- rotations, as (x, y, z, w)
-
-def multiply(a, b):
-    ax, ay, az, aw = a
-    bx, by, bz, bw = b
-    return np.array([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
-                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz])
-
-
-def conjugate(q):
-    return np.array([-q[0], -q[1], -q[2], q[3]])
-
-
-def around(axis, angle):
-    return np.array([*(np.array(axis) / np.linalg.norm(axis) * math.sin(0.5 * angle)), math.cos(0.5 * angle)])
-
-
-def to_matrix(q):
-    x, y, z, w = q
-    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
-
-
-def from_y_to(direction):
-    direction = np.array(direction) / np.linalg.norm(direction)
-    if direction[1] < -0.9999:
-        return np.array([1.0, 0.0, 0.0, 0.0])
-    q = np.array([direction[2], 0.0, -direction[0], 1.0 + direction[1]])
-    return q / np.linalg.norm(q)
-
-
-# ---------------------------------------------------------------- tube
-
-def write_tube(path):
-    from yapt import bending_tube
-
-    writer = GlbWriter()
-    joints = []
-    for i in range(bending_tube.JOINT_COUNT):
-        node = {"name": f"joint_{i}", "translation": [0.0, bending_tube.BONE_LENGTH if i else 0.0, 0.0]}
-        joints.append(writer.add_node(node, joints[-1] if joints else None))
-
-    inverse_bind = np.tile(np.eye(4, dtype=np.float32), (len(joints), 1, 1))
-    inverse_bind[:, 3, 1] = -np.arange(len(joints)) * bending_tube.BONE_LENGTH #stored by column
-    skin = writer.add_to("skins", {"joints": joints, "inverseBindMatrices": writer.add(inverse_bind)})
-
-    materials = [writer.add_material("tube", [0.15, 0.3, 0.6]), writer.add_material("ball", [0.8, 0.35, 0.1])]
-    for part, (name, geometry) in enumerate([("tube", bending_tube.create_tube()), ("ball", bending_tube.create_ball())]):
-        attributes = {"POSITION": writer.add(geometry.positions), "NORMAL": writer.add(geometry.normals), "TANGENT": writer.add(geometry.tangents),
-                      "TEXCOORD_0": writer.add(geometry.uvs), "JOINTS_0": writer.add(geometry.joints), "WEIGHTS_0": writer.add(geometry.weights, normalized=True)}
-        indices = geometry.indices.astype(np.uint16)
-        for index_offset, index_count, vertex_offset in geometry.submeshes:
-            indices[index_offset:index_offset + index_count] += vertex_offset
-        all_indices = writer.add(indices)
-        primitives = []
-        for submesh, (index_offset, index_count, _) in enumerate(geometry.submeshes):
-            accessor = {**writer.content["accessors"][all_indices], "byteOffset": 2 * index_offset, "count": index_count}
-            primitives.append({"indices": writer.add_to("accessors", accessor), "material": materials[(part + submesh) % 2], "attributes": attributes})
-        writer.add_node({"name": name, "mesh": writer.add_to("meshes", {"name": name, "primitives": primitives}), "skin": skin})
-
-    axis = [math.sin(BEND_DIRECTION), 0.0, -math.cos(BEND_DIRECTION)]
-    rotations = np.array([around(axis, angle / len(joints)) for angle in BEND_ANGLES], dtype=np.float32)
-    sampler = {"input": writer.add(np.array([0.0, 1.0], dtype=np.float32)), "output": writer.add(rotations), "interpolation": "LINEAR"}
-    writer.add_to("animations", {"name": "bend", "samplers": [sampler], "channels": [
-        {"sampler": 0, "target": {"node": joint, "path": "rotation"}} for joint in joints]})
-    writer.save(path)
 
 
 # ---------------------------------------------------------------- humanoid
@@ -229,24 +115,52 @@ def create_box(low, high):
     return np.array(positions), np.array(normals), uvs, np.array(indices)
 
 
-def write_humanoid(path):
-    writer = GlbWriter()
-    armature, nodes = add_armature(writer)
-    rest = get_rest_pose()
-
-    inverse_bind = []
-    parts = [[] for _ in MATERIALS]
-    for bone, (_, start, end, width, depth, material) in enumerate([bone[1:] for bone in BONES]):
-        _, position, rotation = rest[bone]
-        matrix = np.eye(4)
-        matrix[:3, :3] = to_matrix(rotation)
-        matrix[:3, 3] = position
-        inverse_bind.append(np.linalg.inv(matrix).T)
-
+def create_body():
+    """Per bone: the material, the box (see create_box) and the inverse bind matrix, in the space of the armature."""
+    body = []
+    for (_, position, rotation), (_, _, start, end, width, depth, material) in zip(get_rest_pose(), BONES):
         low, high = np.minimum(start, end), np.maximum(start, end)
         size = np.where(high - low > 0.05, 0.0, [width, width, depth])
         corners = np.array([to_armature(low - 0.5 * size), to_armature(high + 0.5 * size)])
-        parts[material].append((bone, *create_box(corners.min(axis=0), corners.max(axis=0))))
+        body.append((material, create_box(corners.min(axis=0), corners.max(axis=0)), np.linalg.inv(compose(position, rotation, [1.0] * 3))))
+    return body
+
+
+def add_stick(writer, nodes):
+    """A mesh in meters below the right hand, with 8 bit indices."""
+    positions, normals, uvs, indices = create_box(np.array([-0.025, -0.15, -0.025]), np.array([0.025, 0.75, 0.025]))
+    primitive = {"indices": writer.add(indices.astype(np.uint8)), "material": writer.add_material("stick", [0.6, 0.55, 0.1]),
+                 "attributes": {"POSITION": writer.add(positions.astype(np.float32)), "NORMAL": writer.add(normals.astype(np.float32)),
+                                "TEXCOORD_0": writer.add(uvs.astype(np.float32))}}
+    hand = nodes[[bone[0] for bone in BONES].index("RightHand")]
+    writer.add_node({"name": "stick", "mesh": writer.add_to("meshes", {"name": "stick", "primitives": [primitive]}), "translation": [0.0, 9.0, 0.0],
+                     "rotation": around([1.0, 0.0, 0.2], 1.2).tolist(), "scale": [1.0 / ARMATURE_SCALE] * 3}, hand)
+
+
+def write_humanoid_nodes(path):
+    writer = GlbWriter()
+    _, nodes = add_armature(writer)
+    materials = [writer.add_material(name, color) for name, color in MATERIALS]
+    for node, (material, (positions, normals, uvs, indices), matrix) in zip(nodes, create_body()):
+        name = writer.content["nodes"][node]["name"]
+        writer.content["nodes"][node]["mesh"] = writer.add_to("meshes", {"name": name, "primitives": [{
+            "indices": writer.add(indices.astype(np.uint16)), "material": materials[material],
+            "attributes": {"POSITION": writer.add((positions @ matrix[:3, :3].T + matrix[:3, 3]).astype(np.float32)),
+                           "NORMAL": writer.add((normals @ matrix[:3, :3].T).astype(np.float32)), "TEXCOORD_0": writer.add(uvs.astype(np.float32))}}]})
+    add_stick(writer, nodes)
+    add_walk(writer, nodes)
+    writer.save(path)
+
+
+def write_humanoid(path):
+    writer = GlbWriter()
+    armature, nodes = add_armature(writer)
+
+    inverse_bind = []
+    parts = [[] for _ in MATERIALS]
+    for bone, (material, box, matrix) in enumerate(create_body()):
+        inverse_bind.append(matrix.T)
+        parts[material].append((bone, *box))
 
     primitives = []
     for (name, color), boxes in zip(MATERIALS, parts):
@@ -265,6 +179,7 @@ def write_humanoid(path):
 
     skin = writer.add_to("skins", {"joints": nodes, "inverseBindMatrices": writer.add(np.array(inverse_bind, dtype=np.float32)), "skeleton": nodes[0]})
     writer.add_node({"name": "Humanoid", "mesh": writer.add_to("meshes", {"name": "Humanoid", "primitives": primitives}), "skin": skin}, armature)
+    add_stick(writer, nodes)
     writer.save(path)
 
 
@@ -289,8 +204,12 @@ def get_walk_turns(phase):
 def write_walk(path):
     writer = GlbWriter()
     _, nodes = add_armature(writer)
-    rest = get_rest_pose()
+    add_walk(writer, nodes)
+    writer.save(path)
 
+
+def add_walk(writer, nodes):
+    rest = get_rest_pose()
     times = np.linspace(0.0, WALK_DURATION, WALK_KEYS)
     rotations = np.zeros((len(BONES), WALK_KEYS, 4))
     hips = np.tile(rest[0][1], (WALK_KEYS, 1))
@@ -316,29 +235,30 @@ def write_walk(path):
         add_channel(node, "rotation", all_keys, rotations[bone])
         add_channel(node, "scale", ends, np.ones((2, 3)))
     writer.add_to("animations", {"name": "walk", "samplers": samplers, "channels": channels})
-    writer.save(path)
 
 
 # ---------------------------------------------------------------- node matrices
 
-def write_nodes(path, use_matrices):
-    writer = GlbWriter()
+def add_marker(writer):
+    """A mesh without symmetries."""
     boxes = [create_box(np.array([-0.3, 0.0, -0.3]), np.array([0.3, 1.4, 0.3])), create_box(np.array([0.3, 0.0, -0.2]), np.array([1.1, 0.4, 0.2])),
              create_box(np.array([-0.2, 1.0, 0.3]), np.array([0.2, 1.3, 0.9]))]
-    mesh = writer.add_to("meshes", {"name": "marker", "primitives": [{
+    return writer.add_to("meshes", {"name": "marker", "primitives": [{
         "indices": writer.add(np.concatenate([box[3] + 24 * i for i, box in enumerate(boxes)]).astype(np.uint16)),
         "material": writer.add_material("marker", [0.7, 0.4, 0.1]),
         "attributes": {"POSITION": writer.add(np.concatenate([box[0] for box in boxes]).astype(np.float32)),
                        "NORMAL": writer.add(np.concatenate([box[1] for box in boxes]).astype(np.float32)),
                        "TEXCOORD_0": writer.add(np.concatenate([box[2] for box in boxes]).astype(np.float32))}}]})
 
+
+def write_nodes(path, use_matrices):
+    writer = GlbWriter()
+    mesh = add_marker(writer)
+
     def add(name, translation, rotation, scale, parent=None, with_mesh=True):
         node = {"name": name, "mesh": mesh} if with_mesh else {"name": name}
         if use_matrices:
-            matrix = np.eye(4)
-            matrix[:3, :3] = to_matrix(rotation) * scale
-            matrix[:3, 3] = translation
-            node["matrix"] = matrix.T.reshape(-1).tolist()
+            node["matrix"] = compose(translation, rotation, scale).T.reshape(-1).tolist()
         else:
             node.update(translation=translation, rotation=np.asarray(rotation).tolist(), scale=scale)
         return writer.add_node(node, parent)
@@ -348,6 +268,23 @@ def write_nodes(path, use_matrices):
     add("child", [0.3, 1.6, 0.2], around([1.0, 0.3, 0.0], -0.7), [0.5, 0.5, 0.5], turned)
     add("mirrored", [0.0, 0.0, 0.0], around([0.0, 1.0, 0.0], 0.5), [1.0, 1.0, -1.0], group)
     add("half_turn", [2.4, 0.0, 0.0], around([0.0, 1.0, 0.0], math.pi), [1.0, 0.7, 1.0], group)
+    writer.save(path)
+
+
+def write_moving_nodes(path):
+    writer = GlbWriter()
+    mesh = add_marker(writer)
+    body = writer.add_node({"name": "body", "mesh": mesh, "translation": [0.0, 0.1, 0.0], "rotation": around([0.0, 1.0, 0.0], 0.3).tolist()})
+    left = writer.add_node({"name": "left", "mesh": mesh, "translation": [-1.5, 0.6, 0.0], "scale": [0.6] * 3}, body)
+    right = writer.add_node({"name": "right", "mesh": mesh, "translation": [1.7, 0.6, 0.0], "scale": [-0.6, 0.6, 0.6]}, body)
+    mast = writer.add_node({"name": "mast", "translation": [0.0, 1.5, 0.0]}, body)
+    flag = writer.add_node({"name": "flag", "mesh": mesh, "scale": [0.5] * 3}, mast)
+
+    times = writer.add(np.array([0.0, 0.5, 1.0], dtype=np.float32))
+    for name, targets in (("drive", [(left, [1.0, 0.0, 0.0]), (right, [1.0, 0.0, 0.2])]), ("wave", [(flag, [0.0, 1.0, 0.0])])):
+        samplers = [{"input": times, "output": writer.add(np.array([around(axis, angle) for angle in (0.0, 1.5, 3.0)], dtype=np.float32))} for _, axis in targets]
+        writer.add_to("animations", {"name": name, "samplers": samplers, "channels": [
+            {"sampler": i, "target": {"node": node, "path": "rotation"}} for i, (node, _) in enumerate(targets)]})
     writer.save(path)
 
 
@@ -400,11 +337,14 @@ def write_textures(path, storage):
 
 
 WRITERS = {
-    "tube.glb": write_tube,
+    "tube.glb": tube_assets.write_tube,
+    **{f"tube_{variant}.glb": lambda path, variant=variant: tube_assets.write_tube(path, variant) for variant in tube_assets.VARIANTS},
     "humanoid.glb": write_humanoid,
     "humanoid_walk.glb": write_walk,
+    "humanoid_nodes.glb": write_humanoid_nodes,
     "node_matrices.glb": lambda path: write_nodes(path, True),
     "node_transforms.glb": lambda path: write_nodes(path, False),
+    "moving_nodes.glb": write_moving_nodes,
     "textures_embedded.glb": lambda path: write_textures(path, "embedded"),
     "textures_external.glb": lambda path: write_textures(path, "external"),
     "textures_none.glb": lambda path: write_textures(path, None),
@@ -413,7 +353,7 @@ WRITERS = {
 
 def get_asset(name):
     path = ASSET_DIR / name
-    if not path.is_file() or path.stat().st_mtime < Path(__file__).stat().st_mtime:
+    if not path.is_file() or path.stat().st_mtime < max(Path(script).stat().st_mtime for script in SCRIPTS):
         ASSET_DIR.mkdir(exist_ok=True)
         WRITERS[name](path)
     return path
