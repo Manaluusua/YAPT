@@ -4,7 +4,8 @@
   - humanoid.glb: a figure made of boxes in a T-pose, with bones named and oriented like those of Mixamo, in centimeters
     and z up below an armature node that turns and scales them. A mesh per material, no tangents, no clips. It holds a
     stick in one hand, which is a mesh without a skin
-  - humanoid_walk.glb: only the bones of the figure, with the clip "walk"
+  - humanoid_walk.glb: only the bones of the figure, with the clips "walk", which stays in place, and "walk_curve", which
+    moves the hips along a part of a circle
   - humanoid_nodes.glb: the figure and its walk without a skin, every bone has a mesh of its own
   - node_matrices.glb and node_transforms.glb: the same static objects, placed with matrices and with translation, rotation
     and scale
@@ -62,6 +63,9 @@ MATERIALS = [("skin", [0.75, 0.45, 0.3]), ("shirt", [0.1, 0.35, 0.6]), ("trouser
 
 WALK_DURATION = 1.1
 WALK_KEYS = 23
+#of walk_curve, per loop
+CURVE_LENGTH = 1.3
+CURVE_ANGLE = math.radians(40.0)
 
 
 # ---------------------------------------------------------------- humanoid
@@ -205,10 +209,12 @@ def write_walk(path):
     writer = GlbWriter()
     _, nodes = add_armature(writer)
     add_walk(writer, nodes)
+    add_walk(writer, nodes, "walk_curve", CURVE_LENGTH, CURVE_ANGLE)
     writer.save(path)
 
 
-def add_walk(writer, nodes):
+def add_walk(writer, nodes, clip_name="walk", length=0.0, angle=0.0):
+    """length and angle: how far the hips move and turn on the ground."""
     rest = get_rest_pose()
     times = np.linspace(0.0, WALK_DURATION, WALK_KEYS)
     rotations = np.zeros((len(BONES), WALK_KEYS, 4))
@@ -222,6 +228,12 @@ def add_walk(writer, nodes):
             turn = multiply(conjugate(parent_rotation), multiply(turns.get(name, np.array([0.0, 0.0, 0.0, 1.0])), parent_rotation))
             rotations[bone, key] = multiply(turn, get_local(rest, bone)[1])
 
+        #the up axis of the armature is z, and the figure looks along -y
+        turned = angle * time / WALK_DURATION
+        chord = length * time / WALK_DURATION * np.sinc(0.5 * turned / math.pi)
+        hips[key, :2] += chord / ARMATURE_SCALE * np.array([math.sin(0.5 * turned), -math.cos(0.5 * turned)])
+        rotations[0, key] = multiply(around([0.0, 0.0, 1.0], turned), rotations[0, key])
+
     samplers, channels = [], []
 
     def add_channel(node, path_name, key_times, values):
@@ -234,7 +246,7 @@ def add_walk(writer, nodes):
         add_channel(node, "translation", all_keys if bone == 0 else ends, hips if bone == 0 else [get_local(rest, bone)[0]] * 2)
         add_channel(node, "rotation", all_keys, rotations[bone])
         add_channel(node, "scale", ends, np.ones((2, 3)))
-    writer.add_to("animations", {"name": "walk", "samplers": samplers, "channels": channels})
+    writer.add_to("animations", {"name": clip_name, "samplers": samplers, "channels": channels})
 
 
 # ---------------------------------------------------------------- node matrices

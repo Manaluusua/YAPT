@@ -1,5 +1,6 @@
 #include <Animation/BoundClip.h>
 #include <Animation/CAnimationClip.h>
+#include <Animation/CSkeleton.h>
 #include <Common/Profiler.h>
 #include <assert.h>
 
@@ -9,6 +10,9 @@ namespace YAPT
 	{
 		//in seconds. Without it, rounding would let some keys act one sample late
 		constexpr float KEY_TIME_TOLERANCE = 1e-5f;
+
+		//compared with the bone that a clip moves the most. Many files have keys for bones that don't move
+		constexpr float MIN_ROOT_MOVEMENT = 0.01f;
 
 		vec3p readValue(const float* values, size_t index, vec3p*)
 		{
@@ -75,7 +79,9 @@ namespace YAPT
 
 	BoundClip::BoundClip()
 		:m_sampleCount(0),
-		m_samplesPerSecond(0.0)
+		m_samplesPerSecond(0.0),
+		m_isMovingBoneKnown(false),
+		m_movingBone(INVALID_BONE)
 	{
 	}
 
@@ -155,5 +161,72 @@ namespace YAPT
 		{
 			pose[m_scales.bones[i]].scale = scales0[i] * s + scales1[i] * t;
 		}
+	}
+
+	const RootMotionTrack* BoundClip::getRootMotionTrack(const CSkeleton& skeleton, uint32_t bone)
+	{
+		assert(isReserved());
+
+		if (bone == INVALID_BONE)
+		{
+			if (!m_isMovingBoneKnown)
+			{
+				m_movingBone = findMovingBone(skeleton);
+				m_isMovingBoneKnown = true;
+			}
+			if (m_movingBone == INVALID_BONE) return nullptr;
+			bone = m_movingBone;
+		}
+
+		auto track = m_rootMotionTracks.find(bone);
+		if (track == m_rootMotionTracks.end())
+		{
+			track = m_rootMotionTracks.emplace(bone, RootMotionTrack(*this, skeleton, bone)).first;
+		}
+		return &track->second;
+	}
+
+	uint32_t BoundClip::findMovingBone(const CSkeleton& skeleton) const
+	{
+		struct Candidate
+		{
+			uint32_t bone;
+			size_t depth;
+			float movement; //in model space
+		};
+		std::vector<Candidate> candidates;
+		float largestMovement = 0.f;
+		const size_t trackCount = m_translations.bones.size();
+		for (size_t i = 0; i < trackCount; ++i)
+		{
+			vec3p low = m_translations.samples[i];
+			vec3p high = low;
+			for (size_t k = i; k < m_translations.samples.size(); k += trackCount)
+			{
+				low = glm::min(low, m_translations.samples[k]);
+				high = glm::max(high, m_translations.samples[k]);
+			}
+
+			Candidate candidate = { m_translations.bones[i], 0, glm::length(high - low) };
+			for (uint32_t parent = skeleton.getParents()[candidate.bone]; parent != INVALID_BONE; parent = skeleton.getParents()[parent])
+			{
+				const vec3p scale = glm::abs(skeleton.getRestPose()[parent].scale);
+				candidate.movement *= glm::max(glm::max(scale.x, scale.y), scale.z);
+				++candidate.depth;
+			}
+			largestMovement = glm::max(largestMovement, candidate.movement);
+			candidates.push_back(candidate);
+		}
+
+		const Candidate* best = nullptr;
+		for (const Candidate& candidate : candidates)
+		{
+			if (candidate.movement == 0.f || candidate.movement < largestMovement * MIN_ROOT_MOVEMENT) continue;
+			if (best == nullptr || candidate.depth < best->depth || (candidate.depth == best->depth && candidate.bone < best->bone))
+			{
+				best = &candidate;
+			}
+		}
+		return best != nullptr ? best->bone : INVALID_BONE;
 	}
 }

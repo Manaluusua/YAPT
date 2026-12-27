@@ -1,20 +1,22 @@
 """
 Figures made of boxes that walk, with the clip from another file than the character. The files are written by
 Tests/Animation/generate_test_assets.py. The front row shares one pose, the back row has other start times and speeds.
+Behind them one walks in a circle, moved by the root motion of its clip.
 "Stop animations" (Ctrl+P) in the Options menu holds the poses, then the path tracer accumulates.
 """
 
 import sys
 
-from py_yapt import Material, Light, vec3
+from py_yapt import Material, Light, RootMotionMode, vec3
 from yapt.settings import PROJECT_ROOT
 
 if str(PROJECT_ROOT / "Tests" / "Animation") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "Tests" / "Animation"))
-from generate_test_assets import get_asset
+from generate_test_assets import CURVE_ANGLE, CURVE_LENGTH, get_asset
 
 COLUMNS = 5
 SPACING = 1.6
+CIRCLE_RADIUS = CURVE_LENGTH / CURVE_ANGLE
 
 renderer = yapt_instance.get_renderer()
 resources = yapt_instance.get_resources()
@@ -41,7 +43,8 @@ def create_light():
 
 def create_characters():
     asset = resources.load_character(get_asset("humanoid.glb"))
-    walk = resources.load_animations(get_asset("humanoid_walk.glb"))["walk"]
+    clips = resources.load_animations(get_asset("humanoid_walk.glb"))
+    walk = clips["walk"]
     for row in range(2):
         for column in range(COLUMNS):
             character = scene.create_character(f"walker_{row}_{column}", asset)
@@ -50,6 +53,11 @@ def create_characters():
                 character.play(walk)
             else:
                 character.play(walk, speed=0.6 + 0.3 * column, startTime=0.2 * column)
+
+    character = scene.create_character("circle_walker", asset)
+    character.getTransform().setTranslation(vec3([-CIRCLE_RADIUS, 0.0, -5.0]))
+    character.setRootMotion(RootMotionMode.EXTRACT, turning=True)
+    character.play(clips["walk_curve"])
 
 
 create_ground()

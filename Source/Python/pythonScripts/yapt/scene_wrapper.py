@@ -63,6 +63,16 @@ class SceneWrapper:
     def is_animation_playing(self):
         return self._playback.getSelectedOption() == PLAYBACK_PLAYING
 
+    #the clock that all characters follow, in seconds. Both also work while the animation is stopped
+    def set_animation_time(self, seconds):
+        self.get_scene().setAnimationTime(seconds)
+
+    def step_animation(self, seconds):
+        self.get_scene().stepAnimation(seconds)
+
+    def get_animation_time(self):
+        return self.get_scene().getAnimationTime()
+
     def destroy_object(self, obj):
         if obj not in self._objects:
             print(f"{obj.getName()} belongs to a character, only the whole character can be destroyed")

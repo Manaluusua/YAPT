@@ -30,6 +30,14 @@ namespace YAPT
 		uint32_t pose;
 	};
 
+	//how an animator moved since the last update, seen from where it was, in model space
+	struct RootMotion
+	{
+		Animator* animator;
+		vec3p translation; //on the ground plane
+		float turn; //around the up axis (y) in radians, before the translation
+	};
+
 	//everything stays valid until the next update
 	struct AnimationUpdateResult
 	{
@@ -41,6 +49,9 @@ namespace YAPT
 		//ids of poses that nobody shows anymore. They are not used again before the next update
 		const uint32_t* unusedPoses;
 		size_t unusedPoseCount;
+		//of the animators with RootMotionMode::EXTRACT that moved
+		const RootMotion* rootMotions;
+		size_t rootMotionCount;
 	};
 
 	/**
@@ -65,7 +76,10 @@ namespace YAPT
 		virtual void step(double seconds) = 0;
 		virtual double getTime() const = 0;
 
-		//moves the clock by at most 0.25 seconds, so that a pause doesn't make everything jump
+		//speed of the clock, 1 by default. Counts for update, not for step
+		virtual void setTimeScale(double scale) = 0;
+
+		//moves the clock by at most 0.25 seconds before scaling, so that a pause doesn't make everything jump
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) = 0;
 
 	protected:

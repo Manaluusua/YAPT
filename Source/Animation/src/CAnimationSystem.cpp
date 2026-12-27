@@ -5,10 +5,19 @@
 #include <Common/JobScheduler.h>
 #include <Common/Logger.h>
 #include <Common/Profiler.h>
+#include <algorithm>
 #include <assert.h>
 
 namespace YAPT
 {
+	namespace
+	{
+		bool areEqual(const PoseSource& a, const PoseSource& b)
+		{
+			return a.pose == b.pose && a.clip == b.clip && a.time == b.time && a.weight == b.weight;
+		}
+	}
+
 	AnimationSystem* createAnimationSystem()
 	{
 		return new CAnimationSystem();
@@ -17,6 +26,7 @@ namespace YAPT
 	CAnimationSystem::CAnimationSystem()
 		:m_isPlaying(true),
 		m_time(0.0),
+		m_timeScale(1.0),
 		m_isUpdating(false),
 		m_poseCount(0),
 		m_scratchBoneCount(0)
@@ -78,6 +88,34 @@ namespace YAPT
 		m_time += seconds;
 	}
 
+	void CAnimationSystem::setTimeScale(double scale)
+	{
+		assert(!m_isUpdating);
+		m_timeScale = scale;
+	}
+
+	void CAnimationSystem::requestClip(CAnimationClip* clip)
+	{
+		if (!clip->getBoundClip().isReserved())
+		{
+			m_requestedClips.push_back(clip);
+		}
+	}
+
+	void CAnimationSystem::convertRequestedClips(JobScheduler* jobs)
+	{
+		m_clipsToConvert.clear();
+		for (const RCObjectPtr<CAnimationClip>& clip : m_requestedClips)
+		{
+			//can be in the list more than once
+			if (clip->getBoundClip().isReserved()) continue;
+			clip->getBoundClip().reserve(*clip);
+			m_clipsToConvert.push_back(clip.get());
+		}
+		runInBatches(jobs, m_clipsToConvert.size(), 1, &CAnimationSystem::convertClips);
+		m_requestedClips.clear();
+	}
+
 	AnimationUpdateResult CAnimationSystem::update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs)
 	{
 		YAPT_PROFILE_FUNCTION();
@@ -86,13 +124,14 @@ namespace YAPT
 
 		if (m_isPlaying)
 		{
-			m_time += glm::clamp(double(timeSinceLastUpdateInSeconds), 0.0, MAX_TIME_STEP);
+			m_time += glm::clamp(double(timeSinceLastUpdateInSeconds), 0.0, MAX_TIME_STEP) * m_timeScale;
 		}
 
+		convertRequestedClips(jobs);
 		assignPoses();
 		collectDuePoses();
-		runInBatches(jobs, m_clipsToConvert.size(), 1, &CAnimationSystem::convertClips);
 		runInBatches(jobs, m_duePoses.size(), MIN_POSES_PER_BATCH, &CAnimationSystem::evaluatePoses);
+		m_snapshotClips.clear();
 
 		m_isUpdating = false;
 
@@ -103,6 +142,8 @@ namespace YAPT
 		result.changedAnimatorCount = m_changedAnimators.size();
 		result.unusedPoses = m_unusedPoses.data();
 		result.unusedPoseCount = m_unusedPoses.size();
+		result.rootMotions = m_rootMotions.data();
+		result.rootMotionCount = m_rootMotions.size();
 		return result;
 	}
 
@@ -132,31 +173,40 @@ namespace YAPT
 
 	void CAnimationSystem::collectDuePoses()
 	{
-		m_clipsToConvert.clear();
+		m_rootMotions.clear();
 		m_duePoses.clear();
+		m_sources.clear();
 		size_t updateCount = 0;
 		size_t matrixCount = 0;
 		size_t maxBoneCount = 0;
 		for (CAnimator* animator : m_animators)
 		{
-			double clipTime = animator->calculateClipTime();
-			if (!animator->_needsEvaluation && clipTime == animator->_evaluatedTime) continue;
+			const GroundMotion movement = animator->takeRootMotion();
+			const RootMotion rootMotion = { animator, vec3p(float(movement.x), 0.f, float(movement.z)), float(movement.angle) };
+			if (rootMotion.translation != vec3p(0.f) || rootMotion.turn != 0.f)
+			{
+				m_rootMotions.push_back(rootMotion);
+			}
+
+			const size_t firstSnapshotSource = m_sources.size();
+			animator->takeSnapshotSources(m_sources, m_snapshotClips);
+			const size_t firstSource = m_sources.size();
+			animator->appendSources(m_sources);
+			std::vector<PoseSource>& evaluated = animator->_evaluatedSources;
+			if (!animator->_needsEvaluation && std::equal(m_sources.begin() + firstSource, m_sources.end(), evaluated.begin(), evaluated.end(), areEqual))
+			{
+				m_sources.resize(firstSnapshotSource);
+				continue;
+			}
 
 			animator->_needsEvaluation = false;
-			animator->_evaluatedTime = clipTime;
-			m_duePoses.push_back({ animator, clipTime, updateCount, matrixCount });
+			evaluated.assign(m_sources.begin() + firstSource, m_sources.end());
+			m_duePoses.push_back({ animator, firstSnapshotSource, firstSource, m_sources.size(), updateCount, matrixCount });
 			maxBoneCount = glm::max(maxBoneCount, animator->getSkeleton()->getBoneCount());
 			updateCount += animator->getSkinCount();
 			for (size_t i = 0; i < animator->getSkinCount(); ++i)
 			{
 				matrixCount += animator->getSkinInternal(i).getJointCount();
-			}
-
-			CAnimationClip* clip = animator->getClipInternal();
-			if (clip != nullptr && !clip->getBoundClip().isReserved())
-			{
-				clip->getBoundClip().reserve(*clip);
-				m_clipsToConvert.push_back(clip);
 			}
 		}
 
@@ -165,7 +215,7 @@ namespace YAPT
 
 		size_t batchCount = getBatchCount(m_duePoses.size(), MIN_POSES_PER_BATCH);
 		m_scratchBoneCount = maxBoneCount;
-		m_scratchPoses.resize(batchCount * maxBoneCount);
+		m_scratchPoses.resize(batchCount * maxBoneCount * 2);
 		m_scratchMatrices.resize(batchCount * maxBoneCount);
 	}
 
@@ -183,9 +233,12 @@ namespace YAPT
 		{
 			m_batches[i] = { this, function, i, itemCount * i / batchCount, itemCount * (i + 1) / batchCount };
 		}
-		if (batchCount == 1)
+		if (batchCount == 1 || jobs == nullptr)
 		{
-			runBatch(&m_batches[0]);
+			for (size_t i = 0; i < batchCount; ++i)
+			{
+				runBatch(&m_batches[i]);
+			}
 			return;
 		}
 
@@ -218,14 +271,19 @@ namespace YAPT
 	{
 		YAPT_PROFILE_SCOPE("Evaluate poses");
 
-		BoneTransform* localPose = m_scratchPoses.data() + batch.index * m_scratchBoneCount;
+		BoneTransform* localPose = m_scratchPoses.data() + batch.index * m_scratchBoneCount * 2;
+		BoneTransform* scratch = localPose + m_scratchBoneCount;
 		mat3x4p* boneMatrices = m_scratchMatrices.data() + batch.index * m_scratchBoneCount;
 		for (size_t i = batch.begin; i < batch.end; ++i)
 		{
 			const DuePose& due = m_duePoses[i];
 			const CSkeleton& skeleton = due.animator->getSkeletonInternal();
-			CAnimationClip* clip = due.animator->getClipInternal();
-			PoseEvaluation::calculateLocalPose(skeleton, clip != nullptr ? &clip->getBoundClip() : nullptr, due.clipTime, localPose);
+			if (due.firstSnapshotSource != due.firstSource)
+			{
+				PoseEvaluation::calculateLocalPose(skeleton, m_sources.data() + due.firstSnapshotSource, due.firstSource - due.firstSnapshotSource, scratch, localPose);
+				std::copy(localPose, localPose + skeleton.getBoneCount(), due.animator->getSnapshot());
+			}
+			PoseEvaluation::calculateLocalPose(skeleton, m_sources.data() + due.firstSource, due.endSource - due.firstSource, scratch, localPose);
 			PoseEvaluation::calculateBoneMatrices(skeleton, localPose, boneMatrices);
 
 			mat3x4p* jointMatrices = m_jointMatrices.data() + due.firstMatrix;

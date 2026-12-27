@@ -1,7 +1,9 @@
 #pragma once
 
 #include <Animation/AnimationSystem.h>
+#include <Animation/PoseEvaluation.h>
 #include <Animation/Skeleton.h>
+#include <Common/RCObjectPtr.h>
 #include <vector>
 
 namespace YAPT
@@ -24,10 +26,15 @@ namespace YAPT
 		virtual void setTime(double seconds) final;
 		virtual void step(double seconds) final;
 		virtual double getTime() const final { return m_time; }
+		virtual void setTimeScale(double scale) final;
 
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) final;
 
 		void animatorReleased(CAnimator* animator);
+		//converted by the next update
+		void requestClip(CAnimationClip* clip);
+		//jobs nullptr: on this thread, for calls between two updates that can't wait
+		void convertRequestedClips(JobScheduler* jobs);
 		bool isUpdating() const { return m_isUpdating; }
 
 	protected:
@@ -51,8 +58,10 @@ namespace YAPT
 
 		struct DuePose
 		{
-			const CAnimator* animator;
-			double clipTime;
+			CAnimator* animator;
+			size_t firstSnapshotSource;
+			size_t firstSource; //the snapshot's end here
+			size_t endSource;
 			size_t firstUpdate; //one per skin
 			size_t firstMatrix; //of all skins
 		};
@@ -68,6 +77,7 @@ namespace YAPT
 		std::vector<CAnimator*> m_animators;
 		bool m_isPlaying;
 		double m_time;
+		double m_timeScale;
 		bool m_isUpdating;
 
 		uint32_t m_poseCount; //ids handed out so far
@@ -75,13 +85,17 @@ namespace YAPT
 		std::vector<uint32_t> m_releasedPoses; //since the last update
 		std::vector<uint32_t> m_unusedPoses; //in the result of the last update
 		std::vector<AnimatorPoseChange> m_changedAnimators;
+		std::vector<RootMotion> m_rootMotions;
 
+		std::vector<RCObjectPtr<CAnimationClip>> m_requestedClips;
 		std::vector<CAnimationClip*> m_clipsToConvert;
 		std::vector<DuePose> m_duePoses;
+		std::vector<PoseSource> m_sources;
+		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips; //nobody else may need them anymore
 		std::vector<PoseUpdate> m_poseUpdates;
 		std::vector<mat3x4p> m_jointMatrices;
 
-		//per batch, for the largest skeleton that is due
+		//per batch, for the largest skeleton that is due. Two poses each
 		size_t m_scratchBoneCount;
 		std::vector<BoneTransform> m_scratchPoses;
 		std::vector<mat3x4p> m_scratchMatrices;

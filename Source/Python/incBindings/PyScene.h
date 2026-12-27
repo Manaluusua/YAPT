@@ -30,6 +30,11 @@ namespace YAPT
 		
 		PyCamera* getMainCamera();
 
+		//the clock of all characters, in seconds
+		void setAnimationTime(double seconds);
+		void stepAnimation(double seconds);
+		double getAnimationTime() const;
+
 	private:
 		Scene* m_scene;
 		double m_elapsedTime;;

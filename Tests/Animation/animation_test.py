@@ -29,6 +29,8 @@ WALK_TIMES = [0.1, 0.72]
 STRESS_ROUNDS = 12
 #stricter than the image regression test, poses take only a part of the image
 MAX_REL_DOWN_PERCENT = 0.3
+#the realtime image can change in a few pixels when its pipeline is created again, also without characters
+MAX_SWITCH_PIXELS = 150
 
 
 def main():
@@ -143,10 +145,14 @@ def main():
         checks.frames_differ("playing")
         scene.set_animation_playing(False)
         capture_held("stopped", REALTIME)
+        time = scene.get_animation_time()
         capture_held("stopped", PATH_TRACER)
         capture_held("stopped_later", REALTIME)
-        same = np.array_equal(checks.get_capture("stopped", REALTIME), checks.get_capture("stopped_later", REALTIME))
-        checks.check(same, "the pose is held while another pipeline runs", "held pose")
+        checks.check(scene.get_animation_time() == time, "the clock stands while another pipeline runs", "held clock")
+        scene.step_animation(1.0 / 60.0)
+        capture_held("stepped", REALTIME)
+        held, stepped = [np.count_nonzero(np.any(checks.get_capture("stopped", REALTIME) != checks.get_capture(name, REALTIME), axis=2)) for name in ("stopped_later", "stepped")]
+        checks.check(held <= MAX_SWITCH_PIXELS < stepped, f"{held} pixels change while another pipeline runs, {stepped} in a step of 1/60 s", "held pose")
         checks.shadow_pages(lambda: None, lambda: scene.set_animation_playing(True))
         checks.frames_differ("playing again")
 

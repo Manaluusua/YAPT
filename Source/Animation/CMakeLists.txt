@@ -14,6 +14,7 @@ set(HEADERS
 	inc_private/Animation/CSkin.h
 	inc_private/Animation/CAnimationClip.h
 	inc_private/Animation/BoundClip.h
+	inc_private/Animation/RootMotion.h
 	inc_private/Animation/CAnimator.h
 	inc_private/Animation/PoseEvaluation.h
 	inc_private/Animation/CAnimationSystem.h
@@ -24,6 +25,7 @@ set(SOURCE
 	src/CSkin.cpp
 	src/CAnimationClip.cpp
 	src/BoundClip.cpp
+	src/RootMotion.cpp
 	src/CAnimator.cpp
 	src/PoseEvaluation.cpp
 	src/CAnimationSystem.cpp

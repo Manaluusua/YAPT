@@ -2,6 +2,8 @@
 #include <Animation/BoundClip.h>
 #include <Animation/CSkeleton.h>
 #include <Animation/CSkin.h>
+#include <Animation/RootMotion.h>
+#include <assert.h>
 #include <string.h>
 
 namespace YAPT
@@ -45,14 +47,41 @@ namespace YAPT
 			}
 			return result;
 		}
+
+		void blend(BoneTransform* pose, const BoneTransform* other, float weight, size_t boneCount)
+		{
+			const float rest = 1.f - weight;
+			for (size_t i = 0; i < boneCount; ++i)
+			{
+				BoneTransform& a = pose[i];
+				const BoneTransform& b = other[i];
+				a.rotation = glm::normalize(a.rotation * rest + b.rotation * (glm::dot(a.rotation, b.rotation) < 0.f ? -weight : weight));
+				a.translation = a.translation * rest + b.translation * weight;
+				a.scale = a.scale * rest + b.scale * weight;
+			}
+		}
 	}
 
-	void PoseEvaluation::calculateLocalPose(const CSkeleton& skeleton, const BoundClip* clip, double time, BoneTransform* pose)
+	void PoseEvaluation::calculateLocalPose(const CSkeleton& skeleton, const PoseSource* sources, size_t sourceCount, BoneTransform* scratch, BoneTransform* pose)
 	{
-		memcpy(pose, skeleton.getRestPose(), skeleton.getBoneCount() * sizeof(BoneTransform));
-		if (clip != nullptr)
+		assert(sourceCount > 0 && sources[0].weight == 1.f);
+		for (size_t i = 0; i < sourceCount; ++i)
 		{
-			clip->sample(time, pose);
+			const PoseSource& source = sources[i];
+			BoneTransform* target = i == 0 ? pose : scratch;
+			memcpy(target, source.pose, skeleton.getBoneCount() * sizeof(BoneTransform));
+			if (source.clip != nullptr)
+			{
+				source.clip->sample(source.time, target);
+			}
+			if (source.rootMotion != nullptr)
+			{
+				source.rootMotion->removeFrom(target, source.time, source.withTurning);
+			}
+			if (i > 0)
+			{
+				blend(pose, scratch, source.weight, skeleton.getBoneCount());
+			}
 		}
 	}
 

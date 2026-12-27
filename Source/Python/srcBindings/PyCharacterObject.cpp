@@ -51,12 +51,13 @@ namespace YAPT
 		return parts;
 	}
 
-	void PyCharacterObject::play(std::shared_ptr<PyAnimationClip> clip, bool loop, float speed, float startTime)
+	void PyCharacterObject::play(std::shared_ptr<PyAnimationClip> clip, bool loop, float speed, float startTime, float fadeDuration)
 	{
 		PlaySettings settings;
 		settings.loop = loop;
 		settings.speed = speed;
 		settings.startTime = startTime;
+		settings.fadeDuration = fadeDuration;
 		AnimationClip* nativeClip = clip ? clip->getClip() : nullptr;
 		getAnimator()->play(nativeClip, settings);
 		if (getAnimator()->getClip() != nativeClip)
@@ -66,18 +67,36 @@ namespace YAPT
 		m_clip = clip;
 	}
 
+	void PyCharacterObject::setRootMotion(RootMotionMode mode, bool turning, const std::optional<std::string>& bone)
+	{
+		RootMotionSettings settings;
+		settings.mode = mode;
+		settings.withTurning = turning;
+		settings.boneName = bone.has_value() ? bone->c_str() : nullptr;
+		if (!getAnimator()->setRootMotion(settings))
+		{
+			throw pybind11::value_error(std::string(getName()) + " has no bone " + *bone);
+		}
+	}
+
 	BINDING_FUNC(PyCharacterObject, m)
 	{
+		pybind11::enum_<RootMotionMode>(m, "RootMotionMode")
+			.value("KEEP", RootMotionMode::KEEP)
+			.value("EXTRACT", RootMotionMode::EXTRACT)
+			.value("REMOVE", RootMotionMode::REMOVE);
+
 		pybind11::class_<PyCharacterDefinition, std::shared_ptr<PyCharacterDefinition>>(m, "CharacterDefinition")
 			.def(pybind11::init(&PyCharacterDefinition::create), pybind11::arg("skeleton"), pybind11::arg("skins"), pybind11::arg("parts"));
 
 		pybind11::class_<PyCharacterObject, PySceneObject>(m, "CharacterObject")
 			.def("getParts", &PyCharacterObject::getParts, pybind11::return_value_policy::reference_internal)
-			.def("play", &PyCharacterObject::play, pybind11::arg("clip").none(true), pybind11::arg("loop") = true, pybind11::arg("speed") = 1.f, pybind11::arg("startTime") = 0.f)
+			.def("play", &PyCharacterObject::play, pybind11::arg("clip").none(true), pybind11::arg("loop") = true, pybind11::arg("speed") = 1.f, pybind11::arg("startTime") = 0.f, pybind11::arg("fadeDuration") = 0.f)
 			.def("getClip", &PyCharacterObject::getClip)
 			.def("setTime", &PyCharacterObject::setTime)
 			.def("getTime", &PyCharacterObject::getTime)
 			.def("setSpeed", &PyCharacterObject::setSpeed)
-			.def("getSpeed", &PyCharacterObject::getSpeed);
+			.def("getSpeed", &PyCharacterObject::getSpeed)
+			.def("setRootMotion", &PyCharacterObject::setRootMotion, pybind11::arg("mode"), pybind11::arg("turning") = false, pybind11::arg("bone") = pybind11::none());
 	}
 }

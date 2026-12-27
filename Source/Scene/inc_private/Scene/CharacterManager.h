@@ -14,6 +14,7 @@ namespace YAPT
 {
 	class CCharacterObject;
 	class Renderer;
+	class RenderVariableFloat;
 	class RenderVariableOptions;
 
 	/**
@@ -61,6 +62,7 @@ namespace YAPT
 		};
 
 		void startJobSystem();
+		static void moveCharacter(CCharacterObject* character, const RootMotion& motion);
 		void releasePose(uint32_t id);
 		Pose takeUnusedPose(CCharacterDefinition* definition);
 		void createSlots(Pose& pose);
@@ -71,6 +73,7 @@ namespace YAPT
 
 		Renderer* m_renderer;
 		RenderVariableOptions* m_playback;
+		RenderVariableFloat* m_timeScale;
 		RenderVariableOptions* m_logStats;
 		RCObjectPtr<AnimationSystem> m_animations;
 		//not the renderer's, that one belongs to the render thread while it runs. Has no threads until there is a character

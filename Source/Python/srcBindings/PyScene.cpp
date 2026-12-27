@@ -1,5 +1,6 @@
 #pragma once
 #include <PyScene.h>
+#include <Animation/AnimationSystem.h>
 #include <Scene/Scene.h>
 #include <PyRenderer.h>
 #include <PyCamera.h>
@@ -87,6 +88,21 @@ namespace YAPT
 		return new PyCamera(m_scene->getMainCamera());
 	}
 
+	void PyScene::setAnimationTime(double seconds)
+	{
+		m_scene->getAnimationSystem()->setTime(seconds);
+	}
+
+	void PyScene::stepAnimation(double seconds)
+	{
+		m_scene->getAnimationSystem()->step(seconds);
+	}
+
+	double PyScene::getAnimationTime() const
+	{
+		return m_scene->getAnimationSystem()->getTime();
+	}
+
 	BINDING_FUNC(PyScene, m)
 	{
 		pybind11::class_<PyScene>(m, "Scene")
@@ -98,6 +114,9 @@ namespace YAPT
 			.def("createSceneObject", &PyScene::createSceneObject)
 			.def("createLight", &PyScene::createLight)
 			.def("createCharacterObject", &PyScene::createCharacterObject)
-			.def("getMainCamera", &PyScene::getMainCamera);
+			.def("getMainCamera", &PyScene::getMainCamera)
+			.def("setAnimationTime", &PyScene::setAnimationTime)
+			.def("stepAnimation", &PyScene::stepAnimation)
+			.def("getAnimationTime", &PyScene::getAnimationTime);
 	}
 }

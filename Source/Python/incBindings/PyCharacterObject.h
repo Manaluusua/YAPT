@@ -9,6 +9,8 @@
 #include <Scene/CharacterDefinition.h>
 #include <Scene/CharacterObject.h>
 #include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -40,13 +42,15 @@ namespace YAPT
 		std::vector<PyRenderObject*> getParts() const;
 
 		//None: the rest pose
-		void play(std::shared_ptr<PyAnimationClip> clip, bool loop, float speed, float startTime);
+		void play(std::shared_ptr<PyAnimationClip> clip, bool loop, float speed, float startTime, float fadeDuration);
 		std::shared_ptr<PyAnimationClip> getClip() const { return m_clip; }
 
 		void setTime(float seconds) { getAnimator()->setTime(seconds); }
 		float getTime() const { return getAnimator()->getTime(); }
 		void setSpeed(float speed) { getAnimator()->setSpeed(speed); }
 		float getSpeed() const { return getAnimator()->getSpeed(); }
+
+		void setRootMotion(RootMotionMode mode, bool turning, const std::optional<std::string>& bone);
 
 	private:
 		CharacterObject* getCharacter() const { return static_cast<CharacterObject*>(getWrappedObject()); }

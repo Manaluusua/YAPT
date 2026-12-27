@@ -2,6 +2,7 @@
 
 #include <Common/RCObject.h>
 #include <stddef.h>
+#include <stdint.h>
 
 namespace YAPT
 {
@@ -14,6 +15,24 @@ namespace YAPT
 		bool loop = true; //otherwise the clip holds its last frame, or the first one when it plays backwards
 		float speed = 1.f; //0 holds the pose, negative speeds play backwards
 		float startTime = 0.f; //in seconds, within the clip
+		//in seconds, the pose before fades into the clip. The first clip of an animator starts at once
+		float fadeDuration = 0.f;
+	};
+
+	//what happens to the movement of a clip on the ground plane (x and z)
+	enum class RootMotionMode : uint32_t
+	{
+		KEEP, //the clip is played as it is
+		EXTRACT, //the pose stays where the clip begins, and the movement is handed over in AnimationUpdateResult::rootMotions
+		REMOVE //the pose stays where the clip begins
+	};
+
+	struct RootMotionSettings
+	{
+		RootMotionMode mode = RootMotionMode::KEEP;
+		bool withTurning = false; //also what the clip turns around the up axis (y)
+		//that carries everything that moves. nullptr: the topmost one that the clip moves
+		const char* boneName = nullptr;
 	};
 
 	//plays clips on one skeleton, made by AnimationSystem::createAnimator. Shows the rest pose until something is played
@@ -34,6 +53,9 @@ namespace YAPT
 		//continues from the current time
 		virtual void setSpeed(float speed) = 0;
 		virtual float getSpeed() const = 0;
+
+		//acts at once, so set it before something is played. false and a logged error when the skeleton doesn't have the bone
+		virtual bool setRootMotion(const RootMotionSettings& settings) = 0;
 
 	protected:
 		virtual ~Animator() {}

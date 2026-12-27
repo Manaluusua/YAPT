@@ -14,6 +14,7 @@ namespace YAPT
 	namespace
 	{
 		constexpr uint32_t PLAYBACK_PLAYING = 0;
+		constexpr float MAX_TIME_SCALE = 4.f;
 		constexpr size_t MAX_WORKER_THREADS = 8;
 		constexpr double STATS_INTERVAL_IN_SECONDS = 1.0;
 	}
@@ -32,6 +33,9 @@ namespace YAPT
 
 		const char* playbackOptions[] = { "Playing", "Stopped" };
 		m_playback = renderer->registerOptionsVariable("Animation.Playback", PLAYBACK_PLAYING, playbackOptions, countOf(playbackOptions))->as<RenderVariableOptions>();
+		const float timeScale = 1.f;
+		const float minTimeScale = 0.f;
+		m_timeScale = renderer->registerFloatVariable("Animation.TimeScale", 1, &timeScale, &minTimeScale, &MAX_TIME_SCALE)->as<RenderVariableFloat>();
 		const char* offOn[] = { "OFF", "ON" };
 		m_logStats = renderer->registerOptionsVariable("_DEBUG.Animation.LogStats", 0, offOn, countOf(offOn))->as<RenderVariableOptions>();
 	}
@@ -76,6 +80,7 @@ namespace YAPT
 			m_jobs.reset();
 		}
 		m_animations->setPlaying(m_playback->get() == PLAYBACK_PLAYING);
+		m_animations->setTimeScale(m_timeScale->get()[0]);
 		const AnimationUpdateResult result = m_animations->update(timeSinceLastFrameInSeconds, &m_jobs);
 
 		for (size_t i = 0; i < result.unusedPoseCount; ++i)
@@ -97,10 +102,24 @@ namespace YAPT
 			}
 			character->setPoseSlots(pose.slots);
 		}
+		for (size_t i = 0; i < result.rootMotionCount; ++i)
+		{
+			moveCharacter(m_characters.at(result.rootMotions[i].animator), result.rootMotions[i]);
+		}
 		uploadPoses(result.poses, result.poseCount);
 		releaseOldSlots();
 
 		logStats(result.poseCount, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	}
+
+	void CharacterManager::moveCharacter(CCharacterObject* character, const RootMotion& motion)
+	{
+		Transform& transform = character->getTransform();
+		transform.setTranslation(transform.getTranslation() + transform.getOrientation() * (transform.getScale() * vec3(motion.translation)));
+		if (motion.turn != 0.f)
+		{
+			transform.setOrientation(glm::normalize(transform.getOrientation() * glm::angleAxis(motion.turn, s_worldUp)));
+		}
 	}
 
 	void CharacterManager::releasePose(uint32_t id)
