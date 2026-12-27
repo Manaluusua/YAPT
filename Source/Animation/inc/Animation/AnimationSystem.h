@@ -62,7 +62,7 @@ namespace YAPT
 	{
 	public:
 		//that one update submits at most, without dependencies
-		static constexpr size_t MAX_JOBS_PER_UPDATE = 128;
+		static constexpr size_t MAX_JOBS_PER_UPDATE = 192;
 
 		//nullptr and a logged error when a skin is made for another skeleton
 		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount) = 0;

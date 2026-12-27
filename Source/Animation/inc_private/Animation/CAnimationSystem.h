@@ -8,6 +8,7 @@
 
 namespace YAPT
 {
+	class BoundClip;
 	class CAnimationClip;
 	class CAnimator;
 
@@ -31,8 +32,9 @@ namespace YAPT
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) final;
 
 		void animatorReleased(CAnimator* animator);
-		//converted by the next update
-		void requestClip(CAnimationClip* clip);
+		//Converted by the next update. The samples of the clip, or of its difference from a pose of the reference
+		BoundClip* requestClip(CAnimationClip* clip);
+		BoundClip* requestDifference(CAnimationClip* clip, CAnimationClip* reference, float referenceTime);
 		//jobs nullptr: on this thread, for calls between two updates that can't wait
 		void convertRequestedClips(JobScheduler* jobs);
 		bool isUpdating() const { return m_isUpdating; }
@@ -41,7 +43,7 @@ namespace YAPT
 		virtual ~CAnimationSystem();
 
 	private:
-		static constexpr size_t MAX_BATCHES = MAX_JOBS_PER_UPDATE / 2; //clips and poses
+		static constexpr size_t MAX_BATCHES = MAX_JOBS_PER_UPDATE / 3; //clips, differences and poses
 		static constexpr size_t MIN_POSES_PER_BATCH = 16;
 		static constexpr double MAX_TIME_STEP = 0.25;
 
@@ -56,12 +58,20 @@ namespace YAPT
 			size_t end;
 		};
 
+		struct DifferenceRequest
+		{
+			BoundClip* samples;
+			RCObjectPtr<CAnimationClip> clip;
+			RCObjectPtr<CAnimationClip> reference;
+			float referenceTime;
+		};
+
 		struct DuePose
 		{
 			CAnimator* animator;
-			size_t firstSnapshotSource;
-			size_t firstSource; //the snapshot's end here
-			size_t endSource;
+			size_t firstSource;
+			size_t firstStep;
+			size_t stepCount;
 			size_t firstUpdate; //one per skin
 			size_t firstMatrix; //of all skins
 		};
@@ -72,6 +82,7 @@ namespace YAPT
 		void runInBatches(JobScheduler* jobs, size_t itemCount, size_t minItemsPerBatch, BatchFunction function);
 		static void runBatch(void* batch);
 		void convertClips(const Batch& batch);
+		void convertDifferences(const Batch& batch);
 		void evaluatePoses(const Batch& batch);
 
 		std::vector<CAnimator*> m_animators;
@@ -89,8 +100,10 @@ namespace YAPT
 
 		std::vector<RCObjectPtr<CAnimationClip>> m_requestedClips;
 		std::vector<CAnimationClip*> m_clipsToConvert;
+		std::vector<DifferenceRequest> m_requestedDifferences;
+		std::vector<const DifferenceRequest*> m_differencesToConvert;
 		std::vector<DuePose> m_duePoses;
-		std::vector<PoseSource> m_sources;
+		PoseRecipe m_recipe; //of all due poses
 		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips; //nobody else may need them anymore
 		std::vector<PoseUpdate> m_poseUpdates;
 		std::vector<mat3x4p> m_jointMatrices;
@@ -98,6 +111,7 @@ namespace YAPT
 		//per batch, for the largest skeleton that is due. Two poses each
 		size_t m_scratchBoneCount;
 		std::vector<BoneTransform> m_scratchPoses;
+		std::vector<LayerBone> m_scratchLayers;
 		std::vector<mat3x4p> m_scratchMatrices;
 		Batch m_batches[MAX_BATCHES];
 	};

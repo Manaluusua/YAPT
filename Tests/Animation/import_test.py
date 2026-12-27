@@ -125,7 +125,7 @@ def main():
         body, *characters = loader.load_scene_gltf(path)
         checks.check(body.getName() == "body" and [len(character.getParts()) for character in characters] == [2, 1],
                      "a static object and a character per clip are loaded", "moving nodes")
-        characters[0].play(characters[0].getClip(), startTime=DRIVE_TIME, speed=0.0)
+        characters[0].play(characters[0].getClips()[0], startTime=DRIVE_TIME, speed=0.0)
         characters[1].play(None)
         state["objects"] = [body, *[obj for obj in scene.get_all_objects_list() if obj.getName() == "body_0"], *characters]
         characters.clear()

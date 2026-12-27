@@ -1,0 +1,57 @@
+#pragma once
+
+#include <Animation/CBoneMask.h>
+#include <Animation/Motion.h>
+#include <Animation/PoseEvaluation.h>
+#include <vector>
+
+namespace YAPT
+{
+	//one layer of an animator: a motion, and another one that fades out
+	class AnimationLayer
+	{
+	public:
+		AnimationLayer(size_t boneCount, LayerMode mode, CBoneMask* mask, float weight);
+
+		LayerMode getMode() const { return m_mode; }
+		Motion& getMotion() { return m_motion; }
+		const Motion& getMotion() const { return m_motion; }
+
+		//while one motion fades into another one, both are partly visible
+		bool isFading(double clock) const;
+		//rootMotion: nullptr when it stays in the clips. Otherwise the clips have to be converted when the layer is fading
+		void play(Motion&& motion, double fadeDuration, double clock, const RootMotionSource* rootMotion);
+		void setWeight(float weight, double fadeDuration, double clock);
+
+		//what snapshots have to be calculated from first, if anything. The clips are needed until then
+		void takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips);
+		void appendTo(PoseRecipe& recipe, double clock, const RootMotionSource* rootMotion) const;
+
+		//from can't be after to
+		GroundMotion calculateMovement(const RootMotionSource& source, double from, double to) const;
+		//snapshots move on with the speed that the layer had
+		void stopSnapshot() { m_snapshotVelocity = GroundMotion(); }
+
+	private:
+		void takeSnapshot(double clock, const RootMotionSource* rootMotion);
+		void appendStep(PoseRecipe& recipe, double clock, const RootMotionSource* rootMotion, float weight, LayerBone* snapshot) const;
+		static void appendSources(PoseRecipe& recipe, const Motion& motion, double clock, const RootMotionSource* rootMotion, float weight);
+
+		size_t m_boneCount;
+		LayerMode m_mode;
+		RCObjectPtr<CBoneMask> m_mask;
+		Fade m_weight;
+
+		Motion m_motion;
+		Fade m_fade; //of the motion, what was there before has the rest
+
+		//what fades out, kept for when the clock is set back
+		Motion m_previousMotion;
+		//replaces the previous motion when a fade was interrupted
+		bool m_fadesFromSnapshot;
+		std::vector<LayerBone> m_snapshot;
+		GroundMotion m_snapshotVelocity; //per second
+		PoseRecipe m_snapshotRecipe; //empty when the snapshot is up to date
+		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips;
+	};
+}

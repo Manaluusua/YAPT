@@ -6,6 +6,8 @@
     stick in one hand, which is a mesh without a skin
   - humanoid_walk.glb: only the bones of the figure, with the clips "walk", which stays in place, and "walk_curve", which
     moves the hips along a part of a circle
+  - humanoid_moves.glb: more clips for these bones: "run", whose loop is in step with the one of "walk", "wave" with the
+    right arm and "breathe", which are made for a figure that stands
   - humanoid_nodes.glb: the figure and its walk without a skin, every bone has a mesh of its own
   - node_matrices.glb and node_transforms.glb: the same static objects, placed with matrices and with translation, rotation
     and scale
@@ -63,6 +65,9 @@ MATERIALS = [("skin", [0.75, 0.45, 0.3]), ("shirt", [0.1, 0.35, 0.6]), ("trouser
 
 WALK_DURATION = 1.1
 WALK_KEYS = 23
+RUN_DURATION = 0.7
+WAVE_DURATION = 1.6
+BREATHE_DURATION = 3.0
 #of walk_curve, per loop
 CURVE_LENGTH = 1.3
 CURVE_ANGLE = math.radians(40.0)
@@ -205,6 +210,42 @@ def get_walk_turns(phase):
     return turns
 
 
+def get_run_turns(phase):
+    swing = math.sin(phase)
+    turns = {
+        "Hips": around([0.0, 0.0, 1.0], 0.16 * swing),
+        "Spine": around([1.0, 0.0, 0.0], 0.2),
+        "Spine1": around([0.0, 0.0, 1.0], -0.35 * swing),
+        "Head": around([1.0, 0.0, 0.0], -0.15),
+    }
+    for side, sign in (("Left", 1.0), ("Right", -1.0)):
+        step = sign * swing
+        turns[f"{side}UpLeg"] = around([1.0, 0.0, 0.0], -0.2 - 0.85 * step)
+        turns[f"{side}Leg"] = around([1.0, 0.0, 0.0], 0.3 + 0.8 * (1.0 + sign * math.cos(phase)))
+        turns[f"{side}Foot"] = around([1.0, 0.0, 0.0], -0.25 * step)
+        turns[f"{side}Arm"] = multiply(around([1.0, 0.0, 0.0], 0.8 * step), around([0.0, 1.0, 0.0], 1.25 * sign))
+        turns[f"{side}ForeArm"] = around([0.0, 0.0, 1.0], -1.5 * sign)
+    return turns
+
+
+def get_wave_turns(phase):
+    return {
+        "Spine1": around([0.0, 1.0, 0.0], 0.06),
+        "Head": around([0.0, 1.0, 0.0], 0.15 * math.sin(phase)),
+        "LeftArm": around([0.0, 1.0, 0.0], 1.35),
+        "RightArm": around([0.0, 1.0, 0.0], 0.35),
+        "RightForeArm": around([0.0, 1.0, 0.0], 1.1 + 0.5 * math.sin(2.0 * phase)),
+    }
+
+
+def get_breathe_turns(phase):
+    breath = 0.5 - 0.5 * math.cos(phase)
+    turns = {"Spine1": around([1.0, 0.0, 0.0], -0.12 * breath), "Head": around([1.0, 0.0, 0.0], 0.1 * breath)}
+    for side, sign in (("Left", 1.0), ("Right", -1.0)):
+        turns[f"{side}Arm"] = around([0.0, 1.0, 0.0], (1.35 - 0.25 * breath) * sign)
+    return turns
+
+
 def write_walk(path):
     writer = GlbWriter()
     _, nodes = add_armature(writer)
@@ -213,24 +254,41 @@ def write_walk(path):
     writer.save(path)
 
 
+def write_moves(path):
+    writer = GlbWriter()
+    _, nodes = add_armature(writer)
+    add_clip(writer, nodes, "run", RUN_DURATION, 15, get_run_turns, lambda phase: 4.0 * math.cos(2.0 * phase) - 5.0)
+    add_clip(writer, nodes, "wave", WAVE_DURATION, 25, get_wave_turns)
+    add_clip(writer, nodes, "breathe", BREATHE_DURATION, 13, get_breathe_turns, lambda phase: 0.5 - 0.5 * math.cos(phase),
+             get_scales=lambda phase: {"Spine1": 1.06 - 0.06 * math.cos(phase)})
+    writer.save(path)
+
+
 def add_walk(writer, nodes, clip_name="walk", length=0.0, angle=0.0):
-    """length and angle: how far the hips move and turn on the ground."""
+    add_clip(writer, nodes, clip_name, WALK_DURATION, WALK_KEYS, get_walk_turns, lambda phase: 2.0 * math.cos(2.0 * phase) - 2.0, length=length, angle=angle)
+
+
+def add_clip(writer, nodes, clip_name, duration, key_count, get_turns, get_height=lambda phase: 0.0, get_scales=lambda phase: {}, length=0.0, angle=0.0):
+    """One loop. get_height: how far the hips are above the rest pose, in centimeters. length and angle: how far they move and turn on the ground."""
     rest = get_rest_pose()
-    times = np.linspace(0.0, WALK_DURATION, WALK_KEYS)
-    rotations = np.zeros((len(BONES), WALK_KEYS, 4))
-    hips = np.tile(rest[0][1], (WALK_KEYS, 1))
+    times = np.linspace(0.0, duration, key_count)
+    rotations = np.zeros((len(BONES), key_count, 4))
+    scales = np.ones((len(BONES), key_count, 3))
+    hips = np.tile(rest[0][1], (key_count, 1))
     for key, time in enumerate(times):
-        phase = 2.0 * math.pi * time / WALK_DURATION
-        turns = get_walk_turns(phase)
-        hips[key, 2] += 2.0 * math.cos(2.0 * phase) - 2.0
+        phase = 2.0 * math.pi * time / duration
+        turns = get_turns(phase)
+        for name, scale in get_scales(phase).items():
+            scales[[bone[0] for bone in BONES].index(name), key] = scale
+        hips[key, 2] += get_height(phase)
         for bone, (name, *_) in enumerate(BONES):
             parent_rotation = np.array([0.0, 0.0, 0.0, 1.0]) if rest[bone][0] is None else rest[rest[bone][0]][2]
             turn = multiply(conjugate(parent_rotation), multiply(turns.get(name, np.array([0.0, 0.0, 0.0, 1.0])), parent_rotation))
             rotations[bone, key] = multiply(turn, get_local(rest, bone)[1])
 
         #the up axis of the armature is z, and the figure looks along -y
-        turned = angle * time / WALK_DURATION
-        chord = length * time / WALK_DURATION * np.sinc(0.5 * turned / math.pi)
+        turned = angle * time / duration
+        chord = length * time / duration * np.sinc(0.5 * turned / math.pi)
         hips[key, :2] += chord / ARMATURE_SCALE * np.array([math.sin(0.5 * turned), -math.cos(0.5 * turned)])
         rotations[0, key] = multiply(around([0.0, 0.0, 1.0], turned), rotations[0, key])
 
@@ -245,7 +303,8 @@ def add_walk(writer, nodes, clip_name="walk", length=0.0, angle=0.0):
     for bone, node in enumerate(nodes):
         add_channel(node, "translation", all_keys if bone == 0 else ends, hips if bone == 0 else [get_local(rest, bone)[0]] * 2)
         add_channel(node, "rotation", all_keys, rotations[bone])
-        add_channel(node, "scale", ends, np.ones((2, 3)))
+        is_scaled = np.any(scales[bone] != 1.0)
+        add_channel(node, "scale", all_keys if is_scaled else ends, scales[bone] if is_scaled else np.ones((2, 3)))
     writer.add_to("animations", {"name": clip_name, "samplers": samplers, "channels": channels})
 
 
@@ -353,6 +412,7 @@ WRITERS = {
     **{f"tube_{variant}.glb": lambda path, variant=variant: tube_assets.write_tube(path, variant) for variant in tube_assets.VARIANTS},
     "humanoid.glb": write_humanoid,
     "humanoid_walk.glb": write_walk,
+    "humanoid_moves.glb": write_moves,
     "humanoid_nodes.glb": write_humanoid_nodes,
     "node_matrices.glb": lambda path: write_nodes(path, True),
     "node_transforms.glb": lambda path: write_nodes(path, False),

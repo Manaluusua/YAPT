@@ -12,6 +12,43 @@ COMPONENT_TYPES = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4"
 COMPONENT_COUNTS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
+def blend_poses(poses, weights):
+    """The weighted average of poses from GlbFile.get_pose."""
+    blended = []
+    for transforms in zip(*poses):
+        average = {}
+        for path in transforms[0]:
+            values = [np.array(transform[path], dtype=np.float64) for transform in transforms]
+            if path == "rotation":
+                #both signs are the same rotation, the first one decides
+                values = [value if np.dot(value, values[0]) >= 0.0 else -value for value in values]
+            average[path] = sum(weight * value for weight, value in zip(weights, values)) / sum(weights)
+        blended.append(average)
+    return blended
+
+
+def add_difference(pose, clip_pose, reference_pose, weight):
+    """What an additive layer does: the difference between two poses on top of another one."""
+    result = []
+    for below, clip, reference in zip(pose, clip_pose, reference_pose):
+        if "matrix" in below:
+            result.append(below)
+            continue
+        added = {path: np.asarray(below[path]) + weight * (np.asarray(clip[path]) - np.asarray(reference[path])) for path in ("translation", "scale")}
+        x, y, z, w = reference["rotation"]
+        difference = multiply_rotations([-x, -y, -z, w], clip["rotation"])
+        if difference[3] < 0.0:
+            difference = -difference
+        added["rotation"] = multiply_rotations(below["rotation"], weight * difference + (1.0 - weight) * np.array([0.0, 0.0, 0.0, 1.0]))
+        result.append(added)
+    return result
+
+
+def multiply_rotations(a, b):
+    a, b = np.array(a, dtype=np.float64), np.array(b, dtype=np.float64)
+    return np.append(a[3] * b[:3] + b[3] * a[:3] + np.cross(a[:3], b[:3]), a[3] * b[3] - np.dot(a[:3], b[:3]))
+
+
 class SkinnedPrimitive:
     """The vertices in the space of the scene. normals are per vertex, uvs None when the file has none."""
 
@@ -37,6 +74,20 @@ class GlbFile:
 
     def evaluate(self, clip, time, clip_file=None):
         """The primitives at a time of a clip, in the order of their nodes. The clip can be from a file with nodes of the same names."""
+        return self.get_primitives(self.get_pose(clip, time, clip_file))
+
+    def get_clip_index(self, name):
+        return [clip["name"] for clip in self.json["animations"]].index(name)
+
+    def get_nodes_below(self, name):
+        """The indices of a node and of all below it."""
+        found = [[node.get("name") for node in self._nodes].index(name)]
+        for index in found:
+            found += self._nodes[index].get("children", [])
+        return found
+
+    def get_pose(self, clip, time, clip_file=None):
+        """Per node: translation, rotation and scale (or the matrix) relative to its parent."""
         transforms = [self._get_transform(node) for node in self._nodes]
         clip_file = clip_file or self
         nodes_by_name = {node.get("name"): i for i, node in enumerate(self._nodes)}
@@ -46,7 +97,10 @@ class GlbFile:
             if "node" in target and target["path"] != "weights":
                 node = target["node"] if clip_file is self else nodes_by_name[clip_file._nodes[target["node"]]["name"]]
                 transforms[node][target["path"]] = clip_file._sample(animation["samplers"][channel["sampler"]], target["path"], time)
+        return transforms
 
+    def get_primitives(self, transforms):
+        """The primitives in a pose."""
         world = [None] * len(self._nodes)
 
         def visit(index, parent):

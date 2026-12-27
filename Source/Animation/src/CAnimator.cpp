@@ -2,13 +2,25 @@
 #include <Animation/CAnimationSystem.h>
 #include <Common/Logger.h>
 #include <assert.h>
+#include <utility>
 
 namespace YAPT
 {
 	namespace
 	{
-		//the weights of a fade count as constant for that long when movements are blended
-		constexpr double FADE_STEPS_PER_SECOND = 60.0;
+		//with a sum of 1, empty when all of them are 0
+		std::vector<float> normalizeWeights(std::vector<float> weights)
+		{
+			float sum = 0.f;
+			for (float& weight : weights)
+			{
+				weight = glm::max(weight, 0.f);
+				sum += weight;
+			}
+			if (sum == 0.f) return {};
+			for (float& weight : weights) weight /= sum;
+			return weights;
+		}
 	}
 
 	CAnimator::CAnimator(CAnimationSystem* system, CSkeleton* skeleton, Skin* const* skins, size_t skinCount)
@@ -18,12 +30,8 @@ namespace YAPT
 		m_system(system),
 		m_skeleton(skeleton),
 		m_hasPlayed(false),
-		m_fadeStart(0.0),
-		m_fadeDuration(0.0),
-		m_fadesFromSnapshot(false),
 		m_rootMotionMode(RootMotionMode::KEEP),
-		m_extractTurning(false),
-		m_rootMotionBone(INVALID_BONE),
+		m_rootMotionSource({ skeleton, INVALID_BONE, false }),
 		m_rootMotionClock(system->getTime())
 	{
 		m_skins.reserve(skinCount);
@@ -32,6 +40,7 @@ namespace YAPT
 			m_skins.push_back(static_cast<CSkin*>(skins[i]));
 			m_skins.back()->setUsedByAnimator();
 		}
+		m_layers.emplace_back(skeleton->getBoneCount(), LayerMode::OVERRIDE, nullptr, 1.f);
 	}
 
 	Skin* CAnimator::getSkin(size_t index) const
@@ -40,156 +49,167 @@ namespace YAPT
 		return m_skins[index].get();
 	}
 
-	void CAnimator::play(AnimationClip* clip, const PlaySettings& settings)
+	bool CAnimator::play(AnimationClip* clip, const PlaySettings& settings, uint32_t layer)
 	{
-		assert(!m_system->isUpdating());
+		const MixEntry entry = { clip, 1.f, 0.f };
+		return playMix(&entry, clip != nullptr ? 1 : 0, settings, layer);
+	}
 
-		CAnimationClip* newClip = static_cast<CAnimationClip*>(clip);
-		if (newClip != nullptr && !static_cast<CSkeleton*>(newClip->getSkeleton())->isEqual(*m_skeleton))
+	bool CAnimator::playMix(const MixEntry* entries, size_t entryCount, const PlaySettings& settings, uint32_t layerIndex)
+	{
+		assert(!m_system->isUpdating() && layerIndex < m_layers.size());
+
+		AnimationLayer& layer = m_layers[layerIndex];
+		const bool isAdditive = layer.getMode() == LayerMode::ADDITIVE;
+		if (isAdditive && settings.referenceClip != nullptr && !isPlayable(settings.referenceClip)) return false;
+		std::vector<float> weights;
+		for (size_t i = 0; i < entryCount; ++i)
 		{
-			YAPT_LOG_ERROR("Animation clip %s is made for skeleton %s and can't be played on %s", newClip->getName(), newClip->getSkeleton()->getName(), m_skeleton->getName());
-			return;
+			if (!isPlayable(entries[i].clip)) return false;
+			weights.push_back(entries[i].weight);
+		}
+		weights = normalizeWeights(std::move(weights));
+		if (weights.size() != entryCount)
+		{
+			YAPT_LOG_ERROR("All clips of a mix have a weight of 0");
+			return false;
 		}
 
-		settleRootMotion();
-		const double fadeDuration = m_hasPlayed ? glm::max(double(settings.fadeDuration), 0.0) : 0.0;
-		const float weight = getFadeWeight(m_system->getTime());
-		if (fadeDuration == 0.0 || weight >= 1.f)
+		const double clock = m_system->getTime();
+		const RootMotionSource* rootMotion = getRootMotionSource(layerIndex);
+		if (layerIndex == BASE_LAYER)
 		{
-			m_previousMotion = fadeDuration == 0.0 ? Motion() : m_motion;
-			m_fadesFromSnapshot = false;
+			settleRootMotion();
 		}
-		else if (weight > 0.f)
-		{
-			takeSnapshot();
-		}
-		//otherwise nothing of the current motion was visible yet, and what fades out goes on
-		m_fadeStart = m_system->getTime();
-		m_fadeDuration = fadeDuration;
-
-		m_motion.clip = newClip;
-		m_motion.loop = settings.loop;
-		m_motion.speed = settings.speed;
-		continueFrom(settings.startTime);
-		if (newClip != nullptr)
-		{
-			m_system->requestClip(newClip);
-		}
-		m_hasPlayed = true;
-		_needsEvaluation = true;
-	}
-
-	void CAnimator::setTime(float seconds)
-	{
-		assert(!m_system->isUpdating());
-		settleRootMotion();
-		continueFrom(seconds);
-	}
-
-	float CAnimator::getTime() const
-	{
-		return float(m_motion.getClipTime(m_system->getTime()));
-	}
-
-	void CAnimator::setSpeed(float speed)
-	{
-		assert(!m_system->isUpdating());
-		settleRootMotion();
-		continueFrom(m_motion.getClipTime(m_system->getTime()));
-		m_motion.speed = speed;
-	}
-
-	void CAnimator::continueFrom(double clipTime)
-	{
-		m_motion.startTime = clipTime;
-		m_motion.startClock = m_system->getTime();
-	}
-
-	double CAnimator::Motion::getClipTime(double clock) const
-	{
-		if (clip.get() == nullptr) return 0.0;
-
-		double duration = clip->getDuration();
-		double time = startTime + (clock - startClock) * speed;
-		if (loop && duration > 0.0)
-		{
-			time -= glm::floor(time / duration) * duration;
-		}
-		return glm::clamp(time, 0.0, duration);
-	}
-
-	float CAnimator::getFadeWeight(double clock) const
-	{
-		return m_fadeDuration > 0.0 ? float(glm::clamp((clock - m_fadeStart) / m_fadeDuration, 0.0, 1.0)) : 1.f;
-	}
-
-	void CAnimator::takeSnapshot()
-	{
-		if (m_rootMotionMode != RootMotionMode::KEEP)
+		if (rootMotion != nullptr && layer.isFading(clock))
 		{
 			m_system->convertRequestedClips(nullptr);
 		}
-		if (m_rootMotionMode == RootMotionMode::EXTRACT)
+
+		std::vector<MotionClip> clips;
+		for (size_t i = 0; i < entryCount; ++i)
 		{
-			//the character doesn't stop because its pose does
-			const double clock = m_system->getTime();
-			const double halfStep = 0.5 / FADE_STEPS_PER_SECOND;
-			m_snapshotVelocity = calculateMovement(clock - halfStep, clock + halfStep);
-			m_snapshotVelocity.x *= FADE_STEPS_PER_SECOND;
-			m_snapshotVelocity.z *= FADE_STEPS_PER_SECOND;
-			m_snapshotVelocity.angle *= FADE_STEPS_PER_SECOND;
+			CAnimationClip* clip = static_cast<CAnimationClip*>(entries[i].clip);
+			CAnimationClip* reference = settings.referenceClip != nullptr ? static_cast<CAnimationClip*>(settings.referenceClip) : clip;
+			BoundClip* samples = isAdditive ? m_system->requestDifference(clip, reference, settings.referenceTime) : m_system->requestClip(clip);
+			clips.push_back({ clip, samples, entries[i].phaseOffset, weights[i], weights[i] });
 		}
 
-		std::vector<PoseSource> sources;
-		appendSources(sources);
-		if (!m_fadesFromSnapshot)
+		double fadeDuration = glm::max(settings.fadeDuration, 0.f);
+		Motion motion(std::move(clips), settings, clock);
+		if (layerIndex == BASE_LAYER)
 		{
-			m_snapshotSources.clear();
-			m_snapshotClips.clear();
+			//there is nothing to fade from yet
+			if (!m_hasPlayed) fadeDuration = 0.0;
+			m_hasPlayed = true;
 		}
-		//otherwise the first source is the last snapshot. When it wasn't calculated yet, its sources are still in the list
-		m_snapshotSources.insert(m_snapshotSources.end(), sources.begin() + (m_snapshotSources.empty() ? 0 : 1), sources.end());
-		for (const RCObjectPtr<CAnimationClip>& clip : { m_previousMotion.clip, m_motion.clip })
+		else if (!settings.loop && !settings.holdAtEnd)
 		{
-			if (clip.get() != nullptr) m_snapshotClips.push_back(clip);
+			motion.setFadeOut(fadeDuration);
 		}
-		m_snapshot.resize(m_skeleton->getBoneCount());
-		m_previousMotion = Motion();
-		m_fadesFromSnapshot = true;
+
+		layer.play(std::move(motion), fadeDuration, clock, rootMotion);
+		_needsEvaluation = true;
+		return true;
 	}
 
-	void CAnimator::takeSnapshotSources(std::vector<PoseSource>& sources, std::vector<RCObjectPtr<CAnimationClip>>& clips)
+	bool CAnimator::isPlayable(const AnimationClip* clip) const
 	{
-		sources.insert(sources.end(), m_snapshotSources.begin(), m_snapshotSources.end());
-		clips.insert(clips.end(), m_snapshotClips.begin(), m_snapshotClips.end());
-		m_snapshotSources.clear();
-		m_snapshotClips.clear();
+		const CSkeleton* skeleton = static_cast<CSkeleton*>(clip->getSkeleton());
+		if (skeleton->isEqual(*m_skeleton)) return true;
+
+		YAPT_LOG_ERROR("Animation clip %s is made for skeleton %s and can't be played on %s", clip->getName(), skeleton->getName(), m_skeleton->getName());
+		return false;
 	}
 
-	void CAnimator::appendSources(std::vector<PoseSource>& sources) const
+	void CAnimator::setMixWeights(const float* weights, size_t weightCount, float fadeDuration, uint32_t layer)
 	{
-		const double clock = m_system->getTime();
-		const float weight = getFadeWeight(clock);
-		if (weight < 1.f)
+		assert(weightCount == getClipCount(layer));
+		const std::vector<float> normalized = normalizeWeights({ weights, weights + weightCount });
+		if (!normalized.empty())
 		{
-			sources.push_back(m_fadesFromSnapshot ? PoseSource{ m_snapshot.data(), nullptr, nullptr, false, 0.0, 1.f } : makeSource(m_previousMotion, clock, 1.f));
-		}
-		if (weight > 0.f)
-		{
-			sources.push_back(makeSource(m_motion, clock, weight));
+			getMotionForChange(layer).setWeights(normalized, glm::max(fadeDuration, 0.f), m_system->getTime());
 		}
 	}
 
-	PoseSource CAnimator::makeSource(const Motion& motion, double clock, float weight) const
+	AnimationClip* CAnimator::getClip(size_t index, uint32_t layer) const
 	{
-		PoseSource source;
-		source.pose = m_skeleton->getRestPose();
-		source.clip = motion.clip.get() != nullptr ? &motion.clip->getBoundClip() : nullptr;
-		source.rootMotion = m_rootMotionMode != RootMotionMode::KEEP ? getRootMotionTrack(motion) : nullptr;
-		source.withTurning = m_extractTurning;
-		source.time = motion.getClipTime(clock);
-		source.weight = weight;
-		return source;
+		const std::vector<MotionClip>& clips = getMotion(layer).getClips();
+		return index < clips.size() ? clips[index].clip.get() : nullptr;
+	}
+
+	void CAnimator::setTime(float seconds, uint32_t layer)
+	{
+		getMotionForChange(layer).setTime(seconds, m_system->getTime());
+	}
+
+	float CAnimator::getTime(uint32_t layer) const
+	{
+		return float(getMotion(layer).getTime(m_system->getTime()));
+	}
+
+	void CAnimator::setSpeed(float speed, uint32_t layer)
+	{
+		getMotionForChange(layer).setSpeed(speed, m_system->getTime());
+	}
+
+	uint32_t CAnimator::addLayer(LayerMode mode, BoneMask* maskInterface, float weight)
+	{
+		assert(!m_system->isUpdating());
+
+		CBoneMask* mask = static_cast<CBoneMask*>(maskInterface);
+		if (mask != nullptr && !mask->getSkeletonInternal().isEqual(*m_skeleton))
+		{
+			YAPT_LOG_ERROR("A bone mask is made for skeleton %s and can't be used for %s", mask->getSkeleton()->getName(), m_skeleton->getName());
+			return INVALID_LAYER;
+		}
+		m_layers.emplace_back(m_skeleton->getBoneCount(), mode, mask, weight);
+		return uint32_t(m_layers.size() - 1);
+	}
+
+	void CAnimator::setLayerWeight(uint32_t layer, float weight, float fadeDuration)
+	{
+		assert(!m_system->isUpdating() && layer != BASE_LAYER && layer < m_layers.size());
+		m_layers[layer].setWeight(weight, glm::max(fadeDuration, 0.f), m_system->getTime());
+	}
+
+	void CAnimator::stopLayer(uint32_t layer, float fadeDuration)
+	{
+		PlaySettings settings;
+		settings.fadeDuration = fadeDuration;
+		play(nullptr, settings, layer);
+	}
+
+	const Motion& CAnimator::getMotion(uint32_t layer) const
+	{
+		assert(layer < m_layers.size());
+		return m_layers[layer].getMotion();
+	}
+
+	Motion& CAnimator::getMotionForChange(uint32_t layer)
+	{
+		assert(!m_system->isUpdating() && layer < m_layers.size());
+		if (layer == BASE_LAYER)
+		{
+			settleRootMotion();
+		}
+		return m_layers[layer].getMotion();
+	}
+
+	void CAnimator::appendTo(PoseRecipe& recipe) const
+	{
+		for (uint32_t i = 0; i < m_layers.size(); ++i)
+		{
+			m_layers[i].appendTo(recipe, m_system->getTime(), getRootMotionSource(i));
+		}
+	}
+
+	void CAnimator::takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips)
+	{
+		for (AnimationLayer& layer : m_layers)
+		{
+			layer.takeSnapshotRecipe(recipe, clips);
+		}
 	}
 
 	bool CAnimator::setRootMotion(const RootMotionSettings& settings)
@@ -205,70 +225,16 @@ namespace YAPT
 
 		settleRootMotion();
 		m_rootMotionMode = settings.mode;
-		m_extractTurning = settings.withTurning;
-		m_rootMotionBone = bone;
-		m_snapshotVelocity = GroundMotion();
+		m_rootMotionSource.bone = bone;
+		m_rootMotionSource.withTurning = settings.withTurning;
+		m_layers[BASE_LAYER].stopSnapshot();
 		_needsEvaluation = true;
 		return true;
 	}
 
-	const RootMotionTrack* CAnimator::getRootMotionTrack(const Motion& motion) const
+	const RootMotionSource* CAnimator::getRootMotionSource(uint32_t layer) const
 	{
-		return motion.clip.get() != nullptr ? motion.clip->getBoundClip().getRootMotionTrack(*m_skeleton, m_rootMotionBone) : nullptr;
-	}
-
-	GroundMotion CAnimator::calculateMovement(const Motion& motion, double from, double to) const
-	{
-		const RootMotionTrack* track = getRootMotionTrack(motion);
-		if (track == nullptr) return GroundMotion();
-
-		const GroundMotion start = track->sample(motion.getClipTime(from), m_extractTurning);
-		const GroundMotion end = track->sample(motion.getClipTime(to), m_extractTurning);
-		const double duration = motion.clip->getDuration();
-		if (!motion.loop || duration == 0.0)
-		{
-			return getDifference(start, end);
-		}
-		auto getLoop = [&](double clock) { return glm::floor((motion.startTime + (clock - motion.startClock) * motion.speed) / duration); };
-		return getDifference(start, repeat(track->sample(duration, m_extractTurning), getLoop(to) - getLoop(from)) * end);
-	}
-
-	GroundMotion CAnimator::calculateMovement(double from, double to) const
-	{
-		//going back has to undo exactly what going forward did
-		if (to < from) return invert(calculateMovement(to, from));
-
-		GroundMotion movement;
-		const double fadeEnd = m_fadeStart + m_fadeDuration;
-		for (double time = from; time < to;)
-		{
-			if (m_fadeDuration == 0.0 || time >= fadeEnd)
-			{
-				return movement * calculateMovement(m_motion, time, to);
-			}
-			double end = m_fadeStart;
-			if (time >= m_fadeStart)
-			{
-				const double step = glm::floor((time - m_fadeStart) * FADE_STEPS_PER_SECOND + 1e-6) + 1.0;
-				end = glm::min(m_fadeStart + step / FADE_STEPS_PER_SECOND, fadeEnd);
-			}
-			end = glm::min(end, to);
-
-			GroundMotion previous;
-			if (m_fadesFromSnapshot)
-			{
-				previous.x = m_snapshotVelocity.x * (end - time);
-				previous.z = m_snapshotVelocity.z * (end - time);
-				previous.angle = m_snapshotVelocity.angle * (end - time);
-			}
-			else
-			{
-				previous = calculateMovement(m_previousMotion, time, end);
-			}
-			movement = movement * mix(previous, calculateMovement(m_motion, time, end), getFadeWeight(0.5 * (time + end)));
-			time = end;
-		}
-		return movement;
+		return layer == BASE_LAYER && m_rootMotionMode != RootMotionMode::KEEP ? &m_rootMotionSource : nullptr;
 	}
 
 	void CAnimator::settleRootMotion()
@@ -277,7 +243,11 @@ namespace YAPT
 		if (m_rootMotionMode == RootMotionMode::EXTRACT && clock != m_rootMotionClock)
 		{
 			m_system->convertRequestedClips(nullptr);
-			m_rootMotion = m_rootMotion * calculateMovement(m_rootMotionClock, clock);
+			const AnimationLayer& layer = m_layers[BASE_LAYER];
+			//going back has to undo exactly what going forward did
+			const GroundMotion movement = clock > m_rootMotionClock ? layer.calculateMovement(m_rootMotionSource, m_rootMotionClock, clock) :
+				invert(layer.calculateMovement(m_rootMotionSource, clock, m_rootMotionClock));
+			m_rootMotion = m_rootMotion * movement;
 		}
 		m_rootMotionClock = clock;
 	}

@@ -26,15 +26,17 @@ cmake --build Build --config Debug
 - Both graphics backends are built, as `GfxDx12.dll` and `GfxVk.dll` (`-DYAPT_GFX_BUILD_DX12=OFF` / `-DYAPT_GFX_BUILD_VULKAN=OFF` skip one). `RENDERER_DX12`/`RENDERER_VK` are defined only inside the matching backend target. The backend is picked at startup, not at configure time: `[render] backend` in `settings.cfg` (`DirectX12` by default), overridden by the `YAPT_GRAPHICS_BACKEND` environment variable.
 - `Source/Python/CMakeLists.txt` requires Python3 + pip and will `pip install` `pybind11`, `pyside6`, `pygltflib`, `pyktx` into the environment during configure.
 - All binaries/DLLs land in `Build/Bin/<Config>/`. Each module copies its shaders to `Build/Bin/shaders/<Module>/` (shared by all configs; the folder is wiped before every copy, so a moved shader can't be picked up from a stale copy). Python scripts run from `Source/Python/pythonScripts/` (see `Source/Python/pythonScripts/.vscode/launch.json` for a debug entry point).
-- There are no unit tests or lint targets; the smoke test below is the regression check for C++/shader changes.
+- There are no lint targets. The tests are described below, each with the changes it is for.
 
 ### Running
 
 The `YAPT` executable loads `Source/Python/pythonScripts/default_bootstrap.py` (falling back to a relative path from `Build/Bin/<Config>/`), which launches a PySide6 `QApplication` (`yapt.app.Application`). Example scenes to load from the Python console/scripts live in `Source/Python/pythonScripts/examples/`.
 
-### Smoke test
+### Tests
 
-Don't run the smoke test yourself. When a change touches C++ or shader code, suggest that the user run it (both backends) in the summary; Python-only changes don't need it.
+After a major change, run the tests below that are relevant to it, not all of them. For work that follows a plan with several steps or stages, do this when the whole plan is completed, not after each step.
+
+### Smoke test
 
 ```
 python Tests/Smoke/run_smoke_tests.py
@@ -58,7 +60,7 @@ For refactors that must not change the image, `Tests/ImageRegression/image_regre
 
 `Tests/Animation/pose_slot_test.py --bin-dir <Bin/Config> --backend <api>` compares render objects with a pose slot with static meshes that were skinned with numpy, in `BPT_WITH_NEE`, `BDPT` and `Realtime (WIP)`, also as light sources. It checks that a held pose gives identical frames and renders no shadow page again, and changes the pose every frame while it switches pipelines and creates and deletes objects and slots. Run it after touching pose slots or anything that reads them (render objects, acceleration structures, shadow invalidation).
 
-`Tests/Animation/animation_test.py --bin-dir <Bin/Config> --backend <api>` compares characters from glb files with static meshes in the same pose, checks the stop switch (the clock and the pose are held, no shadow page rendered again), creates and destroys characters while others play, and checks static objects that are placed with node matrices and textures that are embedded in a glb. `Tests/Animation/gltf_samples_test.py` (same arguments) loads every glb in `ASSET_PATH/Local/models/AnimTests` and compares several times of every clip with `gltf_evaluation.py`, a second implementation of glTF animation and skinning that must not share code with the loader. Run both after touching characters, the `Animation` module or the glTF loading in `yapt/`. `Tests/Animation/import_test.py` (same arguments) loads the same character stored in every way that glTF allows (`tube_assets.py`) and compares the images. Run it after touching the glTF loading. `Tests/Animation/playback_test.py` (same arguments) compares characters that are moved by root motion with ones that are placed by hand, sets the same times of the clock in two orders while characters fade, and checks the time scale. Run it after touching the `Animation` module or `CharacterManager`. `generate_test_assets.py` writes the glb files that the tests and `examples/load_animated_character_scene.py` use into `Tests/Animation/assets` (gitignored), `image_checks.py` is shared by the image tests of the folder.
+`Tests/Animation/animation_test.py --bin-dir <Bin/Config> --backend <api>` compares characters from glb files with static meshes in the same pose, checks the stop switch (the clock and the pose are held, no shadow page rendered again), creates and destroys characters while others play, and checks static objects that are placed with node matrices and textures that are embedded in a glb. `Tests/Animation/gltf_samples_test.py` (same arguments) loads every glb in `ASSET_PATH/Local/models/AnimTests` and compares several times of every clip with `gltf_evaluation.py`, a second implementation of glTF animation and skinning that must not share code with the loader. Run both after touching characters, the `Animation` module or the glTF loading in `yapt/`. `Tests/Animation/import_test.py` (same arguments) loads the same character stored in every way that glTF allows (`tube_assets.py`) and compares the images. Run it after touching the glTF loading. `Tests/Animation/playback_test.py` (same arguments) compares characters that are moved by root motion with ones that are placed by hand, sets the same times of the clock in two orders while characters fade, compares mixes and layers with poses that are blended in numpy, and checks the time scale. Run it after touching the `Animation` module or `CharacterManager`. `generate_test_assets.py` writes the glb files that the tests and `examples/load_animated_character_scene.py` use into `Tests/Animation/assets` (gitignored), `image_checks.py` is shared by the image tests of the folder.
 
 ### Profiling
 
@@ -157,13 +159,15 @@ The `PoseSlots` debug view shows one color per slot, darker when it was not skin
 
 ### Animation
 
-An `AnimationSystem` has the clock and creates `Animator`s, which play one clip on a skeleton. `update(seconds, jobs)` evaluates the poses that changed and returns them as lists of joint matrices (the layout of `PoseSlot::setPose`) that are valid until the next update, with the animators that got another pose id and the ids that nobody uses anymore.
+An `AnimationSystem` has the clock and creates `Animator`s, which play clips on a skeleton, in one or more layers. `update(seconds, jobs)` evaluates the poses that changed and returns them as lists of joint matrices (the layout of `PoseSlot::setPose`) that are valid until the next update, with the animators that got another pose id and the ids that nobody uses anymore.
 
 - The time within a clip is always calculated from the clock and never added up, so the same clock time gives the same pose.
-- A pose is a list of `PoseSource`s (`PoseEvaluation.h`), each of which replaces the ones before it by its weight. It is evaluated when the list differs from the last evaluation, or after `play`. Stopping, seeking while stopped, speed 0 and clips that have ended need no code of their own because of that.
+- A `Motion` is one clip, or several (`playMix`) whose loops stay in step. They run at the weighted average of their loops per second, and `setMixWeights` changes the weights with a fade. An `AnimationLayer` has a motion and the one that fades out.
+- Layer 0 is the base, on top of the rest pose. `addLayer` puts more on top, with a weight and a `BoneMask`. `OVERRIDE` layers replace the pose below, bones that their clips don't animate keep it. `ADDITIVE` layers add the difference between their clip and a reference pose (`PlaySettings::referenceClip`, `referenceTime`), which is converted once and kept in the clip. Above the base a clip that doesn't loop fades out at its end unless `holdAtEnd` is set.
+- A pose is a `PoseRecipe` (`PoseEvaluation.h`): steps that average their `PoseSource`s per bone and put the result on top of the pose, or into a snapshot. It is evaluated when the recipe differs from the last evaluation, or after `play`. Stopping, seeking while stopped, speed 0 and clips that have ended need no code of their own because of that.
 - A clip is converted to 60 samples per second (`BoundClip`) by the first update that plays it. Playback only reads the samples.
 - `PlaySettings::fadeDuration` fades from the pose before into the clip. Both go on during the fade. A fade that interrupts another one begins at a snapshot, which the jobs of the next update calculate from the sources that `play` stored.
-- Root motion (`Animator::setRootMotion`): `KEEP` plays the clip as it is, `EXTRACT` takes the movement on the ground plane (and with `withTurning` around y) out of the pose and returns it in `AnimationUpdateResult::rootMotions`, `REMOVE` only takes it out. The movement is always calculated between two times of the clock, so setting the clock back undoes it. Movements of zero are never returned.
+- Root motion (`Animator::setRootMotion`): `KEEP` plays the clip as it is, `EXTRACT` takes the movement on the ground plane (and with `withTurning` around y) out of the pose and returns it in `AnimationUpdateResult::rootMotions`, `REMOVE` only takes it out. The movement is always calculated between two times of the clock, so setting the clock back undoes it. Movements of zero are never returned. A mix moves by the weighted average of its clips, layers above the base never move the character.
 - The work runs in at most `MAX_JOBS_PER_UPDATE` jobs, which take no locks and allocate nothing. The caller resets its `JobSystem` before each update.
 - The system, its animators and the clips they play belong to one thread.
 
@@ -173,7 +177,7 @@ A `CharacterDefinition` (`createCharacterDefinition`) has a skeleton, its skins 
 
 `CharacterManager` (`Source/Scene/inc_private`) owns the `AnimationSystem` and a `JobSystem` of its own. It runs in `CScene::update`, after the listeners and before the changed objects are refreshed. Every pose id has one pose slot per skin, and all characters with the same pose id show the same slots. Slots that nobody needs anymore are kept for two seconds for the next pose of the same definition.
 
-`CharacterManager` applies root motion to the character's transform, with its scale. In Python: `character.play(clip, loop, speed, startTime, fadeDuration)` and `character.setRootMotion(RootMotionMode.EXTRACT, turning=True)`.
+`CharacterManager` applies root motion to the character's transform, with its scale. In Python: `character.play(clip, loop, speed, startTime, fadeDuration)` and `character.setRootMotion(RootMotionMode.EXTRACT, turning=True)`. Mixes and layers: `character.playMix([walk, run], weights=[0.7, 0.3])`, `layer = character.addLayer(LayerMode.OVERRIDE, mask=scene.create_bone_mask(asset, ["mixamorig:RightArm"]))` and `character.play(wave, layer=layer)`. `examples/load_blending_scene.py` is the test scene.
 
 `Animation.Playback` (`Playing`, `Stopped`) is the only switch for all characters. The menu entry "Stop animations" (Ctrl+P) and `scene.set_animation_playing` in Python set this variable. `Animation.TimeScale` is the speed of the clock, `scene.set_animation_time` and `scene.step_animation` move it to exact times, also while it is stopped. `_DEBUG.Animation.LogStats` logs the characters, the evaluated poses and the time.
 

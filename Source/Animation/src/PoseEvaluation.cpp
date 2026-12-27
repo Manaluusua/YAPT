@@ -1,5 +1,6 @@
 #include <Animation/PoseEvaluation.h>
 #include <Animation/BoundClip.h>
+#include <Animation/CBoneMask.h>
 #include <Animation/CSkeleton.h>
 #include <Animation/CSkin.h>
 #include <Animation/RootMotion.h>
@@ -10,6 +11,9 @@ namespace YAPT
 {
 	namespace
 	{
+		//weights are added up in single precision, more than this counts as 1
+		constexpr float FULL_WEIGHT = 0.999999f;
+
 		mat3x4p toMatrix(const BoneTransform& transform)
 		{
 			const quatp& q = transform.rotation;
@@ -48,39 +52,137 @@ namespace YAPT
 			return result;
 		}
 
-		void blend(BoneTransform* pose, const BoneTransform* other, float weight, size_t boneCount)
+		quatp blend(const quatp& a, const quatp& b, float weight)
 		{
-			const float rest = 1.f - weight;
+			return glm::normalize(a * (1.f - weight) + b * (glm::dot(a, b) < 0.f ? -weight : weight));
+		}
+
+		void addSource(const CSkeleton& skeleton, const PoseSource& source, BoneTransform* scratch, LayerBone* bones)
+		{
+			const size_t boneCount = skeleton.getBoneCount();
+			if (source.snapshot != nullptr)
+			{
+				for (size_t i = 0; i < boneCount; ++i)
+				{
+					const LayerBone& bone = source.snapshot[i];
+					bones[i].addRotation(bone.transform.rotation, bone.weights.x * source.weight);
+					bones[i].addTranslation(bone.transform.translation, bone.weights.y * source.weight);
+					bones[i].addScale(bone.transform.scale, bone.weights.z * source.weight);
+				}
+				return;
+			}
+			if (source.rootMotion == nullptr)
+			{
+				source.clip->addTo(bones, source.time, source.weight);
+				return;
+			}
+
+			//only the base layer has root motion, and it is on top of the rest pose
+			memcpy(scratch, skeleton.getRestPose(), boneCount * sizeof(BoneTransform));
+			source.clip->sample(source.time, scratch);
+			source.rootMotion->removeFrom(scratch, source.time, source.withTurning);
 			for (size_t i = 0; i < boneCount; ++i)
 			{
-				BoneTransform& a = pose[i];
-				const BoneTransform& b = other[i];
-				a.rotation = glm::normalize(a.rotation * rest + b.rotation * (glm::dot(a.rotation, b.rotation) < 0.f ? -weight : weight));
-				a.translation = a.translation * rest + b.translation * weight;
-				a.scale = a.scale * rest + b.scale * weight;
+				bones[i].addRotation(scratch[i].rotation, source.weight);
+				bones[i].addTranslation(scratch[i].translation, source.weight);
+				bones[i].addScale(scratch[i].scale, source.weight);
+			}
+		}
+
+		void finishAverage(LayerBone* bones, size_t boneCount)
+		{
+			for (size_t i = 0; i < boneCount; ++i)
+			{
+				LayerBone& bone = bones[i];
+				if (bone.weights.x > 0.f) bone.transform.rotation = glm::normalize(bone.transform.rotation);
+				if (bone.weights.y > 0.f) bone.transform.translation /= bone.weights.y;
+				if (bone.weights.z > 0.f) bone.transform.scale /= bone.weights.z;
+			}
+		}
+
+		void applyLayer(const LayerBone* bones, float layerWeight, const PoseStep& step, BoneTransform* pose, size_t boneCount)
+		{
+			const float* mask = step.mask != nullptr ? step.mask->getWeights() : nullptr;
+			const quatp identity(1.f, 0.f, 0.f, 0.f);
+			for (size_t i = 0; i < boneCount; ++i)
+			{
+				const BoneTransform& bone = bones[i].transform;
+				const vec3p weights = bones[i].weights * (mask != nullptr ? mask[i] * layerWeight : layerWeight);
+				BoneTransform& result = pose[i];
+				if (step.mode == LayerMode::ADDITIVE)
+				{
+					if (weights.x > 0.f) result.rotation = glm::normalize(result.rotation * (weights.x > FULL_WEIGHT ? bone.rotation : blend(identity, bone.rotation, weights.x)));
+					if (weights.y > 0.f) result.translation += bone.translation * weights.y;
+					if (weights.z > 0.f) result.scale += bone.scale * weights.z;
+				}
+				else
+				{
+					if (weights.x > 0.f) result.rotation = weights.x > FULL_WEIGHT ? bone.rotation : blend(result.rotation, bone.rotation, weights.x);
+					if (weights.y > 0.f) result.translation = weights.y > FULL_WEIGHT ? bone.translation : glm::mix(result.translation, bone.translation, weights.y);
+					if (weights.z > 0.f) result.scale = weights.z > FULL_WEIGHT ? bone.scale : glm::mix(result.scale, bone.scale, weights.z);
+				}
 			}
 		}
 	}
 
-	void PoseEvaluation::calculateLocalPose(const CSkeleton& skeleton, const PoseSource* sources, size_t sourceCount, BoneTransform* scratch, BoneTransform* pose)
+	void PoseRecipe::append(const PoseRecipe& other)
 	{
-		assert(sourceCount > 0 && sources[0].weight == 1.f);
-		for (size_t i = 0; i < sourceCount; ++i)
+		sources.insert(sources.end(), other.sources.begin(), other.sources.end());
+		steps.insert(steps.end(), other.steps.begin(), other.steps.end());
+	}
+
+	void PoseRecipe::clear()
+	{
+		sources.clear();
+		steps.clear();
+	}
+
+	void PoseEvaluation::calculateLocalPose(const CSkeleton& skeleton, const PoseSource* sources, const PoseStep* steps, size_t stepCount, const Scratch& scratch, BoneTransform* pose)
+	{
+		const size_t boneCount = skeleton.getBoneCount();
+		memcpy(pose, skeleton.getRestPose(), boneCount * sizeof(BoneTransform));
+		for (size_t i = 0; i < stepCount; ++i)
 		{
-			const PoseSource& source = sources[i];
-			BoneTransform* target = i == 0 ? pose : scratch;
-			memcpy(target, source.pose, skeleton.getBoneCount() * sizeof(BoneTransform));
-			if (source.clip != nullptr)
+			const PoseStep& step = steps[i];
+			const PoseSource* source = sources;
+			sources += step.sourceCount;
+
+			const bool isSingle = step.sourceCount == 1;
+			if (isSingle && source->clip != nullptr && source->weight == 1.f && step.mode == LayerMode::OVERRIDE && step.mask == nullptr && step.snapshot == nullptr)
 			{
-				source.clip->sample(source.time, target);
+				source->clip->sample(source->time, pose);
+				if (source->rootMotion != nullptr)
+				{
+					source->rootMotion->removeFrom(pose, source->time, source->withTurning);
+				}
+				continue;
 			}
-			if (source.rootMotion != nullptr)
+
+			const LayerBone* bones = scratch.layer;
+			float weight = 1.f;
+			if (isSingle && source->snapshot != nullptr)
 			{
-				source.rootMotion->removeFrom(target, source.time, source.withTurning);
+				bones = source->snapshot;
+				weight = source->weight;
 			}
-			if (i > 0)
+			else
 			{
-				blend(pose, scratch, source.weight, skeleton.getBoneCount());
+				memset(scratch.layer, 0, boneCount * sizeof(LayerBone));
+				for (; source != sources; ++source)
+				{
+					addSource(skeleton, *source, scratch.pose, scratch.layer);
+				}
+				finishAverage(scratch.layer, boneCount);
+			}
+
+			if (step.snapshot == nullptr)
+			{
+				applyLayer(bones, weight, step, pose, boneCount);
+				continue;
+			}
+			for (size_t k = 0; k < boneCount; ++k)
+			{
+				step.snapshot[k] = { bones[k].transform, bones[k].weights * weight };
 			}
 		}
 	}

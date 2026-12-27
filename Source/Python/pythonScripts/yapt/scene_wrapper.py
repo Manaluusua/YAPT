@@ -1,4 +1,4 @@
-from py_yapt import CharacterObject, Scene, vec3
+from py_yapt import BoneMask, CharacterObject, Scene, vec3
 from yapt.camera_controller import CameraController
 
 #options of Animation.Playback
@@ -62,6 +62,10 @@ class SceneWrapper:
 
     def is_animation_playing(self):
         return self._playback.getSelectedOption() == PLAYBACK_PLAYING
+
+    #for CharacterObject.addLayer. The weights (1 by default) also count for the bones below, bones that are not below a named one get 0
+    def create_bone_mask(self, asset, bone_names, weights=None):
+        return BoneMask(asset.definition, bone_names, weights)
 
     #the clock that all characters follow, in seconds. Both also work while the animation is stopped
     def set_animation_time(self, seconds):

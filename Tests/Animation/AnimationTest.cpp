@@ -4,6 +4,7 @@
 #include <Animation/AnimationClip.h>
 #include <Animation/AnimationSystem.h>
 #include <Animation/Animator.h>
+#include <Animation/BoneMask.h>
 #include <Animation/Skeleton.h>
 #include <Animation/Skin.h>
 #include <Common/JobSystem.h>
@@ -304,6 +305,14 @@ namespace
 				{ "root motion moves the character like the clip", &AnimationTest::testRootMotionPath },
 				{ "root motion while fading", &AnimationTest::testRootMotionFades },
 				{ "root motion modes and bones", &AnimationTest::testRootMotionSettings },
+				{ "mixes", &AnimationTest::testMixes },
+				{ "clips of a mix stay in step", &AnimationTest::testMixPhases },
+				{ "bone masks", &AnimationTest::testBoneMasks },
+				{ "layers", &AnimationTest::testLayers },
+				{ "additive layers", &AnimationTest::testAdditiveLayers },
+				{ "layers begin and end without a jump", &AnimationTest::testLayerFades },
+				{ "changed mixes and layers don't jump", &AnimationTest::testLayerChanges },
+				{ "root motion of mixes", &AnimationTest::testRootMotionMixes },
 				{ "pose ids", &AnimationTest::testPoseIds },
 				{ "invalid definitions are refused", &AnimationTest::testInvalidDefinitions },
 				{ "one and eight threads give the same bits", &AnimationTest::testThreads },
@@ -953,6 +962,8 @@ namespace
 				{
 					often.playRandomClip(oftenRandom);
 					rarely.playRandomClip(rarelyRandom);
+					often.changeRandomLayer(oftenRandom);
+					rarely.changeRandomLayer(rarelyRandom);
 				}
 				if (step % 8 != 0) continue;
 				if (!areIdentical(often.update(0.f), rarely.update(0.f))) fail("step %d: the matrices differ", step);
@@ -999,8 +1010,10 @@ namespace
 				return glm::dvec3(0.35 + m_speed * length * std::sin(0.5 * angle), 0.95 + 0.03 * std::sin(20.0 * time), 0.1 + m_speed * length * std::cos(0.5 * angle));
 			}
 
-			RCObjectPtr<AnimationClip> createClip(Skeleton* target) const
+			//duration: the same movement in another time
+			RCObjectPtr<AnimationClip> createClip(Skeleton* target, double duration = DURATION) const
 			{
+				const float end = float(duration);
 				glm::dmat4 armature = glm::translate(glm::dmat4(1.0), glm::dvec3(m_armature.translation)) * glm::mat4_cast(glm::dquat(m_armature.rotation)) *
 					glm::scale(glm::dmat4(1.0), glm::dvec3(m_armature.scale));
 				bool isMirrored = glm::determinant(armature) < 0.0;
@@ -1008,7 +1021,7 @@ namespace
 				for (int i = 0; i <= 78; ++i)
 				{
 					double time = DURATION * i / 78.0;
-					times.push_back(float(time));
+					times.push_back(float(duration * i / 78.0));
 					append(translations, vec3p(glm::inverse(armature) * glm::dvec4(getPosition(time), 1.0)));
 					//the up axis of the armature is z. Swaying and nodding don't turn the character
 					double nod = 0.2 * std::sin(30.0 * time);
@@ -1017,12 +1030,12 @@ namespace
 				}
 				ClipBuilder builder;
 				//files often have keys for bones that don't move, with some noise
-				builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, float(DURATION) }, { 0.3f, 0.f, 0.f, 0.3000001f, 0.f, 0.f });
-				builder.add(2, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, float(DURATION) }, { 9.f, 0.f, -2.f, 9.f, 0.f, -2.f });
+				builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, end }, { 0.3f, 0.f, 0.f, 0.3000001f, 0.f, 0.f });
+				builder.add(2, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, end }, { 9.f, 0.f, -2.f, 9.f, 0.f, -2.f });
 				builder.add(1, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, translations);
 				builder.add(1, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations);
 				builder.add(2, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, legRotations);
-				return builder.create(target, float(DURATION));
+				return builder.create(target, end);
 			}
 
 			//how a whole loop moves the character. Without turning it only slides
@@ -1254,6 +1267,569 @@ namespace
 			expectPlace(actor, { { { 1.0, 0.0, 0.0, way.x }, { 0.0, 1.0, 0.0, 0.0 }, { 0.0, 0.0, 1.0, way.z } } }, 1e-5, "root motion that was turned on later");
 		}
 
+		//the pose of the only skeleton at a time of the clock, after the calls in setUp
+		template<typename Function>
+		std::vector<mat3x4p> evaluateNew(Fader& fader, double time, const Function& setUp)
+		{
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
+			setUp(animator.get());
+			return world.evaluate(time);
+		}
+
+		void testMixes()
+		{
+			Fader fader;
+			auto playMix = [&](Animator* animator, float first, float second, const PlaySettings& settings)
+			{
+				const MixEntry entries[] = { { fader.first.get(), first, 0.f }, { fader.second.get(), second, 0.f } };
+				return animator->playMix(entries, 2, settings);
+			};
+
+			for (bool loop : { false, true })
+			{
+				for (double time : { 0.0, 0.7, 3.999, 4.0, 11.3 })
+				{
+					const PlaySettings settings = makeSettings(loop, 1.3f, 0.2f);
+					std::vector<mat3x4p> alone = evaluateNew(fader, time, [&](Animator* animator) { animator->play(fader.first, settings); });
+					check(areIdentical(evaluateNew(fader, time, [&](Animator* animator) { playMix(animator, 2.f, 0.f, settings); }), alone), "a clip with a weight of 0 is visible");
+				}
+			}
+			for (float weight : { 0.25f, 0.5f, 0.9f })
+			{
+				std::vector<mat3x4p> matrices = evaluateNew(fader, 1.5, [&](Animator* animator) { playMix(animator, 3.f * (1.f - weight), 3.f * weight, PlaySettings()); });
+				expectMatrix(matrices, Fader::blend(Fader::getFirst(1.5), Fader::getSecond(1.5), weight), "average of two clips");
+			}
+
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
+			check(playMix(animator, 1.f, 3.f, PlaySettings()) && animator->getClipCount() == 2 && animator->getClip(1) == fader.second.get() && animator->getClip(2) == nullptr, "wrong clips");
+			check(!playMix(animator, 0.f, 0.f, PlaySettings()) && animator->getClipCount() == 2, "a mix without weights was accepted");
+			auto expectWeight = [&](double time, double weight, const char* what)
+			{
+				expectMatrix(world.evaluate(time), Fader::blend(Fader::getFirst(time), Fader::getSecond(time), weight), what);
+			};
+			expectWeight(0.5, 0.75, "before the weights change");
+			const float weights[] = { 6.f, 2.f };
+			animator->setMixWeights(weights, 2, 1.f);
+			expectWeight(0.75, 0.625, "while the weights fade");
+			//from where they are
+			const float reversed[] = { -1.f, 0.1f };
+			animator->setMixWeights(reversed, 2, 0.5f);
+			expectWeight(1.0, 0.8125, "a second change");
+			expectWeight(1.25, 1.0, "a negative weight");
+			const float none[] = { 0.f, 0.f };
+			animator->setMixWeights(none, 2, 0.f);
+			expectWeight(1.5, 1.0, "weights of 0 change something");
+			animator->setMixWeights(weights, 2, 0.f);
+			expectWeight(1.75, 0.25, "without a fade");
+			expectWeight(0.5, 0.25, "clock set back");
+
+			//faded in like a single clip
+			animator->play(fader.first, makeSettings(false, 0.f, 1.f));
+			world.evaluate(2.0);
+			playMix(animator, 1.f, 1.f, makeSettings(false, 1.f, 0.f, 0.5f));
+			std::vector<mat3x4p> middle = world.evaluate(2.25);
+			const double x = 0.5 * 1.0 + 0.25 * 0.25;
+			if (middle.size() != 1 || !(std::abs(middle[0].rows[0].w - x) < 1e-6) || !(std::abs(middle[0].rows[2].w - 0.25) < 1e-6)) fail("half way into a mix");
+		}
+
+		//clips of different lengths that move along an axis each, from 0 to 1 in every loop
+		struct Phases
+		{
+			Phases()
+				:skeleton(makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f)) })),
+				skin(makeSkin(skeleton)),
+				animator(world.createAnimator(skeleton, skin))
+			{
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					vec3p end(0.f);
+					end[axis] = 1.f;
+					ClipBuilder builder;
+					builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, getDuration(axis) }, { 0, 0, 0, end.x, end.y, end.z });
+					clips.push_back(builder.create(skeleton, getDuration(axis)));
+				}
+			}
+
+			static float getDuration(int axis) { return axis == 0 ? 1.f : axis == 1 ? 1.75f : 0.6f; }
+
+			World world;
+			RCObjectPtr<Skeleton> skeleton;
+			RCObjectPtr<Skin> skin;
+			RCObjectPtr<Animator> animator;
+			std::vector<RCObjectPtr<AnimationClip>> clips;
+			mat3x4p matrix;
+		};
+
+		void testMixPhases()
+		{
+			Phases phases;
+			const float offsets[] = { 0.125f, 0.f, 0.3f };
+			double weights[] = { 0.5, 0.3, 0.2 };
+			double phase = 0.075;
+			double clock = 0.0;
+			double speed = 1.0;
+
+			//follows the clock in small steps, while the weights change linearly
+			auto advance = [&](double seconds, const std::vector<double>& target, double fadeDuration, const char* what)
+			{
+				constexpr int STEP_COUNT = 2000;
+				const std::vector<double> start(weights, weights + 3);
+				for (int step = 0; step < STEP_COUNT; ++step)
+				{
+					const double middle = seconds * (step + 0.5) / STEP_COUNT;
+					double loopsPerSecond = 0.0;
+					for (int i = 0; i < 3; ++i)
+					{
+						const double t = fadeDuration > 0.0 ? std::min(middle / fadeDuration, 1.0) : 1.0;
+						loopsPerSecond += (start[i] + (target[i] - start[i]) * t) / Phases::getDuration(i);
+					}
+					phase += loopsPerSecond * speed * seconds / STEP_COUNT;
+				}
+				for (int i = 0; i < 3; ++i) weights[i] = start[i] + (target[i] - start[i]) * (fadeDuration > 0.0 ? std::min(seconds / fadeDuration, 1.0) : 1.0);
+				clock += seconds;
+				std::vector<mat3x4p> matrices = phases.world.evaluate(clock);
+				if (matrices.size() == 1) phases.matrix = matrices[0];
+				for (int i = 0; i < 3; ++i)
+				{
+					const double expected = phase + offsets[i] - std::floor(phase + offsets[i]);
+					if (!(std::abs(phases.matrix.rows[i].w - weights[i] * expected) < 2e-5)) fail("%s: clip %d has phase %f instead of %f", what, i, phases.matrix.rows[i].w / weights[i], expected);
+				}
+				const double time = (phase + offsets[0] - std::floor(phase + offsets[0])) * Phases::getDuration(0);
+				if (!(std::abs(phases.animator->getTime() - time) < 2e-5)) fail("%s: time %f instead of %f", what, phases.animator->getTime(), time);
+			};
+			auto setWeights = [&](const std::vector<double>& target, double fadeDuration)
+			{
+				const float values[] = { float(target[0]), float(target[1]), float(target[2]) };
+				phases.animator->setMixWeights(values, 3, float(fadeDuration));
+			};
+
+			MixEntry entries[3];
+			for (int i = 0; i < 3; ++i) entries[i] = { phases.clips[i].get(), float(weights[i]), offsets[i] };
+			phases.animator->playMix(entries, 3, makeSettings(true, 1.f, 0.2f));
+			const std::vector<double> first(weights, weights + 3);
+			const std::vector<double> second = { 0.1, 0.2, 0.7 };
+			const std::vector<double> third = { 0.25, 0.7, 0.05 };
+			advance(0.3, first, 0.0, "constant weights");
+			advance(5.03, first, 0.0, "several loops");
+			setWeights(second, 0.5);
+			advance(0.2, second, 0.5, "during a fade");
+			const std::vector<double> between(weights, weights + 3);
+			setWeights(third, 0.75);
+			advance(0.4, third, 0.75, "interrupted fade");
+			phases.animator->setSpeed(-1.5f);
+			speed = -1.5;
+			advance(0.6, third, 0.35, "speed changed during a fade");
+			advance(3.0, third, 0.0, "backwards");
+			phases.animator->setTime(0.35f);
+			phase = 0.35 - offsets[0];
+			phases.animator->setSpeed(0.5f);
+			speed = 0.5;
+			advance(1.7, third, 0.0, "after seeking");
+			setWeights(first, 1.0);
+			advance(3.1, first, 1.0, "a whole fade in one step");
+
+			//a pose has no loops, the other clip keeps its speed and gives the time
+			ClipBuilder builder;
+			builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::STEP, { 0.f }, { 0, 0, 4 });
+			RCObjectPtr<AnimationClip> pose = builder.create(phases.skeleton, 0.f);
+			const MixEntry withPose[] = { { pose.get(), 1.f, 0.f }, { phases.clips[1].get(), 1.f, 0.f } };
+			phases.animator->playMix(withPose, 2, makeSettings(true));
+			mat3x4p matrix = phases.world.evaluate(clock + 0.875)[0];
+			check(std::abs(matrix.rows[1].w - 0.25f) < 1e-5f && std::abs(matrix.rows[2].w - 2.f) < 1e-5f && std::abs(phases.animator->getTime() - 0.875f) < 1e-5f, "a mix with a pose");
+		}
+
+		void testBoneMasks()
+		{
+			std::vector<BoneTransform> rest(6, makeTransform(vec3p(1.f)));
+			RCObjectPtr<Skeleton> skeleton = makeSkeleton({ INVALID_BONE, 0, 1, 2, 1, INVALID_BONE }, rest);
+			auto expectWeights = [this](BoneMask* mask, const std::vector<float>& expected, const char* what)
+			{
+				if (mask == nullptr) return fail("%s: no mask", what);
+				for (size_t i = 0; i < expected.size(); ++i)
+				{
+					if (mask->getWeight(i) != expected[i]) fail("%s: bone %zu has a weight of %f instead of %f", what, i, mask->getWeight(i), expected[i]);
+				}
+			};
+			//in any order
+			const char* names[] = { "bone3", "bone1" };
+			const float weights[] = { 3.f, 0.5f };
+			expectWeights(own(createBoneMask(skeleton, names, weights, 2)).get(), { 0.f, 0.5f, 0.5f, 1.f, 0.5f, 0.f }, "weights");
+			expectWeights(own(createBoneMask(skeleton, names, nullptr, 1)).get(), { 0.f, 0.f, 0.f, 1.f, 0.f, 0.f }, "without weights");
+			expectWeights(own(createBoneMask(skeleton, names, nullptr, 0)).get(), { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f }, "without names");
+			const char* missing[] = { "bone1", "tail" };
+			check(own(createBoneMask(skeleton, missing, nullptr, 2)).get() == nullptr, "a bone that doesn't exist was accepted");
+
+			Fader fader;
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
+			RCObjectPtr<BoneMask> mask = own(createBoneMask(skeleton, names, nullptr, 2));
+			check(animator->addLayer(LayerMode::OVERRIDE, mask, 1.f) == Animator::INVALID_LAYER && animator->getLayerCount() == 1, "the mask of another skeleton was accepted");
+		}
+
+		void testLayers()
+		{
+			//only the bones of the mask change, and not at all with a weight of 0
+			Crowd crowd(4, 12, 4);
+			const char* name = "bone20";
+			RCObjectPtr<BoneMask> mask = own(createBoneMask(crowd.skeleton, &name, nullptr, 1));
+			for (size_t i = 0; i < 4; ++i)
+			{
+				Animator* animator = crowd.animators[i].get();
+				animator->play(crowd.clips[0], PlaySettings());
+				if (i == 0) continue;
+				uint32_t layer = animator->addLayer(i == 3 ? LayerMode::ADDITIVE : LayerMode::OVERRIDE, i == 1 ? nullptr : mask.get(), i == 1 ? 0.f : 1.f);
+				check(layer == 1 && animator->getClipCount(layer) == 0, "wrong index of a layer");
+				animator->play(crowd.clips[1], PlaySettings(), layer);
+				check(animator->getClip(0, layer) == crowd.clips[1].get() && animator->getClip() == crowd.clips[0].get(), "wrong clip of a layer");
+			}
+			for (double time : { 0.1, 0.9, 5.3 })
+			{
+				std::vector<mat3x4p> matrices = crowd.evaluate(time);
+				auto isSame = [&](size_t animator, size_t bone) { return memcmp(&matrices[bone], &matrices[animator * Crowd::BONE_COUNT + bone], sizeof(mat3x4p)) == 0; };
+				size_t maskedCount = 0;
+				for (size_t bone = 0; bone < Crowd::BONE_COUNT; ++bone)
+				{
+					const bool isMasked = mask->getWeight(bone) != 0.f;
+					maskedCount += isMasked;
+					if (!isSame(1, bone)) fail("a layer without weight changes bone %zu", bone);
+					for (size_t animator : { 2, 3 })
+					{
+						if (isSame(animator, bone) == isMasked) fail("the layer of animator %zu %s bone %zu", animator, isMasked ? "doesn't change" : "changes", bone);
+					}
+				}
+				check(maskedCount > 1 && maskedCount < Crowd::BONE_COUNT, "the mask has all bones or only one");
+			}
+
+			Fader fader;
+			const char* bone = "bone0";
+			const float half = 0.5f;
+			RCObjectPtr<BoneMask> halfMask = own(createBoneMask(fader.skeleton, &bone, &half, 1));
+			struct Case { BoneMask* mask; float weight; double expected; };
+			for (const Case& test : { Case{ nullptr, 1.f, 1.0 }, Case{ nullptr, 0.3f, 0.3 }, Case{ halfMask.get(), 1.f, 0.5 }, Case{ halfMask.get(), 0.5f, 0.25 } })
+			{
+				std::vector<mat3x4p> matrices = evaluateNew(fader, 1.0, [&](Animator* animator)
+				{
+					animator->play(fader.first, PlaySettings());
+					animator->play(fader.second, makeSettings(true, 1.f, 0.5f), animator->addLayer(LayerMode::OVERRIDE, test.mask, test.weight));
+				});
+				expectMatrix(matrices, Fader::blend(Fader::getFirst(1.0), Fader::getSecond(1.5), test.expected), "weight of a layer");
+			}
+
+			//the first clip has no scale. What it doesn't animate stays as it is, also when its fade is interrupted by a clip without scale
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
+			animator->play(fader.second, PlaySettings());
+			const uint32_t layer = animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f);
+			animator->play(fader.first, PlaySettings(), layer);
+			BoneTransform expected = Fader::getFirst(1.0);
+			expected.scale = vec3p(2.f);
+			expectMatrix(world.evaluate(1.0), toMatrix(expected), "a layer without scale");
+			ClipBuilder builder;
+			builder.add(0, ChannelPath::ROTATION, ChannelInterpolation::STEP, { 0.f }, { 0, 0, 0, 1 });
+			RCObjectPtr<AnimationClip> onlyRotation = builder.create(fader.skeleton, 1.f);
+			animator->play(onlyRotation, makeSettings(true), layer);
+			world.evaluate(1.5);
+			animator->play(nullptr, makeSettings(true, 1.f, 0.f, 1.f), layer);
+			world.evaluate(1.75);
+			animator->play(onlyRotation, makeSettings(true, 1.f, 0.f, 1.f), layer);
+			for (double time : { 1.75, 2.0, 2.5, 3.0 })
+			{
+				mat3x4p matrix = world.evaluate(time)[0];
+				check(std::abs(matrix.rows[1].w - 2.0 * time) < 1e-5 && std::abs(matrix.rows[2].w - 1.f) < 1e-6f, "a layer holds a position that it doesn't animate");
+			}
+
+			//nothing is evaluated while everything stands
+			animator->setSpeed(0.f);
+			animator->setSpeed(0.f, layer);
+			world.evaluate(4.0);
+			check(world.evaluate(5.0).empty(), "a held pose is evaluated again");
+			animator->setLayerWeight(layer, 0.5f, 0.f);
+			check(world.evaluate(5.0).size() == 1, "a new weight is not evaluated");
+		}
+
+		void testAdditiveLayers()
+		{
+			Fader fader;
+			auto evaluate = [&](AnimationClip* base, float baseTime, const PlaySettings& settings, float weight, double time)
+			{
+				return evaluateNew(fader, time, [&](Animator* animator)
+				{
+					animator->play(base, makeSettings(false, 0.f, baseTime));
+					check(animator->play(fader.first, settings, animator->addLayer(LayerMode::ADDITIVE, nullptr, weight)), "an additive clip is refused");
+				});
+			};
+			//on top of its own reference a clip looks like it does alone, what it doesn't animate stays
+			for (double time : { 0.0, 0.4, 2.7 })
+			{
+				expectMatrix(evaluate(fader.first, 0.f, PlaySettings(), 1.f, time), toMatrix(Fader::getFirst(time)), "clip on top of its first frame");
+				PlaySettings settings;
+				settings.referenceTime = 1.5f;
+				expectMatrix(evaluate(fader.first, 1.5f, settings, 1.f, time), toMatrix(Fader::getFirst(time)), "clip on top of another frame");
+				settings.referenceClip = fader.second.get();
+				BoneTransform expected = Fader::getFirst(time);
+				expected.scale = vec3p(2.f);
+				expectMatrix(evaluate(fader.second, 1.5f, settings, 1.f, time), toMatrix(expected), "clip on top of the frame of another clip");
+			}
+			//a reference that nothing else plays
+			Fader copy;
+			PlaySettings fromSecond;
+			fromSecond.referenceClip = copy.second.get();
+			fromSecond.referenceTime = 1.5f;
+			BoneTransform onCopy = Fader::getFirst(0.7);
+			onCopy.scale = vec3p(2.f);
+			expectMatrix(evaluate(fader.second, 1.5f, fromSecond, 1.f, 0.7), toMatrix(onCopy), "clip on top of the frame of a clip that isn't played");
+
+			//rotations around different axes
+			Crowd crowd(4, 15, 2);
+			for (const RCObjectPtr<Animator>& animator : crowd.animators) animator->play(crowd.clips[0], makeSettings(true, 0.f, 0.25f));
+			PlaySettings sameFrame;
+			sameFrame.referenceTime = 0.25f;
+			crowd.animators[0]->play(crowd.clips[0], sameFrame, crowd.animators[0]->addLayer(LayerMode::ADDITIVE, nullptr, 1.f));
+			crowd.animators[1]->play(crowd.clips[0], PlaySettings());
+			for (double time : { 0.3, 1.9 })
+			{
+				std::vector<mat3x4p> matrices = crowd.evaluate(time);
+				double difference = getDifference({ matrices.begin(), matrices.begin() + Crowd::BONE_COUNT }, { matrices.begin() + Crowd::BONE_COUNT, matrices.end() });
+				if (!(difference < 2e-5)) fail("60 bones on top of their own reference differ by %g", difference);
+			}
+
+			//half of the way, on top of another pose
+			BoneTransform expected = Fader::getSecond(2.0);
+			expected.rotation = expected.rotation * rotateZ(20.f);
+			expected.translation.x += 1.f;
+			expectMatrix(evaluate(fader.second, 2.f, PlaySettings(), 0.5f, 2.0), toMatrix(expected), "half of an additive clip");
+
+			//scales are added too, and nothing changes while the clip is at its reference
+			std::vector<mat3x4p> matrices = evaluateNew(fader, 3.0, [&](Animator* animator)
+			{
+				animator->play(fader.first, makeSettings(false, 0.f, 1.f));
+				PlaySettings settings;
+				settings.referenceClip = fader.first.get();
+				settings.referenceTime = 100.f; //its end
+				animator->play(fader.second, settings, animator->addLayer(LayerMode::ADDITIVE, nullptr, 0.5f));
+			});
+			//the first clip has no scale, so its reference is the rest pose
+			expected = Fader::getFirst(1.0);
+			expected.rotation = expected.rotation * rotateZ(0.5f * (20.f - 110.f));
+			expected.translation += 0.5f * (vec3p(0.f, 6.f, 1.f) - vec3p(4.f, 0.f, 0.f));
+			expected.scale = vec3p(1.5f);
+			expectMatrix(matrices, toMatrix(expected), "scale and a reference time after the end");
+
+			RCObjectPtr<Skeleton> other = makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f)) }, "other");
+			RCObjectPtr<AnimationClip> otherClip = ClipBuilder().create(other, 1.f);
+			World world;
+			RCObjectPtr<Animator> animator = world.createAnimator(fader.skeleton, fader.skin);
+			PlaySettings settings;
+			settings.referenceClip = otherClip.get();
+			const uint32_t layer = animator->addLayer(LayerMode::ADDITIVE, nullptr, 1.f);
+			check(!animator->play(fader.first, settings, layer) && animator->getClip(0, layer) == nullptr, "the reference of another skeleton was accepted");
+		}
+
+		void testLayerFades()
+		{
+			//the layer shows z = 5 on top of z = 0, so z / 5 is how much of it is visible
+			RCObjectPtr<Skeleton> skeleton = makeSkeleton({ INVALID_BONE }, { makeTransform(vec3p(0.f)) });
+			RCObjectPtr<Skin> skin = makeSkin(skeleton);
+			ClipBuilder builder;
+			builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::STEP, { 0.f }, { 0, 0, 5 });
+			RCObjectPtr<AnimationClip> clip = builder.create(skeleton, 0.3f);
+			ClipBuilder groundBuilder;
+			groundBuilder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::STEP, { 0.f }, { 0, 0, 0 });
+			RCObjectPtr<AnimationClip> ground = groundBuilder.create(skeleton, 1.f);
+
+			for (LayerMode mode : { LayerMode::OVERRIDE, LayerMode::ADDITIVE })
+			{
+				World world;
+				RCObjectPtr<Animator> animator = world.createAnimator(skeleton, skin);
+				animator->play(ground, makeSettings(true, 0.f));
+				const uint32_t layer = animator->addLayer(mode, nullptr, 1.f);
+				float last = 0.f;
+				auto getVisible = [&](double time)
+				{
+					std::vector<mat3x4p> matrices = world.evaluate(time);
+					if (!matrices.empty()) last = matrices[0].rows[2].w / 5.f;
+					return double(last);
+				};
+				auto expectVisible = [&](double time, double expected, const char* what)
+				{
+					const double visible = getVisible(time);
+					if (!(std::abs(visible - expected) < 2e-5)) fail("%s: %f instead of %f at %.3f s", what, visible, expected, time);
+				};
+				auto play = [&](const PlaySettings& settings)
+				{
+					PlaySettings withReference = settings;
+					withReference.referenceClip = ground.get();
+					animator->play(clip, withReference, layer);
+				};
+				auto clamp = [](double value) { return std::min(std::max(value, 0.0), 1.0); };
+
+				//shorter than its two fades together, and longer
+				for (float fade : { 0.25f, 0.05f, 0.f })
+				{
+					for (float speed : { 1.f, -0.5f })
+					{
+						world.evaluate(1.0);
+						play(makeSettings(false, speed, speed < 0.f ? 0.3f : 0.f, fade));
+						const double length = 0.3 / std::abs(speed);
+						for (int i = 0; i <= 140; ++i)
+						{
+							const double time = i * 0.005 + 0.0001;
+							const double expected = fade > 0.f ? clamp(time / fade) * clamp((length - time) / fade) : time < length ? 1.0 : 0.0;
+							expectVisible(1.0 + time, expected, "one shot");
+						}
+					}
+				}
+				check(world.evaluate(10.0).empty() && world.evaluate(11.0).empty(), "a layer that has ended is evaluated");
+
+				//held at its end, faded by the weight of the layer and stopped
+				PlaySettings settings = makeSettings(false, 1.f, 0.f, 0.25f);
+				settings.holdAtEnd = true;
+				play(settings);
+				expectVisible(11.125, 0.5, "fading in");
+				expectVisible(13.0, 1.0, "held at the end");
+				animator->setLayerWeight(layer, 0.2f, 0.5f);
+				expectVisible(13.25, 0.6, "the weight fades");
+				animator->setLayerWeight(layer, 2.f, 0.5f);
+				expectVisible(13.5, 0.8, "the weight turns around");
+				expectVisible(14.0, 1.0, "the weight is limited");
+				animator->stopLayer(layer, 0.5f);
+				check(animator->getClip(0, layer) == nullptr, "a stopped layer has a clip");
+				expectVisible(14.25, 0.5, "stopping");
+				play(makeSettings(true, 1.f, 0.f, 0.5f));
+				expectVisible(14.25, 0.5, "played while it stops");
+				expectVisible(14.5, 0.75, "from there to the clip");
+				expectVisible(15.0, 1.0, "the clip loops");
+				animator->stopLayer(layer, 0.f);
+				expectVisible(15.0, 0.0, "stopped at once");
+
+				//other speeds while a clip fades out at its end
+				play(makeSettings(false, 1.f, 0.f, 0.1f));
+				expectVisible(15.25, 0.5, "half of the end");
+				animator->setSpeed(0.1f, layer);
+				expectVisible(15.25, 0.5, "slower");
+				expectVisible(15.5, 0.25, "half of the slow rest");
+				animator->setSpeed(-1.f, layer);
+				expectVisible(15.5, 0.25, "backwards");
+				expectVisible(15.5 + 0.5 * 0.275, 0.125, "half of the way back");
+				expectVisible(16.0, 0.0, "at the start");
+				animator->setSpeed(1.f, layer);
+				expectVisible(16.1, 0.0, "a clip that has ended comes back");
+				animator->setTime(0.f, layer);
+				expectVisible(16.2, 1.0, "after seeking");
+				expectVisible(16.35, 0.5, "it ends again");
+			}
+		}
+
+		void testLayerChanges()
+		{
+			constexpr size_t ANIMATOR_COUNT = 40;
+			Crowd crowd(4, 13, ANIMATOR_COUNT);
+			Random random(14);
+			double time = 0.0;
+			std::vector<mat3x4p> last = crowd.evaluate(time);
+			double largest = 0.0;
+			double largestAfter = 0.0;
+			for (int i = 0; i < 400; ++i)
+			{
+				for (size_t k = 0; k < 15; ++k) crowd.changeRandomLayer(random);
+				largest = std::max(largest, getDifference(last, crowd.evaluate(time)));
+				largestAfter = std::max(largestAfter, getDifference(last, crowd.evaluate(time + 1e-6)));
+				time += random.range(0.f, 0.15f);
+				last = crowd.evaluate(time);
+			}
+			if (!(largest < 2e-4)) fail("poses jump by %g when something changes", largest);
+			if (!(largestAfter < 5e-3)) fail("poses jump by %g after something changed", largestAfter);
+			size_t layerCount = 0;
+			for (const RCObjectPtr<Animator>& animator : crowd.animators) layerCount += animator->getLayerCount();
+			check(layerCount == 4 * ANIMATOR_COUNT, "not all animators have four layers");
+		}
+
+		void testRootMotionMixes()
+		{
+			//the run takes half of the time of the walk
+			constexpr double RUN_DURATION = 0.5 * Walker::DURATION;
+			Walker walker(1.0, 0.0);
+			Walker runner(4.0, 0.0);
+			RCObjectPtr<AnimationClip> run = runner.createClip(walker.skeleton, RUN_DURATION);
+			//way per loop * loops per second
+			auto getSpeed = [](double weight) { return ((1.0 - weight) * 1.0 + weight * 4.0) * ((1.0 - weight) * 1.0 + weight * 2.0); };
+			auto integrate = [&](double from, double to)
+			{
+				double sum = 0.0;
+				for (int i = 0; i < 1000; ++i) sum += getSpeed(from + (to - from) * (i + 0.5) / 1000.0) / 1000.0;
+				return sum;
+			};
+			for (double step : { 0.0171, 0.1, 10.0 })
+			{
+				auto advance = [step](Actor& actor, double from, double to)
+				{
+					for (double time = from; time < to; time += step) actor.evaluate(time);
+					actor.evaluate(to);
+				};
+				auto expectWay = [this](Actor& actor, double expected, const char* what)
+				{
+					expectPlace(actor, { { { 1.0, 0.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0, 0.0 }, { 0.0, 0.0, 1.0, expected } } }, 2e-4, what);
+				};
+
+				Actor actor(walker, RootMotionMode::EXTRACT);
+				const MixEntry entries[] = { { walker.clip.get(), 3.f, 0.f }, { run.get(), 1.f, 0.4f } };
+				actor.animator->playMix(entries, 2, PlaySettings());
+				advance(actor, 0.0, 6.0);
+				double way = 6.0 * getSpeed(0.25);
+				expectWay(actor, way, "constant weights");
+				const float weights[] = { 0.f, 1.f };
+				actor.animator->setMixWeights(weights, 2, 0.8f);
+				advance(actor, 6.0, 6.4);
+				expectWay(actor, way + 0.4 * integrate(0.25, 0.625), "half of the fade");
+				advance(actor, 6.4, 8.0);
+				way += 0.8 * integrate(0.25, 1.0) + 1.2 * getSpeed(1.0);
+				expectWay(actor, way, "after the fade");
+				actor.evaluate(6.4);
+				advance(actor, 6.4, 8.0);
+				expectWay(actor, way, "back and forward again");
+				actor.animator->play(nullptr, makeSettings(true, 1.f, 0.f, 0.5f));
+				advance(actor, 8.0, 9.0);
+				expectWay(actor, way + 0.25 * getSpeed(1.0), "faded to the rest pose");
+
+				//layers don't move the character, their clips move the hips
+				Actor standing(walker, RootMotionMode::EXTRACT);
+				standing.animator->play(walker.clip, PlaySettings(), standing.animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f));
+				advance(standing, 0.0, 1.0);
+				check(standing.motionCount == 0, "a layer moves the character");
+				if (!(std::abs(standing.pose[1].rows[2].w - walker.getPosition(1.0).z) < 1e-5)) fail("the hips of a layer are at %f", standing.pose[1].rows[2].w);
+			}
+
+			//paths that turn: a clip mixed with itself is the clip
+			Walker turning(1.4, 1.7);
+			const Matrix loop = turning.getLoop(true);
+			Matrix tenLoops = IDENTITY;
+			for (int i = 0; i < 10; ++i) tenLoops = multiply(tenLoops, loop);
+			Walker sharper(2.0, -3.0);
+			RCObjectPtr<AnimationClip> other = sharper.createClip(turning.skeleton, 0.9);
+			std::vector<Matrix> places;
+			for (double step : { 0.0171, 0.25, 13.0 })
+			{
+				Actor same(turning, RootMotionMode::EXTRACT, true);
+				const MixEntry twice[] = { { turning.clip.get(), 1.f, 0.f }, { turning.clip.get(), 1.f, 0.f } };
+				same.animator->playMix(twice, 2, PlaySettings());
+				Actor mixed(turning, RootMotionMode::EXTRACT, true);
+				const MixEntry entries[] = { { turning.clip.get(), 1.f, 0.f }, { other.get(), 2.f, 0.f } };
+				mixed.animator->playMix(entries, 2, PlaySettings());
+				for (Actor* actor : { &same, &mixed })
+				{
+					for (double time = 0.0; time < 13.0; time += step) actor->evaluate(time);
+					actor->evaluate(13.0);
+				}
+				expectPlace(same, tenLoops, 5e-5, "a clip mixed with itself");
+				places.push_back(mixed.place);
+				if (!(getDifference(places[0], mixed.place) < 2e-3)) fail("a mix that turns depends on the steps: %g", getDifference(places[0], mixed.place));
+				mixed.evaluate(0.0);
+				if (step == 13.0) expectPlace(mixed, IDENTITY, 1e-5, "a mix that turns, back at the start");
+			}
+		}
+
 		void testPoseIds()
 		{
 			Mover mover;
@@ -1403,6 +1979,51 @@ namespace
 				animator->play(clip, makeSettings(random.index(5) != 0, speed, startTime, random.range(0.01f, 0.4f)));
 			}
 
+			//anything that changes a mix or a layer above the base, always with a fade
+			void changeRandomLayer(Random& random)
+			{
+				Animator* animator = animators[random.index(animators.size())].get();
+				const uint32_t layer = uint32_t(random.index(animator->getLayerCount()));
+				const float fadeDuration = random.range(0.01f, 0.4f);
+				PlaySettings settings = makeSettings(random.index(2) != 0, random.range(-1.5f, 1.5f), random.range(0.f, 0.7f), fadeDuration);
+				settings.holdAtEnd = random.index(3) == 0;
+				settings.referenceClip = random.index(2) != 0 ? clips[random.index(clips.size())].get() : nullptr;
+				settings.referenceTime = 0.25f * float(random.index(3));
+				MixEntry entries[3];
+				float weights[3];
+				for (int i = 0; i < 3; ++i)
+				{
+					entries[i] = { clips[random.index(clips.size())].get(), random.range(0.01f, 1.f), random.index(2) != 0 ? 0.f : random.range(-1.f, 1.f) };
+					weights[i] = random.index(3) != 0 ? random.range(0.f, 1.f) : 0.f;
+				}
+
+				switch (random.index(6))
+				{
+				case 0:
+					animator->playMix(entries, 1 + random.index(3), settings, layer);
+					break;
+				case 1:
+					animator->setMixWeights(weights, animator->getClipCount(layer), fadeDuration, layer);
+					break;
+				case 2:
+					animator->setSpeed(settings.speed, layer);
+					break;
+				case 3:
+					if (animator->getLayerCount() < 4)
+					{
+						const char* bones[] = { skeleton->getBoneName(random.index(BONE_COUNT)), skeleton->getBoneName(random.index(BONE_COUNT)) };
+						RCObjectPtr<BoneMask> mask = own(createBoneMask(skeleton, bones, weights, 2));
+						animator->addLayer(random.index(2) != 0 ? LayerMode::ADDITIVE : LayerMode::OVERRIDE, random.index(3) != 0 ? mask.get() : nullptr, random.range(0.f, 1.f));
+					}
+					break;
+				case 4:
+					if (layer > 0) animator->setLayerWeight(layer, random.range(0.f, 1.f), fadeDuration);
+					break;
+				default:
+					animator->play(random.index(4) != 0 ? entries[0].clip : nullptr, settings, layer);
+				}
+			}
+
 			//all matrices, also those of poses that didn't change
 			std::vector<mat3x4p> update(float seconds)
 			{
@@ -1462,6 +2083,8 @@ namespace
 				{
 					one.playRandomClip(randomOne);
 					eight.playRandomClip(randomEight);
+					one.changeRandomLayer(randomOne);
+					eight.changeRandomLayer(randomEight);
 				}
 				std::vector<mat3x4p> expected = one.update(0.0171f);
 				std::vector<mat3x4p> matrices = eight.update(0.0171f);
@@ -1488,14 +2111,31 @@ namespace
 				size_t threadCount;
 				bool isFading;
 				bool hasRootMotion;
-			} cases[] = { { "one clip", 1, false, false }, { "fade", 1, true, false }, { "fade with root motion", 1, true, true }, { "one clip", 8, false, false }, { "one clip with root motion", 8, false, true }, { "fade", 8, true, false }, { "fade with root motion", 8, true, true } };
+				bool isMixed; //two clips, a layer on some of the bones and an additive one
+			} cases[] =
+			{
+				{ "one clip", 1, false, false, false }, { "fade", 1, true, false, false }, { "fade with root motion", 1, true, true, false }, { "mix and two layers", 1, false, false, true },
+				{ "one clip", 8, false, false, false }, { "one clip with root motion", 8, false, true, false }, { "fade", 8, true, false, false }, { "fade with root motion", 8, true, true, false },
+				{ "mix and two layers", 8, false, false, true }, { "mix and two layers with root motion", 8, false, true, true }
+			};
 			for (const auto& measured : cases)
 			{
 				const size_t threadCount = measured.threadCount;
 				Crowd crowd(threadCount, 4, POSE_COUNT);
 				crowd.world.update(0.f);
+				const char* maskedBone = "bone20";
+				RCObjectPtr<BoneMask> mask = own(createBoneMask(crowd.skeleton, &maskedBone, nullptr, 1));
 				for (size_t i = 0; i < POSE_COUNT; ++i)
 				{
+					if (measured.isMixed)
+					{
+						auto getClip = [&](size_t index) { return crowd.clips[(i + index) % crowd.clips.size()].get(); };
+						const MixEntry entries[] = { { getClip(0), 0.4f, 0.f }, { getClip(1), 0.6f, 0.f } };
+						Animator* animator = crowd.animators[i].get();
+						animator->playMix(entries, 2, PlaySettings());
+						animator->play(getClip(2), PlaySettings(), animator->addLayer(LayerMode::OVERRIDE, mask, 1.f));
+						animator->play(getClip(3), PlaySettings(), animator->addLayer(LayerMode::ADDITIVE, nullptr, 0.5f));
+					}
 					if (measured.hasRootMotion) crowd.setRootMotion(i, true);
 					if (measured.isFading) crowd.animators[i]->play(crowd.clips[i % crowd.clips.size()], makeSettings(true, 1.f, 0.f, 1000.f));
 				}

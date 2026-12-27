@@ -1,4 +1,5 @@
 #include <Animation/CAnimationClip.h>
+#include <Common/Atomic.h>
 #include <Common/Logger.h>
 #include <string.h>
 
@@ -6,6 +7,8 @@ namespace YAPT
 {
 	namespace
 	{
+		Atomic<uint64_t> s_nextClipId;
+
 		size_t getFloatsPerKey(const AnimationChannelDefinition& channel)
 		{
 			size_t components = channel.path == ChannelPath::ROTATION ? 4 : 3;
@@ -41,7 +44,8 @@ namespace YAPT
 	}
 
 	CAnimationClip::CAnimationClip(const char* name, CSkeleton* skeleton, const AnimationChannelDefinition* channels, size_t channelCount, float duration)
-		:m_name(name),
+		:m_id(s_nextClipId.fetchAdd(1)),
+		m_name(name),
 		m_skeleton(skeleton),
 		m_duration(duration),
 		m_channels(channels, channels + channelCount)

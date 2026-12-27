@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Animation/AnimationLayer.h>
 #include <Animation/Animator.h>
 #include <Animation/CAnimationClip.h>
 #include <Animation/CSkeleton.h>
@@ -7,6 +8,7 @@
 #include <Animation/PoseEvaluation.h>
 #include <Animation/RootMotion.h>
 #include <Common/RCObjectPtr.h>
+#include <deque>
 #include <vector>
 
 namespace YAPT
@@ -22,13 +24,21 @@ namespace YAPT
 		virtual size_t getSkinCount() const final { return m_skins.size(); }
 		virtual Skin* getSkin(size_t index) const final;
 
-		virtual void play(AnimationClip* clip, const PlaySettings& settings) final;
-		virtual AnimationClip* getClip() const final { return m_motion.clip.get(); }
+		virtual bool play(AnimationClip* clip, const PlaySettings& settings, uint32_t layer) final;
+		virtual bool playMix(const MixEntry* entries, size_t entryCount, const PlaySettings& settings, uint32_t layer) final;
+		virtual void setMixWeights(const float* weights, size_t weightCount, float fadeDuration, uint32_t layer) final;
+		virtual size_t getClipCount(uint32_t layer) const final { return getMotion(layer).getClips().size(); }
+		virtual AnimationClip* getClip(size_t index, uint32_t layer) const final;
 
-		virtual void setTime(float seconds) final;
-		virtual float getTime() const final;
-		virtual void setSpeed(float speed) final;
-		virtual float getSpeed() const final { return float(m_motion.speed); }
+		virtual void setTime(float seconds, uint32_t layer) final;
+		virtual float getTime(uint32_t layer) const final;
+		virtual void setSpeed(float speed, uint32_t layer) final;
+		virtual float getSpeed(uint32_t layer) const final { return float(getMotion(layer).getSpeed()); }
+
+		virtual uint32_t addLayer(LayerMode mode, BoneMask* mask, float weight) final;
+		virtual size_t getLayerCount() const final { return m_layers.size(); }
+		virtual void setLayerWeight(uint32_t layer, float weight, float fadeDuration) final;
+		virtual void stopLayer(uint32_t layer, float fadeDuration) final;
 
 		virtual bool setRootMotion(const RootMotionSettings& settings) final;
 
@@ -36,69 +46,42 @@ namespace YAPT
 		const CSkin& getSkinInternal(size_t index) const { return *m_skins[index]; }
 
 		//The following are for the update, when the clips are converted. The pose at the system's current time:
-		void appendSources(std::vector<PoseSource>& sources) const;
-		//what the snapshot has to be calculated from before the pose, if anything. The clips are needed until then
-		void takeSnapshotSources(std::vector<PoseSource>& sources, std::vector<RCObjectPtr<CAnimationClip>>& clips);
-		BoneTransform* getSnapshot() { return m_snapshot.data(); }
+		void appendTo(PoseRecipe& recipe) const;
+		//the snapshots that have to be calculated before the pose, if any. The clips are needed until then
+		void takeSnapshotRecipe(PoseRecipe& recipe, std::vector<RCObjectPtr<CAnimationClip>>& clips);
 		//since the last call
 		GroundMotion takeRootMotion();
 
 		//owned by the system
 		size_t _index;
 		uint32_t _pose;
-		std::vector<PoseSource> _evaluatedSources;
-		bool _needsEvaluation; //also when the sources are still the same
+		PoseRecipe _evaluatedRecipe;
+		bool _needsEvaluation; //also when the recipe is still the same
 
 	protected:
 		virtual ~CAnimator() {}
 		virtual void allReferencesReleased() final;
 
 	private:
-		//Calculated from the clock and never added up, so it doesn't depend on the updates in between
-		struct Motion
-		{
-			RCObjectPtr<CAnimationClip> clip; //nullptr: the rest pose
-			bool loop = false;
-			double speed = 1.0;
-			double startTime = 0.0; //within the clip, when the clock was at startClock
-			double startClock = 0.0;
+		static constexpr uint32_t BASE_LAYER = 0;
 
-			double getClipTime(double clock) const;
-		};
-
-		void continueFrom(double clipTime);
-		//of the current motion, the one before has the rest
-		float getFadeWeight(double clock) const;
-		void takeSnapshot();
-		PoseSource makeSource(const Motion& motion, double clock, float weight) const;
-
-		const RootMotionTrack* getRootMotionTrack(const Motion& motion) const;
-		GroundMotion calculateMovement(const Motion& motion, double from, double to) const;
-		GroundMotion calculateMovement(double from, double to) const;
+		const Motion& getMotion(uint32_t layer) const;
+		//before a call changes how the layer goes on
+		Motion& getMotionForChange(uint32_t layer);
+		bool isPlayable(const AnimationClip* clip) const;
+		//nullptr when the movement stays in the clips
+		const RootMotionSource* getRootMotionSource(uint32_t layer) const;
 		void settleRootMotion();
 
 		RCObjectPtr<CAnimationSystem> m_system;
 		RCObjectPtr<CSkeleton> m_skeleton;
 		std::vector<RCObjectPtr<CSkin>> m_skins;
 
-		Motion m_motion;
+		std::deque<AnimationLayer> m_layers; //recipes point to their snapshots
 		bool m_hasPlayed;
 
-		//what fades out, kept for when the clock is set back
-		Motion m_previousMotion;
-		double m_fadeStart;
-		double m_fadeDuration;
-
-		//replaces the previous motion when a fade was interrupted
-		bool m_fadesFromSnapshot;
-		std::vector<BoneTransform> m_snapshot;
-		GroundMotion m_snapshotVelocity; //per second
-		std::vector<PoseSource> m_snapshotSources; //empty when the snapshot is up to date
-		std::vector<RCObjectPtr<CAnimationClip>> m_snapshotClips;
-
 		RootMotionMode m_rootMotionMode;
-		bool m_extractTurning;
-		uint32_t m_rootMotionBone; //INVALID_BONE: depends on the clip
+		RootMotionSource m_rootMotionSource;
 		GroundMotion m_rootMotion; //until m_rootMotionClock
 		double m_rootMotionClock;
 	};

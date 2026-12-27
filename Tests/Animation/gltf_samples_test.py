@@ -134,7 +134,7 @@ def main():
             before = len(scene.get_all_objects_list())
             roots = loader.load_scene_gltf(path)
             characters.append([obj for obj in roots if isinstance(obj, CharacterObject)])
-            if not characters[i] or not all(character.getClip() for character in characters[i]):
+            if not characters[i] or not all(character.getClips() for character in characters[i]):
                 raise HarnessError(f"{path.name}: no character that plays a clip")
             parts = sum(len(character.getParts()) for character in characters[i])
             checks.check(len(scene.get_all_objects_list()) == before + len(characters[i]) + parts, f"{path.name}: nothing but the characters was created", path.name)

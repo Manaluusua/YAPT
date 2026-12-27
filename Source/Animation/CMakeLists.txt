@@ -7,14 +7,18 @@ set(HEADERS
 	inc/Animation/Skeleton.h
 	inc/Animation/Skin.h
 	inc/Animation/AnimationClip.h
+	inc/Animation/BoneMask.h
 	inc/Animation/Animator.h
 	inc/Animation/AnimationSystem.h
 
 	inc_private/Animation/CSkeleton.h
 	inc_private/Animation/CSkin.h
 	inc_private/Animation/CAnimationClip.h
+	inc_private/Animation/CBoneMask.h
 	inc_private/Animation/BoundClip.h
 	inc_private/Animation/RootMotion.h
+	inc_private/Animation/Motion.h
+	inc_private/Animation/AnimationLayer.h
 	inc_private/Animation/CAnimator.h
 	inc_private/Animation/PoseEvaluation.h
 	inc_private/Animation/CAnimationSystem.h
@@ -24,8 +28,11 @@ set(SOURCE
 	src/CSkeleton.cpp
 	src/CSkin.cpp
 	src/CAnimationClip.cpp
+	src/CBoneMask.cpp
 	src/BoundClip.cpp
 	src/RootMotion.cpp
+	src/Motion.cpp
+	src/AnimationLayer.cpp
 	src/CAnimator.cpp
 	src/PoseEvaluation.cpp
 	src/CAnimationSystem.cpp

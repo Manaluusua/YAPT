@@ -1,6 +1,7 @@
 #include <Animation/BoundClip.h>
 #include <Animation/CAnimationClip.h>
 #include <Animation/CSkeleton.h>
+#include <Animation/PoseEvaluation.h>
 #include <Common/Profiler.h>
 #include <assert.h>
 
@@ -130,7 +131,44 @@ namespace YAPT
 		}
 	}
 
-	void BoundClip::sample(double time, BoneTransform* pose) const
+	void BoundClip::reserveDifference(const BoundClip& clip, const CSkeleton& skeleton)
+	{
+		m_sampleCount = clip.m_sampleCount;
+		m_samplesPerSecond = clip.m_samplesPerSecond;
+		const auto reserveTracks = [](auto& tracks, const auto& source)
+		{
+			tracks.bones = source.bones;
+			tracks.samples.resize(source.samples.size());
+		};
+		reserveTracks(m_rotations, clip.m_rotations);
+		reserveTracks(m_translations, clip.m_translations);
+		reserveTracks(m_scales, clip.m_scales);
+		m_referencePose.assign(skeleton.getRestPose(), skeleton.getRestPose() + skeleton.getBoneCount());
+	}
+
+	void BoundClip::convertDifference(const BoundClip& clip, const BoundClip& reference, double referenceTime)
+	{
+		YAPT_PROFILE_SCOPE("Convert additive clip");
+
+		const double duration = reference.m_samplesPerSecond > 0.0 ? double(reference.m_sampleCount - 1) / reference.m_samplesPerSecond : 0.0;
+		reference.sample(glm::clamp(referenceTime, 0.0, duration), m_referencePose.data());
+		for (size_t i = 0; i < m_rotations.samples.size(); ++i)
+		{
+			const quatp& pose = m_referencePose[m_rotations.bones[i % m_rotations.bones.size()]].rotation;
+			m_rotations.samples[i] = glm::normalize(glm::conjugate(pose) * clip.m_rotations.samples[i]);
+		}
+		for (size_t i = 0; i < m_translations.samples.size(); ++i)
+		{
+			m_translations.samples[i] = clip.m_translations.samples[i] - m_referencePose[m_translations.bones[i % m_translations.bones.size()]].translation;
+		}
+		for (size_t i = 0; i < m_scales.samples.size(); ++i)
+		{
+			m_scales.samples[i] = clip.m_scales.samples[i] - m_referencePose[m_scales.bones[i % m_scales.bones.size()]].scale;
+		}
+	}
+
+	template<typename RotationFunction, typename TranslationFunction, typename ScaleFunction>
+	void BoundClip::visitTransforms(double time, const RotationFunction& onRotation, const TranslationFunction& onTranslation, const ScaleFunction& onScale) const
 	{
 		assert(isReserved());
 
@@ -145,22 +183,38 @@ namespace YAPT
 		const quatp* rotations1 = m_rotations.samples.data() + second * m_rotations.bones.size();
 		for (size_t i = 0; i < m_rotations.bones.size(); ++i)
 		{
-			pose[m_rotations.bones[i]].rotation = glm::normalize(rotations0[i] * s + rotations1[i] * t);
+			onRotation(m_rotations.bones[i], glm::normalize(rotations0[i] * s + rotations1[i] * t));
 		}
 
 		const vec3p* translations0 = m_translations.samples.data() + first * m_translations.bones.size();
 		const vec3p* translations1 = m_translations.samples.data() + second * m_translations.bones.size();
 		for (size_t i = 0; i < m_translations.bones.size(); ++i)
 		{
-			pose[m_translations.bones[i]].translation = translations0[i] * s + translations1[i] * t;
+			onTranslation(m_translations.bones[i], translations0[i] * s + translations1[i] * t);
 		}
 
 		const vec3p* scales0 = m_scales.samples.data() + first * m_scales.bones.size();
 		const vec3p* scales1 = m_scales.samples.data() + second * m_scales.bones.size();
 		for (size_t i = 0; i < m_scales.bones.size(); ++i)
 		{
-			pose[m_scales.bones[i]].scale = scales0[i] * s + scales1[i] * t;
+			onScale(m_scales.bones[i], scales0[i] * s + scales1[i] * t);
 		}
+	}
+
+	void BoundClip::sample(double time, BoneTransform* pose) const
+	{
+		visitTransforms(time,
+			[pose](uint32_t bone, const quatp& rotation) { pose[bone].rotation = rotation; },
+			[pose](uint32_t bone, const vec3p& translation) { pose[bone].translation = translation; },
+			[pose](uint32_t bone, const vec3p& scale) { pose[bone].scale = scale; });
+	}
+
+	void BoundClip::addTo(LayerBone* bones, double time, float weight) const
+	{
+		visitTransforms(time,
+			[=](uint32_t bone, const quatp& rotation) { bones[bone].addRotation(rotation, weight); },
+			[=](uint32_t bone, const vec3p& translation) { bones[bone].addTranslation(translation, weight); },
+			[=](uint32_t bone, const vec3p& scale) { bones[bone].addScale(scale, weight); });
 	}
 
 	const RootMotionTrack* BoundClip::getRootMotionTrack(const CSkeleton& skeleton, uint32_t bone)
