@@ -9,6 +9,8 @@
   - no bottom level acceleration structure may be built in realtime, and exactly the missing ones once the path tracer
     runs again
   - setting the transforms that the objects already have must not restart accumulation
+  - an emissive object whose number of materials is not the number of its submeshes has to light the scene like one with a
+    material per submesh
 
     python Tests/Animation/moving_objects_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -116,6 +118,10 @@ def main():
         held["objects"].remove(entry)
         scene.destroy_object(entry[0])
         entry.clear()
+
+    def destroy_all_objects():
+        for entry in list(held["objects"]):
+            destroy_object(entry)
 
     def randomize_transform(state):
         state.translation = [rng.uniform(-5.0, 5.0), rng.uniform(0.0, 2.5), rng.uniform(-7.0, 2.0)]
@@ -295,9 +301,7 @@ def main():
 
     def compare_with_new_objects():
         states = [state for _, state in held["objects"]]
-        for entry in list(held["objects"]):
-            destroy_object(entry)
-        entry = None
+        destroy_all_objects()
         gc.collect()
         harness.process_events(0.3)
         rng.shuffle(states)
@@ -307,14 +311,30 @@ def main():
             checks.capture_held("created", pipeline)
             checks.compare("changed", "created", pipeline, max_wrong_pixels=None if pipeline == "BDPT" else MAX_WRONG_PIXELS)
 
+    def compare_material_counts():
+        destroy_all_objects()
+        tube_mesh, ball_mesh = held["meshes"][:2]
+        obj, _ = create_object(place(State(tube_mesh, held["emissive"]), 0.0, 1.0))
+        checks.capture_held("two_materials", "BPT_WITH_NEE")
+        obj.setMaterials([held["emissive"]])
+        checks.capture_held("one_material", "BPT_WITH_NEE")
+        obj.setMaterials([held["emissive"]] * 2)
+        obj.setMesh(ball_mesh)
+        checks.capture_held("leftover_material", "BPT_WITH_NEE")
+        obj = None
+        destroy_all_objects()
+        create_object(place(State(ball_mesh, held["emissive"]), 0.0, 1.0))
+        checks.capture_held("new_ball", "BPT_WITH_NEE")
+        checks.compare("one_material", "two_materials", "BPT_WITH_NEE", max_wrong_pixels=MAX_WRONG_PIXELS)
+        checks.compare("leftover_material", "new_ball", "BPT_WITH_NEE", max_wrong_pixels=MAX_WRONG_PIXELS)
+
     def let_go():
-        for entry in list(held["objects"]):
-            destroy_object(entry)
-        entry = None
+        destroy_all_objects()
         held.clear()
         gc.collect()
 
-    return checks.run([(load, 2.0), (change_everything, 0.1), (last_changes, 0.1), (same_transforms, 0.1), (compare_with_new_objects, 0.1), (let_go, 0.5)])
+    return checks.run([(load, 2.0), (change_everything, 0.1), (last_changes, 0.1), (same_transforms, 0.1), (compare_with_new_objects, 0.1),
+                       (compare_material_counts, 0.1), (let_go, 0.5)])
 
 
 if __name__ == "__main__":

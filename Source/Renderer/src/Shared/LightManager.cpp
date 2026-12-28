@@ -1,6 +1,7 @@
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MaterialManager.h>
+#include <Renderer/Shared/MeshManager.h>
 #include <Renderer/Shared/RenderObjectProxy.h>
 #include <Renderer/Shared/LightProxy.h>
 #include <Renderer/Shared/SyncPointCheck.h>
@@ -154,9 +155,10 @@ namespace YAPT
 			{
 				size_t index = item->offset + i;
 				const MaterialPerSubmeshArray& materialsPerSubmesh = item->materials[index];
+				if (materialsPerSubmesh.empty()) continue;
 
-
-				for (size_t sm = 0; sm < materialsPerSubmesh.size(); ++sm)
+				const size_t submeshCount = item->meshMngr->getMeshInternal(item->meshes[index])->getSubmeshCount();
+				for (size_t sm = 0; sm < submeshCount; ++sm)
 				{
 					MaterialIndex matID = materialsPerSubmesh.getMaterialIDForSubmeshIndex(sm);
 					const MaterialParameters& matParams = item->matMngr->getMaterialInternal(matID)->getMaterialParams();
@@ -179,7 +181,9 @@ namespace YAPT
 		{
 			GatherLightsJob& item = m_gatherLightsJobs[i];
 			item.matMngr = &m_renderer->getMaterialManager();
+			item.meshMngr = &m_renderer->getMeshManager();
 			item.materials = allMaterialReferences;
+			item.meshes = roMngr.getAllMeshes();
 			item.ids = ids;
 			item.count = min(operationsPerJob, count - offset);
 			item.offset = offset;

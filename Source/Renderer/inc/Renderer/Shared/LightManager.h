@@ -76,7 +76,9 @@ namespace YAPT
 		struct GatherLightsJob
 		{
 			MaterialManager* matMngr;
+			MeshManager* meshMngr;
 			MaterialPerSubmeshArray* materials;
+			const MeshIndex* meshes;
 			const RenderObjectId* ids;
 			size_t offset;
 			size_t count;

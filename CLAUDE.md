@@ -149,7 +149,7 @@ Pose slots have ranges in the same two buffers: one entry per submesh of the slo
 - `getModifiedReasons` has the `RENDEROBJECTSTATE_*` flags of every modified object. `getAllChangeVersions` has the version of each object's last change, for consumers that missed a commit. `getLayoutVersion` only moves when objects are created or destroyed or get another mesh, so data indices and instance offsets stay valid until then.
 - Setting the transform that an object already has is not a change.
 - Bounds and inverse matrices are only calculated for created and modified objects and for the ones whose pose slot was skinned again, and for all objects when any mesh was modified. The bounds of an object can therefore change without the object being in the modified list.
-- `LightManager` gathers the emissive submeshes again when the layout version moved, a material changed, or an object got other materials.
+- `LightManager` gathers the emissive submeshes again when the layout version moved, a material changed, or an object got other materials. The mesh decides how many submeshes an object has: surplus materials are ignored, and submeshes without a material of their own use the last one (`getMaterialIDForSubmeshIndex`).
 
 ### Pose slots and skinning
 
