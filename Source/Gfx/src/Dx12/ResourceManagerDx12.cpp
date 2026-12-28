@@ -122,9 +122,9 @@ namespace YAPT
 		return new DescriptorHeapDx12(*this, type, descriptorCount, flags);
 	}
 
-	Allocation* ResourceManagerDx12::allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource)
+	Allocation* ResourceManagerDx12::allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource, bool ownMemory)
 	{
-		D3D12MA::ALLOCATION_DESC allocdesc = D3D12MA::CALLOCATION_DESC{ heapType };
+		D3D12MA::ALLOCATION_DESC allocdesc = D3D12MA::CALLOCATION_DESC{ heapType, ownMemory ? D3D12MA::ALLOCATION_FLAG_COMMITTED : D3D12MA::ALLOCATION_FLAG_NONE };
 		D3D12MA::Allocation* allocation = nullptr;
 		checkHResult(m_memoryAllocator->CreateResource(
 			&allocdesc,

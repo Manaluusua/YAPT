@@ -327,6 +327,7 @@ namespace YAPT
 		}
 
 		m_fenceHelper.waitForNextFrameCPU();
+		m_accStructureBuilder->startFrame();
 
 		if (m_gpuTimers.isInitialized())
 		{

@@ -1,4 +1,5 @@
 #include <Gfx/Vk/RendererVk.h>
+#include <Gfx/Vk/AccelerationStructureBuilderVk.h>
 #include <Common/Profiler.h>
 #include <Gfx/Vk/ResourceManagerVk.h>
 #include <Common/Logger.h>
@@ -131,6 +132,7 @@ namespace YAPT
 		m_resourceManager->flushFrameUploads();
 		m_resourceManager->prepareDownloads();
 		m_syncUtility.waitForNextFrame();
+		m_resourceManager->getAccelerationStructureBuilder()->startFrame();
 
 		if (m_gpuTimers.isInitialized())
 		{

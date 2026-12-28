@@ -365,14 +365,17 @@ namespace YAPT
 		
 		
 
-		void allocateTopLevelAccelerationStructures(GfxApiHandle h, const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureHandle* tlasArray)
+		TopLevelAccelerationStructureHandle allocateTopLevelAccelerationStructure(GfxApiHandle h, size_t maxInstanceCount)
 		{
-			native(h)->getAccelerationStructureBuilder().allocateTopLevelAccelerationStructures(definitions, numberOfDefinitions, nativeArray(tlasArray));
+			return toHandle<TopLevelAccelerationStructureHandle>(native(h)->getAccelerationStructureBuilder().allocateTopLevelAccelerationStructure(maxInstanceCount));
 		}
-
-		void buildTopLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle* tlasArrayOut, size_t numberOfDefinitions)
+		void setTopLevelAccelerationStructureInstances(GfxApiHandle h, TopLevelAccelerationStructureHandle tlas, size_t firstInstance, const AccelerationStructureInstanceDefinition* definitions, size_t count)
 		{
-			native(h)->getAccelerationStructureBuilder().buildTopLevelAccelerationStructures(native(buff)->cmdList, nativeArray(tlasArrayOut), numberOfDefinitions);
+			native(h)->getAccelerationStructureBuilder().setTopLevelAccelerationStructureInstances(native(tlas), firstInstance, definitions, count);
+		}
+		void buildTopLevelAccelerationStructure(GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle tlas, size_t instanceCount)
+		{
+			native(h)->getAccelerationStructureBuilder().buildTopLevelAccelerationStructure(native(buff)->cmdList, native(tlas), instanceCount);
 		}
 		void destroyTopLevelAccelerationStructures(GfxApiHandle h, TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{

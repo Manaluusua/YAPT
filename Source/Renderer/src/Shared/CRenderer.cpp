@@ -742,6 +742,8 @@ namespace YAPT
 			updateContext.updateTasksPool = &getJobSystem();
 			jobsToWait = m_renderPipelineMngr->update(updateContext);
 			getJobSystem().wait(jobsToWait);
+
+			m_sceneGpuData->updateAccelerationStructures();
 		}
 		else
 

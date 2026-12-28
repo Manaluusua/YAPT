@@ -81,12 +81,24 @@ namespace YAPT
 		m_skinning->afterSubmit();
 	}
 
-	CommandBufferHandle SceneGpuData::recordAccelerationStructureUpdates()
+	void SceneGpuData::updateAccelerationStructures()
 	{
+		YAPT_PROFILE_FUNCTION();
 		const bool traced = m_accelerationStructuresRequested;
 		m_accelerationStructuresRequested = false;
 		m_accelerationStructuresUsed |= traced;
-		if (!m_accelerationStructuresUsed || !m_accelerationStructures.needsUpdate(traced)) return YAPT_NULL_HANDLE;
+		if (!m_accelerationStructuresUsed || !m_accelerationStructures.needsUpdate(traced)) return;
+
+		m_accelerationStructures.updateBottomLevelStructures(traced);
+		if (traced)
+		{
+			updateTopLevelStructure();
+		}
+	}
+
+	CommandBufferHandle SceneGpuData::recordAccelerationStructureUpdates()
+	{
+		if (!m_accelerationStructures.hasBuilds()) return YAPT_NULL_HANDLE;
 
 		GfxApiHandle gfx = m_renderer->getGfxHandle();
 		if (m_accelerationStructureCommands == YAPT_NULL_HANDLE)
@@ -97,11 +109,7 @@ namespace YAPT
 		CommandBufferHandle commands = Gfx::startRecording(gfx, m_accelerationStructureCommands, 0);
 		GpuTimerId timer = Gfx::beginGpuTimer(gfx, commands, "Acceleration structures");
 
-		m_accelerationStructures.updateBottomLevelStructures(commands, traced);
-		if (traced)
-		{
-			updateTopLevelStructure(commands);
-		}
+		m_accelerationStructures.recordBuilds(commands);
 
 		if (timer != INVALID_GPU_TIMER)
 		{
@@ -111,7 +119,7 @@ namespace YAPT
 		return commands;
 	}
 
-	void SceneGpuData::updateTopLevelStructure(CommandBufferHandle commands)
+	void SceneGpuData::updateTopLevelStructure()
 	{
 		RenderObjectManager& renderObjects = m_renderer->getRenderObjectManager();
 		MaterialManager& materials = m_renderer->getMaterialManager();
@@ -133,6 +141,6 @@ namespace YAPT
 					forceNonOpaqueOut = matId != InvalidMaterialId && materials.getMaterialInternal(matId)->getMaterialParams().alphaCutoff > 0.f;
 				}
 			};
-		m_accelerationStructures.updateTopLevelStructures(commands, assignPerInstanceParams);
+		m_accelerationStructures.updateTopLevelStructure(assignPerInstanceParams);
 	}
 }

@@ -34,6 +34,7 @@ namespace YAPT
 			LOAD_DEVICE_PROC(vkCreateAccelerationStructureKHR);
 			LOAD_DEVICE_PROC(vkDestroyAccelerationStructureKHR);
 			LOAD_DEVICE_PROC(vkCmdBuildAccelerationStructuresKHR);
+			LOAD_DEVICE_PROC(vkGetAccelerationStructureDeviceAddressKHR);
 		}
 
 		//VK_KHR_calibrated_timestamps or VK_EXT_calibrated_timestamps, whichever the device was created with
@@ -57,6 +58,7 @@ namespace YAPT
 		PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;
 		PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR;
 		PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
+		PFN_vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureDeviceAddressKHR;
 
 		PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR vkGetPhysicalDeviceCalibrateableTimeDomains = NULL;
 		PFN_vkGetCalibratedTimestampsKHR vkGetCalibratedTimestamps = NULL;

@@ -2,7 +2,7 @@
 #include <Gfx/Vk/ResourceManagerVk.h>
 namespace YAPT
 {
-	void SimpleBufferAllocationUtility::alloc(ResourceManagerVk& mngr, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags memoryPropertyFlags)
+	void SimpleBufferAllocationUtility::alloc(ResourceManagerVk& mngr, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags memoryPropertyFlags, bool ownMemory)
 	{
 
 		if (buffer != VK_NULL_HANDLE)
@@ -23,6 +23,10 @@ namespace YAPT
 		if (memoryPropertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
 		{
 			allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
+		}
+		if (ownMemory)
+		{
+			allocInfo.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
 		}
 
 		bool success = mngr.createBufferVk(buffCreateInfo, allocInfo, 0, &buffer, &deviceMemory);

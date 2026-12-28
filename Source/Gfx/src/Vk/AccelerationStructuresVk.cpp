@@ -8,26 +8,57 @@
 
 namespace YAPT
 {
-	void copyTransform(const float src[12], VkTransformMatrixKHR& target)
+	static VkAccelerationStructureBuildGeometryInfoKHR createBuildInfo(VkAccelerationStructureTypeKHR type, const VkAccelerationStructureGeometryKHR* geometries, size_t geometryCount)
 	{
-		memcpy(target.matrix, src, 12 * 4);
+		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
+		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+		buildInfo.type = type;
+		buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+		buildInfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+		buildInfo.geometryCount = (uint32_t)geometryCount;
+		buildInfo.pGeometries = geometries;
+		return buildInfo;
 	}
 
-	
+	static VkAccelerationStructureBuildSizesInfoKHR getBuildSizes(ResourceManagerVk& resMngr, const VkAccelerationStructureBuildGeometryInfoKHR& buildInfo, const uint32_t* primitiveCounts)
+	{
+		VkAccelerationStructureBuildSizesInfoKHR sizes{};
+		sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+		resMngr.getVkExtFuncs().vkGetAccelerationStructureBuildSizesKHR(resMngr.getDevice(), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &buildInfo, primitiveCounts, &sizes);
+		return sizes;
+	}
+
+	static VkAccelerationStructureKHR createAccelerationStructure(ResourceManagerVk& resMngr, VkAccelerationStructureTypeKHR type, VkBuffer buffer, VkDeviceSize offsetInBytes, VkDeviceSize sizeInBytes)
+	{
+		VkAccelerationStructureCreateInfoKHR createInfo = {};
+		createInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+		createInfo.type = type;
+		createInfo.buffer = buffer;
+		createInfo.offset = offsetInBytes;
+		createInfo.size = sizeInBytes;
+
+		VkAccelerationStructureKHR accStruct = VK_NULL_HANDLE;
+		VkResult res = resMngr.getVkExtFuncs().vkCreateAccelerationStructureKHR(resMngr.getDevice(), &createInfo, VK_ALLOC_CB, &accStruct);
+		checkVkResult(res);
+		return accStruct;
+	}
+
 
 	//Bottom level acceleration structure
 	BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(ResourceManagerVk& resMngr, const BottomLevelAccelerationStructureDefinition& def)
 		:m_resMngr(resMngr),
-		m_accStruct(VK_NULL_HANDLE)
+		m_accStruct(VK_NULL_HANDLE),
+		m_address(0)
 	{
-		
+
 		m_geometries.resize(def.geometryDefinitionCount);
 		m_buildRanges.resize(def.geometryDefinitionCount);
+		Vector<uint32_t> primitiveCounts(def.geometryDefinitionCount);
 
 		for (size_t i = 0; i < def.geometryDefinitionCount; ++i)
 		{
 			const AccelerationStructureGeometryDefinition& geoDef = def.geometryDefinitions[i];
-			
+
 			// Describe buffer as array of VertexObj.
 			VkAccelerationStructureGeometryTrianglesDataKHR triangles = {};
 			triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
@@ -41,95 +72,49 @@ namespace YAPT
 
 			if (geoDef.worldMatrixBuffer)
 			{
-				triangles.transformData.hostAddress = NULL;
 				triangles.transformData.deviceAddress = m_resMngr.GetDeviceAddress(native(geoDef.worldMatrixBuffer)->buffer) + geoDef.worldMatrixBufferOffsetInBytes;
 			}
-			else
-			{
-				triangles.transformData.hostAddress = NULL;
-				triangles.transformData.deviceAddress = NULL;
-			}
-			
 
 			VkAccelerationStructureGeometryKHR& asGeom = m_geometries[i];
+			asGeom = {};
 			asGeom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
 			asGeom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 			asGeom.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
 			asGeom.geometry.triangles = triangles;
 
-			VkAccelerationStructureBuildRangeInfoKHR& offset = m_buildRanges[i];
-			offset.firstVertex = 0;
-			offset.primitiveCount = (uint32_t)geoDef.indexCount / 3;
-			offset.primitiveOffset = 0;
-			offset.transformOffset = 0;
+			VkAccelerationStructureBuildRangeInfoKHR& range = m_buildRanges[i];
+			range = {};
+			range.primitiveCount = (uint32_t)geoDef.indexCount / 3;
+			primitiveCounts[i] = range.primitiveCount;
 		}
+
+		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_geometries.data(), m_geometries.size()), primitiveCounts.data());
 	}
 
-
-	void BottomLevelAccelerationStructure::allocate(VkBuildAccelerationStructureModeKHR buildMode, VkBuildAccelerationStructureFlagsKHR flags)
+	void BottomLevelAccelerationStructure::create(VkBuffer buffer, const AccelerationStructureRange& memory)
 	{
 		assert(m_accStruct == VK_NULL_HANDLE);
 
-		m_buildMode = buildMode;
-		m_flags = flags;
+		m_memory = memory;
+		m_accStruct = createAccelerationStructure(m_resMngr, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, buffer, memory.offsetInBytes, m_sizesInfo.accelerationStructureSize);
 
-		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
-		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-		buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-		buildInfo.mode = buildMode;
-		buildInfo.flags = flags;
-		buildInfo.geometryCount = (uint32_t)m_geometries.size();
-		buildInfo.pGeometries = m_geometries.data();
-
-		Vector<uint32_t> primitiveCounts(m_buildRanges.size());
-		for (uint32_t i = 0; i < m_buildRanges.size(); i++)
-		{
-			primitiveCounts[i] = m_buildRanges[i].primitiveCount;
-		}
-			
-		m_sizesInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-		m_sizesInfo.pNext = NULL;
-
-		m_resMngr.getVkExtFuncs().vkGetAccelerationStructureBuildSizesKHR(m_resMngr.getDevice(), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &buildInfo, primitiveCounts.data(), &m_sizesInfo);
-
-		m_accStructBuffer.alloc(m_resMngr, m_sizesInfo.accelerationStructureSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-
-		{
-			//create the acceleration structure object
-			VkAccelerationStructureCreateInfoKHR createInfo = {};
-			createInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-			createInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-			createInfo.size = m_sizesInfo.accelerationStructureSize;
-			createInfo.createFlags = 0;
-			createInfo.offset = 0;
-			createInfo.buffer = m_accStructBuffer.buffer;
-			createInfo.deviceAddress = 0;
-
-			VkResult res = m_resMngr.getVkExtFuncs().vkCreateAccelerationStructureKHR(m_resMngr.getDevice(), &createInfo, VK_ALLOC_CB, &m_accStruct);
-			checkVkResult(res);
-		}
+		VkAccelerationStructureDeviceAddressInfoKHR addressInfo{};
+		addressInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+		addressInfo.accelerationStructure = m_accStruct;
+		m_address = m_resMngr.getVkExtFuncs().vkGetAccelerationStructureDeviceAddressKHR(m_resMngr.getDevice(), &addressInfo);
 	}
 
-	void BottomLevelAccelerationStructure::deallocate()
+	void BottomLevelAccelerationStructure::destroy()
 	{
 		assert(m_accStruct != VK_NULL_HANDLE);
-		m_accStructBuffer.dealloc(m_resMngr);
 		m_resMngr.deferredDestroyVkResource(m_accStruct);
 		m_accStruct = VK_NULL_HANDLE;
 	}
 
 	void BottomLevelAccelerationStructure::fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges)
 	{
-		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
-		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-		buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-		buildInfo.mode = m_buildMode;
-		buildInfo.flags = m_flags;
-		buildInfo.geometryCount = (uint32_t)m_geometries.size();
-		buildInfo.pGeometries = m_geometries.data();
-		buildInfo.dstAccelerationStructure = m_accStruct;
-
-		*infoOut = buildInfo;
+		*infoOut = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_geometries.data(), m_geometries.size());
+		infoOut->dstAccelerationStructure = m_accStruct;
 		buildRanges = m_buildRanges.data();
 	}
 
@@ -138,119 +123,72 @@ namespace YAPT
 
 	//Top level acceleration structure
 
-	TopLevelAccelerationStructure::TopLevelAccelerationStructure(ResourceManagerVk& resMngr, const TopLevelAccelerationStructureDefinition& def)
+	TopLevelAccelerationStructure::TopLevelAccelerationStructure(ResourceManagerVk& resMngr, size_t maxInstanceCount, uint32_t queueFamilyIndex)
 		:m_resMngr(resMngr),
-		m_accStruct(VK_NULL_HANDLE)
+		m_maxInstanceCount(maxInstanceCount),
+		m_accStructGeometry{},
+		m_buildRange{}
 	{
-		m_instances.resize(def.instanceDefinitionCount);
+		assert(maxInstanceCount > 0);
 
+		const BufferDesc instancesDesc(RESOURCE_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT | RESOURCE_USAGE_COPY_DESTINATION, maxInstanceCount * sizeof(VkAccelerationStructureInstanceKHR));
+		m_instances = m_resMngr.createBuffer(instancesDesc, ResourceStateDescription::defaultInitialResourceState(), queueFamilyIndex, "Top level instances");
 
-		for (size_t i = 0; i < def.instanceDefinitionCount; ++i)
-		{
-			const AccelerationStructureInstanceDefinition& instancesDef = def.instanceDefinitions[i];
-			VkAccelerationStructureInstanceKHR& asInst = m_instances[i];
-			asInst.mask = instancesDef.instanceMask;
-			asInst.instanceShaderBindingTableRecordOffset = instancesDef.hitGroupShaderTableOffset;
-			asInst.accelerationStructureReference = native(instancesDef.blas)->getAccelerationStructureDeviceAddress();
-			asInst.instanceCustomIndex = instancesDef.instanceID;
-			asInst.flags = instancesDef.forceNonOpaque ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : 0;
-			copyTransform(instancesDef.instanceToWorld, asInst.transform);
-		}
-		
-	}
-
-
-	void TopLevelAccelerationStructure::allocate(VkBuildAccelerationStructureModeKHR buildMode, VkBuildAccelerationStructureFlagsKHR flags)
-	{
-
-		assert(m_accStruct == VK_NULL_HANDLE);
-
-		m_buildMode = buildMode;
-		m_flags = flags;
-
-		//allocate & upload the instances struct data
-		uint32_t bufferSize = (uint32_t)m_instances.size() * sizeof(VkAccelerationStructureInstanceKHR);
-		if(bufferSize > 0)
-		{
-			m_instancesBuildDefinitionsBuffer.alloc(m_resMngr, bufferSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-
-			void* mappedPtr = m_resMngr.map(m_instancesBuildDefinitionsBuffer.deviceMemory);
-			memcpy(mappedPtr, m_instances.data(), bufferSize);
-			m_resMngr.unmap(m_instancesBuildDefinitionsBuffer.deviceMemory);
-		}
-
-		m_instanceStructsDef = {};
-		m_instanceStructsDef.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-		m_instanceStructsDef.data.deviceAddress = m_instancesBuildDefinitionsBuffer.deviceAddress;
-		m_instanceStructsDef.arrayOfPointers = VK_FALSE;
-
-		m_accStructGeometry = {};
 		m_accStructGeometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
 		m_accStructGeometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-		m_accStructGeometry.geometry.instances = m_instanceStructsDef;
+		m_accStructGeometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+		m_accStructGeometry.geometry.instances.data.deviceAddress = m_resMngr.GetDeviceAddress(m_instances->buffer);
+		m_accStructGeometry.geometry.instances.arrayOfPointers = VK_FALSE;
 
-		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
-		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-		buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-		buildInfo.mode = buildMode;
-		buildInfo.flags = flags;
-		buildInfo.geometryCount = 1;
-		buildInfo.pGeometries = &m_accStructGeometry;
-
-		m_sizesInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-		m_sizesInfo.pNext = NULL;
-
-		uint32_t instanceCount = (uint32_t)m_instances.size();
-
-		m_buildRange.firstVertex = 0;
-		m_buildRange.primitiveCount = instanceCount;
-		m_buildRange.primitiveOffset = 0;
-		m_buildRange.transformOffset = 0;
-
-		m_resMngr.getVkExtFuncs().vkGetAccelerationStructureBuildSizesKHR(m_resMngr.getDevice(), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &buildInfo, &instanceCount, &m_sizesInfo);
-
+		const uint32_t instanceCount = (uint32_t)maxInstanceCount;
+		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &m_accStructGeometry, 1), &instanceCount);
 		m_accStructBuffer.alloc(m_resMngr, m_sizesInfo.accelerationStructureSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-		{
-			//create the acceleration structure object
-			VkAccelerationStructureCreateInfoKHR createInfo = {};
-			createInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-			createInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-			createInfo.size = m_sizesInfo.accelerationStructureSize;
-			createInfo.createFlags = 0;
-			createInfo.offset = 0;
-			createInfo.buffer = m_accStructBuffer.buffer;
-			createInfo.deviceAddress = 0;
-
-			VkResult res = m_resMngr.getVkExtFuncs().vkCreateAccelerationStructureKHR(m_resMngr.getDevice(), &createInfo, VK_ALLOC_CB, &m_accStruct);
-			checkVkResult(res);
-		}
+		m_accStruct = createAccelerationStructure(m_resMngr, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, m_accStructBuffer.buffer, 0, m_sizesInfo.accelerationStructureSize);
 	}
 
-	void TopLevelAccelerationStructure::deallocate()
+	void TopLevelAccelerationStructure::destroy()
 	{
 		assert(m_accStruct != VK_NULL_HANDLE);
 
 		m_accStructBuffer.dealloc(m_resMngr);
-		m_instancesBuildDefinitionsBuffer.dealloc(m_resMngr);
+		m_resMngr.destroyBuffer(m_instances);
+		m_instances = nullptr;
 
 		m_resMngr.deferredDestroyVkResource(m_accStruct);
 		m_accStruct = VK_NULL_HANDLE;
 	}
 
+	void TopLevelAccelerationStructure::setInstances(size_t firstInstance, const AccelerationStructureInstanceDefinition* definitions, size_t count)
+	{
+		assert(count > 0 && firstInstance + count <= m_maxInstanceCount);
+
+		constexpr size_t STRIDE = sizeof(VkAccelerationStructureInstanceKHR);
+		char* target = static_cast<char*>(m_resMngr.mapUpload(m_instances, firstInstance * STRIDE, count * STRIDE, GpuUploadStage::DURING_RENDER));
+		for (size_t i = 0; i < count; ++i)
+		{
+			const AccelerationStructureInstanceDefinition& definition = definitions[i];
+			//filled here first, setting bit fields in upload memory would read from it
+			VkAccelerationStructureInstanceKHR instance;
+			memcpy(instance.transform.matrix, definition.instanceToWorld, sizeof(instance.transform.matrix));
+			instance.instanceCustomIndex = definition.instanceID;
+			instance.mask = definition.instanceMask;
+			instance.instanceShaderBindingTableRecordOffset = (uint32_t)definition.hitGroupShaderTableOffset;
+			instance.flags = definition.forceNonOpaque ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : 0;
+			instance.accelerationStructureReference = native(definition.blas)->getAccelerationStructureDeviceAddress();
+			memcpy(target + i * STRIDE, &instance, STRIDE);
+		}
+	}
+
+	void TopLevelAccelerationStructure::setInstanceCount(size_t instanceCount)
+	{
+		assert(instanceCount <= m_maxInstanceCount);
+		m_buildRange.primitiveCount = (uint32_t)instanceCount;
+	}
+
 	void TopLevelAccelerationStructure::fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges)
 	{
-
-
-		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
-		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-		buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-		buildInfo.mode = m_buildMode;
-		buildInfo.flags = m_flags;
-		buildInfo.geometryCount = 1;
-		buildInfo.pGeometries = &m_accStructGeometry;
-		buildInfo.dstAccelerationStructure = m_accStruct;
-
-		*infoOut = buildInfo;
+		*infoOut = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &m_accStructGeometry, 1);
+		infoOut->dstAccelerationStructure = m_accStruct;
 		buildRanges = &m_buildRange;
 	}
 }

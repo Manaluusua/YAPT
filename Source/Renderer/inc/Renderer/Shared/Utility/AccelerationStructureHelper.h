@@ -28,27 +28,33 @@ namespace YAPT
 
 		//traced: something traces this frame. Other frames only maintain the structures of the meshes and release those of pose slots
 		RENDERER_MODULE_INTERFACE bool needsUpdate(bool traced) const;
-		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(CommandBufferHandle commandBuffer, bool traced);
+		//before executeBegin, recordBuilds has to follow in the same frame
+		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(bool traced);
 
 		//only in traced frames, after the bottom level
-		RENDERER_MODULE_INTERFACE void updateTopLevelStructures(CommandBufferHandle commandBuffer, PerInstanceParamsCallback paramsCallback, void* userData);
+		RENDERER_MODULE_INTERFACE void updateTopLevelStructure(PerInstanceParamsCallback paramsCallback, void* userData);
 
 		//paramsHandler(arrayIndex, id, submeshIndex, instanceIdOut, instanceMaskOut, hitGroupShaderTableOffset, forceNonOpaqueOut)
 		template<typename PerInstanceParamsHandler>
-		void updateTopLevelStructures(CommandBufferHandle commandBuffer, PerInstanceParamsHandler& paramsHandler)
+		void updateTopLevelStructure(PerInstanceParamsHandler& paramsHandler)
 		{
-			updateTopLevelStructures(commandBuffer,
+			updateTopLevelStructure(
 				[](void* userData, size_t arrayIndex, RenderObjectId id, size_t submeshIndex, uint32_t& instanceIdOut, uint32_t& instanceMaskOut, size_t& hitGroupShaderTableOffset, bool& forceNonOpaqueOut)
 				{
 					(*static_cast<PerInstanceParamsHandler*>(userData))(arrayIndex, id, submeshIndex, instanceIdOut, instanceMaskOut, hitGroupShaderTableOffset, forceNonOpaqueOut);
 				}, &paramsHandler);
 		}
 
+		//what the updates of this frame need, after executeBegin
+		RENDERER_MODULE_INTERFACE bool hasBuilds() const;
+		RENDERER_MODULE_INTERFACE void recordBuilds(CommandBufferHandle commandBuffer);
+
 		TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const { return m_tlasHandle; }
 	private:
 
-		RENDERER_MODULE_INTERFACE bool doesTopLevelAccelerationStructureNeedRebuild() const;
-		RENDERER_MODULE_INTERFACE void fillInstanceTransform(const mat4& src, float dst[12]);
+		bool areInstancesOutdated() const;
+		bool isTopLevelOutdated() const;
+		void updateInstances(PerInstanceParamsCallback paramsCallback, void* userData);
 
 		struct BLASArray
 		{
@@ -85,7 +91,6 @@ namespace YAPT
 			Vector<AccelerationStructureInstanceDefinition> instanceDefs;
 			Vector<BLASArray*> newBlasArrays;
 			Vector<BottomLevelAccelerationStructureDefinition> blasDefs;
-			Vector<BottomLevelAccelerationStructureHandle> blasHandles;
 			Vector<BottomLevelAccelerationStructureHandle> blasHandlesToRelease;
 
 			void clear()
@@ -94,7 +99,6 @@ namespace YAPT
 				instanceDefs.clear();
 				newBlasArrays.clear();
 				blasDefs.clear();
-				blasHandles.clear();
 				blasHandlesToRelease.clear();
 			}
 		};
@@ -110,6 +114,8 @@ namespace YAPT
 
 		CRenderer* m_renderer;
 		TopLevelAccelerationStructureHandle m_tlasHandle;
+		size_t m_instanceCapacity;
+		size_t m_instanceCount;
 
 		uint64_t m_lastMeshVersion;
 		uint64_t m_lastPoseSlotVersion;
@@ -117,8 +123,13 @@ namespace YAPT
 		uint64_t m_lastRenderObjectVersion;
 		uint64_t m_lastAlphaMaskVersion;
 
-		bool m_blasHadChanges; //since the top level was built
+		bool m_blasSetChanged; //since the instances were written
+		bool m_blasBuilt; //since the top level was built
 		bool m_isFirstUpdate;
+
+		//of this frame
+		Vector<BottomLevelAccelerationStructureHandle> m_blasesToBuild;
+		bool m_buildTopLevel;
 
 	};
 }

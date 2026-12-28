@@ -1,8 +1,11 @@
 //Runs random allocations, frees and grows on CoalescingRangeAllocator and compares every result with a reference
-//that keeps one flag per element. Prints the number of operations and errors and exits with 0 when there were none.
+//that keeps one flag per element. Then does the same with AccelerationStructureMemory over many frames, whose ranges
+//must not be handed out again while a frame may still use them. Prints the number of operations and errors and exits
+//with 0 when there were none.
 
 #include <Common/CoalescingRangeAllocator.h>
 #include <Common/Vector.h>
+#include <Gfx/Common/AccelerationStructureMemory.h>
 
 #include <algorithm>
 #include <random>
@@ -16,6 +19,8 @@ namespace
 	constexpr uint32_t SEED_COUNT = 10;
 	constexpr size_t MAX_CAPACITY = 4096;
 	constexpr size_t MAX_ERRORS_PRINTED = 20;
+	constexpr size_t FRAMES_PER_SEED = 3000;
+	constexpr size_t PIPELINE_LENGTH = 3;
 
 	struct Allocation
 	{
@@ -142,6 +147,95 @@ namespace
 			check(allocator.getFreeRangeCount() == 0, "a full allocator still has a free range");
 		}
 
+		void runAccelerationStructureMemory(uint32_t seed)
+		{
+			struct Range
+			{
+				AccelerationStructureRange memory;
+				size_t block;
+				size_t lastFrame; //that may use it, only of freed ranges
+			};
+			typedef AccelerationStructureMemory<size_t> Memory;
+
+			m_seed = seed;
+			std::mt19937 random(seed);
+			auto randomInRange = [&random](size_t first, size_t last) { return std::uniform_int_distribution<size_t>(first, last)(random); };
+
+			Memory memory(PIPELINE_LENGTH);
+			Vector<size_t> blockSizes; //0 once a block was destroyed
+			Vector<Range> used;
+			Vector<Range> freed;
+
+			auto createBlock = [&](size_t sizeInBytes)
+			{
+				blockSizes.push_back(sizeInBytes);
+				return blockSizes.size() - 1;
+			};
+			auto destroyBlock = [&](size_t block)
+			{
+				check(blockSizes[block] > 0, "a block was destroyed twice");
+				check(std::none_of(used.begin(), used.end(), [block](const Range& range) { return range.block == block; }), "a block in use was destroyed");
+				blockSizes[block] = 0;
+			};
+			auto overlaps = [](const Range& a, const Range& b)
+			{
+				return a.block == b.block && a.memory.offsetInBytes < b.memory.offsetInBytes + b.memory.sizeInBytes && b.memory.offsetInBytes < a.memory.offsetInBytes + a.memory.sizeInBytes;
+			};
+
+			for (size_t frame = 0; frame < FRAMES_PER_SEED; ++frame)
+			{
+				bool isFilling = (frame / 500) % 2 == 0;
+				for (size_t i = randomInRange(0, isFilling ? 4 : 1); i > 0; --i)
+				{
+					++m_operations;
+					size_t size = randomInRange(1, 100) == 1 ? randomInRange(1, 48) * 1024 * 1024 : randomInRange(1, 1024 * 1024);
+					Range range = { memory.allocate(size, createBlock), 0, 0 };
+					range.block = memory.getBlockMemory(range.memory);
+					if (!check(range.memory.sizeInBytes >= size && range.memory.offsetInBytes % Memory::ALIGNMENT_IN_BYTES == 0, "the memory is too small or not aligned")) return;
+					if (!check(range.memory.offsetInBytes + range.memory.sizeInBytes <= blockSizes[range.block], "the memory is not inside of a block")) return;
+					auto overlapsRange = [&](const Range& other) { return overlaps(range, other); };
+					if (!check(std::none_of(used.begin(), used.end(), overlapsRange), "the memory is in use")) return;
+					if (!check(std::none_of(freed.begin(), freed.end(), overlapsRange), "a frame in flight may still use the memory")) return;
+					used.push_back(range);
+				}
+				for (size_t i = randomInRange(0, isFilling ? 1 : 4); i > 0 && !used.empty(); --i)
+				{
+					++m_operations;
+					std::swap(used[randomInRange(0, used.size() - 1)], used.back());
+					memory.free(used.back().memory);
+					freed.push_back(used.back());
+					freed.back().lastFrame = frame;
+					used.pop_back();
+				}
+
+				//the start of the next frame, which waits for the one PIPELINE_LENGTH before it
+				for (size_t i = 0; i < freed.size();)
+				{
+					if (freed[i].lastFrame + PIPELINE_LENGTH <= frame + 1)
+					{
+						std::swap(freed[i], freed.back());
+						freed.pop_back();
+					}
+					else
+					{
+						++i;
+					}
+				}
+				memory.startFrame(destroyBlock);
+			}
+
+			for (const Range& range : used)
+			{
+				memory.free(range.memory);
+			}
+			used.clear();
+			for (size_t i = 0; i <= PIPELINE_LENGTH; ++i)
+			{
+				memory.startFrame(destroyBlock);
+			}
+			check(std::all_of(blockSizes.begin(), blockSizes.end(), [](size_t size) { return size == 0; }), "freeing everything did not destroy every block");
+		}
+
 		size_t getOperationCount() const { return m_operations; }
 		size_t getErrorCount() const { return m_errors; }
 
@@ -185,6 +279,7 @@ int main()
 	for (uint32_t seed = 0; seed < SEED_COUNT; ++seed)
 	{
 		test.run(seed);
+		test.runAccelerationStructureMemory(seed);
 	}
 	printf("%zu operations, %zu errors\n%s\n", test.getOperationCount(), test.getErrorCount(), test.getErrorCount() == 0 ? "PASSED" : "FAILED");
 	return test.getErrorCount() == 0 ? 0 : 1;

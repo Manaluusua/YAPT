@@ -48,11 +48,11 @@ The app runs fine from an agent shell this way: the harness (`Tests/IntegratorCo
 
 For refactors that must not change the image, `Tests/ImageRegression/image_regression.py` renders a fixed scene with every pipeline until `_DEBUG.Accumulation.MaxFrames`: `capture --bin-dir <Bin/Config> --backend <api> --out <folder>` before and after the change, then `compare <before> <after>`. The captures are gitignored, so take the baseline from the commit you start from.
 
-`Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir <Bin/Config> --backend <api>` swaps every render object's mesh while the new meshes' meshlet builds are still pending, deletes and recreates render objects, and then adds and deletes copies of a large mesh, checking frames and the process's dedicated GPU memory (deleted meshes have to give their memory back).
+`Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir <Bin/Config> --backend <api>` swaps every render object's mesh while the new meshes' meshlet builds are still pending, deletes and recreates render objects, and then adds and deletes copies of a large mesh, checking frames and the process's dedicated GPU memory (deleted meshes have to give their memory back). The path traced image of the end has to match the one from the start. Run it after touching meshes, render objects or acceleration structures.
 
 `Tests/PrefixSum` is a C++ executable built with everything else (target `PrefixSumTest`). `Bin/<Config>/PrefixSumTest.exe [--backend DirectX12|Vulkan]` (both by default) runs `PrefixSumUtility` with every combination of its options and up to 5 million values and compares the buffers it reads back with sums calculated on the CPU. Run it after touching `PrefixSumUtility` or `common/prefixSum.comp`.
 
-`Bin/<Config>/RangeAllocatorTest.exe` (target `RangeAllocatorTest`, `Tests/RangeAllocator`, CPU only) runs random operations on `CoalescingRangeAllocator` and compares every result with a simple reference. Run it after touching the allocator.
+`Bin/<Config>/RangeAllocatorTest.exe` (target `RangeAllocatorTest`, `Tests/RangeAllocator`, CPU only) runs random operations on `CoalescingRangeAllocator` and on `AccelerationStructureMemory` (Gfx) and compares every result with a simple reference. Run it after touching either of them.
 
 `Bin/<Config>/SkinningTest.exe [--backend DirectX12|Vulkan]` (target `SkinningTest`, `Tests/Skinning`) poses skinned meshes, reads back what a shader sees through their mesh entries (vertices, bounds, meshlets) and compares it with skinning on the CPU. Its own shader is copied to `Bin/shaders/SkinningTest`. Run it after touching pose slots, the skinning pass, `BindlessMeshManager` or the mesh fetch functions in `materials/materialsCommon.hlsl`.
 
@@ -156,6 +156,15 @@ A render object shows a slot after `setPoseSlot` (`RenderObject`, `RenderableObj
 The `PoseSlots` debug view shows one color per slot, darker when it was not skinned in this frame, and gray for objects without one. `examples/load_pose_slot_scene.py` is the test scene, its mesh comes from `yapt/bending_tube.py`.
 
 `_DEBUG.Skinning.LogStats` logs the slots, their pages and how much was skinned.
+
+### Acceleration structures
+
+`SceneGpuData::updateAccelerationStructures` runs after the pipelines' `prepare` and before `executeBegin`. It decides what to build, allocates and destroys structures and uploads the instances. `recordAccelerationStructureUpdates` only records the builds, after `executeBegin` and after the skinning. Without a request from a pipeline only the BLASes of meshes are maintained.
+
+- There is one TLAS for the whole session. It keeps its memory and its instance buffer, is built again in place, and is only replaced by a larger one when the instances no longer fit. All instances are written when the set of BLASes, a render object or an alpha mask changed. A BLAS that was built again in place keeps its address, so then the TLAS is only built again.
+- BLASes are placed in shared blocks of 32 MB (`AccelerationStructureMemory`, private in Gfx, used by both backends), larger ones get a block of their own. The range of a destroyed BLAS is handed out again after the frames in flight have finished (`startFrame`, called by `executeBegin`), and empty blocks are released. Allocating, destroying and building structures is limited to the thread that calls `executeBegin`.
+- All builds share one scratch buffer. It grows to 64 MB at most unless a single structure needs more, and is replaced by a smaller one (4 MB at least) when all builds of 60 frames needed less. Builds that don't fit are split into batches with a barrier between them.
+- Every build call starts with a barrier that waits for earlier builds and ray tracing, also of the frames before, and ends with one for whatever reads the structures. Callers need no barriers between BLAS and TLAS builds.
 
 ### Animation
 

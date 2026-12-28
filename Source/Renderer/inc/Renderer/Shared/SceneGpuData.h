@@ -36,13 +36,15 @@ namespace YAPT
 
 		//render thread, after the frame's executeBegin: skins the pose slots that changed, null when none did. Submitted ahead of everything that reads meshes
 		CommandBufferHandle recordSkinning();
-		//render thread, after the frame's executeBegin: records the BLAS and TLAS updates that the frame needs, null without any
+		//render thread, after every pipeline prepared and before the frame's executeBegin
+		void updateAccelerationStructures();
+		//render thread, after the frame's executeBegin: records the builds that the update found, null without any
 		CommandBufferHandle recordAccelerationStructureUpdates();
 		//render thread, after the command buffers above were submitted
 		void afterSubmit();
 
 	private:
-		void updateTopLevelStructure(CommandBufferHandle commands);
+		void updateTopLevelStructure();
 
 		CRenderer* m_renderer;
 		BindlessMaterialManager m_materials;

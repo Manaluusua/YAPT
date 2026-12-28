@@ -70,12 +70,6 @@ namespace YAPT
 		bool forceNonOpaque = false; //geometry is built opaque, this makes the instance report candidate hits (any hit / ray query) e.g. for alpha testing
 	};
 
-	struct TopLevelAccelerationStructureDefinition
-	{
-		AccelerationStructureInstanceDefinition* instanceDefinitions;
-		size_t instanceDefinitionCount;
-	};
-
 	struct ResourceStateDescription
 	{
 		ResourceUsage resourceUsage;
