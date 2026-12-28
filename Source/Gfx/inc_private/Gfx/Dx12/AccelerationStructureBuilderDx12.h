@@ -25,6 +25,8 @@ namespace YAPT
 		AccelerationStructureRange memory;
 		D3D12_GPU_VIRTUAL_ADDRESS address;
 		UINT64 scratchSizeInBytes;
+		UINT64 refitScratchSizeInBytes;
+		bool allowUpdate;
 	};
 
 	struct TopLevelAccelerationStructureDx12
@@ -47,7 +49,7 @@ namespace YAPT
 		void startFrame();
 
 		void allocateBottomLevelAccelerationStructures( const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureDx12** blasArrayOut);
-		void buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, BottomLevelAccelerationStructureDx12** blasArray, size_t numberOfStructures);
+		void buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds);
 		void destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructureDx12** structures, size_t numberOfStructures);
 
 		TopLevelAccelerationStructureDx12* allocateTopLevelAccelerationStructure(size_t maxInstanceCount);
@@ -60,7 +62,7 @@ namespace YAPT
 		struct Build
 		{
 			D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs;
-			D3D12_GPU_VIRTUAL_ADDRESS destination;
+			D3D12_GPU_VIRTUAL_ADDRESS destination; //also the source of a refit
 			UINT64 scratchSizeInBytes;
 		};
 

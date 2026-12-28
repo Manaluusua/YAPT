@@ -7,7 +7,8 @@
 namespace YAPT
 {
 	RenderObjectProxy::RenderObjectProxy(RenderObjectManager* mngr)
-		:m_flags(RENDEROBJECT_FLAGS_DEFAULT),
+		:m_transform(1.f),
+		m_flags(RENDEROBJECT_FLAGS_DEFAULT),
 		m_mngr(mngr),
 		_id(InvalidRenderObjectId)
 
@@ -49,6 +50,8 @@ namespace YAPT
 
 	void RenderObjectProxy::setTransform(const mat4& transform)
 	{
+		if (m_transform == transform) return;
+
 		m_transform = transform;
 		m_mngr->renderObjectChanged(this);
 		_renderObjectState |= RENDEROBJECTSTATE_TRANSFORM_CHANGED;

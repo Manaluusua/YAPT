@@ -819,6 +819,9 @@ namespace YAPT
 
 		config.registerOptions(RVARNAME_SKINNING_LOG_STATS, 0, offOn);
 
+		config.registerInt(RVARNAME_POSE_SLOTS_MAX_REFITS, 30, 0, 99999999);
+		config.registerInt(RVARNAME_POSE_SLOTS_REBUILD_TRIANGLE_BUDGET, 200000, 0, 99999999);
+
 		m_gpuTimersVar = config.registerOptions(RVARNAME_PROFILING_GPU_TIMERS, 0, offOn);
 
 		//until the pipelines live in their own modules and register on load

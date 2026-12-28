@@ -6,6 +6,7 @@
 #include <Common/CommonUtilities.h>
 #include <string.h>
 #include <Renderer/Shared/RenderObjectManager.h>
+#include <Renderer/Shared/RendererVariableHandles.h>
 
 namespace YAPT
 {
@@ -26,7 +27,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer);
 		RENDERER_MODULE_INTERFACE void deinit();
 
-		//traced: something traces this frame. Other frames only maintain the structures of the meshes and release those of pose slots
+		//traced: something traces this frame. Other frames only release what is outdated, the next traced frame builds what is missing
 		RENDERER_MODULE_INTERFACE bool needsUpdate(bool traced) const;
 		//before executeBegin, recordBuilds has to follow in the same frame
 		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(bool traced);
@@ -50,6 +51,9 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void recordBuilds(CommandBufferHandle commandBuffer);
 
 		TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const { return m_tlasHandle; }
+
+		//every frame, writes to the log now and then when RVARNAME_SKINNING_LOG_STATS is on
+		RENDERER_MODULE_INTERFACE void logStats();
 	private:
 
 		bool areInstancesOutdated() const;
@@ -82,7 +86,22 @@ namespace YAPT
 			}
 
 			Vector<BottomLevelAccelerationStructureHandle> blasPerSubMesh;
-			uint64_t poseVersion = 0; //of the pose they were built from, only for pose slots
+
+			//only for pose slots
+			uint64_t poseVersion = 0; //of the pose they have
+			uint64_t poseFrame = 0; //the frame that gave them this pose
+			uint64_t buildFrame = 0;
+			uint32_t refitCount = 0; //since the last build
+			uint32_t triangleCount = 0;
+		};
+
+		//of pose slots
+		struct PoseSlotStats
+		{
+			uint64_t refits = 0;
+			uint64_t rebuilds = 0;
+			size_t maxTrianglesPerFrame = 0; //rebuilt, since the last log line
+			size_t waiting = 0; //after the last update
 		};
 
 		struct TemporaryContainers
@@ -91,7 +110,9 @@ namespace YAPT
 			Vector<AccelerationStructureInstanceDefinition> instanceDefs;
 			Vector<BLASArray*> newBlasArrays;
 			Vector<BottomLevelAccelerationStructureDefinition> blasDefs;
+			Vector<BottomLevelAccelerationStructureHandle> newBlases;
 			Vector<BottomLevelAccelerationStructureHandle> blasHandlesToRelease;
+			Vector<BLASArray*> poseSlotsToRebuild;
 
 			void clear()
 			{
@@ -99,13 +120,20 @@ namespace YAPT
 				instanceDefs.clear();
 				newBlasArrays.clear();
 				blasDefs.clear();
+				newBlases.clear();
 				blasHandlesToRelease.clear();
+				poseSlotsToRebuild.clear();
 			}
 		};
 
-		void updateMeshStructures();
-		void releaseOutdatedPoseSlotStructures();
+		template<typename Manager>
+		bool releaseOutdatedStructures(const Manager& mngr, uint64_t& lastVersion, Vector<BLASArray>& arrays);
+		void addMissingMeshStructures();
+		bool arePoseSlotStructuresOutdated() const;
 		void updatePoseSlotStructures();
+		void rebuildPoseSlotStructures();
+		void updateInPlace(BLASArray& arr, bool refit);
+		void waitForRebuild(const BLASArray& arr);
 		void addNewStructures(const MeshInternal& mesh, const PoseSlotInternal* slot, size_t meshIndexInSlot);
 
 		TemporaryContainers m_temporaryContainers;
@@ -113,6 +141,9 @@ namespace YAPT
 		Vector<BLASArray> m_blasArrayPerPoseSlot; //of the slot's meshes in order
 
 		CRenderer* m_renderer;
+		IntVarHandle m_maxRefitsVar;
+		IntVarHandle m_rebuildTriangleBudgetVar;
+		OptionsVarHandle m_logStatsVar;
 		TopLevelAccelerationStructureHandle m_tlasHandle;
 		size_t m_instanceCapacity;
 		size_t m_instanceCount;
@@ -120,16 +151,20 @@ namespace YAPT
 		uint64_t m_lastMeshVersion;
 		uint64_t m_lastPoseSlotVersion;
 		uint64_t m_lastPoseVersion;
+		uint64_t m_nextRebuildFrame; //of a pose that is held
 		uint64_t m_lastRenderObjectVersion;
 		uint64_t m_lastAlphaMaskVersion;
 
 		bool m_blasSetChanged; //since the instances were written
 		bool m_blasBuilt; //since the top level was built
-		bool m_isFirstUpdate;
+		bool m_meshStructuresMissing;
 
 		//of this frame
-		Vector<BottomLevelAccelerationStructureHandle> m_blasesToBuild;
+		Vector<BottomLevelAccelerationStructureBuild> m_bottomLevelBuilds;
 		bool m_buildTopLevel;
+
+		PoseSlotStats m_stats;
+		uint64_t m_lastStatsFrame;
 
 	};
 }

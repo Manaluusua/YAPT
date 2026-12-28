@@ -12,6 +12,7 @@
 #include <Common/JobSystem.h>
 #include <Common/Logger.h>
 #include <array>
+#include <numeric>
 
 namespace YAPT
 {
@@ -35,7 +36,9 @@ namespace YAPT
 		:m_gfx(gfx),
 		m_meshMngr(meshMngr),
 		m_matMngr(matMngr),
-		m_poseSlotMngr(poseSlotMngr)
+		m_poseSlotMngr(poseSlotMngr),
+		m_layoutVersion(0),
+		m_lastPoseVersion(0)
 	{
 		for (size_t i = 0; i < RENDEROBJECT_RENDERDATA_BUCKETS_COUNT; ++i)
 		{
@@ -68,9 +71,12 @@ namespace YAPT
 	{
 		m_createdEntries.clear();
 		m_modifiedEntries.clear();
+		m_modifiedReasons.clear();
 		m_destroyedEntries.clear();
 
 		Vector<RenderObjectProxy*> waiting;
+		bool layoutChanged = false;
+		bool poseSlotUsersChanged = false;
 
 		for (size_t i = 0; i < m_changedRenderObjects.size(); ++i)
 		{
@@ -101,16 +107,24 @@ namespace YAPT
 			{
 				ro->_id = createRenderObjectEntry(ro);
 				m_createdEntries.push_back(ro->_id);
+				layoutChanged = true;
+				poseSlotUsersChanged |= getPoseForId(ro->_id).hasSlot();
 			}
 			else if ((state & RenderObjectProxy::RENDEROBJECTSTATE_MODIFIED) != 0 && !destroyed)
 			{
+				const bool hadPoseSlot = getPoseForId(ro->_id).hasSlot();
 				replicateChanges(ro, ro->_id);
 				m_modifiedEntries.push_back(ro->_id);
+				m_modifiedReasons.push_back(uint32_t(state));
+				layoutChanged |= (state & RenderObjectProxy::RENDEROBJECTSTATE_MESH_CHANGED) != 0;
+				poseSlotUsersChanged |= getPoseForId(ro->_id).hasSlot() != hadPoseSlot;
 			}
 
 			if (destroyed)
 			{
 				m_destroyedEntries.push_back(ro->_id);
+				layoutChanged = true;
+				poseSlotUsersChanged |= getPoseForId(ro->_id).hasSlot();
 				delete ro;
 				ro = nullptr;
 			}
@@ -130,6 +144,26 @@ namespace YAPT
 
 		std::swap(m_changedRenderObjects, waiting);
 		m_version.commit(hasChanges());
+		m_layoutVersion += layoutChanged ? 1 : 0;
+		if (poseSlotUsersChanged)
+		{
+			findObjectsWithPoseSlot();
+		}
+	}
+
+	void RenderObjectManager::findObjectsWithPoseSlot()
+	{
+		const RenderObjectPose* poses = getAllPoses();
+		const RenderObjectId* ids = getAllIds();
+		const size_t count = getNumberOfObjects();
+		m_objectsWithPoseSlot.clear();
+		for (size_t i = 0; i < count; ++i)
+		{
+			if (poses[i].hasSlot())
+			{
+				m_objectsWithPoseSlot.push_back(ids[i]);
+			}
+		}
 	}
 
 	void RenderObjectManager::renderObjectChanged(RenderObjectProxy* obj)
@@ -195,6 +229,7 @@ namespace YAPT
 			findPose(*proxy),
 			matArray,
 			proxy->m_flags,
+			m_version.current + 1,
 			rData, rData, rData, rData, rData, rData
 		);
 		m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::Id>(id) = id;
@@ -202,6 +237,8 @@ namespace YAPT
 	}
 	void RenderObjectManager::replicateChanges(RenderObjectProxy* src, size_t dstIndex)
 	{
+		m_renderObjects.getDataEntryWithId<(size_t)RenderObjectPropertyIndex::ChangeVersion>(dstIndex) = m_version.current + 1;
+
 		if ((src->_renderObjectState & RenderObjectProxy::RENDEROBJECTSTATE_MATERIAL_CHANGED) != 0)
 		{
 			MaterialPerSubmeshArray matArray;
@@ -328,6 +365,11 @@ namespace YAPT
 		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Flags>();
 	}
 
+	const uint64_t* RenderObjectManager::getAllChangeVersions()
+	{
+		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::ChangeVersion>();
+	}
+
 	const RenderObjectId* RenderObjectManager::getAllIds()
 	{
 		return m_renderObjects.getData<(size_t)RenderObjectPropertyIndex::Id>();
@@ -382,8 +424,47 @@ namespace YAPT
 		m_freeRenderDataIndices[index] = true;
 	}
 
+	void RenderObjectManager::findOutdatedObjects()
+	{
+		const uint64_t lastPoseVersion = m_lastPoseVersion;
+		m_lastPoseVersion = m_poseSlotMngr.getPoseVersion();
+		m_outdatedObjects.clear();
+
+		const MeshIndex* modifiedMeshes;
+		size_t modifiedMeshCount;
+		m_meshMngr.getModifiedEntries(modifiedMeshes, modifiedMeshCount);
+		if (modifiedMeshCount > 0)
+		{
+			m_outdatedObjects.resize(getNumberOfObjects());
+			std::iota(m_outdatedObjects.begin(), m_outdatedObjects.end(), size_t(0));
+			return;
+		}
+
+		for (const Vector<RenderObjectId>* changed : { &m_createdEntries, &m_modifiedEntries })
+		{
+			for (RenderObjectId id : *changed)
+			{
+				m_outdatedObjects.push_back(getDataIndexForRenderObjectId(id));
+			}
+		}
+
+		if (m_lastPoseVersion == lastPoseVersion) return;
+		const RenderObjectPose* poses = getAllPoses();
+		const uint64_t* changeVersions = getAllChangeVersions();
+		for (RenderObjectId id : m_objectsWithPoseSlot)
+		{
+			const size_t index = getDataIndexForRenderObjectId(id);
+			const bool alreadyAdded = hasChanges() && changeVersions[index] == m_version.current;
+			if (!alreadyAdded && m_poseSlotMngr.getPoseVersionForId(poses[index].slot) > lastPoseVersion)
+			{
+				m_outdatedObjects.push_back(index);
+			}
+		}
+	}
+
 	JobHandle RenderObjectManager::issueTransformAndBoundsUpdateJobs(JobSystem& pool)
 	{
+		findOutdatedObjects();
 		constexpr size_t MAX_JOBS = 16;
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		YAPT::mat4* wMat = getAllWorldMatrices();
@@ -391,7 +472,7 @@ namespace YAPT
 		MeshIndex* meshes = getAllMeshes();
 		const RenderObjectPose* poses = getAllPoses();
 		AABB* bounds = getAllBounds();
-		size_t count = getNumberOfObjects();
+		size_t count = m_outdatedObjects.size();
 		size_t numberOfJobs = max(size_t(1), min(size_t(MAX_JOBS), count / MIN_ITEMS_PER_JOB));
 		size_t operationsPerJob = (count + numberOfJobs - 1) / numberOfJobs;
 
@@ -409,7 +490,7 @@ namespace YAPT
 			UpdateBoundsItem* item = static_cast<UpdateBoundsItem*>(usrData);
 			for (size_t i = 0; i < item->entryCount; ++i)
 			{
-				size_t index = item->entryOffset + i;
+				size_t index = item->dataIndices[i];
 				const RenderObjectPose& pose = item->poses[index];
 				const mat4& t = item->transforms[index];
 
@@ -443,7 +524,7 @@ namespace YAPT
 			item.poses = poses;
 			item.transforms = wMat;
 			item.transformsInv = wMatInverse;
-			item.entryOffset = offset;
+			item.dataIndices = m_outdatedObjects.data() + offset;
 			item.entryCount = min(operationsPerJob, count - offset);
 			offset += item.entryCount;
 		}
@@ -476,6 +557,11 @@ namespace YAPT
 		numberOfEntries = m_modifiedEntries.size();
 	}
 
+	const uint32_t* RenderObjectManager::getModifiedReasons() const
+	{
+		return m_modifiedReasons.data();
+	}
+
 	size_t RenderObjectManager::getDataIndexForRenderObjectId(RenderObjectId id) const
 	{
 		return m_renderObjects.getDataIndex(id);
@@ -499,5 +585,10 @@ namespace YAPT
 	uint64_t RenderObjectManager::getDeltaBaseVersion() const
 	{
 		return m_version.deltaBase;
+	}
+
+	uint64_t RenderObjectManager::getLayoutVersion() const
+	{
+		return m_layoutVersion;
 	}
 }

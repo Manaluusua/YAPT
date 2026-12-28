@@ -57,8 +57,14 @@ namespace YAPT
 	{
 		AccelerationStructureGeometryDefinition* geometryDefinitions;
 		size_t geometryDefinitionCount;
+		bool allowUpdate = false; //can be refitted
 	};
 
+	struct BottomLevelAccelerationStructureBuild
+	{
+		BottomLevelAccelerationStructureHandle blas;
+		bool refit; //keeps the tree of the last build and only updates its boxes. Only the vertices may have changed since then
+	};
 
 	struct AccelerationStructureInstanceDefinition
 	{

@@ -6,6 +6,9 @@
   - the same tube as the only light of the scene has to light the ground like a static one
   - without a slot the objects have to show the undeformed mesh
   - while the pose is held, frames have to stay identical and no shadow page may be rendered again
+  - after 200 poses in a row the image has to match a slot that was built in the last pose, no matter how many of them were
+    refits. The log has to show the expected number of refits and rebuilds, and that the rebuild of a held pose doesn't
+    restart accumulation. Rebuilds stay within the triangle budget, and a mesh that gets other triangles is built again
   - last, the pose changes every frame while pipelines are switched and objects and slots are created and deleted
 
     python Tests/Animation/pose_slot_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -14,16 +17,22 @@
 import gc
 import math
 import sys
+import time
 
 import numpy as np
 
-from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
+from image_checks import MAX_FRAMES, REALTIME, DebugLog, ImageChecks, create_test_stage, parse_args
 
 WINDOW_SIZE = (640, 480)
 PATH_TRACERS = ["BPT_WITH_NEE", "BDPT"]
 COPY_POSITIONS = [-1.6, 1.6]
 POSES = {"first": (-1.2, 0.0), "second": (1.9, 0.6), "third": (1.4, -0.5)}
 STRESS_ROUNDS = 12
+DEFAULT_MAX_REFITS = 30
+DEFAULT_TRIANGLE_BUDGET = 200000
+#captures that accumulate fewer frames than this only see the structures from before the rebuild of a held pose
+HELD_FRAMES_BEFORE_REBUILD = 10
+REFIT_STATS = r"Acceleration structures of pose slots: (\d+) refits and (\d+) rebuilds so far.* at most (\d+) triangles .* (\d+) slots wait"
 
 
 def main():
@@ -93,16 +102,17 @@ def main():
         matrices = bending_tube.bend(angle, direction)
         slot.setPose(matrices, *bending_tube.get_posed_bounds(geometries, matrices))
 
-    def show_posed(pose, materials):
+    def show_posed(pose, materials, meshes=None):
         destroy_objects(state["objects"])
-        state["slot"] = renderer.createPoseSlot(state["meshes"], bending_tube.JOINT_COUNT)
+        meshes = meshes or state["meshes"]
+        state["slot"] = renderer.createPoseSlot(meshes, bending_tube.JOINT_COUNT)
         set_pose(state["slot"], *POSES[pose])
-        state["objects"] = create_copies("posed", state["meshes"], state["slot"], state[materials], COPY_POSITIONS)
+        state["objects"] = create_copies("posed", meshes, state["slot"], state[materials], COPY_POSITIONS)
 
-    def show_static(pose, materials):
+    def show_static(pose, materials, source=geometries):
         destroy_objects(state["objects"])
         state["slot"] = None
-        posed = geometries if pose is None else [bending_tube.skin(geometry, bending_tube.bend(*POSES[pose])) for geometry in geometries]
+        posed = source if pose is None else [bending_tube.skin(geometry, bending_tube.bend(*POSES[pose])) for geometry in source]
         meshes = [bending_tube.create_mesh(renderer, f"static_{pose}_{i}", geometry, False) for i, geometry in enumerate(posed)]
         state["objects"] = create_copies("static", meshes, None, state[materials], COPY_POSITIONS)
 
@@ -167,6 +177,117 @@ def main():
         app.add_tick_listener(tick)
         return tick
 
+    def play_poses(count, last):
+        """A new pose in each of count frames, the last one is held."""
+        remaining = [count]
+
+        def tick(dt):
+            remaining[0] -= 1
+            angle, direction = POSES[last]
+            phase = 0.1 * remaining[0]
+            set_pose(state["slot"], angle * math.cos(phase), direction + 0.5 * phase)
+            if remaining[0] == 0:
+                app.remove_tick_listener(tick)
+        app.add_tick_listener(tick)
+        while remaining[0] > 0:
+            harness.process_events(0.05)
+
+    def refits():
+        harness.set_option("_DEBUG.Skinning.LogStats", "ON")
+        log = DebugLog(harness.output_dir / "refit_log.txt")
+        try:
+            refits_and_rebuilds(log)
+            held_rebuild(log)
+            rebuild_budget(log)
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.Skinning.LogStats", "OFF")
+            harness.set_int("RayTracing.PoseSlots.MaxRefits", DEFAULT_MAX_REFITS)
+            harness.set_int("RayTracing.PoseSlots.RebuildTriangleBudget", DEFAULT_TRIANGLE_BUDGET)
+            harness.set_int("_DEBUG.Accumulation.MaxFrames", MAX_FRAMES)
+
+    def get_refit_stats(log):
+        """Refits, rebuilds, most triangles rebuilt in a frame and waiting slots."""
+        groups = log.wait_for_next(REFIT_STATS, harness)
+        if groups is None:
+            print("  SKIPPED refit statistics: no log lines, is a debugger running?", flush=True)
+        return groups and np.array([int(group) for group in groups])
+
+    def check_counts(name, before, after, refits, rebuilds):
+        if before is not None and after is not None:
+            counts = tuple(int(n) for n in (after - before)[:2])
+            checks.check(counts == (refits, rebuilds), f"{name}: {counts[0]} refits and {counts[1]} rebuilds, expected {refits} and {rebuilds}", name)
+
+    def refits_and_rebuilds(log):
+        harness.set_int("_DEBUG.Accumulation.MaxFrames", HELD_FRAMES_BEFORE_REBUILD - 2)
+        show_posed("third", "materials")
+        capture_held("built", "BPT_WITH_NEE")
+        #the limit of refits, the poses and the rebuilds among them, the last rebuild is the one of the held pose
+        for name, max_refits, count, rebuilds in [("only refits", 1000, 200, 0), ("refits and rebuilds", DEFAULT_MAX_REFITS, 200, 6), ("only rebuilds", 0, 20, 20)]:
+            harness.set_int("RayTracing.PoseSlots.MaxRefits", max_refits)
+            show_posed("first", "materials")
+            before = get_refit_stats(log)
+            play_poses(count, "third")
+            capture_held(name, "BPT_WITH_NEE")
+            check_counts(name, before, get_refit_stats(log), count - rebuilds, rebuilds + (1 if rebuilds < count else 0))
+            compare(name, "built", "BPT_WITH_NEE")
+        harness.set_int("RayTracing.PoseSlots.MaxRefits", DEFAULT_MAX_REFITS)
+
+        #other triangles in the same frame as a new pose
+        meshes = [bending_tube.create_mesh(renderer, f"changing_{i}", geometry, True) for i, geometry in enumerate(geometries)]
+        show_posed("first", "materials", meshes)
+        play_poses(5, "second")
+        half_ball = bending_tube.create_ball()
+        half_ball.indices = half_ball.indices.reshape(-1, 3)[::-1][:len(half_ball.indices) // 6].reshape(-1)
+        half_ball.submeshes = [(0, len(half_ball.indices), 0)]
+        bending_tube.set_triangles(renderer, meshes[1], "half_ball", half_ball)
+        set_pose(state["slot"], *POSES["third"])
+        capture_held("other_triangles", "BPT_WITH_NEE")
+        show_static("third", "materials", [geometries[0], half_ball])
+        capture_held("static_half", "BPT_WITH_NEE")
+        compare("other_triangles", "static_half", "BPT_WITH_NEE")
+        compare("other_triangles", "built", "BPT_WITH_NEE", expect_same=False)
+
+    def held_rebuild(log):
+        """Accumulation ends before the rebuild. If that restarted it, frames would change again."""
+        harness.set_int("_DEBUG.Accumulation.MaxFrames", HELD_FRAMES_BEFORE_REBUILD // 2)
+        show_posed("first", "materials")
+        before = get_refit_stats(log)
+        play_poses(3, "second")
+        frames = []
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            frames.append(harness.grab_frame())
+        changes = [i for i in range(1, len(frames)) if not np.array_equal(frames[i - 1], frames[i])]
+        settled = next((i for i in range(1, len(frames)) if i not in changes), len(frames))
+        checks.check(settled < len(frames) // 2 and all(i < settled for i in changes),
+                     f"rebuild of a held pose: {len(frames)} frames, the same from {settled} on, changes at {changes}", "rebuild of a held pose")
+        check_counts("held pose", before, get_refit_stats(log), 3, 1)
+
+    def rebuild_budget(log):
+        triangles = sum(len(geometry.indices) for geometry in geometries) // 3
+        harness.set_int("_DEBUG.Accumulation.MaxFrames", MAX_FRAMES)
+        harness.set_int("RayTracing.PoseSlots.MaxRefits", 2)
+        show_posed("first", "materials")
+        state["extra"] = [renderer.createPoseSlot(state["meshes"], bending_tube.JOINT_COUNT) for _ in range(9)]
+        #slots that may be rebuilt in a frame. A budget that is too small for a slot allows one
+        for budget, allowed in [(1, 1), (3 * triangles + 1, 3)]:
+            harness.set_int("RayTracing.PoseSlots.RebuildTriangleBudget", budget)
+            tick = change_pose_every_frame()
+            harness.process_events(0.5)
+            stats = [get_refit_stats(log), get_refit_stats(log)]
+            app.remove_tick_listener(tick)
+            if stats[1] is not None:
+                checks.check(stats[1][2] == allowed * triangles and stats[1][3] > 0, f"budget of {budget} triangles: {stats[1][2]} rebuilt in a frame, "
+                             f"{stats[1][3]} slots wait", f"budget of {budget} triangles")
+        set_pose(state["slot"], *POSES["second"])
+        capture_held("budget", "BPT_WITH_NEE")
+        compare("budget", "static_second", "BPT_WITH_NEE")
+        stats = get_refit_stats(log)
+        if stats is not None:
+            checks.check(stats[3] == 0, f"held poses: {stats[3]} slots wait", "slots wait while their pose is held")
+        state["extra"] = []
+
     def shadow_pages():
         show_posed("first", "materials")
         ticks = []
@@ -206,7 +327,7 @@ def main():
         state.clear()
         gc.collect()
 
-    steps = [(load, 2.0), (posed_lit, 0.1), (static_lit, 0.1), (emissive, 0.1), (shadow_pages, 0.1), (stress, 0.1), (let_go, 0.5)]
+    steps = [(load, 2.0), (posed_lit, 0.1), (static_lit, 0.1), (emissive, 0.1), (refits, 0.1), (shadow_pages, 0.1), (stress, 0.1), (let_go, 0.5)]
     return checks.run(steps)
 
 

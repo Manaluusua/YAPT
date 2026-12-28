@@ -3,7 +3,7 @@ A tube with a ball on top that bends along a chain of joints, the test mesh for 
 
 The tube (two submeshes: side and caps) and the ball are two skinned meshes that share their joints, so they go into one
 pose slot. skin() does the same as the renderer's skinning pass, for static copies to compare with.
-Shared by examples/load_pose_slot_scene.py and Tests/Animation/pose_slot_test.py.
+Shared by examples/load_pose_slot_scene.py and the tests in Tests/Animation.
 """
 
 import math
@@ -164,36 +164,51 @@ def _create_buffer(renderer, name, data):
     return buffer
 
 
-def create_mesh(renderer, name, geometry, skinned):
-    """A mesh with meshlets. A skinned one also gets the joints and weights, which it needs to be in a pose slot."""
+def _get_attributes(geometry):
     attributes = [
         (geometry.positions, ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.POSITION),
         (geometry.normals, ResourceFormat.RGB32_SFLOAT, AttributeSemanticName.NORMAL),
         (geometry.tangents, ResourceFormat.RGBA32_SFLOAT, AttributeSemanticName.TANGENT),
         (geometry.uvs, ResourceFormat.RG32_SFLOAT, AttributeSemanticName.TEXCOORD),
     ]
-    attributes = [attribute for attribute in attributes if attribute[0] is not None]
-    vertices = np.concatenate([data for data, _, _ in attributes], axis=1).astype(np.float32)
-    layouts = [VertexBufferLayout([MeshAttribute(fmt, semantic, 0) for _, fmt, semantic in attributes], vertices.strides[0])]
+    return [attribute for attribute in attributes if attribute[0] is not None]
+
+
+def create_mesh(renderer, name, geometry, skinned):
+    """A mesh with meshlets. A skinned one also gets the joints and weights, which it needs to be in a pose slot."""
+    attributes = _get_attributes(geometry)
+    stride = sum(data.shape[1] for data, _, _ in attributes) * np.dtype(np.float32).itemsize
+    layouts = [VertexBufferLayout([MeshAttribute(fmt, semantic, 0) for _, fmt, semantic in attributes], stride)]
     if skinned:
         layouts.append(VertexBufferLayout([
             MeshAttribute(ResourceFormat.RGBA16_UINT, AttributeSemanticName.JOINTS, 0),
             MeshAttribute(ResourceFormat.RGBA16_UNORM, AttributeSemanticName.WEIGHTS, 0),
         ], 16))
 
-    mesh = renderer.createMesh(name, layouts, len(vertices), len(geometry.submeshes), False)
-    mesh.setVertexBuffer(0, _create_buffer(renderer, f"{name}_vertices", vertices), 0)
+    mesh = renderer.createMesh(name, layouts, len(geometry.positions), len(geometry.submeshes), False)
+    set_vertices(renderer, mesh, name, geometry)
     if skinned:
         influences = np.concatenate([geometry.joints, geometry.weights], axis=1)
         mesh.setVertexBuffer(1, _create_buffer(renderer, f"{name}_influences", influences), 0)
+    set_triangles(renderer, mesh, name, geometry)
+    return mesh
 
+
+def set_vertices(renderer, mesh, name, geometry):
+    """Also for a mesh that is shown already, with the same number of vertices. Its triangles have to be set again for the new bounds."""
+    vertices = np.concatenate([data for data, _, _ in _get_attributes(geometry)], axis=1).astype(np.float32)
+    mesh.setVertexBuffer(0, _create_buffer(renderer, f"{name}_vertices", vertices), 0)
+
+
+def set_triangles(renderer, mesh, name, geometry):
+    """Also for a mesh that is shown already, when only the indices of its geometry have changed."""
+    positions = geometry.positions
     indices = geometry.indices.copy()
     for submesh, (index_offset, index_count, vertex_offset) in enumerate(geometry.submeshes):
         submesh_indices = indices[index_offset:index_offset + index_count]
         meshlets = renderer.buildMeshlets(submesh_indices.ctypes.data, index_count, False,
-                                          vertices[vertex_offset:].ctypes.data, vertices.strides[0], len(vertices) - vertex_offset,
+                                          positions[vertex_offset:].ctypes.data, positions.strides[0], len(positions) - vertex_offset,
                                           ResourceFormat.RGB32_SFLOAT)
         submesh_indices[:] = np.frombuffer(meshlets.getIndices(), dtype=np.uint32)
         mesh.setSubmeshWithMeshlets(submesh, index_offset, index_count, vertex_offset, meshlets)
     mesh.setIndexBuffer(_create_buffer(renderer, f"{name}_indices", indices), 0)
-    return mesh

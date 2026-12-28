@@ -89,6 +89,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void getCreatedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
 		RENDERER_MODULE_INTERFACE void getDestroyedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
 		RENDERER_MODULE_INTERFACE void getModifiedEntries(const RenderObjectId*& ids, size_t& numberOfEntries) const;
+		//RenderObjectProxy::RenderObjectState flags, one per modified entry
+		RENDERER_MODULE_INTERFACE const uint32_t* getModifiedReasons() const;
 
 		RENDERER_MODULE_INTERFACE mat4& getWorldMatrixForId(RenderObjectId id);
 		RENDERER_MODULE_INTERFACE mat4& getWorldInverseMatrixForId(RenderObjectId id);
@@ -108,6 +110,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE MaterialPerSubmeshArray* getAllMaterials();
 		RENDERER_MODULE_INTERFACE AABB* getAllBounds();
 		RENDERER_MODULE_INTERFACE const uint32_t* getAllFlags();
+		//getVersion of the last commit that created or modified each object
+		RENDERER_MODULE_INTERFACE const uint64_t* getAllChangeVersions();
 		RENDERER_MODULE_INTERFACE const RenderObjectId* getAllIds();
 		RENDERER_MODULE_INTERFACE RenderData* getAllRenderData(size_t renderDataIndex);
 		RENDERER_MODULE_INTERFACE RenderObjectId getHighestId();
@@ -117,13 +121,15 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE uint64_t getVersion() const;
 		//version the created/modified/destroyed lists apply on top of
 		RENDERER_MODULE_INTERFACE uint64_t getDeltaBaseVersion() const;
+		//bumped on every commit that created or destroyed objects or gave one another mesh. Data indices and instance offsets only change with it
+		RENDERER_MODULE_INTERFACE uint64_t getLayoutVersion() const;
 
 		RENDERER_MODULE_INTERFACE size_t acquireRenderDataIndex();
 		RENDERER_MODULE_INTERFACE void freeRenderDataIndex(size_t index);
 		constexpr bool isValidRenderDataIndex(size_t index) { return index != INVALID_RENDERDATA_INDEX && index < RENDEROBJECT_RENDERDATA_BUCKETS_COUNT; }
 
+		//once after every commit
 		JobHandle issueTransformAndBoundsUpdateJobs(JobSystem& pool);
-		
 
 	private:
 		enum class RenderObjectPropertyIndex
@@ -136,6 +142,7 @@ namespace YAPT
 			Pose,
 			Material,
 			Flags,
+			ChangeVersion,
 			RenderData0,
 			RenderData1,
 			RenderData2,
@@ -150,7 +157,7 @@ namespace YAPT
 		{
 			MeshManager* meshMngr;
 			const PoseSlotManager* poseSlotMngr;
-			size_t entryOffset;
+			const size_t* dataIndices;
 			size_t entryCount;
 			const MeshIndex* meshes;
 			const RenderObjectPose* poses;
@@ -159,7 +166,7 @@ namespace YAPT
 			AABB* bounds;
 		};
 
-		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, RenderObjectPose, MaterialPerSubmeshArray, uint32_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
+		typedef TightlyPackedArray<RenderObjectId, mat4, mat4, AABB, MeshIndex, RenderObjectPose, MaterialPerSubmeshArray, uint32_t, uint64_t, RenderData, RenderData, RenderData, RenderData, RenderData, RenderData> RenderObjectContainer;
 		static const size_t PEROBJECTDATA_GROW_COUNT;
 
 		void renderObjectChanged(RenderObjectProxy* obj);
@@ -169,6 +176,8 @@ namespace YAPT
 		void replicateChanges(RenderObjectProxy* src, size_t destinationIndex);
 		RenderObjectPose findPose(const RenderObjectProxy& proxy) const;
 		void fillMaterials(const Vector<RCObjectPtr<Material>>& src, MaterialPerSubmeshArray& dst);
+		void findObjectsWithPoseSlot();
+		void findOutdatedObjects();
 
 		GfxApiHandle m_gfx;
 		MeshManager& m_meshMngr;
@@ -177,11 +186,16 @@ namespace YAPT
 
 		Vector<RenderObjectId> m_createdEntries;
 		Vector<RenderObjectId> m_modifiedEntries;
+		Vector<uint32_t> m_modifiedReasons;
 		Vector<RenderObjectId> m_destroyedEntries;
 		ChangeVersion m_version;
+		uint64_t m_layoutVersion;
 
 		RenderObjectContainer m_renderObjects;
 		
+		Vector<RenderObjectId> m_objectsWithPoseSlot;
+		Vector<size_t> m_outdatedObjects; //data indices of the ones whose bounds and inverse matrix are calculated this frame
+		uint64_t m_lastPoseVersion; //the bounds follow the poses up to this one
 		Vector<UpdateBoundsItem> m_updateBoundsJobItems;
 
 		Vector<RenderObjectProxy*> m_changedRenderObjects;

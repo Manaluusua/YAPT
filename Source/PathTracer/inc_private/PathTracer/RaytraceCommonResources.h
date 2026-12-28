@@ -151,6 +151,7 @@ namespace YAPT
 
 		std::array<CombineBoundsJobItem, COMBINE_BOUNDS_MAX_JOBS> m_combineBoundsJobs;
 		AABB m_worldBounds;
+		std::array<uint64_t, 3> m_worldBoundsVersions; //of everything the bounds of the render objects depend on
 
 		struct RendererVars
 		{

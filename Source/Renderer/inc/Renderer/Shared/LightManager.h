@@ -27,7 +27,8 @@ namespace YAPT
 	};
 
 	/**
-		Keeps track of everything that emits light: emissive mesh submeshes (gathered from render objects each time objects or materials change)
+		Keeps track of everything that emits light: emissive mesh submeshes (gathered from render objects each time objects are added, removed or get
+		another mesh or material, or a material changes)
 		and explicitly created punctual lights.
 	*/
 	class LightManager
@@ -56,6 +57,7 @@ namespace YAPT
 
 		void commitChanges();
 
+		//once after every commit
 		JobHandle update(JobSystem& pool, JobHandle deps);
 
 		RENDERER_MODULE_INTERFACE const LightReference* getAllLightReferences() const;
@@ -86,6 +88,7 @@ namespace YAPT
 		void addToChangedListIfNotAdded(LightProxy* light);
 		static void fillParameters(const LightProxy* src, PunctualLightParameters& dst);
 
+		bool areLightReferencesOutdated();
 		void checkLightCacheValid() const;
 
 		CRenderer* m_renderer;
@@ -93,6 +96,7 @@ namespace YAPT
 
 		mutable Vector<LightReference> m_lightReferencesCache;
 		mutable bool m_lightReferencesCacheValid;
+		uint64_t m_lastLayoutVersion = 0;
 
 		Vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array
 		Vector<PunctualLightParameters> m_punctualLightsPacked;

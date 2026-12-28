@@ -6,7 +6,8 @@ Every round loads the shape meshes again (the Resources cache is bypassed, so th
   - deletes a third of the render objects and creates new ones in their place with the new meshes
 A frame is read back after every round, and the process's dedicated GPU memory is sampled. It has to stay flat
 across rounds. Then a few copies of a large mesh are added and deleted again, and the memory they took has to
-come back. Every change leaves the scene looking the same, so the path traced image of the end has to match the
+come back. They are path traced first and deleted in realtime, where nothing traces: their acceleration structures
+have to go there too. Every change leaves the scene looking the same, so the path traced image of the end has to match the
 one from the start.
 
     python Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -58,7 +59,7 @@ def main():
     sys.path.insert(0, str(TEST_DIR.parent / "Animation"))
 
     from yapt_harness import TestHarness, HarnessError, SCRIPTS_DIR
-    from image_checks import ImageChecks, MAX_FRAMES
+    from image_checks import ImageChecks, MAX_FRAMES, REALTIME
     from yapt.random_shapes import MESH_PATHS
     from py_yapt import vec3
 
@@ -178,6 +179,10 @@ def main():
     def check_heavy():
         check_frame("90_heavy")
         sample_memory("heavy")
+        #the pipelines need different amounts of memory, so what the deletion gives back is measured within this one
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.process_events(2.0)
+        sample_memory("realtime")
 
     def remove_heavy_meshes():
         for obj in heavy_objects:
@@ -207,11 +212,14 @@ def main():
     if all(mb is not None for mb in by_label.values()) and len(rounds) >= 2:
         growth = rounds[-1] - rounds[0]
         heavy = by_label["heavy"] - by_label["before heavy"]
-        kept = by_label["released"] - by_label["before heavy"]
+        kept = heavy - (by_label["realtime"] - by_label["released"])
         print(f"\n  dedicated GPU memory from round 1 to round {args.rounds}: {growth:+.1f} MB", flush=True)
         print(f"  {HEAVY_COPIES} copies of {HEAVY_MESH}: {heavy:+.1f} MB, still held after deleting them: {kept:+.1f} MB", flush=True)
         if growth > ALLOWED_GROWTH_MB:
             print(f"  FAILED: GPU memory grew by {growth:.1f} MB over the rounds (allowed {ALLOWED_GROWTH_MB:g} MB)", file=sys.stderr, flush=True)
+            return 1
+        if heavy <= ALLOWED_GROWTH_MB:
+            print(f"  FAILED: the copies only took {heavy:.1f} MB, nothing to check", file=sys.stderr, flush=True)
             return 1
         if kept > max(ALLOWED_GROWTH_MB, 0.25 * heavy):
             print(f"  FAILED: deleted meshes still hold {kept:.1f} MB", file=sys.stderr, flush=True)

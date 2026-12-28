@@ -40,7 +40,7 @@ GFX_API_FUNCTION(void, unmapFromUploadStage, (GfxApiHandle h, BufferHandle handl
 GFX_API_FUNCTION(TextureViewHandle, getTextureView, (GfxApiHandle h, TextureHandle texHandle, const TextureViewDesc& desc), (h, texHandle, desc))
 GFX_API_FUNCTION(BufferViewHandle, getBufferView, (GfxApiHandle h, BufferHandle bufHandle, const BufferViewDesc& desc), (h, bufHandle, desc))
 GFX_API_FUNCTION(void, allocateBottomLevelAccelerationStructures, (GfxApiHandle h, const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureHandle* blasArrayOut), (h, definitions, numberOfDefinitions, blasArrayOut))
-GFX_API_FUNCTION(void, buildBottomLevelAccelerationStructures, (GfxApiHandle h, CommandBufferHandle buff, BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfStructures), (h, buff, blasArray, numberOfStructures))
+GFX_API_FUNCTION(void, buildBottomLevelAccelerationStructures, (GfxApiHandle h, CommandBufferHandle buff, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds), (h, buff, builds, numberOfBuilds))
 GFX_API_FUNCTION(void, destroyBottomLevelAccelerationStructures, (GfxApiHandle h, BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures), (h, structures, numberOfStructures))
 //keeps its memory and its instances until it is destroyed, maxInstanceCount has to be at least 1
 GFX_API_FUNCTION(TopLevelAccelerationStructureHandle, allocateTopLevelAccelerationStructure, (GfxApiHandle h, size_t maxInstanceCount), (h, maxInstanceCount))

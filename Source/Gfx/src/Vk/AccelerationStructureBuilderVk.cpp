@@ -58,13 +58,13 @@ namespace YAPT
 
 
 	}
-	template<typename AccelerationStructure>
-	void AccelerationStructureBuilder::build(VkCommandBuffer cmdList, AccelerationStructure** structures, size_t numberOfStructures)
-	{
-		if (numberOfStructures == 0) return;
 
-		Vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo(numberOfStructures);
-		Vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges(numberOfStructures);
+	void AccelerationStructureBuilder::build(VkCommandBuffer cmdList, const AccelerationStructureBuildVk* builds, size_t count)
+	{
+		if (count == 0) return;
+
+		Vector<VkAccelerationStructureBuildGeometryInfoKHR> buildInfo(count);
+		Vector<const VkAccelerationStructureBuildRangeInfoKHR*> buildRanges(count);
 
 		auto addBarrier = [cmdList](VkPipelineStageFlags srcStages, VkPipelineStageFlags dstStages)
 		{
@@ -75,9 +75,9 @@ namespace YAPT
 			vkCmdPipelineBarrier(cmdList, srcStages, dstStages, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 		};
 
-		auto flush = [&](size_t entryOffset, size_t count, VkPipelineStageFlags dstStages)
+		auto flush = [&](size_t entryOffset, size_t entryCount, VkPipelineStageFlags dstStages)
 		{
-			m_resourceMngr.getVkExtFuncs().vkCmdBuildAccelerationStructuresKHR(cmdList, (uint32_t)count, buildInfo.data() + entryOffset, buildRanges.data() + entryOffset);
+			m_resourceMngr.getVkExtFuncs().vkCmdBuildAccelerationStructuresKHR(cmdList, (uint32_t)entryCount, buildInfo.data() + entryOffset, buildRanges.data() + entryOffset);
 
 			//the next build reads the structures and writes to the same scratch memory
 			addBarrier(VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, dstStages);
@@ -85,9 +85,9 @@ namespace YAPT
 
 		VkDeviceSize largestScratchSize = 0;
 		VkDeviceSize totalScratchSize = 0;
-		for (size_t i = 0; i < numberOfStructures; ++i)
+		for (size_t i = 0; i < count; ++i)
 		{
-			VkDeviceSize scratchSize = align(structures[i]->getSizesInfo().buildScratchSize, m_scratchAlignment);
+			VkDeviceSize scratchSize = align(builds[i].scratchSizeInBytes, m_scratchAlignment);
 			largestScratchSize = std::max(largestScratchSize, scratchSize);
 			totalScratchSize += scratchSize;
 		}
@@ -104,9 +104,9 @@ namespace YAPT
 
 		VkDeviceSize usedScratchMemory = 0;
 		size_t batchOffset = 0;
-		for (size_t i = 0; i < numberOfStructures; ++i)
+		for (size_t i = 0; i < count; ++i)
 		{
-			VkDeviceSize scratchSize = align(structures[i]->getSizesInfo().buildScratchSize, m_scratchAlignment);
+			VkDeviceSize scratchSize = align(builds[i].scratchSizeInBytes, m_scratchAlignment);
 
 			if (usedScratchMemory + scratchSize > m_scratchSize.get())
 			{
@@ -115,17 +115,24 @@ namespace YAPT
 				usedScratchMemory = 0;
 			}
 
-			structures[i]->fillBuildInfo(&buildInfo[i], buildRanges[i]);
+			buildInfo[i] = builds[i].info;
+			buildRanges[i] = builds[i].ranges;
 			buildInfo[i].scratchData.deviceAddress = m_scratchAddress + usedScratchMemory;
 			usedScratchMemory += scratchSize;
 		}
 
-		flush(batchOffset, numberOfStructures - batchOffset, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | ACCELERATION_STRUCTURE_TRACE_STAGES);
+		flush(batchOffset, count - batchOffset, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | ACCELERATION_STRUCTURE_TRACE_STAGES);
 	}
 
-	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList, BottomLevelAccelerationStructure** blasArray, size_t numberOfStructures)
+	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds)
 	{
-		build(cmdList, blasArray, numberOfStructures);
+		Vector<AccelerationStructureBuildVk> nativeBuilds;
+		nativeBuilds.reserve(numberOfBuilds);
+		for (size_t i = 0; i < numberOfBuilds; ++i)
+		{
+			nativeBuilds.push_back(native(builds[i].blas)->getBuild(builds[i].refit));
+		}
+		build(cmdList, nativeBuilds.data(), nativeBuilds.size());
 	}
 
 
@@ -148,8 +155,8 @@ namespace YAPT
 
 	void AccelerationStructureBuilder::buildTopLevelAccelerationStructure(VkCommandBuffer cmdList, TopLevelAccelerationStructure* tlas, size_t instanceCount)
 	{
-		tlas->setInstanceCount(instanceCount);
-		build(cmdList, &tlas, 1);
+		AccelerationStructureBuildVk topLevelBuild = tlas->getBuild(instanceCount);
+		build(cmdList, &topLevelBuild, 1);
 	}
 
 	void AccelerationStructureBuilder::destroyTopLevelAccelerationStructures(TopLevelAccelerationStructure** structures, size_t numberOfStructures)

@@ -8,13 +8,13 @@
 
 namespace YAPT
 {
-	static VkAccelerationStructureBuildGeometryInfoKHR createBuildInfo(VkAccelerationStructureTypeKHR type, const VkAccelerationStructureGeometryKHR* geometries, size_t geometryCount)
+	static VkAccelerationStructureBuildGeometryInfoKHR createBuildInfo(VkAccelerationStructureTypeKHR type, VkBuildAccelerationStructureFlagsKHR flags, const VkAccelerationStructureGeometryKHR* geometries, size_t geometryCount)
 	{
 		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{};
 		buildInfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
 		buildInfo.type = type;
 		buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-		buildInfo.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+		buildInfo.flags = flags;
 		buildInfo.geometryCount = (uint32_t)geometryCount;
 		buildInfo.pGeometries = geometries;
 		return buildInfo;
@@ -48,8 +48,13 @@ namespace YAPT
 	BottomLevelAccelerationStructure::BottomLevelAccelerationStructure(ResourceManagerVk& resMngr, const BottomLevelAccelerationStructureDefinition& def)
 		:m_resMngr(resMngr),
 		m_accStruct(VK_NULL_HANDLE),
-		m_address(0)
+		m_address(0),
+		m_flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR)
 	{
+		if (def.allowUpdate)
+		{
+			m_flags |= VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+		}
 
 		m_geometries.resize(def.geometryDefinitionCount);
 		m_buildRanges.resize(def.geometryDefinitionCount);
@@ -88,7 +93,7 @@ namespace YAPT
 			primitiveCounts[i] = range.primitiveCount;
 		}
 
-		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_geometries.data(), m_geometries.size()), primitiveCounts.data());
+		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_flags, m_geometries.data(), m_geometries.size()), primitiveCounts.data());
 	}
 
 	void BottomLevelAccelerationStructure::create(VkBuffer buffer, const AccelerationStructureRange& memory)
@@ -111,11 +116,22 @@ namespace YAPT
 		m_accStruct = VK_NULL_HANDLE;
 	}
 
-	void BottomLevelAccelerationStructure::fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges)
+	AccelerationStructureBuildVk BottomLevelAccelerationStructure::getBuild(bool refit) const
 	{
-		*infoOut = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_geometries.data(), m_geometries.size());
-		infoOut->dstAccelerationStructure = m_accStruct;
-		buildRanges = m_buildRanges.data();
+		assert(!refit || (m_flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR));
+
+		AccelerationStructureBuildVk build;
+		build.info = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, m_flags, m_geometries.data(), m_geometries.size());
+		build.info.dstAccelerationStructure = m_accStruct;
+		build.ranges = m_buildRanges.data();
+		build.scratchSizeInBytes = m_sizesInfo.buildScratchSize;
+		if (refit)
+		{
+			build.info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+			build.info.srcAccelerationStructure = m_accStruct;
+			build.scratchSizeInBytes = m_sizesInfo.updateScratchSize;
+		}
+		return build;
 	}
 
 
@@ -141,7 +157,7 @@ namespace YAPT
 		m_accStructGeometry.geometry.instances.arrayOfPointers = VK_FALSE;
 
 		const uint32_t instanceCount = (uint32_t)maxInstanceCount;
-		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &m_accStructGeometry, 1), &instanceCount);
+		m_sizesInfo = getBuildSizes(m_resMngr, createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, &m_accStructGeometry, 1), &instanceCount);
 		m_accStructBuffer.alloc(m_resMngr, m_sizesInfo.accelerationStructureSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 		m_accStruct = createAccelerationStructure(m_resMngr, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, m_accStructBuffer.buffer, 0, m_sizesInfo.accelerationStructureSize);
 	}
@@ -179,16 +195,16 @@ namespace YAPT
 		}
 	}
 
-	void TopLevelAccelerationStructure::setInstanceCount(size_t instanceCount)
+	AccelerationStructureBuildVk TopLevelAccelerationStructure::getBuild(size_t instanceCount)
 	{
 		assert(instanceCount <= m_maxInstanceCount);
 		m_buildRange.primitiveCount = (uint32_t)instanceCount;
-	}
 
-	void TopLevelAccelerationStructure::fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges)
-	{
-		*infoOut = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &m_accStructGeometry, 1);
-		infoOut->dstAccelerationStructure = m_accStruct;
-		buildRanges = &m_buildRange;
+		AccelerationStructureBuildVk build;
+		build.info = createBuildInfo(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR, &m_accStructGeometry, 1);
+		build.info.dstAccelerationStructure = m_accStruct;
+		build.ranges = &m_buildRange;
+		build.scratchSizeInBytes = m_sizesInfo.buildScratchSize;
+		return build;
 	}
 }

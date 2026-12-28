@@ -9,6 +9,8 @@
 namespace YAPT
 {
 	class ResourceManagerVk;
+	struct AccelerationStructureBuildVk;
+
 	class AccelerationStructureBuilder
 	{
 	public:
@@ -20,7 +22,7 @@ namespace YAPT
 		void startFrame();
 
 		void allocateBottomLevelAccelerationStructures( const BottomLevelAccelerationStructureDefinition* definitions,  BottomLevelAccelerationStructure** blasArrayOut, size_t numberOfDefinitions);
-		void buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList,  BottomLevelAccelerationStructure** blasArray, size_t numberOfStructures);
+		void buildBottomLevelAccelerationStructures(VkCommandBuffer cmdList, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds);
 		void destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructure** structures, size_t numberOfStructures);
 
 		TopLevelAccelerationStructure* allocateTopLevelAccelerationStructure(size_t maxInstanceCount, uint32_t queueFamilyIndex);
@@ -29,8 +31,7 @@ namespace YAPT
 
 	private:
 
-		template<typename AccelerationStructure>
-		void build(VkCommandBuffer cmdList, AccelerationStructure** structures, size_t numberOfStructures);
+		void build(VkCommandBuffer cmdList, const AccelerationStructureBuildVk* builds, size_t count);
 
 		void freeScratch();
 

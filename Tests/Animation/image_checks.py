@@ -24,6 +24,8 @@ SATURATION_TIMEOUT_S = 20.0
 REALTIME = "Realtime (WIP)"
 #a capture that is compared with another one always has the same number of frames
 MAX_FRAMES = 64
+#a pixel is wrong when a channel differs by more
+PIXEL_TOLERANCE = 3
 
 
 def parse_args(doc):
@@ -49,9 +51,26 @@ class DebugLog:
     def count_lines(self):
         return len(self._read())
 
-    def get_redrawn_pages(self, first_line, last_line=None):
-        matches = [re.search(r"Realtime shadows: .* (\d+) rendered again", line) for line in self._read()[first_line:last_line]]
+    def find_numbers(self, pattern, first_line, last_line=None):
+        """The number in the first group of every line that matches."""
+        matches = [re.search(pattern, line) for line in self._read()[first_line:last_line]]
         return [int(match.group(1)) for match in matches if match]
+
+    def get_redrawn_pages(self, first_line, last_line=None):
+        return self.find_numbers(r"Realtime shadows: .* (\d+) rendered again", first_line, last_line)
+
+    def wait_for_next(self, pattern, harness, timeout_s=8.0):
+        """The groups of the next line that matches, None without one. Other listeners may take some of the lines."""
+        harness.process_events(0.3)
+        first_line = self.count_lines()
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            harness.process_events(0.2)
+            for line in self._read()[first_line:]:
+                match = re.search(pattern, line)
+                if match:
+                    return match.groups()
+        return None
 
     def _read(self):
         prefix = f"[{os.getpid()}]"
@@ -97,16 +116,20 @@ class ImageChecks:
     def get_capture(self, name, pipeline):
         return self._captures[name, pipeline]
 
-    def compare(self, a, b, pipeline, expect_same=True, tiles=None, max_rel_down=MAX_REL_DOWN_PERCENT):
-        """tiles: name -> (x0, y0, x1, y1) in pixels. Each one has to be the same, or different."""
+    def compare(self, a, b, pipeline, expect_same=True, tiles=None, max_rel_down=MAX_REL_DOWN_PERCENT, max_wrong_pixels=None):
+        """tiles: name -> (x0, y0, x1, y1) in pixels. Each one has to be the same, or different.
+        max_wrong_pixels finds small errors, for images without noise of their own."""
         from report import difference_stats
         for tile, (x0, y0, x1, y1) in (tiles or {"": (0, 0, None, None)}).items():
-            stats = difference_stats(self._captures[a, pipeline][y0:y1, x0:x1], self._captures[b, pipeline][y0:y1, x0:x1])
-            same = stats["rel_down"] <= max_rel_down and abs(stats["mean_gap"]) <= MAX_MEAN_GAP_PERCENT
+            image_a, image_b = self._captures[a, pipeline][y0:y1, x0:x1], self._captures[b, pipeline][y0:y1, x0:x1]
+            stats = difference_stats(image_a, image_b)
+            wrong_pixels = int((np.abs(image_a.astype(int) - image_b).max(axis=2) > PIXEL_TOLERANCE).sum())
+            same = stats["rel_down"] <= max_rel_down and abs(stats["mean_gap"]) <= MAX_MEAN_GAP_PERCENT and \
+                (max_wrong_pixels is None or wrong_pixels <= max_wrong_pixels)
             name = f"{a} / {b}{' ' if tile else ''}{tile}"
             expected = "" if expect_same else " (has to differ)"
             self.check(same == expect_same, f"{pipeline:15s} {name}{expected}: mean {stats['mean_a']:.3f} / {stats['mean_b']:.3f}, "
-                       f"gap {stats['mean_gap']:+.2f}%, rel|d| {stats['rel_down']:.2f}%, max {stats['max']:.0f}", f"{name} in {pipeline}")
+                       f"gap {stats['mean_gap']:+.2f}%, rel|d| {stats['rel_down']:.2f}%, max {stats['max']:.0f}{'' if max_wrong_pixels is None else f', {wrong_pixels} wrong pixels'}", f"{name} in {pipeline}")
 
     def frames_differ(self, name, seconds=0.3):
         before = self._harness.grab_frame()

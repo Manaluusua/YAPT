@@ -8,6 +8,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/MaterialManager.h>
+#include <Renderer/Shared/PoseSlotManager.h>
 #include <Math/MathUtility.h>
 #include <Math/RandUtility.h>
 #include <Renderer/Shared/Utility/SpectralUtility.h>
@@ -21,7 +22,8 @@ namespace YAPT
 	RaytraceCommonResources::RaytraceCommonResources()
 		:m_lightDataGPU(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
 		m_instanceLightSelectionPDFs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
-		m_randomSamples(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true)
+		m_randomSamples(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
+		m_worldBoundsVersions{}
 	{
 
 	}
@@ -500,6 +502,10 @@ namespace YAPT
 
 	JobHandle RaytraceCommonResources::setupWorldBoundsJob(JobScheduler* threadPool)
 	{
+		const std::array<uint64_t, 3> versions = { m_renderer->getRenderObjectManager().getVersion(), m_renderer->getMeshManager().getVersion(), m_renderer->getPoseSlotManager().getPoseVersion() };
+		if (versions == m_worldBoundsVersions) return {};
+		m_worldBoundsVersions = versions;
+
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		const AABB* objectBounds = m_renderer->getRenderObjectManager().getAllBounds();
 		size_t count = m_renderer->getRenderObjectManager().getNumberOfObjects();

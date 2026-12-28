@@ -11,6 +11,12 @@ namespace YAPT
 {
 	class ResourceManagerVk;
 
+	struct AccelerationStructureBuildVk
+	{
+		VkAccelerationStructureBuildGeometryInfoKHR info;
+		const VkAccelerationStructureBuildRangeInfoKHR* ranges;
+		VkDeviceSize scratchSizeInBytes;
+	};
 
 	class BottomLevelAccelerationStructure
 	{
@@ -19,7 +25,8 @@ namespace YAPT
 		//memory is a range of buffer with at least getSizesInfo().accelerationStructureSize bytes
 		void create(VkBuffer buffer, const AccelerationStructureRange& memory);
 		void destroy();
-		void fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges);
+		//without the scratch memory
+		AccelerationStructureBuildVk getBuild(bool refit) const;
 		const VkAccelerationStructureBuildSizesInfoKHR& getSizesInfo() const { return m_sizesInfo; }
 		VkDeviceAddress getAccelerationStructureDeviceAddress() const { return m_address; }
 		const AccelerationStructureRange& getMemory() const { return m_memory; }
@@ -31,6 +38,7 @@ namespace YAPT
 		AccelerationStructureRange m_memory;
 		VkAccelerationStructureKHR m_accStruct;
 		VkDeviceAddress m_address;
+		VkBuildAccelerationStructureFlagsKHR m_flags;
 
 	};
 
@@ -40,10 +48,8 @@ namespace YAPT
 		TopLevelAccelerationStructure(ResourceManagerVk& resMngr, size_t maxInstanceCount, uint32_t queueFamilyIndex);
 		void destroy();
 		void setInstances(size_t firstInstance, const AccelerationStructureInstanceDefinition* definitions, size_t count);
-		//of the next build
-		void setInstanceCount(size_t instanceCount);
-		void fillBuildInfo(VkAccelerationStructureBuildGeometryInfoKHR* infoOut, const VkAccelerationStructureBuildRangeInfoKHR*& buildRanges);
-		const VkAccelerationStructureBuildSizesInfoKHR& getSizesInfo() const { return m_sizesInfo; }
+		//without the scratch memory, valid until the next call
+		AccelerationStructureBuildVk getBuild(size_t instanceCount);
 		VkAccelerationStructureKHR GetAccelerationStructure() const { return m_accStruct; }
 
 

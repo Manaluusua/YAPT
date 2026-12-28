@@ -23,6 +23,10 @@ namespace YAPT
 	{
 		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = createInputs(D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL, blas.geometries.size());
 		inputs.pGeometryDescs = blas.geometries.data();
+		if (blas.allowUpdate)
+		{
+			inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE;
+		}
 		return inputs;
 	}
 
@@ -141,6 +145,10 @@ namespace YAPT
 			D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc = {};
 			desc.Inputs = builds[i].inputs;
 			desc.DestAccelerationStructureData = builds[i].destination;
+			if (desc.Inputs.Flags & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE)
+			{
+				desc.SourceAccelerationStructureData = builds[i].destination;
+			}
 			desc.ScratchAccelerationStructureData = m_scratch.getAddress() + scratchOffset;
 			cmdList->BuildRaytracingAccelerationStructure(&desc, 0, nullptr);
 			scratchOffset += scratchSize;
@@ -159,6 +167,7 @@ namespace YAPT
 		{
 			const BottomLevelAccelerationStructureDefinition& definition = definitions[i];
 			BottomLevelAccelerationStructureDx12* blas = new BottomLevelAccelerationStructureDx12;
+			blas->allowUpdate = definition.allowUpdate;
 			blas->geometries.reserve(definition.geometryDefinitionCount);
 			for (size_t k = 0; k < definition.geometryDefinitionCount; ++k)
 			{
@@ -172,20 +181,28 @@ namespace YAPT
 			blas->memory = m_bottomLevelMemory.allocate(prebuildInfo.ResultDataMaxSizeInBytes, createBlock);
 			blas->address = m_bottomLevelMemory.getBlockMemory(blas->memory).getAddress() + blas->memory.offsetInBytes;
 			blas->scratchSizeInBytes = prebuildInfo.ScratchDataSizeInBytes;
+			blas->refitScratchSizeInBytes = prebuildInfo.UpdateScratchDataSizeInBytes;
 			blasArrayOut[i] = blas;
 		}
 	}
 
-	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, BottomLevelAccelerationStructureDx12** blasArray, size_t numberOfStructures)
+	void AccelerationStructureBuilder::buildBottomLevelAccelerationStructures(GraphicsCommandListDx12* cmdList, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds)
 	{
-		Vector<Build> builds;
-		builds.reserve(numberOfStructures);
-		for (size_t i = 0; i < numberOfStructures; ++i)
+		Vector<Build> nativeBuilds;
+		nativeBuilds.reserve(numberOfBuilds);
+		for (size_t i = 0; i < numberOfBuilds; ++i)
 		{
-			const BottomLevelAccelerationStructureDx12& blas = *blasArray[i];
-			builds.push_back({ createInputs(blas), blas.address, blas.scratchSizeInBytes });
+			const BottomLevelAccelerationStructureDx12& blas = *native(builds[i].blas);
+			assert(blas.allowUpdate || !builds[i].refit);
+
+			Build nativeBuild = { createInputs(blas), blas.address, builds[i].refit ? blas.refitScratchSizeInBytes : blas.scratchSizeInBytes };
+			if (builds[i].refit)
+			{
+				nativeBuild.inputs.Flags |= D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
+			}
+			nativeBuilds.push_back(nativeBuild);
 		}
-		build(cmdList, builds.data(), builds.size());
+		build(cmdList, nativeBuilds.data(), nativeBuilds.size());
 	}
 
 	void AccelerationStructureBuilder::destroyBottomLevelAccelerationStructures(BottomLevelAccelerationStructureDx12** structures, size_t numberOfStructures)

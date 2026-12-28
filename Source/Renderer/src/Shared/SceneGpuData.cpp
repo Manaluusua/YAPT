@@ -87,6 +87,7 @@ namespace YAPT
 		const bool traced = m_accelerationStructuresRequested;
 		m_accelerationStructuresRequested = false;
 		m_accelerationStructuresUsed |= traced;
+		m_accelerationStructures.logStats();
 		if (!m_accelerationStructuresUsed || !m_accelerationStructures.needsUpdate(traced)) return;
 
 		m_accelerationStructures.updateBottomLevelStructures(traced);

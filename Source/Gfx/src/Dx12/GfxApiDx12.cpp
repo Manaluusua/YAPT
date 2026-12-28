@@ -354,9 +354,9 @@ namespace YAPT
 			native(h)->getAccelerationStructureBuilder().allocateBottomLevelAccelerationStructures(definitions, numberOfDefinitions, nativeArray(blasArrayOut));
 		}
 		 
-		void buildBottomLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, BottomLevelAccelerationStructureHandle* blasArrayOut, size_t numberOfDefinitions)
+		void buildBottomLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds)
 		{
-			native(h)->getAccelerationStructureBuilder().buildBottomLevelAccelerationStructures(native(buff)->cmdList, nativeArray(blasArrayOut), numberOfDefinitions);
+			native(h)->getAccelerationStructureBuilder().buildBottomLevelAccelerationStructures(native(buff)->cmdList, builds, numberOfBuilds);
 		}
 		void destroyBottomLevelAccelerationStructures(GfxApiHandle h, BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{

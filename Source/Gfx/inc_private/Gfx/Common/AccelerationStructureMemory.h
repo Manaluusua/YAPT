@@ -132,7 +132,8 @@ namespace YAPT
 		//true when the buffer has to be replaced by one with the new size
 		bool require(size_t largestBuildInBytes, size_t allBuildsInBytes)
 		{
-			size_t needed = align(std::max(largestBuildInBytes, std::min(allBuildsInBytes, MAX_SHARED_SIZE_IN_BYTES)), STEP_IN_BYTES);
+			//a refit may need no scratch memory at all, but there has to be a buffer
+			size_t needed = align(std::max({ size_t(1), largestBuildInBytes, std::min(allBuildsInBytes, MAX_SHARED_SIZE_IN_BYTES) }), STEP_IN_BYTES);
 			m_largestNeeded = std::max(m_largestNeeded, needed);
 			if (needed <= m_size) return false;
 			m_size = needed;

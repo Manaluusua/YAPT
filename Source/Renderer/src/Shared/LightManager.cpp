@@ -1,9 +1,12 @@
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MaterialManager.h>
+#include <Renderer/Shared/RenderObjectProxy.h>
 #include <Renderer/Shared/LightProxy.h>
 #include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/JobSystem.h>
+#include <algorithm>
+
 namespace YAPT
 {
 	LightManager::LightManager(CRenderer* renderer)
@@ -114,17 +117,25 @@ namespace YAPT
 		dst.changeVersion = src->m_changeVersion;
 	}
 
+	bool LightManager::areLightReferencesOutdated()
+	{
+		const RenderObjectManager& roMngr = m_renderer->getRenderObjectManager();
+		const bool layoutChanged = roMngr.getLayoutVersion() != m_lastLayoutVersion;
+		m_lastLayoutVersion = roMngr.getLayoutVersion();
+		if (layoutChanged || m_renderer->getMaterialManager().hasChanges()) return true;
+
+		const RenderObjectId* modifiedIds;
+		size_t modifiedCount;
+		roMngr.getModifiedEntries(modifiedIds, modifiedCount);
+		const uint32_t* reasons = roMngr.getModifiedReasons();
+		return std::any_of(reasons, reasons + modifiedCount, [](uint32_t r) { return (r & RenderObjectProxy::RENDEROBJECTSTATE_MATERIAL_CHANGED) != 0; });
+	}
+
 	JobHandle LightManager::update(JobSystem& pool, JobHandle deps)
 	{
+		if (!areLightReferencesOutdated()) return {};
+
 		RenderObjectManager& roMngr = m_renderer->getRenderObjectManager();
-		MaterialManager& matMngr = m_renderer->getMaterialManager();
-
-		if (!roMngr.hasChanges() && !matMngr.hasChanges())
-		{
-			return {};
-		}
-
-		
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		size_t count = roMngr.getNumberOfObjects();
 		size_t numberOfJobs = max(size_t(1), min(size_t(MAX_GATHER_JOBS), count / MIN_ITEMS_PER_JOB));
