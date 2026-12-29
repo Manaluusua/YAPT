@@ -5,6 +5,7 @@
   - the figure whose bones have a mesh each and no skin has to look like the skinned one
   - meshes that animated nodes carry move in a file without skins, and those that share a clip are one character
   - lights below a joint belong to the character, others don't
+  - normal maps look the same with tangents from the file and with generated ones, and boxes also without uvs
 
     python Tests/Animation/import_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -25,7 +26,7 @@ PATH_TRACER = "BPT_WITH_NEE"
 BEND_TIME = 0.9
 WALK_TIME = 0.72
 DRIVE_TIME = 0.35
-WITH_PATH_TRACER = ["mirrored", "rigid_ball", "rigid_ball_mirrored", "no_normals"]
+WITH_PATH_TRACER = ["mirrored", "rigid_ball", "rigid_ball_mirrored", "no_normals", "no_tangents"]
 #much stricter than the image regression test, see gltf_samples_test.py
 MAX_REL_DOWN_PERCENT = 0.3
 
@@ -95,6 +96,13 @@ def main():
             capture_tube(name, pipelines=pipelines)
             for pipeline in pipelines:
                 compare("tube", name, pipeline)
+
+        for name in ("tube", "tube_no_tangents", "tube_no_normals"):
+            character = scene.create_character(name, resources.load_character(get_asset(f"{name}.glb")))
+            state["objects"].append(character)
+            checks.check(len(character.getParts()) == 2, f"{name} is a tube of two submeshes and a ball", f"parts of {name}")
+        character = None
+        destroy_objects()
 
     def compare_with_evaluation(name, path, time, get_materials):
         pipelines = (REALTIME, PATH_TRACER)
@@ -168,12 +176,27 @@ def main():
         harness.process_events(0.5)
         destroy_objects()
 
+    def tangents():
+        look_at([2.6, 2.0, 3.0], [0.0, 0.9, 0.0])
+        pipelines = (REALTIME, PATH_TRACER)
+        for name in ("bumps_file", "bumps_generated", "bumps_flipped", "box_file", "box_generated", "box_no_uvs"):
+            others = set(scene.get_all_objects_list())
+            SceneLoader(resources, scene, renderer).load_scene_gltf(get_asset(f"{name}.glb"))
+            state["objects"] = [obj for obj in scene.get_all_objects_list() if obj not in others]
+            others.clear()
+            capture(name, pipelines)
+        for pipeline in pipelines:
+            compare("bumps_file", "bumps_generated", pipeline)
+            compare("bumps_file", "bumps_flipped", pipeline, expect_same=False)
+            compare("box_file", "box_generated", pipeline)
+            compare("box_file", "box_no_uvs", pipeline)
+
     def let_go():
         destroy_objects()
         state.clear()
         gc.collect()
 
-    return checks.run([(load, 1.5), (tubes, 0.1), (flat_normals, 0.1), (figure_without_skin, 0.1), (moving_nodes, 0.1), (lights, 0.1), (let_go, 0.5)])
+    return checks.run([(load, 1.5), (tubes, 0.1), (flat_normals, 0.1), (figure_without_skin, 0.1), (moving_nodes, 0.1), (lights, 0.1), (tangents, 0.1), (let_go, 0.5)])
 
 
 if __name__ == "__main__":

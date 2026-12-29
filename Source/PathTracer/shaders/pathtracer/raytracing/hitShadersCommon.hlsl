@@ -166,7 +166,7 @@ void fillSurfaceDefRGB(in uint instanceIndex, in uint primitiveIndex, in float2 
     uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
     float3 geometryNormal = fetchMeshTriangleNormal(meshEntry.positionBuffer, indices, barycentrics);
     float3 normal = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
-    float3 tangent = meshHasValidTangents(meshEntry.tangentBuffer) ? fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics) : getArbitraryTangent(normal);
+    float3 tangent = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
     float2 uv = meshHasValidUVs(meshEntry.uvBuffer) ? fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics) : float2(0.5f, 0.5f);
 
 

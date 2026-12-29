@@ -1,6 +1,6 @@
 from py_yapt import Renderer, ResourceUsageBits, ResourceDimension, VertexBufferLayout, MeshAttribute, ResourceFormat, AttributeSemanticName, Mesh
 from yapt.conversions import ConvUtility
-from yapt.mesh_utils import MeshUtility, MeshLoader
+from yapt.mesh_utils import MeshLoader
 from pathlib import Path
 from yapt.texture_loader_ktx import TextureLoader, KtxToolInvocationError
 from yapt.settings import resolve_asset_path, MESHLET_MODE
@@ -85,6 +85,7 @@ class Resources:
         # is (mesh_index, submesh_index) for gltf_mesh.primitives[i] or None.
         results = []
         cache = {}
+        self._mesh_loader.add_missing_data(gltf, cache)
         for gltf_mesh in gltf.meshes:
             name = gltf_mesh.name
             meshes, prim_map = self._mesh_loader.create_and_upload_from_gltf(gltf, name, gltf_mesh, cache, verbose, meshlet_mode = meshlet_mode)

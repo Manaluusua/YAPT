@@ -87,10 +87,6 @@ class SceneLoader:
         for mat in gltf.materials:
             self._materials.append(self._load_material_gltf(mat))
 
-        for mesh in gltf.meshes:
-            if any(prim.attributes.TANGENT is None and prim.material is not None and gltf.materials[prim.material].normalTexture is not None for prim in mesh.primitives):
-                print(f"mesh {mesh.name} has a normal map but no tangents, the normal map will look wrong")
-
         #characters
         characters = load_characters(gltf, self._mesh_groups, self._get_mesh_materials)
         self._bone_nodes = {node for _, bones in characters for node in bones.nodes}

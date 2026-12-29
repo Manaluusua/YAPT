@@ -107,6 +107,7 @@ add_subdirectory(Tests/RangeAllocator)
 add_subdirectory(Tests/Skinning)
 add_subdirectory(Tests/Animation)
 add_subdirectory(Tests/Uploads)
+add_subdirectory(Tests/VertexGeneration)
 
 target_link_libraries(YAPT PUBLIC Common Python)
 

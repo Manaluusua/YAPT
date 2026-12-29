@@ -32,6 +32,7 @@ VARIANTS = {
     "rigid_ball": "the ball is a mesh without a skin below the last joint",
     "rigid_ball_mirrored": "the same with a mirroring node",
     "no_normals": "no normals and tangents",
+    "no_tangents": "no tangents. The last strip around the tube has a mirrored mapping, so its vertices are split",
     "lights": "a light below a joint and one on a static node above the skeleton",
 }
 
@@ -85,6 +86,8 @@ def write_tube(path, variant=""):
             _transform(attributes, indices, np.diag([-1.0, 1.0, 1.0, 1.0]))
         if variant == "no_normals":
             del attributes["NORMAL"], attributes["TANGENT"]
+        if variant == "no_tangents":
+            del attributes["TANGENT"]
 
         ranges = [(index_offset, index_count) for index_offset, index_count, _ in geometry.submeshes]
         primitives = _add_primitives(writer, variant, attributes, indices, ranges)

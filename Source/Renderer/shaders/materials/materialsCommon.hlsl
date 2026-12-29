@@ -225,11 +225,8 @@ bool meshHasValidTangents(in uint2 tangentBuffer)
 	return isValidPackedBufferInfo(tangentBuffer);
 }
 
-//for meshes without tangents
-float3 getArbitraryTangent(in float3 normal)
-{
-	return abs(normal.x) < 0.99f ? float3(1.f, 0.f, 0.f) : float3(0.f, 0.f, 1.f);
-}
+//for meshes without uvs. Not along an axis, since the normals of boxes are
+static const float3 MISSING_TANGENT = float3(0.36f, 0.48f, 0.8f);
 
 void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float3 t1, out float3 t2, out float3 t3)
 {
@@ -250,6 +247,11 @@ void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float3 t1, 
 
 float3 fetchMeshTangent(in uint2 tangentBuffer, in uint3 indices, in float3 barycentrics)
 {
+	if (!meshHasValidTangents(tangentBuffer))
+	{
+		return MISSING_TANGENT;
+	}
+
 	float3 t1;
 	float3 t2;
 	float3 t3;

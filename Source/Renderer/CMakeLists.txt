@@ -20,6 +20,7 @@ set(HEADERS
 	inc/Renderer/Light.h
 	inc/Renderer/PoseSlot.h
 	inc/Renderer/MeshUtility.h
+	inc/Renderer/VertexGeneration.h
 	inc/Renderer/RendererConfiguration.h
 	inc/Renderer/RendererCacheProvider.h
 	inc/Renderer/ReadbackHandle.h
@@ -115,6 +116,7 @@ set(SOURCE
 	src/Material.cpp
 	src/RenderObject.cpp
 	src/MeshUtility.cpp
+	src/VertexGeneration.cpp
 	
 	src/Shared/CRendererConfiguration.cpp
 	src/Shared/RenderObjectManager.cpp

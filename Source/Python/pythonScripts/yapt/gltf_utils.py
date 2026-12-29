@@ -80,15 +80,24 @@ class GltfReader:
 
     def add(self, data, accessor_type, normalized=False):
         """Adds an array to the file in memory, with a buffer of its own. Returns the index of the new accessor."""
-        data = np.ascontiguousarray(data)
+        return self.add_joined([data], accessor_type, normalized)[0]
+
+    def add_joined(self, arrays, accessor_type, normalized=False):
+        """Adds arrays of the same type, one after the other in one buffer view. Returns the indices of their accessors."""
+        data = np.ascontiguousarray(arrays[0] if len(arrays) == 1 else np.concatenate(arrays))
         buffer = Buffer(byteLength=data.nbytes)
         buffer.added_data = data.reshape(-1).view(np.uint8)
         self._gltf.buffers.append(buffer)
         self._gltf.bufferViews.append(BufferView(buffer=len(self._gltf.buffers) - 1, byteOffset=0, byteLength=data.nbytes))
         component_type = next(key for key, value in COMPONENT_TYPES.items() if value == data.dtype)
-        self._gltf.accessors.append(Accessor(bufferView=len(self._gltf.bufferViews) - 1, byteOffset=0, componentType=component_type,
-                                             count=len(data), type=accessor_type, normalized=normalized))
-        return len(self._gltf.accessors) - 1
+        indices = []
+        offset = 0
+        for array in arrays:
+            indices.append(len(self._gltf.accessors))
+            self._gltf.accessors.append(Accessor(bufferView=len(self._gltf.bufferViews) - 1, byteOffset=offset, componentType=component_type,
+                                                 count=len(array), type=accessor_type, normalized=normalized))
+            offset += array.nbytes
+        return indices
 
 
 def is_skinned(primitive):

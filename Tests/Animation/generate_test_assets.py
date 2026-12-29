@@ -17,6 +17,9 @@
     and one that the clip "wave" turns. There are no skins
   - textures_embedded.glb, textures_external.glb and textures_none.glb: the same two boxes with textures inside of the
     file (in a buffer and as a data URI), in image files next to it, and without them
+  - bumps_file.glb, bumps_generated.glb and bumps_flipped.glb: a sphere with a normal map and a mapping that is mirrored on
+    one half. With tangents, without them, and with bitangents that point the wrong way
+  - box_file.glb, box_generated.glb and box_no_uvs.glb: a box with tangents, without them, and without uvs too
 
 Tests and examples call get_asset(name), which writes a file again when the scripts are newer. To write them by hand
 (YAPT_BIN_DIR picks the build, like for the tests):
@@ -369,6 +372,79 @@ def write_textures(path, storage):
     writer.save(path)
 
 
+# ---------------------------------------------------------------- tangents
+
+BUMP_SEGMENTS = 96
+
+
+def create_normal_map():
+    y, x = np.mgrid[0:256, 0:256] * (2.0 * math.pi / 256.0)
+    #the green channel points up in the image
+    normals = np.stack([0.5 * np.cos(2.0 * x + np.sin(y)), 0.5 * np.sin(3.0 * y), np.full_like(x, 0.8)], axis=-1)
+    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+    file = io.BytesIO()
+    Image.fromarray(np.uint8(np.rint((normals * 0.5 + 0.5) * 255.0))).save(file, "PNG")
+    return file.getvalue()
+
+
+def write_bumps(path, tangents):
+    """tangents: "file", "flipped" or None. Without them both halves share their vertices, like in a file of a modelling tool."""
+    rows = BUMP_SEGMENTS // 2 + 1
+    vertices, indices = [], []
+    for half, side in enumerate((1.0, -1.0)):
+        turns, polar = np.meshgrid(np.arange(BUMP_SEGMENTS // 2 + 1) / BUMP_SEGMENTS + 0.5 * half, np.arange(rows) / (rows - 1))
+        angles = turns.reshape(-1) * 2.0 * np.pi
+        v = polar.reshape(-1)
+        #rounded, so that the vertices at a pole are in one place
+        normals = np.round(np.stack([np.sin(np.pi * v) * np.cos(angles), np.cos(np.pi * v), -np.sin(np.pi * v) * np.sin(angles)], axis=1), 6) + 0.0
+        u = 2.0 * turns.reshape(-1) if half == 0 else 2.0 - 2.0 * turns.reshape(-1)
+        along = side * np.stack([-np.sin(angles), np.zeros_like(angles), -np.cos(angles)], axis=1)
+        w = np.full((len(u), 1), side if tangents != "flipped" else -side)
+        first = len(vertices) and len(vertices[0])
+        vertices.append(np.concatenate([normals, u[:, None], v[:, None], along, w], axis=1))
+        row, column = [grid.reshape(-1) for grid in np.meshgrid(np.arange(rows - 1), np.arange(BUMP_SEGMENTS // 2), indexing="ij")]
+        a = first + row * (BUMP_SEGMENTS // 2 + 1) + column
+        b = a + BUMP_SEGMENTS // 2 + 1
+        indices += [np.stack([a, b, b + 1], axis=1), np.stack([a, b + 1, a + 1], axis=1)]
+    vertices = np.concatenate(vertices).astype(np.float32)
+    indices = np.concatenate(indices).reshape(-1)
+    if tangents is None:
+        _, kept, new_indices = np.unique(np.rint(vertices[:, :5] * 1e4), axis=0, return_index=True, return_inverse=True)
+        vertices, indices = vertices[kept], new_indices.reshape(-1)[indices]
+
+    writer = GlbWriter()
+    attributes = {"POSITION": vertices[:, :3] + np.float32([0.0, 1.0, 0.0]), "NORMAL": vertices[:, :3], "TEXCOORD_0": vertices[:, 3:5]}
+    if tangents is not None:
+        attributes["TANGENT"] = vertices[:, 5:]
+    material = writer.add_material("bumps", [0.6, 0.6, 0.6])
+    writer.add_to("textures", {"source": writer.add_to("images", {"mimeType": "image/png", "bufferView": writer.add_view(create_normal_map())})})
+    writer.content["materials"][material]["normalTexture"] = {"index": 0}
+    _add_static_mesh(writer, "bumps", material, attributes, indices)
+    writer.save(path)
+
+
+def write_box(path, tangents, uvs=True):
+    positions, normals, coordinates, indices = create_box(np.array([-0.8, 0.0, -0.8]), np.array([0.8, 1.6, 0.8]))
+    attributes = {"POSITION": positions, "NORMAL": normals}
+    if uvs:
+        attributes["TEXCOORD_0"] = coordinates
+    if tangents:
+        corners = positions.reshape(-1, 4, 3)
+        along = (corners[:, 1] - corners[:, 0]) / 1.6
+        bitangents = (corners[:, 0] - corners[:, 3]) / 1.6
+        w = np.sign(np.sum(np.cross(normals[::4], along) * bitangents, axis=1, keepdims=True))
+        attributes["TANGENT"] = np.repeat(np.concatenate([along, w], axis=1), 4, axis=0)
+    writer = GlbWriter()
+    _add_static_mesh(writer, "box", writer.add_material("box", [0.6, 0.6, 0.6]), attributes, indices)
+    writer.save(path)
+
+
+def _add_static_mesh(writer, name, material, attributes, indices):
+    accessors = {key: writer.add(np.ascontiguousarray(value, dtype=np.float32)) for key, value in attributes.items()}
+    primitive = {"indices": writer.add(indices.astype(np.uint16)), "material": material, "attributes": accessors}
+    writer.add_node({"name": name, "mesh": writer.add_to("meshes", {"name": name, "primitives": [primitive]})})
+
+
 WRITERS = {
     "tube.glb": tube_assets.write_tube,
     **{f"tube_{variant}.glb": lambda path, variant=variant: tube_assets.write_tube(path, variant) for variant in tube_assets.VARIANTS},
@@ -385,6 +461,12 @@ WRITERS = {
     "textures_embedded.glb": lambda path: write_textures(path, "embedded"),
     "textures_external.glb": lambda path: write_textures(path, "external"),
     "textures_none.glb": lambda path: write_textures(path, None),
+    "bumps_file.glb": lambda path: write_bumps(path, "file"),
+    "bumps_generated.glb": lambda path: write_bumps(path, None),
+    "bumps_flipped.glb": lambda path: write_bumps(path, "flipped"),
+    "box_file.glb": lambda path: write_box(path, True),
+    "box_generated.glb": lambda path: write_box(path, False),
+    "box_no_uvs.glb": lambda path: write_box(path, False, uvs=False),
 }
 
 

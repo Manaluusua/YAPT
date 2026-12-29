@@ -141,11 +141,7 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, 
 		normalOS = -normalOS;
 	}
 	surface.normalWS = normalize(mul(normalOS, worldToObj));
-	float3 tangentOS = getArbitraryTangent(normalOS);
-	if (meshHasValidTangents(meshEntry.tangentBuffer))
-	{
-		tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
-	}
+	float3 tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
 
 	//the normal map is applied in object space like in the path tracer
 	SurfaceDefinition material;
