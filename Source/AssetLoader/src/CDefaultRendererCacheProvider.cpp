@@ -4,7 +4,7 @@
 #include <Common/Logger.h>
 #include <xxhash.h>
 #include <fstream>
-#include <vector>
+#include <Common/Vector.h>
 #include <cstring>
 #include <atomic>
 #include <thread>
@@ -38,12 +38,12 @@ namespace
 	class HeapBlob : public YAPT::RendererCacheBlob
 	{
 	public:
-		explicit HeapBlob(std::vector<uint8_t>&& data) : m_data(std::move(data)) {}
+		explicit HeapBlob(YAPT::Vector<uint8_t>&& data) : m_data(std::move(data)) {}
 		virtual const void* getData() const override { return m_data.data(); }
 		virtual size_t getSize() const override { return m_data.size(); }
 		virtual void release() override { delete this; }
 	private:
-		std::vector<uint8_t> m_data;
+		YAPT::Vector<uint8_t> m_data;
 	};
 
 	void removeQuietly(const std::filesystem::path& p)
@@ -234,7 +234,7 @@ namespace YAPT
 			&& header.formatVersion == BLOB_CACHE_FORMAT_VERSION
 			&& header.keyLow == key.low && header.keyHigh == key.high;
 
-		std::vector<uint8_t> payload;
+		Vector<uint8_t> payload;
 		if (valid)
 		{
 			file.seekg(0, std::ios::end);

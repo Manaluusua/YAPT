@@ -23,6 +23,7 @@ ALLOWLIST = Path(__file__).resolve().parent / "abi_allowlist.txt"
 MODULE_PUBLIC_DIRS = {
     "Gfx": SOURCE / "Gfx" / "inc",
     "Renderer": SOURCE / "Renderer" / "inc",
+    "Animation": SOURCE / "Animation" / "inc",
     "Scene": SOURCE / "Scene" / "inc",
     "AssetLoader": SOURCE / "AssetLoader" / "inc",
     "PathTracer": SOURCE / "PathTracer" / "inc",
@@ -34,7 +35,8 @@ SAFE_STD = {
     "min", "max", "clamp", "abs", "move", "forward", "swap", "numeric_limits", "enable_if", "enable_if_t",
     "is_same", "is_same_v", "is_trivially_copyable", "is_trivially_copyable_v", "is_integral", "is_integral_v",
     "is_enum", "is_enum_v", "underlying_type", "underlying_type_t", "decay", "decay_t", "remove_reference",
-    "remove_reference_t", "is_pointer", "is_pointer_v", "integral_constant", "true_type", "false_type",
+    "remove_reference_t", "is_pointer", "is_pointer_v", "is_scalar", "is_scalar_v",
+    "is_member_pointer", "is_member_pointer_v", "integral_constant", "true_type", "false_type",
     "size_t", "nullptr_t", "max_align_t", "initializer_list", "is_trivially_destructible", "is_trivially_destructible_v",
     "conditional", "conditional_t", "memory_order_relaxed", "memory_order_acquire", "memory_order_release",
 }

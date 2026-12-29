@@ -4,6 +4,7 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
 #include <Gfx/Vk/SimpleBufferAllocationUtility.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -50,7 +51,7 @@ namespace YAPT
 
 		SimpleBufferAllocationUtility m_buffer;
 
-		std::vector<uint8_t> m_shadowBuffer;
+		Vector<uint8_t> m_shadowBuffer;
 		size_t m_shadowBufferUploadRangeMin;
 		size_t m_shadowBufferUploadRangeMax;
 	};

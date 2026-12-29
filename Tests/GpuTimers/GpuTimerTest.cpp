@@ -14,6 +14,7 @@
 #include <Renderer/Shared/RenderPipeline/RenderPipelineBase.h>
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
+#include <Common/Vector.h>
 
 #include <windows.h>
 #include <timeapi.h>
@@ -25,7 +26,6 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace YAPT
 {
@@ -60,8 +60,8 @@ namespace YAPT
 			int64_t frameNumberOffset = 0;
 			bool hasFrameNumberOffset = false;
 			uint32_t calibrationChecks = 0;
-			std::vector<FrameObservation> frames;
-			std::vector<std::string> failures;
+			Vector<FrameObservation> frames;
+			Vector<std::string> failures;
 
 			void fail(const char* format, ...)
 			{

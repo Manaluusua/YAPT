@@ -3,3 +3,4 @@ build/
 __pycache__/
 /settings_local.cfg
 /Source/Python/pythonScripts/examples/local/
+/Docs/

@@ -17,6 +17,7 @@
 #include <Gfx/Vk/SwapChainVk.h>
 #include <Gfx/Vk/ShaderTableVk.h>
 #include <Gfx/Vk/AccelerationStructureBuilderVk.h>
+#include <Gfx/Vk/AccelerationStructuresVk.h>
 #include <Math/Math.h>
 #include <unordered_map>
 
@@ -270,22 +271,26 @@ namespace YAPT
 		{
 			native(h)->getResourceManager()->getAccelerationStructureBuilder()->allocateBottomLevelAccelerationStructures(definitions, nativeArray(blasArrayOut), numberOfDefinitions);
 		}
-		void buildBottomLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff,  BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfStructures)
+		void buildBottomLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds)
 		{
-			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildBottomLevelAccelerationStructures(native(buff), nativeArray(blasArray), numberOfStructures);
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildBottomLevelAccelerationStructures(native(buff), builds, numberOfBuilds);
 		}
 		void destroyBottomLevelAccelerationStructures(GfxApiHandle h, BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{
 			native(h)->getResourceManager()->getAccelerationStructureBuilder()->destroyBottomLevelAccelerationStructures(nativeArray(structures), numberOfStructures);
 		}
 
-		void allocateTopLevelAccelerationStructures(GfxApiHandle h, const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureHandle* tlasArray)
+		TopLevelAccelerationStructureHandle allocateTopLevelAccelerationStructure(GfxApiHandle h, size_t maxInstanceCount)
 		{
-			native(h)->getResourceManager()->getAccelerationStructureBuilder()->allocateTopLevelAccelerationStructures(definitions, nativeArray(tlasArray), numberOfDefinitions);
+			return toHandle<TopLevelAccelerationStructureHandle>(native(h)->getResourceManager()->getAccelerationStructureBuilder()->allocateTopLevelAccelerationStructure(maxInstanceCount, native(h)->getGraphicsQueue().queueFamilyIndex));
 		}
-		void buildTopLevelAccelerationStructures(GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle* tlasArray, size_t numberOfStructures)
+		void setTopLevelAccelerationStructureInstances(GfxApiHandle h, TopLevelAccelerationStructureHandle tlas, size_t firstInstance, const AccelerationStructureInstanceDefinition* definitions, size_t count)
 		{
-			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildTopLevelAccelerationStructures(native(buff), nativeArray(tlasArray), numberOfStructures);
+			native(tlas)->setInstances(firstInstance, definitions, count);
+		}
+		void buildTopLevelAccelerationStructure(GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle tlas, size_t instanceCount)
+		{
+			native(h)->getResourceManager()->getAccelerationStructureBuilder()->buildTopLevelAccelerationStructure(native(buff), native(tlas), instanceCount);
 		}
 		void destroyTopLevelAccelerationStructures(GfxApiHandle h, TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures)
 		{
@@ -315,7 +320,7 @@ namespace YAPT
 			info.pPushConstantRanges = desc.pushConstantSizeInBytes > 0 ? &pushConstantRange : nullptr;
 			info.pushConstantRangeCount = desc.pushConstantSizeInBytes > 0 ? 1 : 0;
 
-			std::vector<VkDescriptorSetLayout> layouts(desc.numberOfDescSetLayouts);
+			Vector<VkDescriptorSetLayout> layouts(desc.numberOfDescSetLayouts);
 			for (size_t i = 0; i < desc.numberOfDescSetLayouts; ++i)
 			{
 				layouts[i] = native(desc.descSetLayouts[i])->getLayout();

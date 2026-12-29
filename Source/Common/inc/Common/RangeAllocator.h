@@ -2,6 +2,7 @@
 
 #include <unordered_map>
 #include <shared_mutex>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class RangeAllocator
@@ -26,7 +27,7 @@ namespace YAPT
 		size_t m_totalNumberOfElements;
 		size_t m_currentHead;
 
-		std::unordered_map<size_t, std::vector<Range>> m_freeRanges;
+		std::unordered_map<size_t, Vector<Range>> m_freeRanges;
 		std::mutex m_mutex;
 	};
 }

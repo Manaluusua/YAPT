@@ -1,4 +1,5 @@
 #include <Gfx/Vk/RendererVk.h>
+#include <Gfx/Vk/AccelerationStructureBuilderVk.h>
 #include <Common/Profiler.h>
 #include <Gfx/Vk/ResourceManagerVk.h>
 #include <Common/Logger.h>
@@ -131,6 +132,7 @@ namespace YAPT
 		m_resourceManager->flushFrameUploads();
 		m_resourceManager->prepareDownloads();
 		m_syncUtility.waitForNextFrame();
+		m_resourceManager->getAccelerationStructureBuilder()->startFrame();
 
 		if (m_gpuTimers.isInitialized())
 		{
@@ -145,7 +147,7 @@ namespace YAPT
 		//also should maybe directly just submit to submitthread or call this differently to emphasize that these are just deferred commandlists to be submitted at the end of RG execution
 
 		{
-			auto addSemaphoreIfNotNull = [](std::vector<VkSemaphore>& l, VkSemaphore sem)
+			auto addSemaphoreIfNotNull = [](Vector<VkSemaphore>& l, VkSemaphore sem)
 			{
 				if (sem != VK_NULL_HANDLE)
 				{
@@ -289,8 +291,8 @@ namespace YAPT
 			setupCalibratedTimestamps();
 
 			SubmissionThreadVk::Configuration submitThreadConfig;
-			std::vector<VkQueue> queues[COMMANDQUEUETYPE_COUNT];
-			std::vector<uint32_t> queueFamilies[COMMANDQUEUETYPE_COUNT];
+			Vector<VkQueue> queues[COMMANDQUEUETYPE_COUNT];
+			Vector<uint32_t> queueFamilies[COMMANDQUEUETYPE_COUNT];
 			queues[COMMANDQUEUETYPE_GRAPHICS].push_back(m_graphicsQueue.queue);
 			queues[COMMANDQUEUETYPE_COMPUTE].push_back(m_computeQueue.queue);
 			queues[COMMANDQUEUETYPE_COPY].push_back(m_copyQueue.queue);
@@ -324,7 +326,7 @@ namespace YAPT
 	}
 
 
-	void RendererVk::fetchInstanceExtensions(std::vector<VkExtensionProperties>& extensions)
+	void RendererVk::fetchInstanceExtensions(Vector<VkExtensionProperties>& extensions)
 	{
 		uint32_t extCount = 0;
 		VkResult res = vkEnumerateInstanceExtensionProperties(NULL, &extCount, NULL);
@@ -336,7 +338,7 @@ namespace YAPT
 		checkForVkError(res);
 	}
 
-	void RendererVk::fetchInstanceLayers(std::vector<VkLayerProperties>& layers)
+	void RendererVk::fetchInstanceLayers(Vector<VkLayerProperties>& layers)
 	{
 		uint32_t layerCount = 0;
 		VkResult res = vkEnumerateInstanceLayerProperties(&layerCount, NULL);
@@ -350,10 +352,10 @@ namespace YAPT
 
 	bool RendererVk::createInstance()
 	{
-		std::vector<VkExtensionProperties> availableExtensions;
+		Vector<VkExtensionProperties> availableExtensions;
 		fetchInstanceExtensions(availableExtensions);
 
-		std::vector<VkLayerProperties> availableLayers;
+		Vector<VkLayerProperties> availableLayers;
 		fetchInstanceLayers(availableLayers);
 
 #ifdef PRINT_AVAILABLE_INSTANCE_EXTENSIONS
@@ -380,7 +382,7 @@ namespace YAPT
 		appInfo.engineVersion = 1;
 		appInfo.apiVersion = VK_API_VERSION_1_2;
 
-		std::vector<const char*> instanceExtensions = 
+		Vector<const char*> instanceExtensions = 
 		{
 	#ifdef ENABLE_VK_DEBUG_LAYERS
 			VK_EXT_DEBUG_REPORT_EXTENSION_NAME,
@@ -402,7 +404,7 @@ namespace YAPT
 		}
 
 
-		std::vector <const char*>instanceLayers =
+		Vector <const char*>instanceLayers =
 		{
 #ifdef ENABLE_VK_DEBUG_LAYERS    
 			"VK_LAYER_KHRONOS_validation"
@@ -467,13 +469,13 @@ namespace YAPT
 			vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, NULL);
 
 
-			std::vector<VkQueueFamilyProperties>& queueFamilyProps = m_physicalDeviceInfos.queueFamilyProperties[deviceIndex];
+			Vector<VkQueueFamilyProperties>& queueFamilyProps = m_physicalDeviceInfos.queueFamilyProperties[deviceIndex];
 			queueFamilyProps.resize(queueFamilyCount);
 			vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, queueFamilyProps.data());
 
 
 			//check for present support
-			std::vector<VkBool32>& queueFamilyPresentSupport = m_physicalDeviceInfos.supportsPresent[deviceIndex];
+			Vector<VkBool32>& queueFamilyPresentSupport = m_physicalDeviceInfos.supportsPresent[deviceIndex];
 			queueFamilyPresentSupport.resize(queueFamilyCount, VK_FALSE);
 			if (m_surface != VK_NULL_HANDLE)
 			{
@@ -538,7 +540,7 @@ namespace YAPT
 			return ~0;
 		};
 
-		std::vector<size_t> reservedQueues;
+		Vector<size_t> reservedQueues;
 		config.selectedPhysicalDeviceIndex = uint32_t(-1);
 		for (uint32_t deviceIndex = 0; deviceIndex < m_physicalDeviceInfos.devices.size(); ++deviceIndex) 
 		{
@@ -647,7 +649,7 @@ namespace YAPT
 
 		float queuePriorities[3] = { 1.f, 1.f, 1.f };
 
-		std::vector<VkDeviceQueueCreateInfo> queueInfo;
+		Vector<VkDeviceQueueCreateInfo> queueInfo;
 		uint32_t graphicsQueueIndex = 0;
 		uint32_t computeQueueIndex = 0;
 		uint32_t copyQueueIndex = 0;
@@ -707,7 +709,7 @@ namespace YAPT
 		}
 
 
-		std::vector<const char*> extensions
+		Vector<const char*> extensions
 		{
 			VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
 			VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
@@ -718,7 +720,7 @@ namespace YAPT
 
 		};
 
-		std::vector<const char*> layers
+		Vector<const char*> layers
 		{
 			
 		};
@@ -733,7 +735,7 @@ namespace YAPT
 			VkPhysicalDevice physicalDevice = m_physicalDeviceInfos.devices[config.selectedPhysicalDeviceIndex];
 			uint32_t availableCount = 0;
 			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableCount, nullptr);
-			std::vector<VkExtensionProperties> available(availableCount);
+			Vector<VkExtensionProperties> available(availableCount);
 			vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &availableCount, available.data());
 
 			auto isAvailable = [&available](const char* name)
@@ -907,7 +909,7 @@ namespace YAPT
 
 		uint32_t domainCount = 0;
 		m_extensionFuncs.vkGetPhysicalDeviceCalibrateableTimeDomains(getPhysicalDevice(), &domainCount, nullptr);
-		std::vector<VkTimeDomainKHR> domains(domainCount);
+		Vector<VkTimeDomainKHR> domains(domainCount);
 		m_extensionFuncs.vkGetPhysicalDeviceCalibrateableTimeDomains(getPhysicalDevice(), &domainCount, domains.data());
 
 		bool hasDevice = false;

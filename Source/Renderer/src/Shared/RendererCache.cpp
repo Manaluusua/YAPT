@@ -99,7 +99,7 @@ namespace YAPT
 		m_stores.fetch_add(1);
 	}
 
-	bool RendererCache::loadBlob(const char* category, const RendererCacheKey& key, std::vector<uint8_t>& dataOut)
+	bool RendererCache::loadBlob(const char* category, const RendererCacheKey& key, Vector<uint8_t>& dataOut)
 	{
 		if (!m_provider)
 		{

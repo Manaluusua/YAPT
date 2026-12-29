@@ -10,6 +10,7 @@
 #include <atomic>
 #include <Common/SimpleTaskQueue.h>
 #include <unordered_map>
+#include <Common/Vector.h>
 
 #define SUBMIT_QUEUE_MAX_LENGTH 256
 
@@ -82,8 +83,8 @@ namespace YAPT
 			CommandQueueType commandQueueType;
 			size_t commandQueueIndex;
 
-			std::vector<VkCommandBuffer> commandLists;
-			std::vector<VkSemaphore> semaphores;
+			Vector<VkCommandBuffer> commandLists;
+			Vector<VkSemaphore> semaphores;
 			size_t signalSemaphoreCount;
 			size_t waitSemaphoreCount;
 			VkFence fenceToSignal;
@@ -100,7 +101,7 @@ namespace YAPT
 
 		SubmissionId getNextSubmissionId();
 
-		std::vector<VkQueue> m_queues[COMMANDQUEUETYPE_COUNT];
+		Vector<VkQueue> m_queues[COMMANDQUEUETYPE_COUNT];
 		size_t m_numberOfQueues[COMMANDQUEUETYPE_COUNT];
 		std::unordered_map<uint32_t, std::pair<CommandQueueType, uint32_t>> m_queueFamilyToQueueTypeAndIndex;
 

@@ -3,7 +3,7 @@
 #include <Renderer/RendererConfiguration.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <unordered_map>
 #include <string>
 
@@ -76,8 +76,8 @@ namespace YAPT
 		RendererVariable* findVariable(const char* name, RendererVariableType type) const;
 		void addVariable(const char* name, RendererVariable* var);
 
-		std::vector<CommitCallback> m_dirtyVariables;
+		Vector<CommitCallback> m_dirtyVariables;
 		std::unordered_map<std::string, RendererVariable*> m_vars;
-		std::vector<const char*> m_namesInRegistrationOrder;
+		Vector<const char*> m_namesInRegistrationOrder;
 	};
 }

@@ -3,6 +3,7 @@
 #include <Common/RCObject.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -63,10 +64,10 @@ namespace YAPT
 			size_t offsetInDescTableOrRootParameter;
 		};
 
-		std::vector<DescriptorSetLayoutBinding> m_bindings;
+		Vector<DescriptorSetLayoutBinding> m_bindings;
 
 
-		std::vector<PerBindingData> m_perBindingData;
+		Vector<PerBindingData> m_perBindingData;
 
 		size_t m_numberOfDynamicDescriptors;
 		size_t m_numberOfNonDynamicDescriptors;

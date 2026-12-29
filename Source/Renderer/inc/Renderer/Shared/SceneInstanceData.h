@@ -2,9 +2,8 @@
 
 #include <Math/Math.h>
 #include <Renderer/CommonDefines.h>
+#include <Renderer/Shared/InstanceChangeTracker.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
-#include <Renderer/Shared/RenderObjectManager.h>
-#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -27,44 +26,31 @@ namespace YAPT
 	class SceneInstanceData
 	{
 	public:
-
-		struct SceneData
-		{
-			const RenderObjectId* ids;
-			const MaterialPerSubmeshArray* materials;
-			const MeshIndex* meshes;
-			const size_t* instanceOffsetPerRenderObject;
-			const mat4* objToWorldMatrices;
-			const mat4* worldToObjMatrices;
-			const uint32_t* flags;
-			size_t objectCount;
-			size_t instancesCount;
-		};
-
 		RENDERER_MODULE_INTERFACE SceneInstanceData();
 		RENDERER_MODULE_INTERFACE ~SceneInstanceData();
 
 		RENDERER_MODULE_INTERFACE void init(CRenderer* rend, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr);
 		RENDERER_MODULE_INTERFACE void shutdown();
-		RENDERER_MODULE_INTERFACE void update(const SceneData& sceneData);
+		//writes the instances that changed since the last update, no matter how many frames were skipped. The buffers may be replaced
+		RENDERER_MODULE_INTERFACE void update();
 
 		BufferViewHandle getTransformsBufferView() const { return m_transformData.getBufferViewHandle(); }
 		BufferViewHandle getMaterialAndMeshIndicesBufferView() const { return m_materialAndMeshIndices.getBufferViewHandle(); }
 		//one uint per instance, RENDEROBJECT_FLAG_*
 		BufferViewHandle getFlagsBufferView() const { return m_flags.getBufferViewHandle(); }
-		RENDERER_MODULE_INTERFACE size_t getInstanceOffset(size_t renderObjectDataIndex) const;
-
-		//offsetsOut needs room for one entry per render object (RenderObjectManager::getNumberOfObjects)
-		RENDERER_MODULE_INTERFACE static size_t computeInstanceOffsets(CRenderer* rend, size_t* offsetsOut);
-		RENDERER_MODULE_INTERFACE static SceneData gatherSceneData(CRenderer* rend, const size_t* instanceOffsets, size_t instanceCount);
+		size_t getInstanceCount() const { return m_changes.getInstanceCount(); }
+		size_t getInstanceOffset(size_t renderObjectDataIndex) const { return m_changes.getInstanceOffset(renderObjectDataIndex); }
 
 	private:
+		void writeInstances(const InstanceChangeTracker::Range& objects);
+
 		CRenderer* m_renderer;
 		BindlessMaterialManager* m_materialMngr;
 		BindlessMeshManager* m_meshMngr;
 		DynamicSizeGpuBufferHelper<uvec2p> m_materialAndMeshIndices;
 		DynamicSizeGpuBufferHelper<RenderObjectTransformDataGPU> m_transformData;
 		DynamicSizeGpuBufferHelper<uint32_t> m_flags;
-		Vector<size_t> m_instanceOffsetPerRenderObject;
+		InstanceChangeTracker m_changes;
+		uint64_t m_lastMaterialVersion;
 	};
 }

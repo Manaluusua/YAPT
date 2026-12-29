@@ -6,6 +6,7 @@ struct ResolvePushConstants
 {
 	uint debugView; //Realtime.DebugView option
 	uint pyramidMip; //_DEBUG.Culling.PyramidMip
+	uint frameIndex; //truncated like MeshEntryGPU::skinnedFrame
 };
 PUSH_CONSTANTS_DECLARE(ResolvePushConstants, g_resolve);
 
@@ -104,6 +105,18 @@ float4 main(Input input) : SV_TARGET
 		uint meshlet = findMeshletForPrimitive(meshEntry, primitiveId);
 		float3 meshletColor = hashToColor(hash(meshlet + 1)) * 0.8f + 0.2f;
 		return float4(meshletColor * primitiveShade, 1.f);
+	}
+	//one color per pose slot, darker when it was not skinned this frame, gray without a slot
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_POSE_SLOTS)
+	{
+		MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+		if (meshEntry.poseSlot == 0)
+		{
+			return float4(0.5f * primitiveShade.xxx, 1.f);
+		}
+		float3 slotColor = hashToColor(hash(meshEntry.poseSlot)) * 0.8f + 0.2f;
+		float skinnedShade = meshEntry.skinnedFrame == g_resolve.frameIndex ? 1.f : 0.35f;
+		return float4(slotColor * skinnedShade * primitiveShade, 1.f);
 	}
 	float2 uvCell = floor(frac(uv) * 8.f);
 	float checker = (uint(uvCell.x + uvCell.y) & 1) != 0 ? 1.f : 0.75f;

@@ -105,8 +105,7 @@ class MeshData:
 class MeshBuilder:
     """Collects quads (origin, du, dv: corners o, o + du, o + du + dv, o + dv, facing cross(du, dv)) and triangles per
     part. UVs are a planar projection in metres: u along the tangent (du, or the first edge of a triangle), v along
-    cross(tangent, normal), which is the bitangent the shaders reconstruct (see block_mesh() in
-    examples/load_material_showcase_scene.py)."""
+    cross(tangent, normal), so that the bitangent points along -v like in glTF files."""
 
     def __init__(self):
         self._quads = {}
@@ -204,8 +203,7 @@ class MeshBuilder:
         p = np.concatenate(positions)
         n = np.concatenate(normals)
         t = np.concatenate(tangents)
-        bitangent = np.cross(t, n)
-        uv = np.stack([np.sum(p * t, axis=1), np.sum(p * bitangent, axis=1)], axis=1)
+        uv = np.stack([np.sum(p * t, axis=1), np.sum(p * np.cross(t, n), axis=1)], axis=1)
         tan4 = np.concatenate([t, np.ones((len(t), 1))], axis=1)
         return MeshData(p.astype(np.float32), n.astype(np.float32), tan4.astype(np.float32), uv.astype(np.float32),
                         np.concatenate(indices).astype(np.uint32), parts)

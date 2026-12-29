@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vector>
+#include <Common/Vector.h>
 #include <assert.h>
 
 namespace YAPT
@@ -78,7 +78,7 @@ namespace YAPT
 		}
 
 	
-		std::vector<T> current;
+		Vector<T> current;
 		StructureOfArrays<OTHERS...> others;
 	};
 

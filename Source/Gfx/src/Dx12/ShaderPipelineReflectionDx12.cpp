@@ -33,7 +33,7 @@ namespace YAPT
 
 		//using hashmap here to collect only unique entries (and assuming bindings have gaps)
 		std::unordered_map<uint64_t, ShaderPipelineReflection::ResourceBinding> tempBindings;
-		std::unordered_map<uint64_t, std::vector<std::pair<const char*, ShaderModuleType>>> tempNameMappings;
+		std::unordered_map<uint64_t, Vector<std::pair<const char*, ShaderModuleType>>> tempNameMappings;
 
 		for (size_t moduleIndex = 0; moduleIndex < shaderModuleCount; ++moduleIndex)
 		{
@@ -72,7 +72,7 @@ namespace YAPT
 
 			if (mod->type == ShaderModuleType::VERTEX_MODULE)
 			{
-				std::vector<ShaderReflectionDataVertexInputEntryDx12> &inputData = mod->reflection.sortedInputData;
+				Vector<ShaderReflectionDataVertexInputEntryDx12> &inputData = mod->reflection.sortedInputData;
 
 				for (size_t i = 0; i < inputData.size(); ++i)
 				{

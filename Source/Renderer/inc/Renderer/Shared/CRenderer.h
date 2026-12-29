@@ -15,7 +15,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <string>
-#include <vector>
+#include <Common/Vector.h>
 
 
 namespace YAPT
@@ -32,6 +32,7 @@ namespace YAPT
 	class RendererCache;
 	class MeshletBuildService;
 	class GpuProfiler;
+	class PoseSlotManager;
 
 	using RendererFrameAllocator = ArenaAllocator;
 
@@ -58,6 +59,7 @@ namespace YAPT
 		virtual Material* createMaterial() final;
 		virtual RenderObject* createRenderObject() final;
 		virtual Light* createLight(LightType type) final;
+		virtual PoseSlot* createPoseSlot(Mesh* const* meshes, size_t meshCount, size_t jointCount) final;
 
 		virtual MeshletBuildResult* buildMeshlets(const MeshletBuildInput& input) final;
 		virtual void buildMeshletsAsync(const MeshletAsyncBuildRequest& request) final;
@@ -69,9 +71,11 @@ namespace YAPT
 		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) final;
 		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) final;
 
-		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) final;
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData, const char* const* variables, size_t variableCount) final;
 		virtual size_t getRegisteredRenderPipelineTypeCount() const final;
 		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const final;
+		virtual size_t getRenderPipelineVariableCount(size_t typeIndex) const final;
+		virtual const char* getRenderPipelineVariable(size_t typeIndex, size_t index) const final;
 		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) final;
 		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) final;
 
@@ -85,6 +89,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE MeshManager& getMeshManager();
 		RENDERER_MODULE_INTERFACE MaterialManager& getMaterialManager();
 		RENDERER_MODULE_INTERFACE RenderObjectManager& getRenderObjectManager();
+		RENDERER_MODULE_INTERFACE PoseSlotManager& getPoseSlotManager();
 
 		void textureToBeCreated(TextureDesc& desc);
 		bool textureCreated(TextureImpl* t);
@@ -121,6 +126,7 @@ namespace YAPT
 			std::string name;
 			RenderPipelineFactoryFn factory;
 			void* userData;
+			Vector<std::string> variables;
 		};
 
 		struct QueuedPipeline
@@ -156,6 +162,7 @@ namespace YAPT
 		MeshManager* m_meshMngr;
 		MaterialManager* m_materialMngr;
 		RenderObjectManager* m_renderObjectManager;
+		PoseSlotManager* m_poseSlotManager = nullptr;
 		LightManager* m_lightManager;
 		SceneGpuData* m_sceneGpuData = nullptr;
 		BindlessTextureManager* m_textureManager;
@@ -165,9 +172,9 @@ namespace YAPT
 
 		//touched only from the submitting thread, or while the render thread is idle
 		std::thread::id m_submittingThread;
-		std::vector<RegisteredPipelineType> m_pipelineTypes;
+		Vector<RegisteredPipelineType> m_pipelineTypes;
 		//one reference each, a pipeline nobody else references is retired at the next handover
-		std::vector<RenderPipeline*> m_livePipelines;
+		Vector<RenderPipeline*> m_livePipelines;
 		QueuedPipeline m_pendingFrame[MAX_QUEUED_PIPELINES];
 		size_t m_pendingFrameCount = 0;
 		QueuedPipeline m_renderFrame[MAX_QUEUED_PIPELINES];

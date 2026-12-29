@@ -1,0 +1,124 @@
+#include "materials/materialsCommon.hlsl"
+#include "sharedIncludes/skinningTypes.h"
+
+struct SkinVerticesPushConstants
+{
+	uint firstElement;
+};
+PUSH_CONSTANTS_DECLARE(SkinVerticesPushConstants, g_constants);
+
+//keep these in sync with SkinningPass.cpp
+struct SkinningJobGPU
+{
+	uint2 positionBuffer; //packed like the ones in MeshEntryGPU
+	uint2 normalBuffer;
+	uint2 tangentBuffer;
+	uint2 influenceBuffer;
+	uint positionOutput; //in dwords from the start of the page
+	uint normalOutput;
+	uint tangentOutput;
+	uint firstJointMatrix;
+	uint vertexCount;
+	uint flags; //SKINNING_JOB_FLAG_*
+	uint2 pad;
+};
+
+struct SkinningChunkGPU
+{
+	uint job;
+	uint firstVertex;
+};
+
+struct JointMatrixGPU
+{
+	float4 rows[3];
+};
+
+StructuredBuffer<SkinningJobGPU> g_jobs : register(t26, space0);
+StructuredBuffer<SkinningChunkGPU> g_chunks : register(t27, space0);
+StructuredBuffer<JointMatrixGPU> g_jointMatrices : register(t28, space0);
+RWByteAddressBuffer g_page : register(u29, space0);
+
+//joints and weights: four 16 bit values each. The sum still has to be divided by 65535
+void addInfluences(uint firstJointMatrix, uint2 joints, uint2 weights, inout float3x4 sum)
+{
+	for (uint i = 0; i < 4; ++i)
+	{
+		uint shift = (i & 1) * 16;
+		float weight = float((weights[i >> 1] >> shift) & 0xFFFF);
+		if (weight > 0.f)
+		{
+			JointMatrixGPU joint = g_jointMatrices[firstJointMatrix + ((joints[i >> 1] >> shift) & 0xFFFF)];
+			sum[0] += joint.rows[0] * weight;
+			sum[1] += joint.rows[1] * weight;
+			sum[2] += joint.rows[2] * weight;
+		}
+	}
+}
+
+float3x4 blendJointMatrices(SkinningJobGPU job, uint vertex)
+{
+	uint bufferIndex;
+	uint bufferStride;
+	uint bufferOffset;
+	unpackBufferInfo(job.influenceBuffer, bufferIndex, bufferStride, bufferOffset);
+	uint address = (bufferOffset + vertex * bufferStride) << 2;
+
+	float3x4 sum = (float3x4)0.f;
+	uint4 influences = g_buffersRaw[NonUniformResourceIndex(bufferIndex)].Load4(address);
+	addInfluences(job.firstJointMatrix, influences.xy, influences.zw, sum);
+	if ((job.flags & SKINNING_JOB_FLAG_EIGHT_INFLUENCES) != 0)
+	{
+		influences = g_buffersRaw[NonUniformResourceIndex(bufferIndex)].Load4(address + 16);
+		addInfluences(job.firstJointMatrix, influences.xy, influences.zw, sum);
+	}
+	return sum / 65535.f;
+}
+
+float3 normalizeOr(float3 v, float3 fallback)
+{
+	float lengthSquared = dot(v, v);
+	return lengthSquared > 0.f ? v / sqrt(lengthSquared) : fallback;
+}
+
+[numthreads(SKINNING_CHUNK_SIZE, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
+{
+	SkinningChunkGPU chunk = g_chunks[g_constants.firstElement + groupId.x];
+	SkinningJobGPU job = g_jobs[chunk.job];
+	uint vertex = chunk.firstVertex + groupIndex;
+	if (vertex >= job.vertexCount)
+	{
+		return;
+	}
+
+	float3x4 blended = blendJointMatrices(job, vertex);
+	float3 position = mul(blended, float4(fetchMeshVertexPosition(job.positionBuffer, vertex), 1.f));
+	g_page.Store3((job.positionOutput + vertex * 3) << 2, asuint(position));
+
+	//the cofactor matrix is the inverse transpose without the division, so it also works for degenerate matrices
+	float3x3 m = (float3x3)blended;
+	float3x3 cofactor = float3x3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
+	float mirrored = dot(m[0], cofactor[0]) < 0.f ? -1.f : 1.f;
+
+	float3 normal = 0.f;
+	if ((job.flags & SKINNING_JOB_FLAG_NORMALS) != 0)
+	{
+		//same layout as positions
+		float3 normalIn = fetchMeshVertexPosition(job.normalBuffer, vertex);
+		normal = normalizeOr(mul(cofactor, normalIn) * mirrored, normalIn);
+		g_page.Store3((job.normalOutput + vertex * 3) << 2, asuint(normal));
+	}
+
+	if ((job.flags & SKINNING_JOB_FLAG_TANGENTS) != 0)
+	{
+		uint bufferIndex;
+		uint bufferStride;
+		uint bufferOffset;
+		unpackBufferInfo(job.tangentBuffer, bufferIndex, bufferStride, bufferOffset);
+		float4 tangentIn = bbLoadFloat4(bufferIndex, bufferOffset + vertex * bufferStride);
+		float3 tangent = mul(m, tangentIn.xyz);
+		tangent = normalizeOr(tangent - normal * dot(normal, tangent), tangentIn.xyz);
+		g_page.Store4((job.tangentOutput + vertex * 4) << 2, asuint(float4(tangent, tangentIn.w * mirrored)));
+	}
+}

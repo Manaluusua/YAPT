@@ -2,6 +2,7 @@
 
 #include "DescriptorSetLayoutDx12.h"
 #include <Common/RCObjectPtr.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -41,14 +42,14 @@ namespace YAPT
 		
 		void createRootSignatureParameters();
 		RendererDx12* m_renderer;
-		std::vector<RCObjectPtr<DescriptorSetLayoutDx12>> m_descSetLayouts;
-		std::vector<RootParameterToDescriptorSetMapping> m_rootParameterToDescSetMapping;
-		std::vector<DescriptorSetToRootParametersMapping> m_descSetToRootParametersMapping;
-		std::vector<D3D12_ROOT_PARAMETER> m_rootParameters;
-		std::vector<D3D12_DESCRIPTOR_RANGE> m_descriptorTableRangesNonSampler;
-		std::vector<D3D12_DESCRIPTOR_RANGE> m_descriptorTableRangesSampler;
+		Vector<RCObjectPtr<DescriptorSetLayoutDx12>> m_descSetLayouts;
+		Vector<RootParameterToDescriptorSetMapping> m_rootParameterToDescSetMapping;
+		Vector<DescriptorSetToRootParametersMapping> m_descSetToRootParametersMapping;
+		Vector<D3D12_ROOT_PARAMETER> m_rootParameters;
+		Vector<D3D12_DESCRIPTOR_RANGE> m_descriptorTableRangesNonSampler;
+		Vector<D3D12_DESCRIPTOR_RANGE> m_descriptorTableRangesSampler;
 
-		std::vector< D3D12_STATIC_SAMPLER_DESC> m_staticSamplers;
+		Vector< D3D12_STATIC_SAMPLER_DESC> m_staticSamplers;
 
 		uint32_t m_pushConstantSizeInBytes;
 		UINT m_pushConstantRootParameterIndex;

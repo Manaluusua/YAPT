@@ -31,6 +31,7 @@ set(HEADERS
 	inc_private/Gfx/Common/SyncPrimitiveManager.h
 	inc_private/Gfx/Common/HandleCast.h
 	inc_private/Gfx/Common/GpuTimerFrameStore.h
+	inc_private/Gfx/Common/AccelerationStructureMemory.h
 
 	inc_private/Gfx/Utility/ResourceViewPool.h
 	inc_private/Gfx/Utility/ResourceStateTracker.h

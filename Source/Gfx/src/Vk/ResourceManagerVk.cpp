@@ -57,7 +57,7 @@ namespace YAPT
 		m_preFrameUploads = new UploadHelperVk(*this, submissionThread, size_t(DEFAULT_UPLOAD_HEAP_SIZE), pipelineLength);
 		m_duringFrameUploads = new UploadHelperVk(*this, submissionThread, size_t(DEFAULT_UPLOAD_HEAP_SIZE), pipelineLength);
 		m_afterRenderDownloads = new DownloadHelperVk(*this, submissionThread, pipelineLength, DEFAULT_MAX_DOWNLOADS_PER_FRAME);
-		m_accStructBuilder = new AccelerationStructureBuilder(*this);
+		m_accStructBuilder = new AccelerationStructureBuilder(*this, physicalDevice, pipelineLength);
 		m_lastSignaledSemaphore = VK_NULL_HANDLE;
 
 		
@@ -82,12 +82,12 @@ namespace YAPT
 		m_primitiveMngr.destroyAllFences();
 
 		//first, the destructors add the views to the lists below
-		for (std::vector<DeferredDelete>& deletes : m_pendingDeletes)
+		for (Vector<DeferredDelete>& deletes : m_pendingDeletes)
 		{
 			deletes.clear();
 		}
 
-		for (std::vector<DestroyResourceEntry>& destroyList : m_pendingDestroyedObjects)
+		for (Vector<DestroyResourceEntry>& destroyList : m_pendingDestroyedObjects)
 		{
 			for (DestroyResourceEntry& entry : destroyList)
 			{
@@ -96,7 +96,7 @@ namespace YAPT
 			destroyList.clear();
 		}
 
-		for (std::vector<Allocation>& freeList : m_pendingFreeAlloc)
+		for (Vector<Allocation>& freeList : m_pendingFreeAlloc)
 		{
 			for (Allocation alloc : freeList)
 			{
@@ -152,28 +152,28 @@ namespace YAPT
 		//hand the fences that were freed while still pending back to the allocator
 		m_primitiveMngr.syncPendingFree();
 		//runs outside of the lock, the destructors take it to destroy the views
-		std::vector<DeferredDelete> deletes;
+		Vector<DeferredDelete> deletes;
 		{
 			//the render thread destroys resources while this runs, so the slot is advanced under the same lock it is
 			//flushed under, nothing can land in it in between
 			std::unique_lock<std::mutex> lock(m_destroyObjectsLock);
 			m_destroyObjectsIndex = (m_destroyObjectsIndex + 1) % m_pendingDestroyedObjects.size();
 
-			std::vector<DestroyResourceEntry>& destroyList = m_pendingDestroyedObjects[m_destroyObjectsIndex];
+			Vector<DestroyResourceEntry>& destroyList = m_pendingDestroyedObjects[m_destroyObjectsIndex];
 			for (size_t i = 0; i < destroyList.size(); ++i)
 			{
 				destroyList[i].cb(m_device, m_extensionFuncs, destroyList[i].data, VK_ALLOC_CB);
 			}
 			destroyList.clear();
 
-			std::vector<Allocation>& freeList = m_pendingFreeAlloc[m_destroyObjectsIndex];
+			Vector<Allocation>& freeList = m_pendingFreeAlloc[m_destroyObjectsIndex];
 			for (size_t k = 0; k < freeList.size(); ++k)
 			{
 				vmaFreeMemory(m_allocator, freeList[k]);
 			}
 			freeList.clear();
 
-			deletes.swap(m_pendingDeletes[m_destroyObjectsIndex]);
+			std::swap(deletes, m_pendingDeletes[m_destroyObjectsIndex]);
 		}
 	}
 	void ResourceManagerVk::flushPreFrameUploads(VkSemaphore semaphoreToWaitBeforeUploads)

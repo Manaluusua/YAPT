@@ -9,7 +9,6 @@
 #error "Vulkan handles are carried in pointer sized Gfx handles, 64 bit pointer handle defines are required"
 #endif
 
-#include <vector>
 #include <string>
 
 namespace YAPT

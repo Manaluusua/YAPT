@@ -1,0 +1,37 @@
+#include "globalDefinitions.hlsl"
+#include "sharedIncludes/skinningTypes.h"
+
+struct UpdateSkinnedEntriesPushConstants
+{
+	uint firstElement;
+	uint entryCount; //of the whole list
+	uint skinnedFrame;
+};
+PUSH_CONSTANTS_DECLARE(UpdateSkinnedEntriesPushConstants, g_constants);
+
+//keep in sync with SkinningPass.cpp
+struct SkinnedEntryGPU
+{
+	float3 boundsMin;
+	uint entry; //in the mesh entry buffer
+	float3 boundsMax;
+	uint pad;
+};
+
+StructuredBuffer<SkinnedEntryGPU> g_skinnedEntries : register(t0, space0);
+RWByteAddressBuffer g_entries : register(u1, space0);
+
+[numthreads(SKINNING_ENTRY_GROUP_SIZE, 1, 1)]
+void main(uint3 threadId : SV_DispatchThreadID)
+{
+	uint index = g_constants.firstElement + threadId.x;
+	if (index >= g_constants.entryCount)
+	{
+		return;
+	}
+	SkinnedEntryGPU skinned = g_skinnedEntries[index];
+	uint address = skinned.entry * MESH_ENTRY_SIZE_IN_BYTES;
+	g_entries.Store3(address + MESH_ENTRY_BOUNDS_MIN_OFFSET, asuint(skinned.boundsMin));
+	g_entries.Store(address + MESH_ENTRY_SKINNED_FRAME_OFFSET, g_constants.skinnedFrame);
+	g_entries.Store3(address + MESH_ENTRY_BOUNDS_MAX_OFFSET, asuint(skinned.boundsMax));
+}

@@ -6,7 +6,7 @@
 #include <realtime/shadowTypes.h>
 #include <unordered_map>
 #include <map>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -109,8 +109,8 @@ namespace YAPT
 		CRenderer* m_renderer;
 		DynamicSizeGpuBufferHelper<ShadowViewGPU> m_views;
 		DynamicSizeGpuBufferHelper<uvec2p> m_lightViews;
-		std::vector<ShadowViewGPU> m_viewData;
-		std::vector<uvec2p> m_lightViewData;
+		Vector<ShadowViewGPU> m_viewData;
+		Vector<uvec2p> m_lightViewData;
 
 		std::unordered_map<uint32_t, LightState> m_lights; //by PunctualLightParameters::lightId
 		SlotRanges m_tileSlots;

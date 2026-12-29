@@ -2,6 +2,7 @@
 #include <Gfx/Dx12/d3dx12.h>
 #include <Common/RangeAllocator.h>
 #include <deque>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class ResourceManagerDx12;
@@ -28,6 +29,6 @@ namespace YAPT
 		RangeAllocator m_rangeAllocator;
 		std::deque<std::pair<size_t, RangeAllocator::Range>> m_pendingRelease;
 
-		std::vector<RangeAllocator::Range> m_tempRangeArray;
+		Vector<RangeAllocator::Range> m_tempRangeArray;
 	};
 }

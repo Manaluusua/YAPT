@@ -10,7 +10,7 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SceneInstanceData.h>
 #include <array>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -111,7 +111,7 @@ namespace YAPT
 		JobHandle prepare(const RaytraceCommonResources::PrepareParams& params);
 		JobHandle update(const RaytraceCommonResources::UpdateParams& params);
 
-		virtual void sceneChanged(const PathIntegratorSubStage::SceneData& sceneData) final;
+		void sceneChanged();
 
 	private:
 		constexpr static uint32_t COMBINE_BOUNDS_MAX_JOBS = 8;
@@ -140,17 +140,17 @@ namespace YAPT
 		SceneInstanceData m_instanceData;
 		DynamicSizeGpuBufferHelper<LightEntryGPU> m_lightDataGPU;
 		DynamicSizeGpuBufferHelper<float> m_instanceLightSelectionPDFs;
-		size_t m_instanceCount = 0;
 
-		std::vector<float> m_lightSelectionPDFs;
-		std::vector<float> m_lightAliasThresholds;
-		std::vector<uint32_t> m_lightAliasIndices;
-		std::vector<float> m_punctualSelectionPDFs;
-		std::vector<float> m_punctualAliasThresholds;
-		std::vector<uint32_t> m_punctualAliasIndices;
+		Vector<float> m_lightSelectionPDFs;
+		Vector<float> m_lightAliasThresholds;
+		Vector<uint32_t> m_lightAliasIndices;
+		Vector<float> m_punctualSelectionPDFs;
+		Vector<float> m_punctualAliasThresholds;
+		Vector<uint32_t> m_punctualAliasIndices;
 
 		std::array<CombineBoundsJobItem, COMBINE_BOUNDS_MAX_JOBS> m_combineBoundsJobs;
 		AABB m_worldBounds;
+		std::array<uint64_t, 3> m_worldBoundsVersions; //of everything the bounds of the render objects depend on
 
 		struct RendererVars
 		{

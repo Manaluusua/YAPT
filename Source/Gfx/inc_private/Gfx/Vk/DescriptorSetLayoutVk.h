@@ -3,6 +3,7 @@
 #include <Gfx/Vk/CommonVk.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -31,8 +32,8 @@ namespace YAPT
 
 		RendererVk* m_renderer;
 		VkDescriptorSetLayout m_layout;
-		std::vector<VkDescriptorPoolSize> m_requiredDescriptorSpacePerType;
-		std::vector<DescriptorSetLayoutBinding> m_bindings;
+		Vector<VkDescriptorPoolSize> m_requiredDescriptorSpacePerType;
+		Vector<DescriptorSetLayoutBinding> m_bindings;
 		DescriptorSetLayoutFlags m_flags;
 	};
 }

@@ -1,90 +1,14 @@
-from py_yapt import Renderer, ResourceUsageBits, ResourceDimension, VertexBufferLayout, MeshAttribute, ResourceFormat, AttributeSemanticName, Mesh
+from py_yapt import Renderer, ResourceUsageBits, ResourceDimension, VertexBufferLayout, MeshAttribute, ResourceFormat, AttributeSemanticName, Mesh, generateVertexAttributes
 from yapt.conversions import ConvUtility
 from pathlib import Path
 from yapt.settings import MESHLET_MODES
+from yapt.gltf_utils import WEIGHT_SUM, GltfReader, is_skinned, read_influences
 
 from pygltflib import GLTF2
 import numpy as np
 
-class MeshUtility:
-    def __init__(self):
-        pass
-
-    def calculate_tangents(positions, indices, uvs, normals):
-        num_vertices = len(positions)
-        tangents = np.zeros((num_vertices, 4))
-        bitangents = np.zeros((num_vertices, 3))
-
-        for i in range(0, len(indices), 3):
-            i0, i1, i2 = indices[i:i+3]
-            print("a")
-            v0, v1, v2 = positions[i0], positions[i1], positions[i2]
-            print("c")
-            uv0, uv1, uv2 = uvs[i0], uvs[i1], uvs[i2]
-            print("b")
-            E1, E2 = v1 - v0, v2 - v0
-            dUV1, dUV2 = uv1 - uv0, uv2 - uv0
-
-            det = 1.0 / (dUV1[0] * dUV2[1] - dUV2[0] * dUV1[1])
-            
-            tangent = det * (dUV2[1] * E1 - dUV1[1] * E2)
-            bitangent = det * (-dUV2[0] * E1 + dUV1[0] * E2)
-
-            tangents[i0][:3] += tangent
-            tangents[i1][:3] += tangent
-            tangents[i2][:3] += tangent
-
-            bitangents[i0] += bitangent
-            bitangents[i1] += bitangent
-            bitangents[i2] += bitangent
-        
-        print("s")
-        for i in range(num_vertices):
-            
-            N = normals[i]
-            T = tangents[i][:3]
-            T = T - np.dot(N, T) * N
-            T = T / np.linalg.norm(T)
-            
-            B = np.cross(N, T)
-            w = 1.0 if np.dot(B, bitangents[i]) > 0 else -1.0
-
-            tangents[i][:3] = T
-            tangents[i][3] = w
-        
-        return tangents
-
-    def generate_spherical_uvs(positions):
-        x, y, z = positions[:, 0], positions[:, 1], positions[:, 2]
-
-        r = np.linalg.norm(positions, axis=1)  
- 
-        theta = np.arccos(z / r)
-        phi = np.arctan2(y, x)
-
-        u = (phi + np.pi) / (2 * np.pi)
-        v = theta / np.pi
-
-        return np.column_stack((u, v))
-
-    def calculate_arbitrary_tangents(normals):
-        count = len(normals)
-        tangents = np.zeros((count, 4))
-        for i in range(count):
-            normal = normals[i]
-            x, y, z = MeshUtility.get_orthogonal_vec(*normal)
-            tangents[i] = [x, y, z, 1]
-        return tangents
-
-    def get_orthogonal_vec(x, y, z):
-        if x < y and x < z:
-            return 0, -z, y
-        elif y < z:
-            return -z, 0, x
-        else:
-            return -y, x, 0
-    
-
+TRIANGLES = 4 #glTF primitive mode
+UINT8, FLOAT = 5121, 5126 #glTF component types
 
 class MeshLoader:
     def __init__(self, renderer):
@@ -143,22 +67,97 @@ class MeshLoader:
             return np.float32
 
     def _validate_mesh(self, mesh_name, gltf_mesh):
-        ##validate that mesh contains at least positions, normals and tangents
         for primitive in gltf_mesh.primitives:
-            if primitive.indices is None:
-                print(f"could not load mesh {mesh_name}, no indices present")
-                return False
             if primitive.attributes.POSITION is None:
                 print(f"could not load mesh {mesh_name}, no positions present")
                 return False
-            if primitive.attributes.NORMAL is None:
-                print(f"could not load mesh {mesh_name}, no normals present")
-                return False
-            if primitive.attributes.TANGENT is None:
-                print(f"could not load mesh {mesh_name}, no tangents present")
+            if primitive.mode is not None and primitive.mode != TRIANGLES:
+                print(f"could not load mesh {mesh_name}, only triangle lists are supported")
                 return False
 
         return True
+
+    def add_missing_data(self, gltf, cache):
+        """Prepares all meshes of the file for create_and_upload_from_gltf. Changes the file in memory: missing normals (flat
+        ones), tangents (if there are uvs) and indices are generated, sparse accessors and 8 bit indices are unpacked."""
+        reader = self._get_reader(gltf, cache)
+        meshes = [gltf_mesh.primitives for gltf_mesh in gltf.meshes if all(self._is_supported(primitive) for primitive in gltf_mesh.primitives)]
+        for primitives in meshes:
+            for primitive in primitives:
+                self._unpack(gltf, reader, primitive)
+        self._generate_vertices(gltf, reader, meshes)
+
+        for primitive in (primitive for primitives in meshes for primitive in primitives):
+            if primitive.indices is None:
+                count = gltf.accessors[primitive.attributes.POSITION].count // 3 * 3
+                primitive.indices = reader.add(np.arange(count, dtype=self._get_index_type(count)), "SCALAR")
+            #see yapt/rigid_parts.py
+            if getattr(primitive, "is_mirrored", False):
+                triangles = reader.read(primitive.indices)[:gltf.accessors[primitive.indices].count // 3 * 3].reshape(-1, 3)
+                primitive.indices = reader.add(triangles[:, [0, 2, 1]].reshape(-1), "SCALAR")
+
+    def _is_supported(self, primitive):
+        return primitive.attributes.POSITION is not None and primitive.mode in (None, TRIANGLES)
+
+    def _get_index_type(self, vertex_count):
+        return np.uint16 if vertex_count <= 0xFFFF else np.uint32
+
+    def _unpack(self, gltf, reader, primitive):
+        if primitive.attributes.NORMAL is None:
+            primitive.attributes.TANGENT = None #tangents don't count without normals
+        for name, index in vars(primitive.attributes).items():
+            if index is not None:
+                setattr(primitive.attributes, name, reader.get_plain_accessor(index))
+        if primitive.indices is not None:
+            primitive.indices = reader.get_plain_accessor(primitive.indices)
+            if gltf.accessors[primitive.indices].componentType == UINT8:
+                primitive.indices = reader.add(reader.read(primitive.indices).astype(np.uint16), "SCALAR")
+
+    def _generate_vertices(self, gltf, reader, meshes):
+        incomplete = {} #accessors -> the primitives of every mesh that has them
+        for primitives in meshes:
+            primitives = [primitive for primitive in primitives if primitive.attributes.NORMAL is None
+                          or (primitive.attributes.TANGENT is None and primitive.attributes.TEXCOORD_0 is not None)]
+            if primitives:
+                accessors = tuple((primitive.indices, *vars(primitive.attributes).items()) for primitive in primitives)
+                incomplete.setdefault(accessors, []).append(primitives)
+
+        def read(index):
+            return None if index is None else reader.read_floats(index)
+
+        inputs = []
+        for primitives, *_ in incomplete.values():
+            for primitive in primitives:
+                attributes = primitive.attributes
+                indices = None if primitive.indices is None else reader.read(primitive.indices)
+                inputs.append((read(attributes.POSITION), read(attributes.NORMAL), read(attributes.TEXCOORD_0), indices))
+        results = iter(generateVertexAttributes(inputs))
+
+        for primitives, *copies in incomplete.values():
+            self._store_vertices(gltf, reader, primitives, [next(results) for _ in primitives])
+            for primitive, other in ((primitive, other) for others in copies for primitive, other in zip(primitives, others)):
+                other.attributes, other.indices = primitive.attributes, primitive.indices
+
+    def _store_vertices(self, gltf, reader, primitives, results):
+        #every attribute gets one buffer for all primitives of a mesh, so that they can stay submeshes of one mesh
+        joined = {}
+        for primitive, (sources, _, normals, tangents) in zip(primitives, results):
+            attributes = primitive.attributes
+            for name, index in vars(attributes).items():
+                if index is not None:
+                    accessor = gltf.accessors[index]
+                    key = (name, accessor.type, accessor.componentType, accessor.normalized)
+                    joined.setdefault(key, []).append((attributes, reader.read(index)[sources]))
+            for name, accessor_type, data in (("NORMAL", "VEC3", normals), ("TANGENT", "VEC4", tangents)):
+                if data is not None:
+                    joined.setdefault((name, accessor_type, FLOAT, False), []).append((attributes, data))
+        for (name, accessor_type, _, normalized), entries in joined.items():
+            for (attributes, _), index in zip(entries, reader.add_joined([data for _, data in entries], accessor_type, normalized)):
+                setattr(attributes, name, index)
+
+        index_type = self._get_index_type(max(len(sources) for sources, *_ in results))
+        for primitive, index in zip(primitives, reader.add_joined([indices.astype(index_type) for _, indices, *_ in results], "SCALAR")):
+            primitive.indices = index
 
     def _collect_indexed_attribute_names(self, attributes, prefix):
         names = [
@@ -215,18 +214,13 @@ class MeshLoader:
         normalized = bool(getattr(accessor, "normalized", False))
         return self._ACCESSOR_FORMAT_MAP.get((component_count, accessor.componentType, normalized))
 
+    def _get_reader(self, gltf, cache):
+        if "reader" not in cache:
+            cache["reader"] = GltfReader(gltf)
+        return cache["reader"]
+
     def _get_raw_buffer_data(self, gltf, cache, buffer_index):
-        raw_key = ("rawbuffer", buffer_index)
-        cached = cache.get(raw_key)
-        if cached is not None:
-            return cached
-
-        buff = gltf.buffers[buffer_index]
-        data = gltf.get_data_from_buffer_uri(buff.uri)
-        np_data = np.frombuffer(data, dtype=np.uint8)
-
-        cache[raw_key] = np_data
-        return np_data
+        return self._get_reader(gltf, cache).get_buffer(buffer_index)
 
     def _get_accessor_data_ptr(self, gltf, cache, accessor):
         buffer_view = gltf.bufferViews[accessor.bufferView]
@@ -257,8 +251,9 @@ class MeshLoader:
         entries = [
             (AttributeSemanticName.POSITION, 0, attrs.POSITION),
             (AttributeSemanticName.NORMAL, 0, attrs.NORMAL),
-            (AttributeSemanticName.TANGENT, 0, attrs.TANGENT),
         ]
+        if attrs.TANGENT is not None:
+            entries.append((AttributeSemanticName.TANGENT, 0, attrs.TANGENT))
         for n in texcoord_names:
             entries.append((AttributeSemanticName.TEXCOORD, int(n.split("_")[1]), getattr(attrs, n)))
         for n in color_names:
@@ -291,6 +286,8 @@ class MeshLoader:
                 return False, None
 
             candidate_offset = delta // stride
+            if candidate_offset < 0:
+                return False, None
             if vertex_offset is None:
                 vertex_offset = candidate_offset
             elif vertex_offset != candidate_offset:
@@ -348,9 +345,32 @@ class MeshLoader:
             "use16BitIndices": index_comp_size == 2,
             "index_buffer": index_buffer,
             "submeshes": [],
+            "influences": [], #per skinned primitive: first vertex, vertex count, accessors, joints and weights
             "prim_indices": [],
             "max_vertex_extent": 0,
         }
+
+    def _can_share_influences(self, group, influence_accessors, first_vertex, vertex_count):
+        #the joints and weights are in one buffer for the whole mesh, so a vertex can't have different ones per primitive
+        if bool(group["influences"]) != bool(influence_accessors):
+            return False
+        return all(accessors == influence_accessors or first_vertex + vertex_count <= first or first + count <= first_vertex
+                   for first, count, accessors, _ in group["influences"])
+
+    def _add_influence_buffer(self, mesh_name, usage, group):
+        #layout: see Renderer::createPoseSlot. Vertices that no primitive uses follow the first joint
+        components = max(influences.shape[1] for _, _, _, influences in group["influences"])
+        data = np.zeros((group["max_vertex_extent"], components), dtype=np.uint16)
+        data[:, 4] = WEIGHT_SUM
+        for first, count, _, influences in group["influences"]:
+            data[first:first + count, :influences.shape[1]] = influences
+
+        attributes = []
+        for index in range(components // 8):
+            attributes += [MeshAttribute(ResourceFormat.RGBA16_UINT, AttributeSemanticName.JOINTS, index),
+                           MeshAttribute(ResourceFormat.RGBA16_UNORM, AttributeSemanticName.WEIGHTS, index)]
+        group["layout"].append(VertexBufferLayout(attributes, data.strides[0]))
+        group["buffers"].append(self._create_and_upload_buffer(f"{mesh_name}_influences", usage, data, None))
 
     def _claim_index_range(self, cache, indices_accessor, pos_accessor_index):
         #meshlets reorder the triangles of an index range in place: only the first position accessor using a range may do it
@@ -389,11 +409,16 @@ class MeshLoader:
                 print(f"could not load mesh {mesh_name}, unsupported index component size {index_comp_size}")
                 return None
 
+            pos_accessor = gltf.accessors[attrs.POSITION]
+            influence_accessors = None
+            if is_skinned(primitive):
+                influence_accessors = [index for name, index in sorted(vars(attrs).items()) if name.startswith(("JOINTS_", "WEIGHTS_"))]
+
             matched_group = None
             vertex_offset = 0
             for group in groups:
                 matched, candidate_offset = self._try_match_group(gltf, group, entries, indices_accessor, index_comp_size)
-                if matched:
+                if matched and self._can_share_influences(group, influence_accessors, candidate_offset, pos_accessor.count):
                     matched_group = group
                     vertex_offset = candidate_offset
                     break
@@ -409,7 +434,10 @@ class MeshLoader:
             index_offset = (indices_accessor.byteOffset or 0) // index_comp_size
             index_count = indices_accessor.count
 
-            pos_accessor = gltf.accessors[attrs.POSITION]
+            if influence_accessors:
+                influences = read_influences(self._get_reader(gltf, cache), primitive)
+                matched_group["influences"].append((vertex_offset, len(influences), influence_accessors, influences))
+
             matched_group["max_vertex_extent"] = max(matched_group["max_vertex_extent"], vertex_offset + pos_accessor.count)
 
             pos_ref_info = matched_group["attr_ref_info"][(AttributeSemanticName.POSITION, 0)]
@@ -447,6 +475,8 @@ class MeshLoader:
         for mesh_index, group in enumerate(groups):
             submesh_count = len(group["submeshes"])
             name = mesh_name if single_group else f"{mesh_name}_layout{mesh_index}"
+            if group["influences"]:
+                self._add_influence_buffer(name, usage, group)
             mesh = self._renderer.createMesh(name, group["layout"], group["max_vertex_extent"], submesh_count, group["use16BitIndices"])
 
             for i, buf in enumerate(group["buffers"]):

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <vector>
+#include <Common/Vector.h>
 #include <assert.h>
 
 namespace YAPT
@@ -25,7 +25,7 @@ namespace YAPT
 	private:
 
 		STATE m_sharedState;
-		std::vector<STATE> m_statePerSubResource;
+		Vector<STATE> m_statePerSubResource;
 		bool m_allSubresourcesShareState;
 	};
 

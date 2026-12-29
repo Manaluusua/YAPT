@@ -8,6 +8,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/MaterialManager.h>
+#include <Renderer/Shared/PoseSlotManager.h>
 #include <Math/MathUtility.h>
 #include <Math/RandUtility.h>
 #include <Renderer/Shared/Utility/SpectralUtility.h>
@@ -21,7 +22,8 @@ namespace YAPT
 	RaytraceCommonResources::RaytraceCommonResources()
 		:m_lightDataGPU(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
 		m_instanceLightSelectionPDFs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
-		m_randomSamples(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true)
+		m_randomSamples(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
+		m_worldBoundsVersions{}
 	{
 
 	}
@@ -216,10 +218,9 @@ namespace YAPT
 		Gfx::updateDescriptorSet(m_renderer->getGfxHandle(), handle, updates, countOf(updates));
 	}
 
-	void RaytraceCommonResources::sceneChanged(const PathIntegratorSubStage::SceneData& sceneData)
+	void RaytraceCommonResources::sceneChanged()
 	{
-		m_instanceData.update(sceneData);
-		m_instanceCount = sceneData.instancesCount;
+		m_instanceData.update();
 
 		//update miss
 		{
@@ -264,7 +265,7 @@ namespace YAPT
 		}
 
 		//turns light power estimates into selection probabilities. A share is spread uniformly so that lights with a poor estimate are still found
-		void calculateSelectionPDFs(std::vector<float>& weightsToPDFs)
+		void calculateSelectionPDFs(Vector<float>& weightsToPDFs)
 		{
 			constexpr float UNIFORM_SHARE = 0.1f;
 			size_t count = weightsToPDFs.size();
@@ -283,15 +284,15 @@ namespace YAPT
 		}
 
 		//Vose's alias method: entry i is picked with probability threshold, otherwise its alias
-		void buildAliasTable(const std::vector<float>& pdfs, std::vector<float>& thresholds, std::vector<uint32_t>& aliases)
+		void buildAliasTable(const Vector<float>& pdfs, Vector<float>& thresholds, Vector<uint32_t>& aliases)
 		{
 			size_t count = pdfs.size();
 			thresholds.resize(count);
 			aliases.resize(count);
 
-			std::vector<float> scaled(count);
-			std::vector<uint32_t> smallEntries;
-			std::vector<uint32_t> largeEntries;
+			Vector<float> scaled(count);
+			Vector<uint32_t> smallEntries;
+			Vector<uint32_t> largeEntries;
 			for (size_t i = 0; i < count; ++i)
 			{
 				scaled[i] = pdfs[i] * count;
@@ -372,7 +373,7 @@ namespace YAPT
 		size_t punctualLightCount = lightManager->getPunctualLightCount();
 		size_t lightCount = meshLightCount + punctualLightCount;
 
-		size_t instanceEntries = max((size_t)1, m_instanceCount);
+		size_t instanceEntries = max((size_t)1, m_instanceData.getInstanceCount());
 		if (instanceEntries > m_instanceLightSelectionPDFs.getAllocatedEntryCount())
 		{
 			m_instanceLightSelectionPDFs.allocate(instanceEntries, "InstanceLightSelectionPDFs");
@@ -428,7 +429,7 @@ namespace YAPT
 			MeshIndex meshId = roMngr.getMeshForId(ref.objectId);
 			const mat4& t = roMngr.getWorldMatrixForId(ref.objectId);
 			mat4p invTransp = glm::transpose(glm::inverse(t));
-			size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, ref.submeshIndex);
+			size_t meshIndex = m_meshMngr->getFirstEntryIndex(meshId, roMngr.getPoseForId(ref.objectId)) + ref.submeshIndex;
 			size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(roMngr.getMaterialForId(ref.objectId).getMaterialIDForSubmeshIndex(ref.submeshIndex));
 			AABB bounds = roMngr.getBoundsForId(ref.objectId);
 			vec3p c = bounds.center();
@@ -500,6 +501,10 @@ namespace YAPT
 
 	JobHandle RaytraceCommonResources::setupWorldBoundsJob(JobScheduler* threadPool)
 	{
+		const std::array<uint64_t, 3> versions = { m_renderer->getRenderObjectManager().getVersion(), m_renderer->getMeshManager().getVersion(), m_renderer->getPoseSlotManager().getPoseVersion() };
+		if (versions == m_worldBoundsVersions) return {};
+		m_worldBoundsVersions = versions;
+
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		const AABB* objectBounds = m_renderer->getRenderObjectManager().getAllBounds();
 		size_t count = m_renderer->getRenderObjectManager().getNumberOfObjects();

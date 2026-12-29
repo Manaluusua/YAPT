@@ -438,7 +438,7 @@ namespace YAPT
 
 	void RenderGraphDx12::generateBarriers()
 	{
-		auto areSubresourcesSharingPreviousState = [](const std::vector<D3D12_RESOURCE_STATES>& states, size_t* indices, size_t numberOfIndices) -> bool
+		auto areSubresourcesSharingPreviousState = [](const Vector<D3D12_RESOURCE_STATES>& states, size_t* indices, size_t numberOfIndices) -> bool
 		{
 			D3D12_RESOURCE_STATES state;
 			bool stateIsShared = true;
@@ -462,7 +462,7 @@ namespace YAPT
 			return stateIsShared;
 		};
 
-		auto needsUavBarrier = [](const std::vector<D3D12_RESOURCE_STATES>& previousStates, size_t* indices, size_t numberOfIndices) -> bool
+		auto needsUavBarrier = [](const Vector<D3D12_RESOURCE_STATES>& previousStates, size_t* indices, size_t numberOfIndices) -> bool
 		{
 			bool needsUavBarrier = false;
 			for (size_t i = 0; i < numberOfIndices; ++i)
@@ -479,8 +479,8 @@ namespace YAPT
 		};
 
 
-		std::vector<size_t>& subResourceIndices = m_scratchSubResourceIndices;
-		std::vector<size_t>& subResourceIndicesToTransition = m_scratchSubResourceIndicesToTransition;
+		Vector<size_t>& subResourceIndices = m_scratchSubResourceIndices;
+		Vector<size_t>& subResourceIndicesToTransition = m_scratchSubResourceIndicesToTransition;
 
 		const size_t nodeCount = getNodeCount();
 		m_barriers.resize(nodeCount);
@@ -512,8 +512,8 @@ namespace YAPT
 
 			const size_t subResourceCount = size_t(resourceDesc.mipCount * resourceDesc.arraySliceCount);
 			GeneralPerResourceTransitionInformation& resourceInfo = m_perResourceBarrierInfo[resourceIndex];
-			std::vector<D3D12_RESOURCE_STATES>& subResourceStates = resourceInfo.lastSubResourceStates;
-			std::vector<bool>& subResourceUsed = resourceInfo.subResourceUsedInGraph;
+			Vector<D3D12_RESOURCE_STATES>& subResourceStates = resourceInfo.lastSubResourceStates;
+			Vector<bool>& subResourceUsed = resourceInfo.subResourceUsedInGraph;
 			subResourceStates.assign(subResourceCount, D3D12_RESOURCE_STATE_COMMON);
 			subResourceUsed.assign(subResourceCount, false);
 

@@ -439,7 +439,9 @@ namespace YAPT
 		TEXCOORD,
 		NORMAL,
 		TANGENT,
-		COLOR
+		COLOR,
+		JOINTS,
+		WEIGHTS
 	};
 
 	struct Offset3D 

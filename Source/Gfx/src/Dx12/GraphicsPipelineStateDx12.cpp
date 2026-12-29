@@ -86,7 +86,7 @@ namespace YAPT
 			totalNumberOfVertexAttributes += desc.vertexBufferLayouts[i].numberOfVertexAttributes;
 			m_perVertexBufferStrides[i] = desc.vertexBufferLayouts[i].stride;
 		}
-		std::vector<D3D12_INPUT_ELEMENT_DESC> inputElementDescs;
+		Vector<D3D12_INPUT_ELEMENT_DESC> inputElementDescs;
 		inputElementDescs.resize(totalNumberOfVertexAttributes);
 
 		for (size_t vertexBufferIndex = 0; vertexBufferIndex < desc.numberOfVertexBufferLayouts; ++vertexBufferIndex)

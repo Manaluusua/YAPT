@@ -1,6 +1,6 @@
 #include <Renderer/MeshUtility.h>
 #include <Math/MathUtility.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <algorithm>
 namespace YAPT
 {
@@ -79,9 +79,9 @@ namespace YAPT
 			}
 
 			if (generateTangents) {
-				std::vector<vec3p> tempTan;
+				Vector<vec3p> tempTan;
 				tempTan.resize(pointCount);
-				std::vector<vec3p> tempBitan;
+				Vector<vec3p> tempBitan;
 				tempBitan.resize(pointCount);
 
 

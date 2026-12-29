@@ -1,7 +1,7 @@
 #pragma once
 
 #include <AssetLoader/AssetLoader.h>
-#include <vector>
+#include <Common/Vector.h>
 #define TINYGLTF_NOEXCEPTION
 #define TINYGLTF_NO_STB_IMAGE 
 #define TINYGLTF_NO_STB_IMAGE_WRITE 
@@ -30,17 +30,17 @@ namespace YAPT
 		struct MeshLoadInfoInternal
 		{
 			MeshLoadInfo info;
-			std::vector<Attribute> attributes;
-			std::vector<VertexBufferLayout> vertexBufferLayouts;
-			std::vector<size_t> bindingOffsets;
-			std::vector<size_t> bufferIndices;
+			Vector<Attribute> attributes;
+			Vector<VertexBufferLayout> vertexBufferLayouts;
+			Vector<size_t> bindingOffsets;
+			Vector<size_t> bufferIndices;
 
 		};
 
 		struct BufferLoadInfoInternal
 		{
 			BufferLoadInfo info;
-			std::vector<uint8_t> buffer;
+			Vector<uint8_t> buffer;
 		};
 
 		void loadMeshes();
@@ -48,8 +48,8 @@ namespace YAPT
 		void fillVertexBuffer(std::pair<Attribute, int>* attributeAndAccessors, size_t count, BufferLoadInfoInternal& target);
 		void fillIndexBuffer(int accessorIndex, BufferLoadInfoInternal& target);
 
-		std::vector<MeshLoadInfoInternal> m_meshes;
-		std::vector<BufferLoadInfoInternal> m_buffers;
+		Vector<MeshLoadInfoInternal> m_meshes;
+		Vector<BufferLoadInfoInternal> m_buffers;
 		tinygltf::Model m_model;
 	};
 }

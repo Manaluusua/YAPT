@@ -3,7 +3,7 @@
 #include <Renderer/Shared/BufferImpl.h>
 #include <Renderer/CommonDefines.h>
 #include <Common/RCObjectPtr.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <Gfx/GfxApi.h>
 #include <Renderer/Mesh.h>
 #include <Common/BubbleArray.h>
@@ -15,8 +15,8 @@ namespace YAPT
 	typedef uint64_t MeshLayoutID;
 	struct VertexBufferConfiguration
 	{
-		std::vector<Attribute> attributes;
-		std::vector<uint32_t> offsetFromVertexStart;
+		Vector<Attribute> attributes;
+		Vector<uint32_t> offsetFromVertexStart;
 		uint32_t stride;
 	};
 
@@ -33,13 +33,17 @@ namespace YAPT
 
 	struct MeshLayoutInfo
 	{
-		std::vector<VertexBufferConfiguration> vertexBufferConfigurations;
+		Vector<VertexBufferConfiguration> vertexBufferConfigurations;
 		size_t numberOfVertices;
 
 		AttributeMapping position0;
 		AttributeMapping normal0;
 		AttributeMapping tangent0;
 		AttributeMapping uv0;
+		AttributeMapping joints0;
+		AttributeMapping weights0;
+		AttributeMapping joints1;
+		AttributeMapping weights1;
 	};
 
 	struct MeshBufferBinding
@@ -64,10 +68,10 @@ namespace YAPT
 
 		RENDERER_MODULE_INTERFACE size_t getSubmeshCount() const;
 		RENDERER_MODULE_INTERFACE const SubmeshDefinition& getSubmesh(size_t subMeshIndex) const;
-		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets);
+		void setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const Vector<MeshletDefinition>& meshlets);
 
 		// Always at least one meshlet per submesh.
-		const std::vector<MeshletDefinition>& getSubmeshMeshlets(size_t subMeshIndex) const
+		const Vector<MeshletDefinition>& getSubmeshMeshlets(size_t subMeshIndex) const
 		{
 			assert(subMeshIndex < getSubmeshCount());
 			return m_submeshMeshlets[subMeshIndex];
@@ -88,10 +92,10 @@ namespace YAPT
 		
 		GfxApiHandle m_gfx;
 		MeshLayoutInfo m_info;
-		std::vector<MeshBufferBinding> m_vertexBuffers;
+		Vector<MeshBufferBinding> m_vertexBuffers;
 		MeshBufferBinding m_indexBuffer;
-		std::vector<SubmeshDefinition> m_SubmeshRanges;
-		std::vector<std::vector<MeshletDefinition>> m_submeshMeshlets;
+		Vector<SubmeshDefinition> m_SubmeshRanges;
+		Vector<Vector<MeshletDefinition>> m_submeshMeshlets;
 		AABB m_bounds;
 		MeshLayoutID m_meshLayoutId;
 		ResourceFormat m_indexFormat;

@@ -4,7 +4,7 @@
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
-#include <vector>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class ResourceManagerDx12;
@@ -35,9 +35,9 @@ namespace YAPT
 
 		size_t m_numberOfListsPerFrame;
 
-		std::vector<RCPtr<GraphicsCommandListDx12>> m_commandList;
-		std::vector<RCPtr<ID3D12CommandAllocator>> m_allocators;
-		std::vector<CommandBufferHandleDx12> m_handles;
+		Vector<RCPtr<GraphicsCommandListDx12>> m_commandList;
+		Vector<RCPtr<ID3D12CommandAllocator>> m_allocators;
+		Vector<CommandBufferHandleDx12> m_handles;
 	};
 }
 

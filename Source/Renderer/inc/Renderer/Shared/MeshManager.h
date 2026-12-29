@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Shared/ChangeVersion.h>
 
@@ -61,9 +61,9 @@ namespace YAPT
 
 		GfxApiHandle m_gfx;
 
-		std::vector<MeshIndex> m_createdEntries;
-		std::vector<MeshIndex> m_modifiedEntries;
-		std::vector<MeshIndex> m_destroyedEntries;
+		Vector<MeshIndex> m_createdEntries;
+		Vector<MeshIndex> m_modifiedEntries;
+		Vector<MeshIndex> m_destroyedEntries;
 
 		BubbleArray<MeshInternal> m_meshes;
 

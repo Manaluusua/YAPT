@@ -103,7 +103,7 @@ namespace
 		const size_t triangleCount = input.indexCount / 3;
 		auto collect = [triangleCount, &input](const void* indices)
 		{
-			std::vector<std::array<uint32_t, 3>> tris(triangleCount);
+			YAPT::Vector<std::array<uint32_t, 3>> tris(triangleCount);
 			for (size_t t = 0; t < triangleCount; ++t)
 			{
 				std::array<uint32_t, 3> tri = { readIndex(indices, input.use16BitIndices, t * 3), readIndex(indices, input.use16BitIndices, t * 3 + 1), readIndex(indices, input.use16BitIndices, t * 3 + 2) };
@@ -115,7 +115,9 @@ namespace
 			std::sort(tris.begin(), tris.end());
 			return tris;
 		};
-		return collect(input.indices) == collect(data.indices.data());
+		const auto before = collect(input.indices);
+		const auto after = collect(data.indices.data());
+		return std::equal(before.begin(), before.end(), after.begin(), after.end());
 	}
 
 	bool meshletBoundsContainVertices(const YAPT::MeshletBuildInput& input, const YAPT::MeshletBuildData& data)
@@ -236,16 +238,16 @@ namespace YAPT
 
 		const size_t vertexCount = referencedVertexCount(input);
 
-		std::vector<uint32_t> indices32(input.indexCount);
+		Vector<uint32_t> indices32(input.indexCount);
 		for (size_t i = 0; i < input.indexCount; ++i)
 		{
 			indices32[i] = readIndex(input.indices, input.use16BitIndices, i);
 		}
 
 		const size_t maxMeshlets = meshopt_buildMeshletsBound(input.indexCount, MESHLET_MAX_VERTICES, MESHLET_MAX_TRIANGLES);
-		std::vector<meshopt_Meshlet> meshlets(maxMeshlets);
-		std::vector<unsigned int> meshletVertices(input.indexCount);
-		std::vector<unsigned char> meshletTriangles(input.indexCount);
+		Vector<meshopt_Meshlet> meshlets(maxMeshlets);
+		Vector<unsigned int> meshletVertices(input.indexCount);
+		Vector<unsigned char> meshletTriangles(input.indexCount);
 
 		const float* positions = static_cast<const float*>(input.positions);
 		const size_t meshletCount = meshopt_buildMeshlets(meshlets.data(), meshletVertices.data(), meshletTriangles.data(),
@@ -313,7 +315,7 @@ namespace YAPT
 		return true;
 	}
 
-	void MeshletBuilder::serialize(const MeshletBuildData& data, uint32_t vertexCount, std::vector<uint8_t>& out)
+	void MeshletBuilder::serialize(const MeshletBuildData& data, uint32_t vertexCount, Vector<uint8_t>& out)
 	{
 		PayloadHeader header = {};
 		header.magic = MESHLET_PAYLOAD_MAGIC;
@@ -396,7 +398,7 @@ namespace YAPT
 	bool MeshletBuilder::buildCached(RendererCache& cache, const MeshletBuildInput& input, const RendererCacheKey& key, MeshletBuildData& out)
 	{
 
-		std::vector<uint8_t> payload;
+		Vector<uint8_t> payload;
 		if (cache.loadBlob(MESHLET_CACHE_CATEGORY, key, payload))
 		{
 			if (deserialize(payload.data(), payload.size(), input, out))

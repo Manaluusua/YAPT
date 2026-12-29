@@ -6,7 +6,7 @@
 
 namespace YAPT
 {
-	uint32_t getInputLocationForSemantic(AttributeSemantic semantic, const std::vector<ShaderModuleVk::InputAttributes>& inputAttributes)
+	uint32_t getInputLocationForSemantic(AttributeSemantic semantic, const Vector<ShaderModuleVk::InputAttributes>& inputAttributes)
 	{
 		for each (ShaderModuleVk::InputAttributes attr in inputAttributes)
 		{
@@ -35,7 +35,7 @@ namespace YAPT
 		createInfo.subpass = native(desc.renderPass)->index;
 		
 		//shader stages
-		std::vector<VkPipelineShaderStageCreateInfo> stageCreateInfos;
+		Vector<VkPipelineShaderStageCreateInfo> stageCreateInfos;
 		stageCreateInfos.resize(desc.numberOfShaderStages);
 		for (size_t i = 0; i < stageCreateInfos.size(); ++i)
 		{
@@ -57,7 +57,7 @@ namespace YAPT
 		VkPipelineRasterizationStateCreateInfo rasterInfo;
 		VkPipelineMultisampleStateCreateInfo multiSampleInfo;
 		VkSampleMask sampleMask[2];
-		std::vector<VkPipelineColorBlendAttachmentState> blendStates;
+		Vector<VkPipelineColorBlendAttachmentState> blendStates;
 		blendStates.resize(desc.blendStateDescription->numberOfBlendTargets);
 		{
 			yaptDepthStencilStateToVk(*desc.depthStencilState, dsvInfo);
@@ -70,8 +70,8 @@ namespace YAPT
 
 		//Vertex input
 		VkPipelineVertexInputStateCreateInfo vertexInputInfo;
-		std::vector<VkVertexInputAttributeDescription> attributeDescs;
-		std::vector<VkVertexInputBindingDescription> bindingDescs;
+		Vector<VkVertexInputAttributeDescription> attributeDescs;
+		Vector<VkVertexInputBindingDescription> bindingDescs;
 		{
 			size_t numberOfAttributeDescs = 0;
 			for (size_t i = 0; i < desc.numberOfVertexBufferLayouts; ++i)
@@ -132,8 +132,8 @@ namespace YAPT
 
 		//viewport
 		VkPipelineViewportStateCreateInfo viewPortInfo;
-		std::vector<VkViewport> viewPorts;
-		std::vector<VkRect2D> scissors;
+		Vector<VkViewport> viewPorts;
+		Vector<VkRect2D> scissors;
 		{
 			viewPorts.resize(desc.numberOfViewportsAndScissors);
 			scissors.resize(desc.numberOfViewportsAndScissors);
@@ -168,7 +168,7 @@ namespace YAPT
 		VkPipelineInputAssemblyStateCreateInfo inputAssemblyInfo;
 		VkPipelineTessellationStateCreateInfo tesselationInfo;
 		VkPipelineDynamicStateCreateInfo dynamicState;
-		std::vector<VkDynamicState> dynamicStates;
+		Vector<VkDynamicState> dynamicStates;
 		{
 			inputAssemblyInfo = {};
 			inputAssemblyInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;

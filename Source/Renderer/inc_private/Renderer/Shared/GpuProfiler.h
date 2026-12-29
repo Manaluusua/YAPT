@@ -2,7 +2,7 @@
 
 #include <Gfx/GfxApi.h>
 #include <Renderer/Renderer.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -36,8 +36,8 @@ namespace YAPT
 		int64_t m_contextCreationQpc = 0;
 		int64_t m_lastCalibrationQpc = 0;
 
-		std::vector<GpuTimerResult> m_sortedTimers;
-		std::vector<uint64_t> m_openZoneEnds;
+		Vector<GpuTimerResult> m_sortedTimers;
+		Vector<uint64_t> m_openZoneEnds;
 #endif
 	};
 }

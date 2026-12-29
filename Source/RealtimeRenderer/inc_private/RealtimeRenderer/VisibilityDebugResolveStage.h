@@ -48,6 +48,7 @@ namespace YAPT
 		{
 			uint32_t debugView;
 			uint32_t pyramidMip;
+			uint32_t frameIndex;
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);

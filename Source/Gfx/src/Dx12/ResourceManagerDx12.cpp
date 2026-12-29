@@ -50,9 +50,11 @@ namespace YAPT
 			}
 		}
 
-		m_pendingDestroyedObjects.resize(m_pipelineLength + 1);
-		m_pendingFreedAllocations.resize(m_pipelineLength + 1);
-		m_pendingDeletes.resize(m_pipelineLength + 1);
+		//temporary upload buffers are added in the frame that still uses them
+		const size_t framesToKeep = m_pipelineLength + 2;
+		m_pendingDestroyedObjects.resize(framesToKeep);
+		m_pendingFreedAllocations.resize(framesToKeep);
+		m_pendingDeletes.resize(framesToKeep);
 		m_destroyPendingListIndex = 0;
 
 		m_preFrameUploads = new UploadHelperDx12(*this, submissionThread, assetUploadHeapSize, m_pipelineLength);
@@ -120,9 +122,9 @@ namespace YAPT
 		return new DescriptorHeapDx12(*this, type, descriptorCount, flags);
 	}
 
-	Allocation* ResourceManagerDx12::allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource)
+	Allocation* ResourceManagerDx12::allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource, bool ownMemory)
 	{
-		D3D12MA::ALLOCATION_DESC allocdesc = D3D12MA::CALLOCATION_DESC{ heapType };
+		D3D12MA::ALLOCATION_DESC allocdesc = D3D12MA::CALLOCATION_DESC{ heapType, ownMemory ? D3D12MA::ALLOCATION_FLAG_COMMITTED : D3D12MA::ALLOCATION_FLAG_NONE };
 		D3D12MA::Allocation* allocation = nullptr;
 		checkHResult(m_memoryAllocator->CreateResource(
 			&allocdesc,
@@ -544,8 +546,8 @@ namespace YAPT
 		stringToWString(filepath, filePathWStr);
 		stringToWString(entryPoint, entryPointWStr);
 
-		std::vector<DxcDefine> definesDxc;
-		std::vector<std::wstring> defineWstr;
+		Vector<DxcDefine> definesDxc;
+		Vector<std::wstring> defineWstr;
 		size_t defineCountFinal = defineCount + 1;
 
 		definesDxc.resize(defineCountFinal);

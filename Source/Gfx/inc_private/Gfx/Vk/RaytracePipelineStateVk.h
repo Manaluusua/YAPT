@@ -3,6 +3,7 @@
 #include <Gfx/Vk/CommonVk.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 
@@ -47,6 +48,6 @@ namespace YAPT
 		size_t m_rayGenIndexOffset;
 
 		uint32_t m_handleSize;
-		std::vector<uint8_t> m_shaderGroupHandles;
+		Vector<uint8_t> m_shaderGroupHandles;
 	};
 }

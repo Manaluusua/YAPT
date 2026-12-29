@@ -48,8 +48,8 @@ namespace YAPT
 	void ReadbackManager::onAfterRender(RenderPipelineManager* mngr)
 	{
 		ReadbackDefinitions readbackDefs;
-		std::vector<TextureReadbackDefinition> textureReadbackDefs;
-		std::vector<BufferReadbackDefinition> bufferReadbackDefs;
+		Vector<TextureReadbackDefinition> textureReadbackDefs;
+		Vector<BufferReadbackDefinition> bufferReadbackDefs;
 
 		ReadbackGroup* group = nullptr;
 

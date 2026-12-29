@@ -8,11 +8,14 @@ namespace YAPT
 {
 	class Mesh;
 	class Material;
+	class PoseSlot;
 
 	class RenderObject : public RCObject
 	{
 	public:
 		virtual void setMesh(Mesh* mesh) = 0;
+		//shows the skinned result of the slot, which has to contain the object's mesh. nullptr shows the undeformed mesh
+		virtual void setPoseSlot(PoseSlot* slot) = 0;
 		virtual void setTransform(const mat4& transform) = 0;
 
 		virtual void setMaterials(RCObjectPtr<Material>* materials, size_t materialCount) = 0;

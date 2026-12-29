@@ -29,6 +29,12 @@ namespace YAPT
 		setDirty(CRenderableObjectDirtyFlag_Mesh);
 	}
 
+	void CRenderableObject::setPoseSlot(PoseSlot* slot)
+	{
+		m_poseSlot = slot;
+		setDirty(CRenderableObjectDirtyFlag_PoseSlot);
+	}
+
 	void CRenderableObject::setMaterials(Material** material, size_t materialCount)
 	{
 		m_materials.resize(materialCount);
@@ -82,6 +88,7 @@ namespace YAPT
 				{
 					m_rendererObject = m_renderer->createRenderObject();
 					m_rendererObject->setMesh(m_mesh.get());
+					m_rendererObject->setPoseSlot(m_poseSlot.get());
 					m_rendererObject->setMaterials(m_materials.data(), m_materials.size());
 					m_rendererObject->setTransform(getTransform().getMatrixWS());
 					m_rendererObject->setFlags(m_flags);
@@ -102,6 +109,14 @@ namespace YAPT
 			else
 			{
 				m_rendererObject = nullptr;
+			}
+		}
+
+		if (CRenderableObjectDirtyFlag_PoseSlot & m_dirtyMask)
+		{
+			if (m_rendererObject)
+			{
+				m_rendererObject->setPoseSlot(m_poseSlot.get());
 			}
 		}
 

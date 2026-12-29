@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <assert.h>
 #include <Common/StructureOfArrays.h>
 
@@ -45,9 +45,9 @@ namespace YAPT
 
 	private:
 		StructureOfArrays<TYPES...> m_data;
-		std::vector<size_t> m_idToDataIndexMapping;
-		std::vector<TPAID> m_dataIndexToIdMapping;
-		std::vector<TPAID> m_freeIds;
+		Vector<size_t> m_idToDataIndexMapping;
+		Vector<TPAID> m_dataIndexToIdMapping;
+		Vector<TPAID> m_freeIds;
 		TPAID m_nextId;
 
 	};

@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
@@ -117,7 +117,7 @@ namespace YAPT
 		RenderGraph* m_graph;
 		CRenderer* m_renderer;
 
-		std::vector<DenoisePass> m_denoisePasses;
+		Vector<DenoisePass> m_denoisePasses;
 
 		ComputeNode* m_clearNode;
 		ComputeNode* m_mergeNode;

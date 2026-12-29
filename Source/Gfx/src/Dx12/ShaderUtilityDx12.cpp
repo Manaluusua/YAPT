@@ -2,7 +2,6 @@
 #include <Gfx/GfxBasicTypesUtility.h>
 #include <d3d12shader.h>
 #include <Gfx/Utility/DXCUtility.h>
-#include <vector>
 #include <Common/Logger.h>
 #include <Common/CommonUtilities.h>
 #include <Gfx/GfxTypes.h>

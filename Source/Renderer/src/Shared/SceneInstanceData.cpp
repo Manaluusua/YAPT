@@ -2,7 +2,9 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
+#include <Common/Profiler.h>
 #include <Math/MathUtility.h>
+#include <algorithm>
 
 namespace YAPT
 {
@@ -10,9 +12,10 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_materialMngr(nullptr),
 		m_meshMngr(nullptr),
-		m_materialAndMeshIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
-		m_transformData(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
-		m_flags(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false)
+		m_materialAndMeshIndices(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
+		m_transformData(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
+		m_flags(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
+		m_lastMaterialVersion(0)
 	{
 
 	}
@@ -38,107 +41,69 @@ namespace YAPT
 		m_materialAndMeshIndices.free();
 		m_transformData.free();
 		m_flags.free();
-		m_instanceOffsetPerRenderObject.clear();
 	}
 
-	size_t SceneInstanceData::getInstanceOffset(size_t renderObjectDataIndex) const
+	void SceneInstanceData::update()
 	{
-		return m_instanceOffsetPerRenderObject[renderObjectDataIndex];
-	}
+		YAPT_PROFILE_FUNCTION();
+		//the entries of materials move when others are created or destroyed. Those of meshes and pose slots never do
+		const uint64_t materialVersion = m_renderer->getMaterialManager().getVersion();
+		const bool materialsChanged = materialVersion != m_lastMaterialVersion;
+		m_lastMaterialVersion = materialVersion;
+		m_changes.update(*m_renderer, materialsChanged);
 
-	size_t SceneInstanceData::computeInstanceOffsets(CRenderer* rend, size_t* offsetsOut)
-	{
-		RenderObjectManager& roMngr = rend->getRenderObjectManager();
-		MeshManager& meshMngr = rend->getMeshManager();
-
-		MeshIndex* meshes = roMngr.getAllMeshes();
-		size_t entryCount = roMngr.getNumberOfObjects();
-
-
-		size_t instanceCount = 0;
-		for (size_t i = 0; i < entryCount; ++i)
+		//only a new layout needs more room, and then everything is written
+		const size_t capacity = m_flags.getAllocatedEntryCount();
+		if (capacity == 0 || capacity < getInstanceCount())
 		{
-			offsetsOut[i] = instanceCount;
-			instanceCount += meshMngr.getMeshInternal(meshes[i])->getSubmeshCount();
+			const size_t newCapacity = std::max({ size_t(1), getInstanceCount(), 2 * capacity });
+			m_materialAndMeshIndices.allocate(newCapacity, "RenderObjectsMaterialAndMeshIndicesBuffer");
+			m_transformData.allocate(newCapacity, "RenderObjectsTransformsBuffer");
+			m_flags.allocate(newCapacity, "RenderObjectsFlagsBuffer");
 		}
-		return instanceCount;
-	}
 
-	SceneInstanceData::SceneData SceneInstanceData::gatherSceneData(CRenderer* rend, const size_t* instanceOffsets, size_t instanceCount)
-	{
-		RenderObjectManager& roMngr = rend->getRenderObjectManager();
-
-		SceneData sceneData;
-		sceneData.ids = roMngr.getAllIds();
-		sceneData.materials = roMngr.getAllMaterials();
-		sceneData.meshes = roMngr.getAllMeshes();
-		sceneData.instanceOffsetPerRenderObject = instanceOffsets;
-		sceneData.objectCount = roMngr.getNumberOfObjects();
-		sceneData.instancesCount = instanceCount;
-		sceneData.objToWorldMatrices = roMngr.getAllWorldMatrices();
-		sceneData.worldToObjMatrices = roMngr.getAllWorldInverseMatrices();
-		sceneData.flags = roMngr.getAllFlags();
-		return sceneData;
-	}
-
-	void SceneInstanceData::update(const SceneData& sceneData)
-	{
-		bool emptyScene = sceneData.instancesCount == 0;
-		size_t numberOfEntriesNeeded = max((size_t)1, sceneData.instancesCount);
-		MeshManager& meshMngr = m_renderer->getMeshManager();
-
-		m_materialAndMeshIndices.allocate(numberOfEntriesNeeded, "RenderObjectsMaterialAndMeshIndicesBuffer");
-		m_transformData.allocate(numberOfEntriesNeeded, "RenderObjectsTransformsBuffer");
-		m_flags.allocate(numberOfEntriesNeeded, "RenderObjectsFlagsBuffer");
-		char* matAndMeshData = m_materialAndMeshIndices.map(0, numberOfEntriesNeeded);
-		char* transformsData = m_transformData.map(0, numberOfEntriesNeeded);
-		uint32_t* flagsData = reinterpret_cast<uint32_t*>(m_flags.map(0, numberOfEntriesNeeded));
-		m_instanceOffsetPerRenderObject.resize(sceneData.objectCount);
-
-		if (!emptyScene)
+		for (const InstanceChangeTracker::Range& range : m_changes.getChangedRanges())
 		{
-			for (size_t i = 0; i < sceneData.objectCount; ++i)
+			writeInstances(range);
+		}
+	}
+
+	void SceneInstanceData::writeInstances(const InstanceChangeTracker::Range& objects)
+	{
+		RenderObjectManager& mngr = m_renderer->getRenderObjectManager();
+		const MeshIndex* meshes = mngr.getAllMeshes();
+		const RenderObjectPose* poses = mngr.getAllPoses();
+		const MaterialPerSubmeshArray* materials = mngr.getAllMaterials();
+		const mat4* objToWorld = mngr.getAllWorldMatrices();
+		const mat4* worldToObj = mngr.getAllWorldInverseMatrices();
+		const uint32_t* flags = mngr.getAllFlags();
+
+		const size_t endObject = objects.firstObject + objects.objectCount;
+		const size_t firstInstance = getInstanceOffset(objects.firstObject);
+		const size_t instanceCount = getInstanceOffset(endObject) - firstInstance;
+		if (instanceCount == 0) return;
+
+		uvec2p* indicesDst = reinterpret_cast<uvec2p*>(m_materialAndMeshIndices.map(firstInstance, instanceCount));
+		RenderObjectTransformDataGPU* transformsDst = reinterpret_cast<RenderObjectTransformDataGPU*>(m_transformData.map(firstInstance, instanceCount));
+		uint32_t* flagsDst = reinterpret_cast<uint32_t*>(m_flags.map(firstInstance, instanceCount));
+
+		for (size_t i = objects.firstObject; i < endObject; ++i)
+		{
+			const size_t firstMeshEntry = m_meshMngr->getFirstEntryIndex(meshes[i], poses[i]);
+
+			//glm keeps things in column major order, tranpose to get rows out easily
+			const mat4 objToWorldT = glm::transpose(objToWorld[i]);
+			const mat4 worldToObjT = glm::transpose(worldToObj[i]);
+			const RenderObjectTransformDataGPU transform = { objToWorldT[0], objToWorldT[1], objToWorldT[2], worldToObjT[0], worldToObjT[1], worldToObjT[2] };
+
+			const size_t submeshCount = getInstanceOffset(i + 1) - getInstanceOffset(i);
+			for (size_t k = 0; k < submeshCount; ++k)
 			{
-				MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
-				size_t entryOffset = sceneData.instanceOffsetPerRenderObject[i];
-				m_instanceOffsetPerRenderObject[i] = entryOffset;
-
-				//glm keeps things in column major order, tranpose to get rows out easily
-				mat4 wMatT = glm::transpose(sceneData.objToWorldMatrices[i]);
-				mat4 wMatInvT = glm::transpose(sceneData.worldToObjMatrices[i]);
-
-				RenderObjectTransformDataGPU transformDataGPU;
-				transformDataGPU.objToWorldR0 = wMatT[0];
-				transformDataGPU.objToWorldR1 = wMatT[1];
-				transformDataGPU.objToWorldR2 = wMatT[2];
-				transformDataGPU.worldToObjectR0 = wMatInvT[0];
-				transformDataGPU.worldToObjectR1 = wMatInvT[1];
-				transformDataGPU.worldToObjectR2 = wMatInvT[2];
-
-				for (size_t k = 0; k < mesh->getSubmeshCount(); ++k)
-				{
-					size_t instanceIndex = entryOffset + k;
-					const MaterialPerSubmeshArray& mat = sceneData.materials[i];
-
-					size_t matId = mat.getMaterialIDForSubmeshIndex(k);
-					size_t meshId = mesh->getID();
-
-					size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(matId);
-					size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, k);
-
-					uvec2p materialAndMeshIndices = uvec2p(matIndex, meshIndex);
-
-					memcpy(matAndMeshData + (instanceIndex) * sizeof(uvec2p), &materialAndMeshIndices, sizeof(uvec2p));
-					memcpy(transformsData + (instanceIndex) * sizeof(RenderObjectTransformDataGPU), &transformDataGPU, sizeof(RenderObjectTransformDataGPU));
-					flagsData[instanceIndex] = sceneData.flags[i];
-				}
+				const size_t materialEntry = m_materialMngr->getEntryIndexForMaterialId(materials[i].getMaterialIDForSubmeshIndex(k));
+				*indicesDst++ = uvec2p(materialEntry, firstMeshEntry + k);
+				*transformsDst++ = transform;
+				*flagsDst++ = flags[i];
 			}
-		}
-		else
-		{
-			memset(matAndMeshData, 0, sizeof(uvec2p));
-			memset(transformsData, 0, sizeof(RenderObjectTransformDataGPU));
-			flagsData[0] = 0;
 		}
 
 		m_materialAndMeshIndices.unmap();

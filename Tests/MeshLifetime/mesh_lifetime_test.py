@@ -5,8 +5,10 @@ Every round loads the shape meshes again (the Resources cache is bypassed, so th
     objects wait on uncommitted meshes for a few frames while their old meshes get released
   - deletes a third of the render objects and creates new ones in their place with the new meshes
 A frame is read back after every round, and the process's dedicated GPU memory is sampled. It has to stay flat
-across rounds. Last, a few copies of a large mesh are added and deleted again, and the memory they took has to
-come back.
+across rounds. Then a few copies of a large mesh are added and deleted again, and the memory they took has to
+come back. They are path traced first and deleted in realtime, where nothing traces: their acceleration structures
+have to go there too. Every change leaves the scene looking the same, so the path traced image of the end has to match the
+one from the start.
 
     python Tests/MeshLifetime/mesh_lifetime_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -54,8 +56,10 @@ def main():
     os.environ["YAPT_SCENE_SEED"] = SCENE_SEED
     os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
     sys.path.insert(0, str(TEST_DIR.parent / "IntegratorCompare"))
+    sys.path.insert(0, str(TEST_DIR.parent / "Animation"))
 
     from yapt_harness import TestHarness, HarnessError, SCRIPTS_DIR
+    from image_checks import ImageChecks, MAX_FRAMES, REALTIME
     from yapt.random_shapes import MESH_PATHS
     from py_yapt import vec3
 
@@ -63,6 +67,7 @@ def main():
     app = harness._app
     resources = app.get_resources()
     scene = app.get_scene()
+    checks = ImageChecks(harness)
     memory = []
 
     def render_objects():
@@ -97,7 +102,17 @@ def main():
         harness.set_option("RenderPipeline", "BPT_WITH_NEE")
         print(f"  {args.backend} backend, {len(render_objects())} render objects", flush=True)
 
+    def capture_held(name):
+        harness.set_output(denoise=False, tonemap=True, exposure=1.0)
+        harness.set_int("_DEBUG.Accumulation.MaxFrames", MAX_FRAMES)
+        checks.capture_held(name, "BPT")
+        harness.set_int("_DEBUG.Accumulation.MaxFrames", 0)
+        harness.set_output()
+        harness.set_option("RenderPipeline", "BPT_WITH_NEE")
+        harness.process_events(1.0)
+
     def baseline():
+        capture_held("start")
         check_frame("00_loaded")
         sample_memory("loaded")
 
@@ -164,6 +179,10 @@ def main():
     def check_heavy():
         check_frame("90_heavy")
         sample_memory("heavy")
+        #the pipelines need different amounts of memory, so what the deletion gives back is measured within this one
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.process_events(2.0)
+        sample_memory("realtime")
 
     def remove_heavy_meshes():
         for obj in heavy_objects:
@@ -174,6 +193,8 @@ def main():
     def check_released():
         check_frame("91_released")
         sample_memory("released")
+        capture_held("end")
+        checks.compare("start", "end", "BPT")
 
     steps = [(load, 5.0), (baseline, 0.5)]
     for i in range(args.rounds):
@@ -191,17 +212,24 @@ def main():
     if all(mb is not None for mb in by_label.values()) and len(rounds) >= 2:
         growth = rounds[-1] - rounds[0]
         heavy = by_label["heavy"] - by_label["before heavy"]
-        kept = by_label["released"] - by_label["before heavy"]
+        kept = heavy - (by_label["realtime"] - by_label["released"])
         print(f"\n  dedicated GPU memory from round 1 to round {args.rounds}: {growth:+.1f} MB", flush=True)
         print(f"  {HEAVY_COPIES} copies of {HEAVY_MESH}: {heavy:+.1f} MB, still held after deleting them: {kept:+.1f} MB", flush=True)
         if growth > ALLOWED_GROWTH_MB:
             print(f"  FAILED: GPU memory grew by {growth:.1f} MB over the rounds (allowed {ALLOWED_GROWTH_MB:g} MB)", file=sys.stderr, flush=True)
+            return 1
+        if heavy <= ALLOWED_GROWTH_MB:
+            print(f"  FAILED: the copies only took {heavy:.1f} MB, nothing to check", file=sys.stderr, flush=True)
             return 1
         if kept > max(ALLOWED_GROWTH_MB, 0.25 * heavy):
             print(f"  FAILED: deleted meshes still hold {kept:.1f} MB", file=sys.stderr, flush=True)
             return 1
     else:
         print("\n  GPU memory counters unavailable, memory not checked", flush=True)
+
+    if checks.failures:
+        print(f"  FAILED: {', '.join(checks.failures)}", file=sys.stderr, flush=True)
+        return 1
 
     print(f"\n  PASSED: {args.rounds} rounds", flush=True)
     return 0

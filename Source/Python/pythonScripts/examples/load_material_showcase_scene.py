@@ -430,8 +430,7 @@ def upload_mesh(name, positions, normals, tangents, indices, uvs):
 
 def block_mesh():
     """Flat shaded box, BLOCK_SIZE wide and BLOCK_DEPTH tall around the origin. One texture repeat spans BLOCK_SIZE.
-    The shader takes the bitangent as cross(tangent, normal), the tangent is picked so that it points along +v
-    (down the image), which is how the generated normal maps are encoded. On the sides +v points down."""
+    The bitangent, cross(normal, tangent), points along -v (up in the image) like in glTF files. On the sides +v points down."""
     half = np.array([BLOCK_SIZE, BLOCK_DEPTH, BLOCK_SIZE]) * 0.5
     x, y, z = np.eye(3)
     faces = [(y, x), (-y, x), (z, x), (-z, -x), (x, -z), (-x, z)]   # (normal, u axis)

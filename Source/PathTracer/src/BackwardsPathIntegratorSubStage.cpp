@@ -100,7 +100,7 @@ namespace YAPT
 
 		desc.hitGroupDescriptions = hitGroupDescs;
 		desc.numberOfHitGroupDescription = countOf(hitGroupDescs);
-		desc.hitGroupShaderTableConstantsSizeInBytes = sizeof(RayHitShaderTableConstantData);
+		desc.hitGroupShaderTableConstantsSizeInBytes = 0;
 
 		desc.rayGenerationDescriptions = rayGenDescs;
 		desc.numberOfRayGenerationDescription = countOf(rayGenDescs);
@@ -117,6 +117,14 @@ namespace YAPT
 
 		m_shaderTableHelper.init(m_renderer, m_raytracePso, desc.rayGenShaderTableConstantsSizeInBytes,
 			desc.missShaderTableConstantsSizeInBytes, desc.hitGroupShaderTableConstantsSizeInBytes);
+		m_shaderTableHelper.resize(1, 1, 1);
+		for (ShaderTableEntry* entry : { m_shaderTableHelper.appendRayGenUpdate(), m_shaderTableHelper.appendMissShaderUpdate(), m_shaderTableHelper.appendHitGroupUpdate() })
+		{
+			entry->shaderIndexInPso = 0;
+			entry->shaderTableIndex = 0;
+			entry->extraDataInBytes = 0;
+		}
+		m_shaderTableHelper.flush();
 
 		m_raytraceCommon.initialize(m_renderer, data.pipelineLifetimeResources, m_materialMngr, m_meshMngr);
 	}
@@ -245,75 +253,10 @@ namespace YAPT
 		}
 	}
 
-	void BackwardsPathIntegratorSubStage::writeShaderTableEntryAndConstantData(size_t shaderTableIndex, const MaterialPerSubmeshArray& mat, MeshIndex meshID, size_t submeshIndex, ShaderTableEntry* entry)
+	void BackwardsPathIntegratorSubStage::sceneChanged()
 	{
-
-		size_t matId = mat.getMaterialIDForSubmeshIndex(submeshIndex);
-		size_t meshId = meshID;
-
-		size_t matIndex = m_materialMngr->getEntryIndexForMaterialId(matId);
-		size_t meshIndex = m_meshMngr->getEntryIndexForMeshIdAndSubmesh(meshId, submeshIndex);
-
-		RayHitShaderTableConstantData rayHitConstants;
-		rayHitConstants.materialAndMeshIndices = uvec2p(matIndex, meshIndex);
-
-
-		entry->extraDataInBytes = sizeof(RayHitShaderTableConstantData);
-		memcpy(entry->shaderTableExtraData, &rayHitConstants, sizeof(RayHitShaderTableConstantData));
-
-		entry->shaderIndexInPso = 0;
-		entry->shaderTableIndex = shaderTableIndex;
+		m_raytraceCommon.sceneChanged();
 	}
-
-	void BackwardsPathIntegratorSubStage::sceneChanged(const PathIntegratorSubStage::SceneData& sceneData)
-	{
-		m_raytraceCommon.sceneChanged(sceneData);
-
-		bool emptyHitGroup = sceneData.instancesCount == 0;
-
-		m_shaderTableHelper.resize(1, 1, max((size_t)1, sceneData.instancesCount));
-		MeshManager& meshMngr = m_renderer->getMeshManager();
-
-		for (size_t i = 0; i < sceneData.objectCount; ++i)
-		{
-			MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
-			size_t shaderTableOffset = sceneData.instanceOffsetPerRenderObject[i];
-			for (size_t k = 0; k < mesh->getSubmeshCount(); ++k)
-			{
-				ShaderTableEntry* entry = m_shaderTableHelper.appendHitGroupUpdate();
-				writeShaderTableEntryAndConstantData(shaderTableOffset + k, sceneData.materials[i], sceneData.meshes[i], k, entry);
-			}
-
-		}
-
-		if (emptyHitGroup)
-		{
-			ShaderTableEntry* entry = m_shaderTableHelper.appendHitGroupUpdate();
-			entry->shaderIndexInPso = 0;
-			entry->shaderTableIndex = 0;
-			entry->extraDataInBytes = 0;
-		}
-
-
-		//update rayGen
-		{
-			ShaderTableEntry* entry = m_shaderTableHelper.appendRayGenUpdate();
-			entry->shaderIndexInPso = 0;
-			entry->shaderTableIndex = 0;
-			entry->extraDataInBytes = 0;
-		}
-
-		{
-			ShaderTableEntry* entry = m_shaderTableHelper.appendMissShaderUpdate();
-			entry->shaderIndexInPso = 0;
-			entry->shaderTableIndex = 0;
-			entry->extraDataInBytes = 0;
-		}
-
-		m_shaderTableHelper.flush();
-	}
-
-
 
 	void BackwardsPathIntegratorSubStage::executeRaytrace(const RenderGraphNodeExecutionContext& exec)
 	{

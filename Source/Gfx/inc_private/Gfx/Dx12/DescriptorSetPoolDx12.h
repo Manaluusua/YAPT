@@ -3,6 +3,7 @@
 #include <Gfx/Dx12/DescriptorHeapAllocatorDx12.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class DescriptorSetLayoutDx12;
@@ -40,7 +41,7 @@ namespace YAPT
 		size_t samplerHeapIncrementSize;
 		size_t nonSamplerHeapIncrementSize;
 
-		std::vector<RootDescriptor> rootDescriptors;
+		Vector<RootDescriptor> rootDescriptors;
 	};
 
 	class DescriptorSetPoolDx12
@@ -68,7 +69,7 @@ namespace YAPT
 		RangeAllocator::Range m_allocatedNonSamplerRange;
 		RangeAllocator::Range m_allocatedSamplerRange;
 
-		std::vector<DescriptorSetDx12> m_descSets;
+		Vector<DescriptorSetDx12> m_descSets;
 
 	};
 }

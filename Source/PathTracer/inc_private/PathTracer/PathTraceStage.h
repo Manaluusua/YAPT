@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 
 #include <PathTracer/RaytraceCommonResources.h>
@@ -67,14 +67,10 @@ namespace YAPT
 		uvec4p getCurrentResolveTargetTexelOffsetParams();
 		vec2p getCurrentRayGenerationOffset();
 		uint64_t getCurrentNumberOfSamplesPerPixel();
-		void updateInstanceOffsets();
 
 
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
-
-		std::vector<size_t> m_instanceOffsetPerRenderObject;
-		size_t m_totalInstanceCount;
 
 		PathIntegratorSubStage* m_rtStage;
 		CombineSamplesSubStage m_mergeStage;
@@ -99,6 +95,7 @@ namespace YAPT
 		uint64_t m_lastMeshVersion;
 		uint64_t m_lastMaterialVersion;
 		uint64_t m_lastRenderObjectVersion;
+		uint64_t m_lastPoseVersion;
 
 		bool m_accelerationStructureNeedsRebuild;
 		bool m_firstTimeUpdate;

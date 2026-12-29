@@ -4,7 +4,7 @@
 #include <Renderer/CommonDefines.h>
 #include <Renderer/Light.h>
 #include <Common/GrowingMultiProducerPendingList.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <array>
 
 namespace YAPT
@@ -27,7 +27,8 @@ namespace YAPT
 	};
 
 	/**
-		Keeps track of everything that emits light: emissive mesh submeshes (gathered from render objects each time objects or materials change)
+		Keeps track of everything that emits light: emissive mesh submeshes (gathered from render objects each time objects are added, removed or get
+		another mesh or material, or a material changes)
 		and explicitly created punctual lights.
 	*/
 	class LightManager
@@ -56,6 +57,7 @@ namespace YAPT
 
 		void commitChanges();
 
+		//once after every commit
 		JobHandle update(JobSystem& pool, JobHandle deps);
 
 		RENDERER_MODULE_INTERFACE const LightReference* getAllLightReferences() const;
@@ -74,28 +76,32 @@ namespace YAPT
 		struct GatherLightsJob
 		{
 			MaterialManager* matMngr;
+			MeshManager* meshMngr;
 			MaterialPerSubmeshArray* materials;
+			const MeshIndex* meshes;
 			const RenderObjectId* ids;
 			size_t offset;
 			size_t count;
 
-			std::vector<LightReference> referencesFound;
+			Vector<LightReference> referencesFound;
 		};
 
 		void lightChanged(LightProxy* light);
 		void addToChangedListIfNotAdded(LightProxy* light);
 		static void fillParameters(const LightProxy* src, PunctualLightParameters& dst);
 
+		bool areLightReferencesOutdated();
 		void checkLightCacheValid() const;
 
 		CRenderer* m_renderer;
 		std::array<GatherLightsJob, MAX_GATHER_JOBS> m_gatherLightsJobs;
 
-		mutable std::vector<LightReference> m_lightReferencesCache;
+		mutable Vector<LightReference> m_lightReferencesCache;
 		mutable bool m_lightReferencesCacheValid;
+		uint64_t m_lastLayoutVersion = 0;
 
-		std::vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array
-		std::vector<PunctualLightParameters> m_punctualLightsPacked;
+		Vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array
+		Vector<PunctualLightParameters> m_punctualLightsPacked;
 		GrowingMultiProducerPendingList<LightProxy*> m_changedLights;
 		bool m_punctualLightsChanged;
 		uint64_t m_punctualLightVersion = 0;

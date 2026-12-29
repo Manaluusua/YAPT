@@ -5,6 +5,7 @@
 #include <Gfx/Vk/SyncUtilities.h>
 #include <Gfx/Vk/CommandBufferPoolVk.h>
 #include <unordered_map>
+#include <Common/Vector.h>
 namespace YAPT
 {
 	class SubmissionThreadVk;
@@ -31,9 +32,9 @@ namespace YAPT
 			~QueueFamilyTransitionData();
 
 			CommandBufferPoolVk commandBuffersPool;
-			std::vector<RingSyncUtility> syncUtilities;
-			std::vector<VkBufferMemoryBarrier> bufferBarriers;
-			std::vector<VkImageMemoryBarrier> imageBarriers;
+			Vector<RingSyncUtility> syncUtilities;
+			Vector<VkBufferMemoryBarrier> bufferBarriers;
+			Vector<VkImageMemoryBarrier> imageBarriers;
 		};
 
 		QueueFamilyTransitionData& getQueueFamilyTransitionData(uint32_t queueFamily);

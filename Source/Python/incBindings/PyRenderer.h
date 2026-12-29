@@ -16,6 +16,7 @@ namespace YAPT
 	class PyTexture;
 	class PyBuffer;
 	class PyMaterial;
+	class PyPoseSlot;
 	class PyReadbackObject;
 	class PyMeshletBuildResult;
 	class PyRenderPipeline;
@@ -41,6 +42,8 @@ namespace YAPT
 		std::shared_ptr<PyMaterial> createMaterial(const char* name);
 		std::shared_ptr<PyMesh> createMesh(const char* name, const std::vector<PyVertexBufferLayout>& layouts, size_t vertexCount, size_t submeshCount, bool use16BitIndices);
 
+		std::shared_ptr<PyPoseSlot> createPoseSlot(const std::vector<std::shared_ptr<PyMesh>>& meshes, size_t jointCount);
+
 		std::shared_ptr<PyReadbackObject> readback(ReadbackTarget target);
 
 		std::shared_ptr<PyMeshletBuildResult> buildMeshlets(uintptr_t indices, size_t indexCount, bool use16BitIndices, uintptr_t positions, size_t positionStrideInBytes, size_t vertexCount, ResourceFormat positionFormat);
@@ -56,6 +59,7 @@ namespace YAPT
 		PyRendererVar registerIntVariable(const char* name, const std::vector<int32_t>& defaultValue, const std::vector<int32_t>& min, const std::vector<int32_t>& max);
 
 		std::vector<const char*> getRegisteredRenderPipelineTypes();
+		std::vector<const char*> getRenderPipelineVariables(const std::string& typeName);
 		std::shared_ptr<PyRenderPipeline> createRenderPipeline(const char* typeName);
 		void queueRenderPipeline(const std::shared_ptr<PyRenderPipeline>& pipeline, int32_t order, bool isOutput);
 

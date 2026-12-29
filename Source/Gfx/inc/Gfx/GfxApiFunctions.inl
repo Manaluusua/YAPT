@@ -40,10 +40,14 @@ GFX_API_FUNCTION(void, unmapFromUploadStage, (GfxApiHandle h, BufferHandle handl
 GFX_API_FUNCTION(TextureViewHandle, getTextureView, (GfxApiHandle h, TextureHandle texHandle, const TextureViewDesc& desc), (h, texHandle, desc))
 GFX_API_FUNCTION(BufferViewHandle, getBufferView, (GfxApiHandle h, BufferHandle bufHandle, const BufferViewDesc& desc), (h, bufHandle, desc))
 GFX_API_FUNCTION(void, allocateBottomLevelAccelerationStructures, (GfxApiHandle h, const BottomLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, BottomLevelAccelerationStructureHandle* blasArrayOut), (h, definitions, numberOfDefinitions, blasArrayOut))
-GFX_API_FUNCTION(void, buildBottomLevelAccelerationStructures, (GfxApiHandle h, CommandBufferHandle buff, BottomLevelAccelerationStructureHandle* blasArray, size_t numberOfStructures), (h, buff, blasArray, numberOfStructures))
+GFX_API_FUNCTION(void, buildBottomLevelAccelerationStructures, (GfxApiHandle h, CommandBufferHandle buff, const BottomLevelAccelerationStructureBuild* builds, size_t numberOfBuilds), (h, buff, builds, numberOfBuilds))
 GFX_API_FUNCTION(void, destroyBottomLevelAccelerationStructures, (GfxApiHandle h, BottomLevelAccelerationStructureHandle* structures, size_t numberOfStructures), (h, structures, numberOfStructures))
-GFX_API_FUNCTION(void, allocateTopLevelAccelerationStructures, (GfxApiHandle h, const TopLevelAccelerationStructureDefinition* definitions, size_t numberOfDefinitions, TopLevelAccelerationStructureHandle* tlasArray), (h, definitions, numberOfDefinitions, tlasArray))
-GFX_API_FUNCTION(void, buildTopLevelAccelerationStructures, (GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle* tlasArray, size_t numberOfStructures), (h, buff, tlasArray, numberOfStructures))
+//keeps its memory and its instances until it is destroyed, maxInstanceCount has to be at least 1
+GFX_API_FUNCTION(TopLevelAccelerationStructureHandle, allocateTopLevelAccelerationStructure, (GfxApiHandle h, size_t maxInstanceCount), (h, maxInstanceCount))
+//before executeBegin, for the builds of that frame and later ones
+GFX_API_FUNCTION(void, setTopLevelAccelerationStructureInstances, (GfxApiHandle h, TopLevelAccelerationStructureHandle tlas, size_t firstInstance, const AccelerationStructureInstanceDefinition* definitions, size_t count), (h, tlas, firstInstance, definitions, count))
+//from the first instanceCount instances
+GFX_API_FUNCTION(void, buildTopLevelAccelerationStructure, (GfxApiHandle h, CommandBufferHandle buff, TopLevelAccelerationStructureHandle tlas, size_t instanceCount), (h, buff, tlas, instanceCount))
 GFX_API_FUNCTION(void, destroyTopLevelAccelerationStructures, (GfxApiHandle h, TopLevelAccelerationStructureHandle* structures, size_t numberOfStructures), (h, structures, numberOfStructures))
 GFX_API_FUNCTION(SamplerHandle, createSampler, (GfxApiHandle h, const SamplerDescription& desc), (h, desc))
 GFX_API_FUNCTION(void, destroySampler, (GfxApiHandle h, SamplerHandle sampler), (h, sampler))

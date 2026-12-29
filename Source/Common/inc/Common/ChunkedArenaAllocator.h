@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <new>
 #include <utility>
 #include <Common/CommonUtilities.h>
@@ -69,7 +69,7 @@ namespace YAPT
 		void addBlock(size_t minimumSizeInBytes);
 		void releaseBlocks();
 
-		std::vector<Block> m_blocks;
+		Vector<Block> m_blocks;
 		size_t m_currentBlock;
 		size_t m_defaultBlockSize;
 	};

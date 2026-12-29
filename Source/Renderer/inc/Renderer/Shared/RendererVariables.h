@@ -18,6 +18,14 @@
 //starting capacity of the meshlet cull entries, grown when a frame needs more (MeshletCullEntriesStage)
 #define RVARNAME_CULLING_MESHLET_ENTRY_BUDGET "Culling.MeshletEntryBudget"
 
+//periodically logs the pose slots, their memory and how much was skinned (OutputDebugString)
+#define RVARNAME_SKINNING_LOG_STATS "_DEBUG.Skinning.LogStats"
+
+//how often a pose slot's acceleration structures are refitted to a new pose before they are rebuilt, 0 always rebuilds
+#define RVARNAME_POSE_SLOTS_MAX_REFITS "RayTracing.PoseSlots.MaxRefits"
+//triangles that are rebuilt per frame when refitted structures are due, at least one slot. The others wait and are refitted until then
+#define RVARNAME_POSE_SLOTS_REBUILD_TRIANGLE_BUDGET "RayTracing.PoseSlots.RebuildTriangleBudget"
+
 //GPU timers around every render graph node, sent to Tracy as GPU zones while a profiler is connected
 #define RVARNAME_PROFILING_GPU_TIMERS "_DEBUG.Profiling.GpuTimers"
 

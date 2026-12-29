@@ -4,6 +4,8 @@
 #include <Renderer/Shared/MeshProxy.h>
 #include <Renderer/Shared/MaterialProxy.h>
 #include <Renderer/Shared/RenderObjectProxy.h>
+#include <Renderer/Shared/PoseSlotManager.h>
+#include <Renderer/Shared/PoseSlotProxy.h>
 #include <Renderer/Shared/TextureImpl.h>
 #include <Renderer/Shared/BufferImpl.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
@@ -113,14 +115,16 @@ namespace YAPT
 		//before the commits: they can release the last reference to a buffer or texture whose descriptor is still waiting to be written
 		m_textureManager->flush();
 		m_bufferManager->flush();
+		m_poseSlotManager->releaseUnusedMemory();
 
-		JobHandle replicateChangesHandles[6];
+		JobHandle replicateChangesHandles[7];
 		replicateChangesHandles[0] = m_jobSystem.submit(commitChangesFunc<MeshManager>, m_meshMngr);
 		replicateChangesHandles[1] = m_jobSystem.submit(commitChangesFunc<MaterialManager>, m_materialMngr);
-		replicateChangesHandles[2] = m_jobSystem.submit(commitChangesFunc<RenderObjectManager>, m_renderObjectManager, replicateChangesHandles, 2); //depends on mesh and material manager changes
-		replicateChangesHandles[3] = m_jobSystem.submit(commitChangesFunc<ReadbackManager>, m_readbackManager);
-		replicateChangesHandles[4] = m_jobSystem.submit(commitChangesFunc<CRendererConfiguration>, &m_rendererConfig);
-		replicateChangesHandles[5] = m_jobSystem.submit(commitChangesFunc<LightManager>, m_lightManager);
+		replicateChangesHandles[2] = m_jobSystem.submit(commitChangesFunc<PoseSlotManager>, m_poseSlotManager, replicateChangesHandles, 1); //depends on mesh manager changes
+		replicateChangesHandles[3] = m_jobSystem.submit(commitChangesFunc<RenderObjectManager>, m_renderObjectManager, replicateChangesHandles, 3); //depends on mesh, material and pose slot manager changes
+		replicateChangesHandles[4] = m_jobSystem.submit(commitChangesFunc<ReadbackManager>, m_readbackManager);
+		replicateChangesHandles[5] = m_jobSystem.submit(commitChangesFunc<CRendererConfiguration>, &m_rendererConfig);
+		replicateChangesHandles[6] = m_jobSystem.submit(commitChangesFunc<LightManager>, m_lightManager);
 
 		m_jobSystem.wait(m_jobSystem.submit(nullptr, nullptr, replicateChangesHandles, countOf(replicateChangesHandles)));
 
@@ -191,7 +195,7 @@ namespace YAPT
 		return registeredVariable(name, RendererVariableType::INT);
 	}
 
-	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData)
+	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData, const char* const* variables, size_t variableCount)
 	{
 		assertSubmittingThread();
 		for (const RegisteredPipelineType& type : m_pipelineTypes)
@@ -202,7 +206,9 @@ namespace YAPT
 				return false;
 			}
 		}
-		m_pipelineTypes.push_back({ name, factory, userData });
+		RegisteredPipelineType type = { name, factory, userData };
+		type.variables.assign(variables, variables + variableCount);
+		m_pipelineTypes.push_back(std::move(type));
 		return true;
 	}
 
@@ -214,6 +220,16 @@ namespace YAPT
 	const char* CRenderer::getRegisteredRenderPipelineTypeName(size_t index) const
 	{
 		return index < m_pipelineTypes.size() ? m_pipelineTypes[index].name.c_str() : nullptr;
+	}
+
+	size_t CRenderer::getRenderPipelineVariableCount(size_t typeIndex) const
+	{
+		return typeIndex < m_pipelineTypes.size() ? m_pipelineTypes[typeIndex].variables.size() : 0;
+	}
+
+	const char* CRenderer::getRenderPipelineVariable(size_t typeIndex, size_t index) const
+	{
+		return index < getRenderPipelineVariableCount(typeIndex) ? m_pipelineTypes[typeIndex].variables[index].c_str() : nullptr;
 	}
 
 	RCPtr<RenderPipeline> CRenderer::createRenderPipeline(const char* typeName)
@@ -384,7 +400,8 @@ namespace YAPT
 			m_shaderLibrary->addShaderSourceDirectory(rendererShaderRoot);
 			if (!m_shaderLibrary->loadPipelineDefinitions("postProcessPipelineDefinitions.json", rendererShaderRoot) ||
 				!m_shaderLibrary->loadPipelineDefinitions("cullingPipelineDefinitions.json", rendererShaderRoot) ||
-				!m_shaderLibrary->loadPipelineDefinitions("utilityPipelineDefinitions.json", rendererShaderRoot))
+				!m_shaderLibrary->loadPipelineDefinitions("utilityPipelineDefinitions.json", rendererShaderRoot) ||
+				!m_shaderLibrary->loadPipelineDefinitions("skinningPipelineDefinitions.json", rendererShaderRoot))
 			{
 				YAPT_LOG_ERROR("Failed to load the renderer's shader pipeline definitions from %s", rendererShaderRoot);
 			}
@@ -392,7 +409,8 @@ namespace YAPT
 
 		m_meshMngr = new MeshManager(getGfxHandle());
 		m_materialMngr = new MaterialManager;
-		m_renderObjectManager = new RenderObjectManager(getGfxHandle(), *m_meshMngr, *m_materialMngr);
+		m_poseSlotManager = new PoseSlotManager(this);
+		m_renderObjectManager = new RenderObjectManager(getGfxHandle(), *m_meshMngr, *m_materialMngr, *m_poseSlotManager);
 		m_textureManager = new BindlessTextureManager(this);
 		m_textureManager->init(MAX_BINDLESS_TEXTURES_COUNT);
 		m_bufferManager = new BindlessBufferManager(this);
@@ -464,6 +482,7 @@ namespace YAPT
  		m_rendererConfig.clear();
 
 		m_renderObjectManager->commitChanges();
+		m_poseSlotManager->commitChanges();
 		m_meshMngr->commitChanges();
 		m_materialMngr->commitChanges();
 		m_readbackManager->commitChanges();
@@ -475,6 +494,8 @@ namespace YAPT
 		m_currentRenderView = nullptr;
 		delete m_renderObjectManager;
 		m_renderObjectManager = nullptr;
+		delete m_poseSlotManager;
+		m_poseSlotManager = nullptr;
 		delete m_meshMngr;
 		m_meshMngr = nullptr;
 		delete m_materialMngr;
@@ -606,6 +627,11 @@ namespace YAPT
 	{
 		return m_lightManager->createLight(type);
 	}
+	PoseSlot* CRenderer::createPoseSlot(Mesh* const* meshes, size_t meshCount, size_t jointCount)
+	{
+		YAPT_RENDERER_CALL_SUBMITTING_THREAD();
+		return m_poseSlotManager->createPoseSlot(meshes, meshCount, jointCount);
+	}
 
 	MeshletBuildResult* CRenderer::buildMeshlets(const MeshletBuildInput& input)
 	{
@@ -710,10 +736,7 @@ namespace YAPT
 		{
 			glm::ivec2 res = m_renderResolutionVar.getVec<ivec2p>();
 
-			//calculate mvp for main view
-			JobHandle viewDependantJobs = m_currentRenderView->issueViewDependantRenderObjectJobs(getJobSystem(), transformsAndBoundsJobs, *m_renderObjectManager);
-
-			m_jobSystem.wait(viewDependantJobs);
+			m_jobSystem.wait(transformsAndBoundsJobs);
 			m_jobSystem.wait(lightManagerJobs);
 
 			RenderPipeline::PrepareContext prepareContext;
@@ -727,13 +750,12 @@ namespace YAPT
 			JobHandle jobsToWait = m_renderPipelineMngr->prepare(prepareContext);
 			getJobSystem().wait(jobsToWait);
 
-			//mvp needs to be ready before update calls
-			m_currentRenderView->updatePerPerViewObjectGPUData();
-
 			RenderPipeline::UpdateContext updateContext;
 			updateContext.updateTasksPool = &getJobSystem();
 			jobsToWait = m_renderPipelineMngr->update(updateContext);
 			getJobSystem().wait(jobsToWait);
+
+			m_sceneGpuData->updateAccelerationStructures();
 		}
 		else
 
@@ -755,9 +777,18 @@ namespace YAPT
 		{
 			RenderPipeline::ExecuteContext execContext;
 			execContext.executeTasksPool = &getJobSystem();
-			//before the pipelines record, they read the TLAS handle while recording
-			CommandBufferHandle accelerationStructureUpdates = m_sceneGpuData->recordAccelerationStructureUpdates();
-			m_renderPipelineMngr->execute(execContext, &accelerationStructureUpdates, accelerationStructureUpdates != YAPT_NULL_HANDLE ? 1 : 0);
+			//before the pipelines record, they read the TLAS handle while recording. The builds read the skinned vertices
+			CommandBufferHandle sceneUpdates[2];
+			size_t sceneUpdateCount = 0;
+			for (CommandBufferHandle commands : { m_sceneGpuData->recordSkinning(), m_sceneGpuData->recordAccelerationStructureUpdates() })
+			{
+				if (commands != YAPT_NULL_HANDLE)
+				{
+					sceneUpdates[sceneUpdateCount++] = commands;
+				}
+			}
+			m_renderPipelineMngr->execute(execContext, sceneUpdates, sceneUpdateCount);
+			m_sceneGpuData->afterSubmit();
 		}
 		m_readbackManager->onAfterRender(m_renderPipelineMngr);
 		Gfx::executeEnd(m_gfxHandle);
@@ -797,6 +828,11 @@ namespace YAPT
 		config.registerFloat(RVARNAME_TONEMAP_EXPOSURE_COMPENSATION, 0.f, -10000.f, 10000.f);
 		config.registerFloat(RVARNAME_TONEMAP_EYE_ADAPT_SPEED, 1.f, 0.f, 1000.f);
 		config.registerFloat(RVARNAME_TONEMAP_MANUALEXPOSURE, 1.f, 0.f, 9999999999999999.f);
+
+		config.registerOptions(RVARNAME_SKINNING_LOG_STATS, 0, offOn);
+
+		config.registerInt(RVARNAME_POSE_SLOTS_MAX_REFITS, 30, 0, 99999999);
+		config.registerInt(RVARNAME_POSE_SLOTS_REBUILD_TRIANGLE_BUDGET, 200000, 0, 99999999);
 
 		m_gpuTimersVar = config.registerOptions(RVARNAME_PROFILING_GPU_TIMERS, 0, offOn);
 
@@ -843,6 +879,11 @@ namespace YAPT
 	RenderObjectManager& CRenderer::getRenderObjectManager()
 	{
 		return *m_renderObjectManager;
+	}
+
+	PoseSlotManager& CRenderer::getPoseSlotManager()
+	{
+		return *m_poseSlotManager;
 	}
 
 	BindlessTextureManager* CRenderer::getTextureManager()

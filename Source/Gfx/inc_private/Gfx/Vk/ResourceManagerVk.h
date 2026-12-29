@@ -10,7 +10,7 @@
 #include <Gfx/Vk/ResourceUtilityVk.h>
 #include <Gfx/Vk/SyncUtilities.h>
 #include <memory>
-#include <vector>
+#include <Common/Vector.h>
 #include <assert.h>
 #include <Gfx/Common/SyncPrimitiveManager.h>
 
@@ -232,9 +232,9 @@ namespace YAPT
 
 
 		//pending destruction lists, the lock guards all of them and the index
-		std::vector<std::vector<DestroyResourceEntry>> m_pendingDestroyedObjects;
-		std::vector<std::vector<Allocation>> m_pendingFreeAlloc;
-		std::vector<std::vector<DeferredDelete>> m_pendingDeletes;
+		Vector<Vector<DestroyResourceEntry>> m_pendingDestroyedObjects;
+		Vector<Vector<Allocation>> m_pendingFreeAlloc;
+		Vector<Vector<DeferredDelete>> m_pendingDeletes;
 		std::mutex m_destroyObjectsLock;
 		size_t m_destroyObjectsIndex;
 

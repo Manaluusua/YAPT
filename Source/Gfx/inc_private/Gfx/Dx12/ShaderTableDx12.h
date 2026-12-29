@@ -2,6 +2,7 @@
 
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
 #include <Gfx/Dx12/RaytracePipelineStateDx12.h>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -61,7 +62,7 @@ namespace YAPT
 
 		BufferHandleDx12* m_bufferHandles[3];
 
-		std::vector<uint8_t> m_shadowBuffer;
+		Vector<uint8_t> m_shadowBuffer;
 
 		size_t m_numberOfRayGenShaders;
 		size_t m_numberOfMissShaders;

@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <atomic>
 #include <Common/SimpleTaskQueue.h>
+#include <Common/Vector.h>
 
 #define SUBMIT_QUEUE_MAX_LENGTH 256
 
@@ -77,8 +78,8 @@ namespace YAPT
 			TaskType type;
 			CommandQueueType commandQueueType;
 			size_t commandQueueIndex;
-			std::vector<FenceValueDx12> fences;
-			std::vector<ID3D12CommandList*> commandLists;
+			Vector<FenceValueDx12> fences;
+			Vector<ID3D12CommandList*> commandLists;
 			SubmissionThreadDx12Callback callback;
 			void* usrData;
 		};
@@ -88,7 +89,7 @@ namespace YAPT
 		void submitLoop();
 		static void threadEntry(SubmissionThreadDx12* submission);
 
-		std::vector<ID3D12CommandQueue*> m_queues[COMMANDQUEUETYPE_COUNT];
+		Vector<ID3D12CommandQueue*> m_queues[COMMANDQUEUETYPE_COUNT];
 		size_t m_numberOfQueues[COMMANDQUEUETYPE_COUNT];
 
 		SimpleTaskQueue<Task, SUBMIT_QUEUE_MAX_LENGTH> m_taskQueue;

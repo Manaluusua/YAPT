@@ -31,7 +31,7 @@ namespace YAPT
 
 		if (FAILED(hres))
 		{
-			YAPT_LOG_FATAL_ERROR_W_LENGTH(reinterpret_cast<char*>(error->GetBufferPointer()), error->GetBufferSize());
+			YAPT_LOG_FATAL_ERROR("%.*s", static_cast<int>(error->GetBufferSize()), static_cast<const char*>(error->GetBufferPointer()));
 			return nullptr;
 		}
 		checkForDxError(device.CreateRootSignature(0, signatureBlob->GetBufferPointer(), signatureBlob->GetBufferSize(), IID_PPV_ARGS(&signature)));

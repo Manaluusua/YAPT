@@ -14,7 +14,7 @@
 #include <Gfx/Common/SyncPrimitiveManager.h>
 
 #include <memory>
-#include <vector>
+#include <Common/Vector.h>
 
 
 #define DEFAULT_UPLOAD_HEAP_SIZE 256 * 1e6
@@ -53,7 +53,8 @@ namespace YAPT
 
 		DescriptorHeapDx12* createDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, size_t descriptorCount);
 		
-		Allocation* allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource);
+		//ownMemory: shares no heap with other resources, so its memory is returned as soon as it is destroyed
+		Allocation* allocate(const D3D12_RESOURCE_DESC& resourceDesc, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES initialState, const D3D12_CLEAR_VALUE* pOptimizedClearValue, REFIID riidResource, void** ppvResource, bool ownMemory = false);
 		void deallocate(Allocation* a);
 
 		ShaderModuleDx12* createShaderModule(const char* filepath, ShaderModuleType moduleType, const char* entryPoint, const ShaderModuleDefine* defines, size_t defineCount, const ShaderCompileOptions& options);
@@ -64,6 +65,7 @@ namespace YAPT
 
 		void* mapForUpload(BufferHandleDx12* handle, size_t offsetInBytes, size_t sizeInBytes, GpuUploadStage heapType);
 		void unmapForUpload(BufferHandleDx12* handle);
+		void* mapCopyRangeFromUploadHeap(ID3D12Resource* buffer, size_t offsetInBytes, size_t sizeInBytes, GpuUploadStage heapType);
 
 		void* map(BufferHandleDx12* handle, size_t offsetInBytes, size_t sizeInBytes);
 		void unmap(BufferHandleDx12* handle, size_t offsetInBytes, size_t sizeInBytes);
@@ -162,7 +164,6 @@ namespace YAPT
 		void copyViaUploadHeap(ID3D12Resource* buffer, size_t offsetInBytes, size_t sizeInBytes, const void* data, GpuUploadStage heapType);
 		void copyViaUploadHeap(ID3D12Resource* texture, const D3D12_RESOURCE_DESC& resourceDesc, size_t arraySliceOffset, size_t arraySliceCount,
 			size_t mipOffset, size_t mipCount, const TextureDataDefinition* textureDataDefinitions, GpuUploadStage heapType, const ResourceStateDescription& afterUploadUsage);
-		void* mapCopyRangeFromUploadHeap(ID3D12Resource* buffer, size_t offsetInBytes, size_t sizeInBytes, GpuUploadStage heapType);
 
 		void prepare();
 		void uploadPreFrameData(FenceValueDx12* fencesToWait, size_t fenceCount, size_t queueIndex = 0);
@@ -191,9 +192,9 @@ namespace YAPT
 		SubmissionThreadDx12* m_submissionThread;
 
 		//pending destruction lists, the mutex guards all of them and the index
-		std::vector<std::vector<RCPtr<ID3D12Object>>> m_pendingDestroyedObjects;
-		std::vector<std::vector<Allocation*>> m_pendingFreedAllocations;
-		std::vector<std::vector<DeferredDelete>> m_pendingDeletes;
+		Vector<Vector<RCPtr<ID3D12Object>>> m_pendingDestroyedObjects;
+		Vector<Vector<Allocation*>> m_pendingFreedAllocations;
+		Vector<Vector<DeferredDelete>> m_pendingDeletes;
 		std::mutex m_destroyObjectsMutex;
 		size_t m_destroyPendingListIndex;
 

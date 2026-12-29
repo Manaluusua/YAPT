@@ -1,6 +1,7 @@
 #include <PyMesh.h>
 #include <Renderer/Mesh.h>
 #include <Renderer/Renderer.h>
+#include <Common/Vector.h>
 #include <pybind11/stl.h>
 #include <PyBuffer.h>
 #include <PyMeshlet.h>
@@ -11,8 +12,8 @@ namespace YAPT
 	PyMesh::PyMesh(Renderer* rend, const char* name, const std::vector<PyVertexBufferLayout>& layouts, size_t vertexCount, size_t submeshCount, bool use16BitIndices)
 		:m_name(name)
 	{
-		std::vector<VertexBufferLayout> layoutsNative;
-		std::vector<Attribute> attributesNative;
+		Vector<VertexBufferLayout> layoutsNative;
+		Vector<Attribute> attributesNative;
 
 		size_t attributeCount = 0;
 		for (size_t i = 0; i < layouts.size(); ++i)

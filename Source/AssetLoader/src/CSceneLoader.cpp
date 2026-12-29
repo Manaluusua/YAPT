@@ -280,7 +280,7 @@ namespace YAPT
 	{
 		//for now separate position from other attributes and generate 2 buffers: one with positions, other with rest of the attributes
 		std::pair<Attribute, int> positionToAccessorMapping;
-		std::vector<std::pair<Attribute, int>> attributeToAccessorMapping;
+		Vector<std::pair<Attribute, int>> attributeToAccessorMapping;
 
 		for (auto iter = prim.attributes.begin(); iter != prim.attributes.end(); ++iter)
 		{
@@ -333,6 +333,7 @@ namespace YAPT
 		}
 
 		//rest of the attributes
+		if (vertexBufferCount > 1)
 		{
 			VertexBufferLayout& layout = meshLoadInfoOut.vertexBufferLayouts[1];
 			layout.attributeCount = (uint32_t)attributeToAccessorMapping.size();
@@ -412,7 +413,7 @@ namespace YAPT
 		size_t bufferSize = 0;
 		size_t lastAttributeCount = 0;
 
-		std::vector<BufferCopyEntry> copyEntries;
+		Vector<BufferCopyEntry> copyEntries;
 		copyEntries.resize(count);
 
 		for (size_t i = 0; i < count; ++i)

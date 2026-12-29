@@ -1,0 +1,28 @@
+{
+	"shaderPipelines": {
+		"skinVertices": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "skinning/skinVertices.comp"
+				}
+			]
+		},
+		"updateSkinnedEntries": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "skinning/updateSkinnedEntries.comp"
+				}
+			]
+		},
+		"updateSkinnedMeshlets": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "skinning/updateSkinnedMeshlets.comp"
+				}
+			]
+		}
+	}
+}

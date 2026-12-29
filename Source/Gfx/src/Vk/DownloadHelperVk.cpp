@@ -47,11 +47,11 @@ namespace YAPT
 
 		if (def.textureReadbackCount > 0)
 		{
-			m_queuedTextureReadbacks.insert(m_queuedTextureReadbacks.end(), def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
+			m_queuedTextureReadbacks.append(def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
 		}
 		if (def.bufferReadbackCount > 0)
 		{
-			m_queuedBufferReadbacks.insert(m_queuedBufferReadbacks.end(), def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
+			m_queuedBufferReadbacks.append(def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
 		}
 
 		m_queuedBatches.push_back(batch);
@@ -172,8 +172,12 @@ namespace YAPT
 			}
 		}
 
-		//the fence is what tells the readback manager the mapped memory is safe to read, so it is signaled right after
-		//the copies, not after the resources have been handed back to their owners
+		
+		VkMemoryBarrier hostReadBarrier{ VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr };
+		hostReadBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		hostReadBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+		vkCmdPipelineBarrier(cmdBuff, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hostReadBarrier, 0, nullptr, 0, nullptr);
+
 		signaledSemaphore = endCopyBatch(cmdBuff, m_resMngr.getFence(batch.fenceToSignal));
 	}
 }

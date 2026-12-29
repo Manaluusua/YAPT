@@ -1,0 +1,12 @@
+{
+	"shaderPipelines": {
+		"uploadTestLoad": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "uploadTest/load.comp"
+				}
+			]
+		}
+	}
+}

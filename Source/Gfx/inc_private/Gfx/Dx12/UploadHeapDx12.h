@@ -5,7 +5,6 @@
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Dx12/PlatformtypesDx12.h>
 #include <Gfx/Dx12/Dx12MiscUtils.h>
-#include <vector>
 #include <atomic>
 
 namespace YAPT

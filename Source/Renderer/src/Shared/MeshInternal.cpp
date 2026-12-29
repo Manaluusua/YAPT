@@ -15,12 +15,12 @@ namespace YAPT
 		m_bounds = AABB(vec3(0.f), vec3(0.f));
 	}
 
-	void MeshInternal::setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const std::vector<MeshletDefinition>& meshlets)
+	void MeshInternal::setSubmesh(size_t subMeshIndex, const SubmeshDefinition& range, const Vector<MeshletDefinition>& meshlets)
 	{
 		assert(subMeshIndex < getSubmeshCount());
 		m_SubmeshRanges[subMeshIndex] = range;
 
-		std::vector<MeshletDefinition>& dst = m_submeshMeshlets[subMeshIndex];
+		Vector<MeshletDefinition>& dst = m_submeshMeshlets[subMeshIndex];
 		if (!meshlets.empty())
 		{
 			dst = meshlets;

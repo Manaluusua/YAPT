@@ -1,0 +1,4 @@
+project(VertexGenerationTest)
+
+add_executable(VertexGenerationTest VertexGenerationTest.cpp)
+target_link_libraries(VertexGenerationTest PRIVATE Common Renderer)

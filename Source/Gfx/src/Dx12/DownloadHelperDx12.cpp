@@ -46,11 +46,11 @@ namespace YAPT
 
 		if (def.textureReadbackCount > 0)
 		{
-			m_queuedTextureReadbacks.insert(m_queuedTextureReadbacks.end(), def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
+			m_queuedTextureReadbacks.append(def.textureReadbackDefinitions, def.textureReadbackDefinitions + def.textureReadbackCount);
 		}
 		if (def.bufferReadbackCount > 0)
 		{
-			m_queuedBufferReadbacks.insert(m_queuedBufferReadbacks.end(), def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
+			m_queuedBufferReadbacks.append(def.bufferReadbackDefinitions, def.bufferReadbackDefinitions + def.bufferReadbackCount);
 		}
 
 
@@ -182,7 +182,8 @@ namespace YAPT
 		m_lastSubmission = m_submissionThread->submit(SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0, commandLists, countOf(commandLists));
 
 		//everything went into a single commandlist, so every fence can be signaled once it is done
-		m_fencesToSignal.erase(std::remove_if(m_fencesToSignal.begin(), m_fencesToSignal.end(), [](const FenceValueDx12& f) { return f.fence == nullptr; }), m_fencesToSignal.end());
+		const FenceValueDx12* fencesEnd = std::remove_if(m_fencesToSignal.begin(), m_fencesToSignal.end(), [](const FenceValueDx12& f) { return f.fence == nullptr; });
+		m_fencesToSignal.resize(fencesEnd - m_fencesToSignal.begin());
 		if (m_fencesToSignal.size() > 0)
 		{
 			m_submissionThread->signal(SubmissionThreadDx12::COMMANDQUEUETYPE_GRAPHICS, 0, m_fencesToSignal.data(), m_fencesToSignal.size());

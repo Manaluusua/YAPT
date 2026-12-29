@@ -3,8 +3,7 @@ Generates the tileable texture sets used by examples/load_material_showcase_scen
 
 Every set gets <name>_albedo.png (sRGB), <name>_normal.png and <name>_orm.png (linear), some also <name>_emissive.png (sRGB).
 Conventions follow the material shader:
-  - normal maps are tangent space, red along the tangent (+u), green along cross(tangent, normal), which the
-    showcase blocks point along increasing image rows (+v)
+  - normal maps are tangent space like in glTF (OpenGL convention), red to the right of the image (+u), green up (-v)
   - ORM is glTF style: red occlusion, green roughness, blue metalness. Green and blue scale the material values
 
 Only numpy and PIL are needed. Usage: python Tools/generate_showcase_textures.py [--size 1024] [--out <folder>]
@@ -76,7 +75,7 @@ def normal_from_height(height, strength):
     """height in [0, 1], strength = height range in texels."""
     du = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5 * strength
     dv = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5 * strength
-    n = np.stack([-du, -dv, np.ones_like(height)], axis=-1)
+    n = np.stack([-du, dv, np.ones_like(height)], axis=-1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return n * 0.5 + 0.5
 

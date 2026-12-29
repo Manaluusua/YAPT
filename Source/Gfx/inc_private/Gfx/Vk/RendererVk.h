@@ -11,7 +11,7 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
-#include <vector>
+#include <Common/Vector.h>
 #include <memory>
 
 
@@ -126,10 +126,10 @@ namespace YAPT
 
 		struct PhysicalDeviceInfos
 		{
-			std::vector<VkPhysicalDevice> devices;
-			std::vector<PhysicalDeviceInfo> features;
-			std::vector<std::vector<VkQueueFamilyProperties> > queueFamilyProperties;
-			std::vector<std::vector<VkBool32>> supportsPresent;
+			Vector<VkPhysicalDevice> devices;
+			Vector<PhysicalDeviceInfo> features;
+			Vector<Vector<VkQueueFamilyProperties> > queueFamilyProperties;
+			Vector<Vector<VkBool32>> supportsPresent;
 		};
 
 
@@ -141,8 +141,8 @@ namespace YAPT
 			uint32_t transferQueueFamilyIndex;
 		};
 
-		void fetchInstanceExtensions(std::vector<VkExtensionProperties>& extensions);
-		void fetchInstanceLayers(std::vector<VkLayerProperties>& layers);
+		void fetchInstanceExtensions(Vector<VkExtensionProperties>& extensions);
+		void fetchInstanceLayers(Vector<VkLayerProperties>& layers);
 		bool createInstance();
 		void queryPhysicalDeviceInfos();
 		void queryPresentInfosForSurface(VkSurfaceKHR surface);
@@ -184,18 +184,18 @@ namespace YAPT
 
 		GpuTimerFrameStore m_gpuTimers;
 		VkQueryPool m_timestampQueryPool;
-		std::vector<uint64_t> m_timestampResults;
-		std::vector<uint64_t> m_timestamps;
-		std::vector<uint8_t> m_timestampAvailability;
+		Vector<uint64_t> m_timestampResults;
+		Vector<uint64_t> m_timestamps;
+		Vector<uint8_t> m_timestampAvailability;
 		//the calibrated timestamps extension the device was created with, nullptr without one
 		const char* m_calibratedTimestampsExtension;
 		bool m_qpcCalibrationSupported;
 		bool m_debugUtilsEnabled;
 
-		std::vector<VkCommandBuffer> m_submittedCommandBuffers;
-		std::vector<SwapChainVk*> m_swapChainsToPresent;
-		std::vector<VkSemaphore> m_semaphoresToSignal;
-		std::vector<VkSemaphore> m_semaphoresToWait;
+		Vector<VkCommandBuffer> m_submittedCommandBuffers;
+		Vector<SwapChainVk*> m_swapChainsToPresent;
+		Vector<VkSemaphore> m_semaphoresToSignal;
+		Vector<VkSemaphore> m_semaphoresToWait;
 		struct SubmittedSwapChains 
 		{
 			SwapChainVk** swapchainsToPresent;

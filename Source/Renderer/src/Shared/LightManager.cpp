@@ -1,9 +1,13 @@
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/MaterialManager.h>
+#include <Renderer/Shared/MeshManager.h>
+#include <Renderer/Shared/RenderObjectProxy.h>
 #include <Renderer/Shared/LightProxy.h>
 #include <Renderer/Shared/SyncPointCheck.h>
 #include <Common/JobSystem.h>
+#include <algorithm>
+
 namespace YAPT
 {
 	LightManager::LightManager(CRenderer* renderer)
@@ -114,17 +118,25 @@ namespace YAPT
 		dst.changeVersion = src->m_changeVersion;
 	}
 
+	bool LightManager::areLightReferencesOutdated()
+	{
+		const RenderObjectManager& roMngr = m_renderer->getRenderObjectManager();
+		const bool layoutChanged = roMngr.getLayoutVersion() != m_lastLayoutVersion;
+		m_lastLayoutVersion = roMngr.getLayoutVersion();
+		if (layoutChanged || m_renderer->getMaterialManager().hasChanges()) return true;
+
+		const RenderObjectId* modifiedIds;
+		size_t modifiedCount;
+		roMngr.getModifiedEntries(modifiedIds, modifiedCount);
+		const uint32_t* reasons = roMngr.getModifiedReasons();
+		return std::any_of(reasons, reasons + modifiedCount, [](uint32_t r) { return (r & RenderObjectProxy::RENDEROBJECTSTATE_MATERIAL_CHANGED) != 0; });
+	}
+
 	JobHandle LightManager::update(JobSystem& pool, JobHandle deps)
 	{
+		if (!areLightReferencesOutdated()) return {};
+
 		RenderObjectManager& roMngr = m_renderer->getRenderObjectManager();
-		MaterialManager& matMngr = m_renderer->getMaterialManager();
-
-		if (!roMngr.hasChanges() && !matMngr.hasChanges())
-		{
-			return {};
-		}
-
-		
 		constexpr size_t MIN_ITEMS_PER_JOB = 100;
 		size_t count = roMngr.getNumberOfObjects();
 		size_t numberOfJobs = max(size_t(1), min(size_t(MAX_GATHER_JOBS), count / MIN_ITEMS_PER_JOB));
@@ -143,9 +155,10 @@ namespace YAPT
 			{
 				size_t index = item->offset + i;
 				const MaterialPerSubmeshArray& materialsPerSubmesh = item->materials[index];
+				if (materialsPerSubmesh.empty()) continue;
 
-
-				for (size_t sm = 0; sm < materialsPerSubmesh.size(); ++sm)
+				const size_t submeshCount = item->meshMngr->getMeshInternal(item->meshes[index])->getSubmeshCount();
+				for (size_t sm = 0; sm < submeshCount; ++sm)
 				{
 					MaterialIndex matID = materialsPerSubmesh.getMaterialIDForSubmeshIndex(sm);
 					const MaterialParameters& matParams = item->matMngr->getMaterialInternal(matID)->getMaterialParams();
@@ -168,7 +181,9 @@ namespace YAPT
 		{
 			GatherLightsJob& item = m_gatherLightsJobs[i];
 			item.matMngr = &m_renderer->getMaterialManager();
+			item.meshMngr = &m_renderer->getMeshManager();
 			item.materials = allMaterialReferences;
+			item.meshes = roMngr.getAllMeshes();
 			item.ids = ids;
 			item.count = min(operationsPerJob, count - offset);
 			item.offset = offset;
@@ -205,7 +220,7 @@ namespace YAPT
 	
 		for (size_t i = 0; i < MAX_GATHER_JOBS; ++i)
 		{
-			const std::vector<LightReference>& references = m_gatherLightsJobs[i].referencesFound;
+			const Vector<LightReference>& references = m_gatherLightsJobs[i].referencesFound;
 			for (size_t k = 0; k < references.size(); ++k)
 			{
 				m_lightReferencesCache.push_back(references[k]);

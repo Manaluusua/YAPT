@@ -3,7 +3,7 @@
 
 
 #include <Gfx/Dx12/Dx12CommonIncludes.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <atomic>
 
 namespace YAPT
@@ -38,7 +38,7 @@ namespace YAPT
 		size_t getNumberOfFences() const { return m_fences.size(); }
 		ID3D12Fence* getFence(size_t index) const { return m_fences[index].get(); }
 	protected:
-		std::vector<RCPtr<ID3D12Fence>> m_fences;
+		Vector<RCPtr<ID3D12Fence>> m_fences;
 		HANDLE m_fenceEvent;
 	};
 

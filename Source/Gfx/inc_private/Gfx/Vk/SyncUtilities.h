@@ -3,7 +3,7 @@
 #include <Gfx/Vk/CommonVk.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <atomic>
 
 namespace YAPT
@@ -54,7 +54,7 @@ namespace YAPT
 			bool fenceWaitPending;
 		};
 		VkDevice m_device;
-		std::vector<EntryData> m_syncData;
+		Vector<EntryData> m_syncData;
 		size_t m_tickCount;
 		size_t m_entryDataIndex;
 	};

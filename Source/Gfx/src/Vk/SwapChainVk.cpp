@@ -68,8 +68,8 @@ namespace YAPT
 
 	ResourceFormat SwapChainVk::getPreferredSurfaceFormat(RendererVk* rendererVk, VkSurfaceKHR surface)
 	{
-		std::vector<VkSurfaceFormatKHR> supportedFormats;
-		std::vector<VkPresentModeKHR> supportedPresentModes;
+		Vector<VkSurfaceFormatKHR> supportedFormats;
+		Vector<VkPresentModeKHR> supportedPresentModes;
 		VkSurfaceCapabilitiesKHR surfaceCaps;
 
 		VkPhysicalDevice physicalDevice = rendererVk->getPhysicalDevice();
@@ -100,7 +100,7 @@ namespace YAPT
 	SwapChainVk* SwapChainVk::createSwapChain(RendererVk* rendererVk, ResourceFormat format, size_t width, size_t height, size_t numberOfImages, VkSurfaceKHR surface)
 	{
 		
-		std::vector<VkPresentModeKHR> supportedPresentModes;
+		Vector<VkPresentModeKHR> supportedPresentModes;
 		VkSurfaceCapabilitiesKHR surfaceCaps;
 
 		VkPhysicalDevice physicalDevice = rendererVk->getPhysicalDevice();

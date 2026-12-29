@@ -11,6 +11,9 @@ namespace YAPT
 	class RenderableObject;
 	class SceneObject;
 	class LightObject;
+	class CharacterDefinition;
+	class CharacterObject;
+	class AnimationSystem;
 
 	SCENE_MODULE_INTERFACE Scene* createScene();
 	SCENE_MODULE_INTERFACE void destroyScene(Scene* scene);
@@ -37,7 +40,10 @@ namespace YAPT
 		virtual SceneObject* createSceneObject() = 0;
 		virtual RenderableObject* createRenderableObject() = 0;
 		virtual LightObject* createLightObject(LightType type) = 0;
-		
+		virtual CharacterObject* createCharacterObject(CharacterDefinition* definition) = 0;
+
+		//has the clock of all characters. The renderer variable Animation.Playback decides if it is playing. Animators are only made by creating characters
+		virtual AnimationSystem* getAnimationSystem() = 0;
 
 		virtual void addSceneListener(SceneListener* l) = 0;
 		virtual void removeSceneListener(SceneListener* l) = 0;

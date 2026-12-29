@@ -7,7 +7,7 @@
 #include <Gfx/Utility/ResourceViewPool.h>
 #include <Gfx/Utility/ResourceStateTracker.h>
 #include <dxcapi.h>
-#include <vector>
+#include <Common/Vector.h>
 #include <string>
 #include <D3D12MemAlloc.h>
 
@@ -54,8 +54,8 @@ namespace YAPT
 
 	struct ShaderReflectionDataDx12
 	{
-		std::vector<ShaderReflectionDataVertexInputEntryDx12> sortedInputData;
-		std::vector<ShaderReflectionDataBindingDx12> sortedBindings;
+		Vector<ShaderReflectionDataVertexInputEntryDx12> sortedInputData;
+		Vector<ShaderReflectionDataBindingDx12> sortedBindings;
 		uint32_t pushConstantSizeInBytes = 0;
 	};
 
@@ -112,8 +112,8 @@ namespace YAPT
 		D3D12_CLEAR_VALUE clearValue;
 		TextureDesc texDesc;
 
-		std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
-		std::vector<UINT> numRows;
+		Vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
+		Vector<UINT> numRows;
 
 		bool isBufferBacked() const { return heapType != D3D12_HEAP_TYPE_DEFAULT; }
 

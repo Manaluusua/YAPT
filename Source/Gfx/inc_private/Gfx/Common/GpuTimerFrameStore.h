@@ -3,7 +3,7 @@
 #include <Gfx/GfxTypes.h>
 #include <atomic>
 #include <memory>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -64,8 +64,8 @@ namespace YAPT
 		uint32_t m_currentSlot = NO_SLOT;
 		std::atomic<bool> m_enabled = false;
 
-		std::vector<GpuTimerResult> m_results;
-		std::vector<char> m_resultNames;
+		Vector<GpuTimerResult> m_results;
+		Vector<char> m_resultNames;
 		uint64_t m_resultFrameNumber = 0;
 		double m_resultNanosecondsPerTick = 0.0;
 	};

@@ -57,8 +57,14 @@ namespace YAPT
 	{
 		AccelerationStructureGeometryDefinition* geometryDefinitions;
 		size_t geometryDefinitionCount;
+		bool allowUpdate = false; //can be refitted
 	};
 
+	struct BottomLevelAccelerationStructureBuild
+	{
+		BottomLevelAccelerationStructureHandle blas;
+		bool refit; //keeps the tree of the last build and only updates its boxes. Only the vertices may have changed since then
+	};
 
 	struct AccelerationStructureInstanceDefinition
 	{
@@ -68,12 +74,6 @@ namespace YAPT
 		size_t hitGroupShaderTableOffset;
 		BottomLevelAccelerationStructureHandle blas;
 		bool forceNonOpaque = false; //geometry is built opaque, this makes the instance report candidate hits (any hit / ray query) e.g. for alpha testing
-	};
-
-	struct TopLevelAccelerationStructureDefinition
-	{
-		AccelerationStructureInstanceDefinition* instanceDefinitions;
-		size_t instanceDefinitionCount;
 	};
 
 	struct ResourceStateDescription

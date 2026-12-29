@@ -3,7 +3,6 @@
 #include <Gfx/Vk/CommonVk.h>
 #include <Gfx/GfxTypes.h>
 #include <Gfx/Vk/PlatformtypesVk.h>
-#include <vector>
 #include <atomic>
 
 namespace YAPT

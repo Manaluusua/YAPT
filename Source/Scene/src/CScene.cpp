@@ -2,6 +2,8 @@
 #include <Scene/Camera.h>
 #include <Scene/Impl/CRenderableObject.h>
 #include <Scene/Impl/CLightObject.h>
+#include <Scene/CCharacterObject.h>
+#include <Scene/CharacterManager.h>
 #include <Renderer/Renderer.h>
 
 namespace YAPT
@@ -31,6 +33,8 @@ namespace YAPT
 	bool CScene::initialize(Renderer* renderer)
 	{
 		m_renderer = renderer;
+		m_characters = new CharacterManager(renderer);
+		m_characters->Release();
 		m_renderer->prepare();
 		return true;
 	}
@@ -42,6 +46,8 @@ namespace YAPT
 			l->beforeUpdate(update);
 		}
 
+		//gives pose slots to renderables, which the refresh passes on
+		m_characters->update(update.timeSinceLastFrameInSeconds, *getMainCamera());
 
 		m_dirtyRenderables->refreshAll();
 		m_dirtyLights->refreshAll();
@@ -74,6 +80,15 @@ namespace YAPT
 	LightObject* CScene::createLightObject(LightType type)
 	{
 		return new CLightObject(m_renderer, m_dirtyLights.get(), type);
+	}
+	CharacterObject* CScene::createCharacterObject(CharacterDefinition* definition)
+	{
+		return new CCharacterObject(m_renderer, m_dirtyRenderables.get(), m_characters.get(), static_cast<CCharacterDefinition*>(definition));
+	}
+
+	AnimationSystem* CScene::getAnimationSystem()
+	{
+		return m_characters->getAnimationSystem();
 	}
 
 	void CScene::addSceneListener(SceneListener* l)

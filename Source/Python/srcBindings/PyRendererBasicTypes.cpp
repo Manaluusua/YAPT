@@ -14,6 +14,8 @@ namespace YAPT
             .value("NORMAL", AttributeSemanticName::NORMAL)
             .value("TANGENT", AttributeSemanticName::TANGENT)
             .value("COLOR", AttributeSemanticName::COLOR)
+            .value("JOINTS", AttributeSemanticName::JOINTS)
+            .value("WEIGHTS", AttributeSemanticName::WEIGHTS)
             .export_values();
 
         pybind11::enum_<ResourceDimension>(m, "ResourceDimension")

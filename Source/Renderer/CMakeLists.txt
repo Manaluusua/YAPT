@@ -18,7 +18,9 @@ set(HEADERS
 	inc/Renderer/Material.h
 	inc/Renderer/RenderObject.h
 	inc/Renderer/Light.h
+	inc/Renderer/PoseSlot.h
 	inc/Renderer/MeshUtility.h
+	inc/Renderer/VertexGeneration.h
 	inc/Renderer/RendererConfiguration.h
 	inc/Renderer/RendererCacheProvider.h
 	inc/Renderer/ReadbackHandle.h
@@ -32,6 +34,10 @@ set(HEADERS
 	inc/Renderer/Shared/ChangeVersion.h
 	inc/Renderer/Shared/MeshProxy.h
 	inc/Renderer/Shared/MeshInternal.h
+	
+	inc/Renderer/Shared/PoseSlotManager.h
+	inc/Renderer/Shared/PoseSlotProxy.h
+	inc/Renderer/Shared/PoseSlotInternal.h
 	
 	inc/Renderer/Shared/MaterialManager.h
 	inc/Renderer/Shared/MaterialProxy.h
@@ -47,10 +53,13 @@ set(HEADERS
 	inc/Renderer/Shared/BindlessBufferManager.h
 	inc/Renderer/Shared/BindlessMaterialManager.h
 	inc/Renderer/Shared/BindlessMeshManager.h
+	inc/Renderer/Shared/InstanceChangeTracker.h
 	inc/Renderer/Shared/SceneInstanceData.h
 	inc/Renderer/Shared/SceneGpuData.h
 	inc_private/Renderer/Shared/GpuProfiler.h
 	inc_private/Renderer/Shared/SyncPointCheck.h
+	inc_private/Renderer/Shared/SkinnedVertexMemory.h
+	inc_private/Renderer/Shared/SkinningPass.h
 	inc/Renderer/Shared/LightManager.h
 	inc/Renderer/Shared/LightProxy.h
 	
@@ -107,6 +116,7 @@ set(SOURCE
 	src/Material.cpp
 	src/RenderObject.cpp
 	src/MeshUtility.cpp
+	src/VertexGeneration.cpp
 	
 	src/Shared/CRendererConfiguration.cpp
 	src/Shared/RenderObjectManager.cpp
@@ -115,6 +125,10 @@ set(SOURCE
 	src/Shared/MeshManager.cpp
 	src/Shared/MeshProxy.cpp
 	src/Shared/MeshInternal.cpp
+	
+	src/Shared/PoseSlotManager.cpp
+	src/Shared/PoseSlotProxy.cpp
+	src/Shared/PoseSlotInternal.cpp
 	
 	src/Shared/MaterialManager.cpp
 	src/Shared/MaterialProxy.cpp
@@ -132,10 +146,13 @@ set(SOURCE
 	src/Shared/BindlessBufferManager.cpp
 	src/Shared/BindlessMaterialManager.cpp
 	src/Shared/BindlessMeshManager.cpp
+	src/Shared/InstanceChangeTracker.cpp
 	src/Shared/SceneInstanceData.cpp
 	src/Shared/SceneGpuData.cpp
 	src/Shared/GpuProfiler.cpp
 	src/Shared/SyncPointCheck.cpp
+	src/Shared/SkinnedVertexMemory.cpp
+	src/Shared/SkinningPass.cpp
 	src/Shared/RendererCache.cpp
 
 	src/Shared/Meshlets/MeshletBuilder.cpp

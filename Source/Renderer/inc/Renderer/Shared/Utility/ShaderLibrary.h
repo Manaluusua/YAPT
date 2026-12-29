@@ -1,5 +1,5 @@
 #pragma once
-#include <vector>
+#include <Common/Vector.h>
 #include <string>
 
 #include <Gfx/GfxTypes.h>
@@ -53,24 +53,24 @@ namespace YAPT
 			ShaderModuleType moduletype;
 			std::string filePath;
 			std::string entryPoint;
-			std::vector<ShaderStageDefine> definitions;
+			Vector<ShaderStageDefine> definitions;
 			uint32_t shaderModelMinor;
 		};
 
 		struct ShaderPipelineInternal
 		{
-			std::vector<ShaderStageDefinition> stages;
-			std::vector<ShaderModuleInfo> moduleStorage;
+			Vector<ShaderStageDefinition> stages;
+			Vector<ShaderModuleInfo> moduleStorage;
 			ShaderPipelineInfo info;
 		};
 
 		static std::string toAbsolutePath(const std::string& path);
 		std::string resolveSourceFile(const std::string& sourceFile, const std::string& sourceRoot) const;
-		bool parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, std::vector<std::string>& loadedNamesOut);
+		bool parsePipelineDefinitions(const std::string& jsonPath, const std::string& sourceRoot, Vector<std::string>& loadedNamesOut);
 		void compilePipeline(ShaderPipelineInternal& pipeline);
 
 		GfxApiHandle m_gfx;
-		std::vector<std::string> m_sourceDirectories;
+		Vector<std::string> m_sourceDirectories;
 		std::unordered_map<std::string, ShaderPipelineInternal> m_loadedShaderPipelines;
 	};
 }

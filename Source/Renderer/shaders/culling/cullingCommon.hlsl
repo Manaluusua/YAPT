@@ -43,6 +43,11 @@ uint cullFloatToOrderedUint(float f)
 	return (u & 0x80000000u) != 0 ? ~u : (u | 0x80000000u);
 }
 
+float cullOrderedUintToFloat(uint u)
+{
+	return asfloat((u & 0x80000000u) != 0 ? (u & 0x7FFFFFFFu) : ~u);
+}
+
 bool cullIsAabbInFrustum(CullViewGPU view, float3 center, float3 extents)
 {
 	[unroll]

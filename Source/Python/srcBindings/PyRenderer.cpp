@@ -1,6 +1,7 @@
 #include <PyRenderer.h>
 #include <Renderer/Renderer.h>
 #include <Renderer/RendererConfiguration.h>
+#include <Common/Vector.h>
 #include <pybind11/stl.h>
 #include <assert.h>
 #include <PyRendererCache.h>
@@ -9,6 +10,7 @@
 #include <PyMaterial.h>
 #include <PyReadback.h>
 #include <PyMeshlet.h>
+#include <PyPoseSlot.h>
 #include <PyRenderPipeline.h>
 #include <stdexcept>
 
@@ -108,7 +110,7 @@ namespace YAPT
 	PyRendererVar PyRenderer::registerOptionsVariable(const char* name, uint32_t defaultOption, const std::vector<std::string>& options)
 	{
 		assert(m_renderer != nullptr);
-		std::vector<const char*> optionPtrs;
+		Vector<const char*> optionPtrs;
 		for (const std::string& option : options)
 		{
 			optionPtrs.push_back(option.c_str());
@@ -139,6 +141,24 @@ namespace YAPT
 			names[i] = m_renderer->getRegisteredRenderPipelineTypeName(i);
 		}
 		return names;
+	}
+
+	std::vector<const char*> PyRenderer::getRenderPipelineVariables(const std::string& typeName)
+	{
+		assert(m_renderer != nullptr);
+		for (size_t type = 0; type < m_renderer->getRegisteredRenderPipelineTypeCount(); ++type)
+		{
+			if (typeName == m_renderer->getRegisteredRenderPipelineTypeName(type))
+			{
+				std::vector<const char*> variables(m_renderer->getRenderPipelineVariableCount(type));
+				for (size_t i = 0; i < variables.size(); ++i)
+				{
+					variables[i] = m_renderer->getRenderPipelineVariable(type, i);
+				}
+				return variables;
+			}
+		}
+		throw std::runtime_error("unknown render pipeline type " + typeName);
 	}
 
 	std::shared_ptr<PyRenderPipeline> PyRenderer::createRenderPipeline(const char* typeName)
@@ -214,6 +234,28 @@ namespace YAPT
 	std::shared_ptr<PyMesh> PyRenderer::createMesh(const char* name, const std::vector<PyVertexBufferLayout>& layouts, size_t vertexCount, size_t submeshCount, bool use16BitIndices)
 	{
 		return std::make_shared<PyMesh>(m_renderer, name,  layouts, vertexCount, submeshCount, use16BitIndices);
+	}
+
+	std::shared_ptr<PyPoseSlot> PyRenderer::createPoseSlot(const std::vector<std::shared_ptr<PyMesh>>& meshes, size_t jointCount)
+	{
+		assert(m_renderer != nullptr);
+		Vector<Mesh*> nativeMeshes;
+		for (const std::shared_ptr<PyMesh>& mesh : meshes)
+		{
+			if (!mesh)
+			{
+				throw pybind11::value_error("a mesh of the pose slot is None");
+			}
+			nativeMeshes.push_back(mesh->getMesh());
+		}
+		PoseSlot* slot = m_renderer->createPoseSlot(nativeMeshes.data(), nativeMeshes.size(), jointCount);
+		if (slot == nullptr)
+		{
+			throw std::runtime_error("creating the pose slot failed, see the log");
+		}
+		auto pySlot = std::make_shared<PyPoseSlot>(slot, meshes);
+		slot->Release();
+		return pySlot;
 	}
 
 	std::shared_ptr<PyReadbackObject> PyRenderer::readback(ReadbackTarget target)
@@ -300,6 +342,7 @@ namespace YAPT
 			.def("registerFloatVariable", &PyRenderer::registerFloatVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
 			.def("registerIntVariable", &PyRenderer::registerIntVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
 			.def("getRegisteredRenderPipelineTypes", &PyRenderer::getRegisteredRenderPipelineTypes)
+			.def("getRenderPipelineVariables", &PyRenderer::getRenderPipelineVariables, pybind11::arg("type_name"))
 			.def("createRenderPipeline", &PyRenderer::createRenderPipeline)
 			.def("queueRenderPipeline", &PyRenderer::queueRenderPipeline, pybind11::arg("pipeline"), pybind11::arg("order") = 0, pybind11::arg("is_output") = false)
 			.def("setRenderOutputToSurface", &PyRenderer::setRenderOutputToSurface)
@@ -308,6 +351,7 @@ namespace YAPT
 			.def("createBuffer", &PyRenderer::createBuffer)
 			.def("createMesh", &PyRenderer::createMesh)
 			.def("createMaterial", &PyRenderer::createMaterial)
+			.def("createPoseSlot", &PyRenderer::createPoseSlot, pybind11::arg("meshes"), pybind11::arg("joint_count"))
 			.def("readback", &PyRenderer::readback)
 			.def("buildMeshlets", &PyRenderer::buildMeshlets,
 				pybind11::arg("indices"), pybind11::arg("index_count"), pybind11::arg("use_16bit_indices"),

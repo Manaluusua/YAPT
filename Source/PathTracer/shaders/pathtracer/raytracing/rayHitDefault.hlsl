@@ -5,13 +5,6 @@
 #include "lightSampling.hlsl"
 #include "scatteringSample.hlsl"
 
-
-struct RayHitShaderTableConstantData
-{
-	uint2 materialAndMeshIndices;
-};
-SHADERTABLE_EXTRADATA_DECLARE(RayHitShaderTableConstantData);
-
 struct ExplicitLightSample
 {
     SpectralSamples emission; //radiance (with emission profile) for mesh lights, incident intensity for punctual lights
@@ -466,7 +459,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
     
     g_spectralMainSampleWavelength = payload.sampledWavelength;
 
-	uint2 materialAndMeshIndices = SHADERTABLE_EXTRADATA.materialAndMeshIndices;
+	uint2 materialAndMeshIndices = getMaterialAndMeshIndicesForInstance(InstanceID());
 	MeshEntryGPU meshEntry = getMeshEntry(materialAndMeshIndices.y);
 
 
@@ -475,7 +468,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
 	uint3 indices = fetchIndices(meshEntry.indexBuffer, PrimitiveIndex());
     float3 geometryNormal = fetchMeshTriangleNormal(meshEntry.positionBuffer, indices, barycentrics);
     float3 normal = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
-	float3 tangent = meshHasValidTangents(meshEntry.tangentBuffer) ? fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics) : float3(1.f, 0.f, 0.f);
+	float4 tangent = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
 	float2 uv = meshHasValidUVs(meshEntry.uvBuffer) ? fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics) : float2(0.5f, 0.5f);
 	
 	
@@ -485,7 +478,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
 	//fetch surface material parameters
 	MaterialEntryGPU matEntry = getMaterialEntry(materialAndMeshIndices.x);
 	SurfaceDefinitionRGB surfaceDefRGB;
-    fetchSurfaceMaterialParameters(matEntry, surfaceDefRGB, geometryNormal, normal, normal, tangent);
+    fetchSurfaceMaterialParameters(matEntry, surfaceDefRGB, geometryNormal, normal, normal, tangent.xyz);
     handleTwoSidedMaterialOrientation(surfaceDefRGB, -rayDir);
     setupSurfaceOrientation(surfaceDefRGB);
 	modifySurfaceMaterialParametersWithTextures(matEntry, uv, normal, tangent, surfaceDefRGB);

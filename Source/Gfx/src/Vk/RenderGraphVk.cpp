@@ -113,9 +113,9 @@ namespace YAPT
 		BarriersPerNode& barriersPerNode = m_barriers[nodeIndex];
 
 		
-		std::vector<VkMemoryBarrier>& memBarriersCache = barriersPerNode.memBarriersCache;
-		std::vector<VkBufferMemoryBarrier>& bufBarriersCache = barriersPerNode.bufBarriersCache;
-		std::vector<VkImageMemoryBarrier>& imgBarriersCache = barriersPerNode.imgBarriersCache;
+		Vector<VkMemoryBarrier>& memBarriersCache = barriersPerNode.memBarriersCache;
+		Vector<VkBufferMemoryBarrier>& bufBarriersCache = barriersPerNode.bufBarriersCache;
+		Vector<VkImageMemoryBarrier>& imgBarriersCache = barriersPerNode.imgBarriersCache;
 		
 		memBarriersCache.clear();
 		bufBarriersCache.clear();
@@ -124,7 +124,7 @@ namespace YAPT
 		VkPipelineStageFlags srcStages = 0;
 		VkPipelineStageFlags dstStages = 0;
 
-		auto addBarriers = [&memBarriersCache, &bufBarriersCache, &imgBarriersCache](std::vector<VkMemoryBarrier>& memoryBarriers, std::vector<VkBufferMemoryBarrier>& bufferBarriers, std::vector<VkImageMemoryBarrier>& imageBarriers)
+		auto addBarriers = [&memBarriersCache, &bufBarriersCache, &imgBarriersCache](Vector<VkMemoryBarrier>& memoryBarriers, Vector<VkBufferMemoryBarrier>& bufferBarriers, Vector<VkImageMemoryBarrier>& imageBarriers)
 		{
 			size_t memBarrierOffset = memBarriersCache.size();
 			size_t imgBarrierOffset = imgBarriersCache.size();
@@ -476,8 +476,8 @@ namespace YAPT
 		VkRenderPass renderPass;
 		VkRenderPassCreateInfo createInfo{};
 		VkSubpassDescription subPassDesc;
-		std::vector<VkAttachmentDescription> attachments;
-		std::vector<VkAttachmentReference> attachmentReferences;
+		Vector<VkAttachmentDescription> attachments;
+		Vector<VkAttachmentReference> attachmentReferences;
 
 		VkSubpassDependency subPassDependencies[2]; //We don't in reality always need 2 dependencies since if it's for example the first usage for all resources in the pass, we have barrier taking care of dependencies and no need to do it here
 		
@@ -662,7 +662,7 @@ namespace YAPT
 		//framebuffer per renderpass
 		m_frameBuffers.resize(m_renderPasses.size(), VK_NULL_HANDLE);
 
-		std::vector<VkImageLayout>& imageLayouts = m_scratchImageLayouts;
+		Vector<VkImageLayout>& imageLayouts = m_scratchImageLayouts;
 
 		for (size_t nodeIndex = 0; nodeIndex != nodeCount; ++nodeIndex)
 		{
@@ -1088,6 +1088,7 @@ namespace YAPT
 		FLAGS_CONVERT(resourceUsage, flags, RESOURCE_USAGE_VERTEX_BUFFER | RESOURCE_USAGE_INDEX_BUFFER, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT);
 		FLAGS_CONVERT(resourceUsage, flags, RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
 		FLAGS_CONVERT(resourceUsage, flags, RESOURCE_USAGE_RENDER_TARGET_TEXTURE, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+		FLAGS_CONVERT(resourceUsage, flags, RESOURCE_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
 
 		if ((resourceUsage & RESOURCE_USAGE_DEPTH_STENCIL_TEXTURE) != 0)
 		{

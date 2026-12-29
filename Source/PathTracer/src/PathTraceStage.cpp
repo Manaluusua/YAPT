@@ -7,6 +7,7 @@
 #include <Renderer/Shared/Utility/PipelineStateDescriptionUtility.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/LightManager.h>
+#include <Renderer/Shared/PoseSlotManager.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
 #include <Renderer/Shared/Utility/SpectralUtility.h>
 #include <Renderer/Shared/Utility/RenderAPIAbstractionUtility.h>
@@ -39,6 +40,7 @@ namespace YAPT
 		m_lastMeshVersion(0),
 		m_lastMaterialVersion(0),
 		m_lastRenderObjectVersion(0),
+		m_lastPoseVersion(0),
 		m_accelerationStructureNeedsRebuild(true),
 		m_lastEnvMap(nullptr),
 		m_lastEnvIntensityScale(1.f),
@@ -176,11 +178,15 @@ namespace YAPT
 		bool punctualLightsChanged = punctualLightVersion != m_lastPunctualLightVersion;
 		m_lastPunctualLightVersion = punctualLightVersion;
 
+		uint64_t poseVersion = getRenderer()->getPoseSlotManager().getPoseVersion();
+		bool posesChanged = poseVersion != m_lastPoseVersion;
+		m_lastPoseVersion = poseVersion;
+
 		bool accumulationDisabled = m_rendererVars.accumulationDisable.get() != 0;
 		int32_t maxAccumulatedFrames = m_rendererVars.accumulationMaxFrames.get();
 
 		bool cameraMoved = hasCameraMoved();
-		if (m_accelerationStructureNeedsRebuild || cameraMoved || envIntensityChanged || lensChanged || punctualLightsChanged || accumulationDisabled)
+		if (m_accelerationStructureNeedsRebuild || cameraMoved || envIntensityChanged || lensChanged || punctualLightsChanged || posesChanged || accumulationDisabled)
 		{
 			clearAccumulatedFrames();
 		}
@@ -190,14 +196,7 @@ namespace YAPT
 
 		if (m_accelerationStructureNeedsRebuild || m_firstTimeUpdate)
 		{
-			updateInstanceOffsets();
-
-			{
-				PathIntegratorSubStage::SceneData sceneData = SceneInstanceData::gatherSceneData(getRenderer(), m_instanceOffsetPerRenderObject.data(), m_totalInstanceCount);
-				m_rtStage->sceneChanged(sceneData);
-			}
-			
-
+			m_rtStage->sceneChanged();
 			m_lastEnvMap = m_rendererVars.skybox.get();
 		}
 
@@ -230,12 +229,6 @@ namespace YAPT
 		//the scene's acceleration structures are built by the renderer before the pipelines record
 		m_firstTimeUpdate = false;
 		m_accelerationStructureNeedsRebuild = false;
-	}
-
-	void PathTraceStage::updateInstanceOffsets()
-	{
-		m_instanceOffsetPerRenderObject.resize(getRenderer()->getRenderObjectManager().getNumberOfObjects());
-		m_totalInstanceCount = SceneInstanceData::computeInstanceOffsets(getRenderer(), m_instanceOffsetPerRenderObject.data());
 	}
 
 	void PathTraceStage::prepareAccelerationStructure()

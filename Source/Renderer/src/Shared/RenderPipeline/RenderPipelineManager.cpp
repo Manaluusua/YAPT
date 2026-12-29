@@ -100,7 +100,8 @@ namespace YAPT
 		if (iter == m_initializedPipelines.end()) return;
 
 		pipeline->shutdown();
-		m_initializedPipelines.erase(iter);
+		std::move(iter + 1, m_initializedPipelines.end(), iter);
+		m_initializedPipelines.pop_back();
 	}
 
 	void RenderPipelineManager::processRetiredPipelines(bool force)

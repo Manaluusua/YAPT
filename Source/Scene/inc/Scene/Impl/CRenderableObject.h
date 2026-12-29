@@ -5,9 +5,10 @@
 #include <Common/RCObjectPtr.h>
 #include <Renderer/Material.h>
 #include <Renderer/Mesh.h>
+#include <Renderer/PoseSlot.h>
 #include <Renderer/RenderObject.h>
 #include <Scene/Transform.h>
-#include <vector>
+#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -22,13 +23,15 @@ namespace YAPT
 			CRenderableObjectDirtyFlag_Transform = YAPTBIT(0),
 			CRenderableObjectDirtyFlag_Mesh = YAPTBIT(1),
 			CRenderableObjectDirtyFlag_Material = YAPTBIT(2),
-			CRenderableObjectDirtyFlag_Flags = YAPTBIT(3)
+			CRenderableObjectDirtyFlag_Flags = YAPTBIT(3),
+			CRenderableObjectDirtyFlag_PoseSlot = YAPTBIT(4)
 		};
 
 		CRenderableObject(Renderer* renderer, RefreshQueue<CRenderableObject>* refreshQueue);
 		~CRenderableObject();
 
 		virtual void setMesh(Mesh* mesh) final;
+		virtual void setPoseSlot(PoseSlot* slot) final;
 		virtual void setMaterials(Material** material, size_t materialCount) final;
 		virtual void setMaterial(Material* material, size_t materialIndex) final;
 		virtual void setFlags(uint32_t flags) final;
@@ -47,7 +50,8 @@ namespace YAPT
 		RCObjectPtr<RefreshQueue<CRenderableObject>> m_refreshQueue;
 		RCObjectPtr<RenderObject> m_rendererObject;
 		RCObjectPtr<Mesh> m_mesh;
-		std::vector<RCObjectPtr<Material>> m_materials;
+		RCObjectPtr<PoseSlot> m_poseSlot;
+		Vector<RCObjectPtr<Material>> m_materials;
 		uint32_t m_flags;
 		uint32_t m_dirtyMask;
 		size_t m_refreshSlot; //only valid while m_dirtyMask is set
