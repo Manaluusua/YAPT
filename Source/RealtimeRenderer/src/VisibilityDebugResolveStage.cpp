@@ -148,7 +148,6 @@ namespace YAPT
 		PushConstants pushConstants;
 		pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
 		pushConstants.pyramidMip = (uint32_t)m_sceneResources->getDebugPyramidMip();
-		pushConstants.frameIndex = (uint32_t)getRenderer()->getFrameIndex();
 		m_resolvePass.drawFullscreenPass(execContext.cmdBuffer, &pushConstants, sizeof(pushConstants));
 	}
 

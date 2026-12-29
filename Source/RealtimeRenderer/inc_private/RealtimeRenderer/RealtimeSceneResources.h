@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Math/Math.h>
+#include <RealtimeRenderer/RealtimeFrameHistory.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/SceneInstanceData.h>
@@ -26,6 +27,12 @@ namespace YAPT
 		vec4p nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 		vec4p cameraPositionWS;
 		mat4p worldToView;
+		mat4p prevWorldToClip;
+		mat4p clipToPrevClip; //exactly the identity while the camera stands still
+		vec4p prevCameraPositionWS;
+		vec4p prevViewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
+		vec4p prevNearFar; //like nearFar
+		uvec4p history; //x: REALTIME_HISTORY_VALID, y: frame index, truncated like MeshEntryGPU::skinnedFrame
 	};
 
 	//keep in sync with realtime/shadowInvalidate.comp: a world space box whose shadow pages are rendered again
@@ -49,6 +56,7 @@ namespace YAPT
 		BindlessMaterialManager* getMaterialManager() const { return m_matMngr; }
 		BindlessMeshManager* getMeshManager() const { return m_meshMngr; }
 		const SceneInstanceData& getInstanceData() const { return m_instanceData; }
+		const RealtimeFrameHistory& getFrameHistory() const { return m_frameHistory; }
 
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
 		//this frame's Realtime.DebugView option and _DEBUG.Culling.PyramidMip
@@ -89,6 +97,7 @@ namespace YAPT
 			ShadowCasterState* state;
 		};
 
+		void updateViewConstants(uvec2 renderResolution);
 		void countMeshlets();
 		void updateShadowCasters();
 		void compareAllShadowCasters();
@@ -103,6 +112,7 @@ namespace YAPT
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
 
+		RealtimeFrameHistory m_frameHistory;
 		SceneInstanceData m_instanceData;
 		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
 
@@ -112,6 +122,7 @@ namespace YAPT
 		int32_t m_debugPyramidMip;
 		OptionsVarHandle m_debugViewVar;
 		IntVarHandle m_pyramidMipVar;
+		OptionsVarHandle m_logMotionStatsVar;
 		bool m_firstUpdate;
 		uint64_t m_lastMeshVersion = 0;
 		uint64_t m_lastLayoutVersion = 0;

@@ -13,6 +13,13 @@ struct RealtimeViewConstants
 	float4 nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 	float4 cameraPositionWS;
 	float4x4 worldToView; //looking along -z
+	//the previous frame's camera, or this one without a history. See realtime/reprojection.hlsl
+	float4x4 prevWorldToClip;
+	float4x4 clipToPrevClip; //exactly the identity while the camera stands still
+	float4 prevCameraPositionWS;
+	float4 prevViewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
+	float4 prevNearFar; //like nearFar
+	uint4 history; //x: REALTIME_HISTORY_VALID, y: frame index, truncated like MeshEntryGPU::skinnedFrame
 };
 
 //Realtime.DebugView options
@@ -31,6 +38,7 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_SUBSURFACE_RADIUS 12
 #define REALTIME_DEBUG_VIEW_FROXEL_LIGHTS 13
 #define REALTIME_DEBUG_VIEW_POSE_SLOTS 14
+#define REALTIME_DEBUG_VIEW_MOTION 15
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase
@@ -45,8 +53,7 @@ float depthToViewDistance(float depth, float2 nearFar)
 {
 	float n = nearFar.x;
 	float f = nearFar.y;
-	float zNdc = 1.f - depth * 2.f;
-	return 2.f * f * n / ((f + n) - zNdc * (f - n));
+	return n * f / (n + depth * (f - n));
 }
 
 float2 getPixelsPerUnit(float viewDistance)

@@ -1,4 +1,4 @@
-"""What the image tests in this folder share: command line, captures of held frames, comparisons and the debug log.
+"""What the image tests in this folder and Tests/Motion share: command line, captures of held frames, comparisons and the debug log.
 
 Call parse_args before importing yapt_harness or py_yapt, it selects the build and the backend."""
 
@@ -33,7 +33,7 @@ def parse_args(doc):
     parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to test")
     parser.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
-    parser.add_argument("--out", default=str(TEST_DIR / "results"), help="captures are written to a folder per backend in here")
+    parser.add_argument("--out", default=str(Path(sys.argv[0]).resolve().parent / "results"), help="captures are written to a folder per backend in here")
     args = parser.parse_args()
     os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
     os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend

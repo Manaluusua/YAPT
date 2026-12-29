@@ -5,9 +5,11 @@
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/PoseSlotManager.h>
+#include <Common/Logger.h>
 #include <Math/MathUtility.h>
 #include <cullingTypes.h>
 #include <renderObjectFlags.h>
+#include <realtime/motionTypes.h>
 
 namespace YAPT
 {
@@ -37,6 +39,7 @@ namespace YAPT
 		m_meshMngr = meshMngr;
 		m_debugViewVar = m_renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
 		m_pyramidMipVar = m_renderer->getConcreteRendererConfiguration().getIntVariable(RVARNAME_CULLING_PYRAMID_MIP);
+		m_logMotionStatsVar = m_renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_MOTION_LOG_STATS);
 
 		m_instanceData.init(rend, matMngr, meshMngr);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
@@ -56,6 +59,12 @@ namespace YAPT
 
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
+		m_frameHistory.beginFrame(m_renderer->getFrameIndex(), renderResolution, m_renderer->getCurrentRenderView());
+		if (!m_frameHistory.isValid() && m_logMotionStatsVar.get() != 0)
+		{
+			YAPT_LOG_DEBUG("Realtime motion: no history in frame %llu, %s", (unsigned long long)m_renderer->getFrameIndex(), m_frameHistory.getInvalidReason());
+		}
+
 		m_debugView = (int32_t)m_debugViewVar.get();
 		m_debugPyramidMip = m_pyramidMipVar.get();
 		m_instanceData.update();
@@ -75,17 +84,29 @@ namespace YAPT
 		m_lastRenderObjectVersion = objects.getVersion();
 		m_lastPoseVersion = m_renderer->getPoseSlotManager().getPoseVersion();
 
-		const RenderView& view = m_renderer->getCurrentRenderView();
+		updateViewConstants(renderResolution);
+	}
+
+	void RealtimeSceneResources::updateViewConstants(uvec2 renderResolution)
+	{
+		const RealtimeFrameHistory::View& view = m_frameHistory.getView();
+		const RealtimeFrameHistory::View& previousView = m_frameHistory.getPreviousView();
 		RealtimeViewConstants* constants = m_viewConstants.getData();
-		constants->worldToClip = view.getViewProjectionRaster();
-		constants->clipToWorld = glm::inverse(view.getViewProjectionRaster());
+		constants->worldToClip = view.worldToClip;
+		constants->clipToWorld = glm::inverse(view.worldToClip);
 		constants->renderResolution = vec4p((float)renderResolution.x, (float)renderResolution.y, 1.f / (float)renderResolution.x, 1.f / (float)renderResolution.y);
-		const vec2& nearFar = view.getNearFar();
-		const mat4& projection = view.getProjection();
-		constants->nearFar = vec4p(nearFar.x, nearFar.y, 0.5f * (float)renderResolution.x * glm::abs(projection[0][0]), 0.5f * (float)renderResolution.y * glm::abs(projection[1][1]));
-		vec3 cameraPosition = vec3(glm::inverse(view.getView())[3]);
-		constants->cameraPositionWS = vec4p(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.f);
-		constants->worldToView = view.getView();
+		constants->nearFar = view.nearFar;
+		constants->cameraPositionWS = vec4p(view.cameraPosition, 1.f);
+		constants->worldToView = m_renderer->getCurrentRenderView().getView();
+		constants->prevWorldToClip = previousView.worldToClip;
+		constants->clipToPrevClip = m_frameHistory.getClipToPreviousClip();
+		constants->prevCameraPositionWS = vec4p(previousView.cameraPosition, 1.f);
+		for (int i = 0; i < countOf(previousView.viewRays); ++i)
+		{
+			constants->prevViewRays[i] = vec4p(previousView.viewRays[i], 0.f);
+		}
+		constants->prevNearFar = previousView.nearFar;
+		constants->history = uvec4p(m_frameHistory.isValid() ? REALTIME_HISTORY_VALID : 0u, (uint32_t)m_renderer->getFrameIndex(), 0u, 0u);
 		m_viewConstants.flush();
 	}
 

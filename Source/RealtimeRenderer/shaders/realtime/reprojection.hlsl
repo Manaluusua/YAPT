@@ -1,0 +1,63 @@
+#ifndef REALTIME_REPROJECTION_HLSL_INCL
+#define REALTIME_REPROJECTION_HLSL_INCL
+
+#include "realtimeCommon.hlsl"
+#include "realtime/motionTypes.h"
+#include "sharedIncludes/depthConventions.h"
+
+//where a surface point was on the previous frame's screen
+struct Reprojection
+{
+	float2 pixel; //pixel centers at .5 like SV_POSITION. Also filled outside of the screen
+	float viewDistance; //along the previous camera's view direction, 0 for the sky
+	bool valid; //there is a history, the point has a previous position, and it was in front of the camera and on the screen
+};
+
+bool historyIsValid()
+{
+	return (g_realtimeView.history.x & REALTIME_HISTORY_VALID) != 0;
+}
+
+bool isOnScreen(float2 pixel)
+{
+	return all(pixel >= 0.f) && all(pixel < g_realtimeView.renderResolution.xy);
+}
+
+//pixel: its center. displacement: xyz: previous minus current world position, w: not 0 without a previous position
+Reprojection reprojectPixel(float2 pixel, float depth, float4 displacement)
+{
+	bool sky = depth <= DEPTH_FAR;
+	float2 nearFar = g_realtimeView.nearFar.xy;
+	float viewDistance = sky ? 0.f : depthToViewDistance(depth, nearFar);
+	//the projection reaches infinity at a depth slightly below DEPTH_FAR
+	float clipDepth = sky ? -nearFar.x / (nearFar.y - nearFar.x) : depth;
+	float4 clip = float4(platformUVToNdc(pixel * g_realtimeView.renderResolution.zw), clipDepth, 1.f);
+	//the previous clip position divided by the current view distance
+	float4 previous = mul(g_realtimeView.clipToPrevClip, clip);
+	if (!sky)
+	{
+		previous += mul(g_realtimeView.prevWorldToClip, float4(displacement.xyz, 0.f)) / viewDistance;
+	}
+	//when nothing moved, previous is clip and this is exactly 0
+	float2 motion = platformNdcDeltaToUV((previous.xy - clip.xy * previous.w) / previous.w) * g_realtimeView.renderResolution.xy;
+
+	Reprojection result;
+	result.pixel = pixel + motion;
+	result.viewDistance = previous.w * viewDistance;
+	result.valid = historyIsValid() && displacement.w == 0.f && previous.w > 0.f && isOnScreen(result.pixel);
+	return result;
+}
+
+//for points that are not pixels, such as ray hits. previousPositionWS: position + displacement
+Reprojection reprojectPoint(float3 previousPositionWS)
+{
+	float4 previous = mul(g_realtimeView.prevWorldToClip, float4(previousPositionWS, 1.f));
+
+	Reprojection result;
+	result.pixel = platformNdcToUV(previous.xy / previous.w) * g_realtimeView.renderResolution.xy;
+	result.viewDistance = previous.w;
+	result.valid = historyIsValid() && previous.w > 0.f && isOnScreen(result.pixel);
+	return result;
+}
+
+#endif

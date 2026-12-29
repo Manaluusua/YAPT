@@ -1,4 +1,6 @@
 #include "realtimeCommon.hlsl"
+#include "reprojection.hlsl"
+#include "common/commonMath.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
 //keep in sync with VisibilityDebugResolveStage::PushConstants
@@ -6,7 +8,6 @@ struct ResolvePushConstants
 {
 	uint debugView; //Realtime.DebugView option
 	uint pyramidMip; //_DEBUG.Culling.PyramidMip
-	uint frameIndex; //truncated like MeshEntryGPU::skinnedFrame
 };
 PUSH_CONSTANTS_DECLARE(ResolvePushConstants, g_resolve);
 
@@ -40,6 +41,18 @@ float4 depthToDebugColor(float depth)
 	return float4((1.f - t).xxx, 1.f);
 }
 
+//black only if it is exactly 0. Otherwise the hue is the direction and the brightness the length, from 0.15 at 0.01 pixels to 1 at 100 pixels
+float3 motionToColor(float2 motion)
+{
+	if (all(motion == 0.f))
+	{
+		return 0.f;
+	}
+	float hue = atan2(motion.y, motion.x) / (2.f * PI) + 0.5f;
+	float brightness = lerp(0.15f, 1.f, saturate(log10(length(motion)) * 0.25f + 0.5f));
+	return saturate(abs(frac(hue + float3(0.f, 2.f, 1.f) / 3.f) * 6.f - 3.f) - 1.f) * brightness;
+}
+
 float4 main(Input input) : SV_TARGET
 {
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIT || g_resolve.debugView == REALTIME_DEBUG_VIEW_DIFFUSE_LIGHTING || g_resolve.debugView == REALTIME_DEBUG_VIEW_SPECULAR)
@@ -62,6 +75,14 @@ float4 main(Input input) : SV_TARGET
 		uint2 mipSize = max(uint2(width, height) >> mip, uint2(1, 1));
 		uint2 coord = min(uint2(input.pos.xy * g_realtimeView.renderResolution.zw * float2(mipSize)), mipSize - 1);
 		return depthToDebugColor(g_depthPyramid.Load(int3(coord, mip)));
+	}
+
+	//since the previous frame. White without a previous position
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_MOTION)
+	{
+		Reprojection previous = reprojectPixel(input.pos.xy, g_depth.Load(int3(input.pos.xy, 0)), 0.f);
+		bool hasPrevious = historyIsValid() && previous.viewDistance >= 0.f;
+		return float4(hasPrevious ? motionToColor(input.pos.xy - previous.pixel) : 1.f, 1.f);
 	}
 
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
@@ -115,7 +136,7 @@ float4 main(Input input) : SV_TARGET
 			return float4(0.5f * primitiveShade.xxx, 1.f);
 		}
 		float3 slotColor = hashToColor(hash(meshEntry.poseSlot)) * 0.8f + 0.2f;
-		float skinnedShade = meshEntry.skinnedFrame == g_resolve.frameIndex ? 1.f : 0.35f;
+		float skinnedShade = meshEntry.skinnedFrame == g_realtimeView.history.y ? 1.f : 0.35f;
 		return float4(slotColor * skinnedShade * primitiveShade, 1.f);
 	}
 	float2 uvCell = floor(frac(uv) * 8.f);

@@ -8,6 +8,7 @@ set(HEADERS
 
 	inc_private/RealtimeRenderer/RealtimePipeline.h
 	inc_private/RealtimeRenderer/RealtimeSceneResources.h
+	inc_private/RealtimeRenderer/RealtimeFrameHistory.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
 	inc_private/RealtimeRenderer/RealtimeLightData.h
@@ -28,6 +29,7 @@ set(SOURCE
 	src/RealtimeRendererModule.cpp
 	src/RealtimePipeline.cpp
 	src/RealtimeSceneResources.cpp
+	src/RealtimeFrameHistory.cpp
 	src/RealtimeVariables.cpp
 	src/DeferredMaterialsStage.cpp
 	src/RealtimeLightData.cpp
