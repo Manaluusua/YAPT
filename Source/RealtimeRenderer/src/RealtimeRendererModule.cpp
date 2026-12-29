@@ -3,6 +3,7 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/Utility/ShaderLibrary.h>
+#include <Common/CommonUtilities.h>
 
 namespace YAPT
 {
@@ -10,6 +11,8 @@ namespace YAPT
 	{
 		//relative to the working directory, the build copies the shaders there
 		const char* SHADER_ROOT = "shaders/RealtimeRenderer";
+
+		const char* const REALTIME_VARIABLES[] = { "Realtime", "Culling", "_DEBUG.Culling", "_DEBUG.Shadows" };
 
 		RenderPipeline* createRealtimePipeline(void*)
 		{
@@ -30,6 +33,6 @@ namespace YAPT
 			return false;
 		}
 
-		return renderer->registerRenderPipelineType("Realtime (WIP)", createRealtimePipeline, nullptr);
+		return renderer->registerRenderPipelineType("Realtime (WIP)", createRealtimePipeline, nullptr, REALTIME_VARIABLES, countOf(REALTIME_VARIABLES));
 	}
 }

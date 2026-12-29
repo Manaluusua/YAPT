@@ -59,6 +59,7 @@ namespace YAPT
 		PyRendererVar registerIntVariable(const char* name, const std::vector<int32_t>& defaultValue, const std::vector<int32_t>& min, const std::vector<int32_t>& max);
 
 		std::vector<const char*> getRegisteredRenderPipelineTypes();
+		std::vector<const char*> getRenderPipelineVariables(const std::string& typeName);
 		std::shared_ptr<PyRenderPipeline> createRenderPipeline(const char* typeName);
 		void queueRenderPipeline(const std::shared_ptr<PyRenderPipeline>& pipeline, int32_t order, bool isOutput);
 

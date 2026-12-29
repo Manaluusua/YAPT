@@ -71,9 +71,11 @@ namespace YAPT
 		virtual RendererVariable* registerFloatVariable(const char* name, uint32_t componentCount, const float* defaultValue, const float* min, const float* max) final;
 		virtual RendererVariable* registerIntVariable(const char* name, uint32_t componentCount, const int32_t* defaultValue, const int32_t* min, const int32_t* max) final;
 
-		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData) final;
+		virtual bool registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData, const char* const* variables, size_t variableCount) final;
 		virtual size_t getRegisteredRenderPipelineTypeCount() const final;
 		virtual const char* getRegisteredRenderPipelineTypeName(size_t index) const final;
+		virtual size_t getRenderPipelineVariableCount(size_t typeIndex) const final;
+		virtual const char* getRenderPipelineVariable(size_t typeIndex, size_t index) const final;
 		virtual RCPtr<RenderPipeline> createRenderPipeline(const char* typeName) final;
 		virtual void queueRenderPipeline(RenderPipeline* pipeline, const RenderPipelineQueueParams& params) final;
 
@@ -124,6 +126,7 @@ namespace YAPT
 			std::string name;
 			RenderPipelineFactoryFn factory;
 			void* userData;
+			Vector<std::string> variables;
 		};
 
 		struct QueuedPipeline

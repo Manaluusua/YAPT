@@ -143,6 +143,24 @@ namespace YAPT
 		return names;
 	}
 
+	std::vector<const char*> PyRenderer::getRenderPipelineVariables(const std::string& typeName)
+	{
+		assert(m_renderer != nullptr);
+		for (size_t type = 0; type < m_renderer->getRegisteredRenderPipelineTypeCount(); ++type)
+		{
+			if (typeName == m_renderer->getRegisteredRenderPipelineTypeName(type))
+			{
+				std::vector<const char*> variables(m_renderer->getRenderPipelineVariableCount(type));
+				for (size_t i = 0; i < variables.size(); ++i)
+				{
+					variables[i] = m_renderer->getRenderPipelineVariable(type, i);
+				}
+				return variables;
+			}
+		}
+		throw std::runtime_error("unknown render pipeline type " + typeName);
+	}
+
 	std::shared_ptr<PyRenderPipeline> PyRenderer::createRenderPipeline(const char* typeName)
 	{
 		assert(m_renderer != nullptr);
@@ -324,6 +342,7 @@ namespace YAPT
 			.def("registerFloatVariable", &PyRenderer::registerFloatVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
 			.def("registerIntVariable", &PyRenderer::registerIntVariable, pybind11::arg("name"), pybind11::arg("default"), pybind11::arg("min"), pybind11::arg("max"))
 			.def("getRegisteredRenderPipelineTypes", &PyRenderer::getRegisteredRenderPipelineTypes)
+			.def("getRenderPipelineVariables", &PyRenderer::getRenderPipelineVariables, pybind11::arg("type_name"))
 			.def("createRenderPipeline", &PyRenderer::createRenderPipeline)
 			.def("queueRenderPipeline", &PyRenderer::queueRenderPipeline, pybind11::arg("pipeline"), pybind11::arg("order") = 0, pybind11::arg("is_output") = false)
 			.def("setRenderOutputToSurface", &PyRenderer::setRenderOutputToSurface)

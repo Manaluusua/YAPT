@@ -195,7 +195,7 @@ namespace YAPT
 		return registeredVariable(name, RendererVariableType::INT);
 	}
 
-	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData)
+	bool CRenderer::registerRenderPipelineType(const char* name, RenderPipelineFactoryFn factory, void* userData, const char* const* variables, size_t variableCount)
 	{
 		assertSubmittingThread();
 		for (const RegisteredPipelineType& type : m_pipelineTypes)
@@ -206,7 +206,9 @@ namespace YAPT
 				return false;
 			}
 		}
-		m_pipelineTypes.push_back({ name, factory, userData });
+		RegisteredPipelineType type = { name, factory, userData };
+		type.variables.assign(variables, variables + variableCount);
+		m_pipelineTypes.push_back(std::move(type));
 		return true;
 	}
 
@@ -218,6 +220,16 @@ namespace YAPT
 	const char* CRenderer::getRegisteredRenderPipelineTypeName(size_t index) const
 	{
 		return index < m_pipelineTypes.size() ? m_pipelineTypes[index].name.c_str() : nullptr;
+	}
+
+	size_t CRenderer::getRenderPipelineVariableCount(size_t typeIndex) const
+	{
+		return typeIndex < m_pipelineTypes.size() ? m_pipelineTypes[typeIndex].variables.size() : 0;
+	}
+
+	const char* CRenderer::getRenderPipelineVariable(size_t typeIndex, size_t index) const
+	{
+		return index < getRenderPipelineVariableCount(typeIndex) ? m_pipelineTypes[typeIndex].variables[index].c_str() : nullptr;
 	}
 
 	RCPtr<RenderPipeline> CRenderer::createRenderPipeline(const char* typeName)
