@@ -78,12 +78,10 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_tlasHandle(YAPT_NULL_HANDLE),
 		m_instanceCapacity(0),
-		m_instanceCount(0),
 		m_lastMeshVersion(0),
 		m_lastPoseSlotVersion(0),
 		m_lastPoseVersion(0),
 		m_nextRebuildFrame(UINT64_MAX),
-		m_lastRenderObjectVersion(0),
 		m_lastAlphaMaskVersion(0),
 		m_blasSetChanged(false),
 		m_blasBuilt(false),
@@ -407,14 +405,16 @@ namespace YAPT
 		m_blasBuilt |= !m_bottomLevelBuilds.empty();
 	}
 
+	bool AccelerationStructureHelper::areAllInstancesOutdated() const
+	{
+		//alpha tested materials make their instances non opaque
+		const bool alphaMaskChanged = m_renderer->getMaterialManager().getAlphaMaskVersion() != m_lastAlphaMaskVersion;
+		return m_tlasHandle == YAPT_NULL_HANDLE || m_blasSetChanged || alphaMaskChanged;
+	}
+
 	bool AccelerationStructureHelper::areInstancesOutdated() const
 	{
-		if (m_tlasHandle == YAPT_NULL_HANDLE) return true;
-		bool renderObjectsHaveChanges = m_renderer->getRenderObjectManager().getVersion() != m_lastRenderObjectVersion;
-		//alpha tested materials make their instances non opaque
-		bool alphaMaskChanges = m_renderer->getMaterialManager().getAlphaMaskVersion() != m_lastAlphaMaskVersion;
-
-		return m_blasSetChanged || renderObjectsHaveChanges || alphaMaskChanges;
+		return areAllInstancesOutdated() || m_instanceChanges.isOutdated(*m_renderer);
 	}
 
 	bool AccelerationStructureHelper::isTopLevelOutdated() const
@@ -422,73 +422,78 @@ namespace YAPT
 		return m_blasBuilt || areInstancesOutdated();
 	}
 
-	void AccelerationStructureHelper::updateTopLevelStructure(PerInstanceParamsCallback paramsCallback, void* userData)
+	void AccelerationStructureHelper::updateTopLevelStructure()
 	{
 		if (!isTopLevelOutdated()) return;
 
 		if (areInstancesOutdated())
 		{
-			updateInstances(paramsCallback, userData);
+			updateInstances();
 		}
 		m_blasBuilt = false;
 		m_buildTopLevel = true;
 	}
 
-	void AccelerationStructureHelper::updateInstances(PerInstanceParamsCallback paramsCallback, void* userData)
+	void AccelerationStructureHelper::updateInstances()
 	{
-		RenderObjectManager& mngr = m_renderer->getRenderObjectManager();
-		m_lastRenderObjectVersion = mngr.getVersion();
+		m_instanceChanges.update(*m_renderer, areAllInstancesOutdated());
 		m_lastAlphaMaskVersion = m_renderer->getMaterialManager().getAlphaMaskVersion();
+		m_blasSetChanged = false;
 
-		auto& instanceDefs = m_temporaryContainers.instanceDefs;
-		size_t numberOfRenderObjects = mngr.getNumberOfObjects();
-
-		MeshIndex* meshes = mngr.getAllMeshes();
-		const RenderObjectPose* poses = mngr.getAllPoses();
-		mat4* transforms = mngr.getAllWorldMatrices();
-		const RenderObjectId* ids = mngr.getAllIds();
-
-		//one instance per submesh: reserve them all up front, the resizes below would otherwise reallocate for every render object
-		size_t numberOfInstances = 0;
-		for (size_t i = 0; i < numberOfRenderObjects; ++i)
-		{
-			numberOfInstances += m_blasArrayPerMesh[meshes[i]].blasPerSubMesh.size();
-		}
-		instanceDefs.reserve(instanceDefs.size() + numberOfInstances);
-
-		for (size_t i = 0; i < numberOfRenderObjects; ++i)
-		{
-			const RenderObjectPose& pose = poses[i];
-			const BLASArray& meshBlasArray = m_blasArrayPerMesh[meshes[i]];
-			const BottomLevelAccelerationStructureHandle* blasPerSubmesh = pose.hasSlot() ? m_blasArrayPerPoseSlot[pose.slot].blasPerSubMesh.data() + pose.firstSubmesh : meshBlasArray.blasPerSubMesh.data();
-			size_t submeshCount = meshBlasArray.blasPerSubMesh.size();
-			size_t instanceDefsOffset = instanceDefs.size();
-			instanceDefs.resize(instanceDefs.size() + submeshCount);
-
-			for (size_t k = 0; k < submeshCount; ++k)
-			{
-				AccelerationStructureInstanceDefinition& def = instanceDefs[instanceDefsOffset + k];
-				fillInstanceTransform(transforms[i], def.instanceToWorld);
-				def.blas = blasPerSubmesh[k];
-				paramsCallback(userData, i, ids[i], k, def.instanceID, def.instanceMask, def.hitGroupShaderTableOffset, def.forceNonOpaque);
-			}
-		}
-
-		m_instanceCount = instanceDefs.size();
-		if (m_tlasHandle == YAPT_NULL_HANDLE || m_instanceCount > m_instanceCapacity)
+		//only a new layout needs more room, and then everything is written
+		const size_t instanceCount = m_instanceChanges.getInstanceCount();
+		if (m_tlasHandle == YAPT_NULL_HANDLE || instanceCount > m_instanceCapacity)
 		{
 			if (m_tlasHandle != YAPT_NULL_HANDLE)
 			{
 				Gfx::destroyTopLevelAccelerationStructures(m_renderer->getGfxHandle(), &m_tlasHandle, 1);
 			}
-			m_instanceCapacity = std::max({ m_instanceCount, 2 * m_instanceCapacity, MIN_INSTANCE_CAPACITY });
+			m_instanceCapacity = std::max({ instanceCount, 2 * m_instanceCapacity, MIN_INSTANCE_CAPACITY });
 			m_tlasHandle = Gfx::allocateTopLevelAccelerationStructure(m_renderer->getGfxHandle(), m_instanceCapacity);
 		}
-		if (m_instanceCount > 0)
+
+		for (const InstanceChangeTracker::Range& range : m_instanceChanges.getChangedRanges())
 		{
-			Gfx::setTopLevelAccelerationStructureInstances(m_renderer->getGfxHandle(), m_tlasHandle, 0, instanceDefs.data(), m_instanceCount);
+			writeInstances(range);
 		}
-		m_blasSetChanged = false;
+	}
+
+	void AccelerationStructureHelper::writeInstances(const InstanceChangeTracker::Range& objects)
+	{
+		RenderObjectManager& mngr = m_renderer->getRenderObjectManager();
+		MaterialManager& materialMngr = m_renderer->getMaterialManager();
+		const MeshIndex* meshes = mngr.getAllMeshes();
+		const RenderObjectPose* poses = mngr.getAllPoses();
+		const MaterialPerSubmeshArray* materials = mngr.getAllMaterials();
+		const mat4* transforms = mngr.getAllWorldMatrices();
+
+		const size_t endObject = objects.firstObject + objects.objectCount;
+		const size_t firstInstance = m_instanceChanges.getInstanceOffset(objects.firstObject);
+		const size_t instanceCount = m_instanceChanges.getInstanceOffset(endObject) - firstInstance;
+		if (instanceCount == 0) return;
+
+		auto& instanceDefs = m_temporaryContainers.instanceDefs;
+		instanceDefs.resize(instanceCount);
+		for (size_t i = objects.firstObject; i < endObject; ++i)
+		{
+			const RenderObjectPose& pose = poses[i];
+			const BottomLevelAccelerationStructureHandle* blasPerSubmesh = pose.hasSlot() ? m_blasArrayPerPoseSlot[pose.slot].blasPerSubMesh.data() + pose.firstSubmesh : m_blasArrayPerMesh[meshes[i]].blasPerSubMesh.data();
+			const size_t objectOffset = m_instanceChanges.getInstanceOffset(i);
+			const size_t submeshCount = m_instanceChanges.getInstanceOffset(i + 1) - objectOffset;
+			for (size_t k = 0; k < submeshCount; ++k)
+			{
+				const MaterialIndex material = materials[i].getMaterialIDForSubmeshIndex(k);
+				AccelerationStructureInstanceDefinition& def = instanceDefs[objectOffset + k - firstInstance];
+				fillInstanceTransform(transforms[i], def.instanceToWorld);
+				def.blas = blasPerSubmesh[k];
+				def.instanceID = uint32_t(objectOffset + k);
+				def.instanceMask = ~0u;
+				def.hitGroupShaderTableOffset = 0;
+				//alpha tested materials need their candidate hits reported
+				def.forceNonOpaque = material != InvalidMaterialId && materialMngr.getMaterialInternal(material)->getMaterialParams().alphaCutoff > 0.f;
+			}
+		}
+		Gfx::setTopLevelAccelerationStructureInstances(m_renderer->getGfxHandle(), m_tlasHandle, firstInstance, instanceDefs.data(), instanceCount);
 	}
 
 	bool AccelerationStructureHelper::hasBuilds() const
@@ -505,7 +510,7 @@ namespace YAPT
 		}
 		if (m_buildTopLevel)
 		{
-			Gfx::buildTopLevelAccelerationStructure(m_renderer->getGfxHandle(), commandBuffer, m_tlasHandle, m_instanceCount);
+			Gfx::buildTopLevelAccelerationStructure(m_renderer->getGfxHandle(), commandBuffer, m_tlasHandle, m_instanceChanges.getInstanceCount());
 			m_buildTopLevel = false;
 		}
 	}

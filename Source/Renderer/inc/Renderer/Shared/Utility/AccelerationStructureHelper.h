@@ -5,6 +5,7 @@
 #include <Common/Vector.h>
 #include <Common/CommonUtilities.h>
 #include <string.h>
+#include <Renderer/Shared/InstanceChangeTracker.h>
 #include <Renderer/Shared/RenderObjectManager.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 
@@ -16,9 +17,6 @@ namespace YAPT
 	class AccelerationStructureHelper
 	{
 	public:
-
-		typedef void(*PerInstanceParamsCallback)(void* userData, size_t arrayIndex, RenderObjectId id, size_t submeshIndex,
-			uint32_t& instanceIdOut, uint32_t& instanceMaskOut, size_t& hitGroupShaderTableOffset, bool& forceNonOpaqueOut);
 
 		RENDERER_MODULE_INTERFACE AccelerationStructureHelper();
 		RENDERER_MODULE_INTERFACE ~AccelerationStructureHelper();
@@ -33,18 +31,7 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE void updateBottomLevelStructures(bool traced);
 
 		//only in traced frames, after the bottom level
-		RENDERER_MODULE_INTERFACE void updateTopLevelStructure(PerInstanceParamsCallback paramsCallback, void* userData);
-
-		//paramsHandler(arrayIndex, id, submeshIndex, instanceIdOut, instanceMaskOut, hitGroupShaderTableOffset, forceNonOpaqueOut)
-		template<typename PerInstanceParamsHandler>
-		void updateTopLevelStructure(PerInstanceParamsHandler& paramsHandler)
-		{
-			updateTopLevelStructure(
-				[](void* userData, size_t arrayIndex, RenderObjectId id, size_t submeshIndex, uint32_t& instanceIdOut, uint32_t& instanceMaskOut, size_t& hitGroupShaderTableOffset, bool& forceNonOpaqueOut)
-				{
-					(*static_cast<PerInstanceParamsHandler*>(userData))(arrayIndex, id, submeshIndex, instanceIdOut, instanceMaskOut, hitGroupShaderTableOffset, forceNonOpaqueOut);
-				}, &paramsHandler);
-		}
+		RENDERER_MODULE_INTERFACE void updateTopLevelStructure();
 
 		//what the updates of this frame need, after executeBegin
 		RENDERER_MODULE_INTERFACE bool hasBuilds() const;
@@ -58,7 +45,9 @@ namespace YAPT
 
 		bool areInstancesOutdated() const;
 		bool isTopLevelOutdated() const;
-		void updateInstances(PerInstanceParamsCallback paramsCallback, void* userData);
+		bool areAllInstancesOutdated() const;
+		void updateInstances();
+		void writeInstances(const InstanceChangeTracker::Range& objects);
 
 		struct BLASArray
 		{
@@ -146,13 +135,12 @@ namespace YAPT
 		OptionsVarHandle m_logStatsVar;
 		TopLevelAccelerationStructureHandle m_tlasHandle;
 		size_t m_instanceCapacity;
-		size_t m_instanceCount;
+		InstanceChangeTracker m_instanceChanges;
 
 		uint64_t m_lastMeshVersion;
 		uint64_t m_lastPoseSlotVersion;
 		uint64_t m_lastPoseVersion;
 		uint64_t m_nextRebuildFrame; //of a pose that is held
-		uint64_t m_lastRenderObjectVersion;
 		uint64_t m_lastAlphaMaskVersion;
 
 		bool m_blasSetChanged; //since the instances were written

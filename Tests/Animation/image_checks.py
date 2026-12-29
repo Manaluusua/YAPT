@@ -160,7 +160,7 @@ class ImageChecks:
             print("  SKIPPED shadow pages: no log lines, is another debug output listener or a debugger running?", flush=True)
             return
         self.check(max(held) == 0 and min(changing) > 0,
-                   f"shadow pages rendered again: {held} while the pose is held, {changing} while it changes", "shadow pages")
+                   f"shadow pages rendered again: {held} while held, {changing} while changing", "shadow pages")
 
     def run(self, steps):
         """Returns the exit code."""

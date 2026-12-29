@@ -196,14 +196,7 @@ namespace YAPT
 
 		if (m_accelerationStructureNeedsRebuild || m_firstTimeUpdate)
 		{
-			updateInstanceOffsets();
-
-			{
-				PathIntegratorSubStage::SceneData sceneData = SceneInstanceData::gatherSceneData(getRenderer(), m_instanceOffsetPerRenderObject.data(), m_totalInstanceCount);
-				m_rtStage->sceneChanged(sceneData);
-			}
-			
-
+			m_rtStage->sceneChanged();
 			m_lastEnvMap = m_rendererVars.skybox.get();
 		}
 
@@ -236,12 +229,6 @@ namespace YAPT
 		//the scene's acceleration structures are built by the renderer before the pipelines record
 		m_firstTimeUpdate = false;
 		m_accelerationStructureNeedsRebuild = false;
-	}
-
-	void PathTraceStage::updateInstanceOffsets()
-	{
-		m_instanceOffsetPerRenderObject.resize(getRenderer()->getRenderObjectManager().getNumberOfObjects());
-		m_totalInstanceCount = SceneInstanceData::computeInstanceOffsets(getRenderer(), m_instanceOffsetPerRenderObject.data());
 	}
 
 	void PathTraceStage::prepareAccelerationStructure()

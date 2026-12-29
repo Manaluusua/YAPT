@@ -613,9 +613,9 @@ namespace YAPT
 	}
 
 
-	void BidirectionalPathIntegratorSubStage::sceneChanged(const PathIntegratorSubStage::SceneData& sceneData)
+	void BidirectionalPathIntegratorSubStage::sceneChanged()
 	{
-		m_raytraceCommon.sceneChanged(sceneData);
+		m_raytraceCommon.sceneChanged();
 	}
 	
 	

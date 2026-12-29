@@ -4,7 +4,6 @@
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/Utility/AccelerationStructureHelper.h>
-#include <Common/Vector.h>
 
 namespace YAPT
 {
@@ -28,8 +27,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE BindlessMeshManager* getMeshManager();
 
 		//from a pipeline's prepare, in every frame that traces: only then they follow the scene. Nothing pays for them before the first request,
-		//later frames without one still keep the structures of the meshes up to date.
-		//every instance uses its SceneInstanceData index as instance id and hit group offset, so pipelines lay their shader tables out the same way
+		//later frames without one only release what is outdated.
+		//the instance id is the index in SceneInstanceData. All instances use the first hit group record
 		RENDERER_MODULE_INTERFACE void requestAccelerationStructures();
 		//valid from the execute phase of the frame that requested them, may change whenever the scene does
 		RENDERER_MODULE_INTERFACE TopLevelAccelerationStructureHandle getTopLevelAccelerationStructure() const;
@@ -44,8 +43,6 @@ namespace YAPT
 		void afterSubmit();
 
 	private:
-		void updateTopLevelStructure();
-
 		CRenderer* m_renderer;
 		BindlessMaterialManager m_materials;
 		BindlessMeshManager m_meshes;
@@ -53,7 +50,6 @@ namespace YAPT
 
 		AccelerationStructureHelper m_accelerationStructures;
 		CommandBufferPoolHandle m_accelerationStructureCommands;
-		Vector<size_t> m_instanceOffsets;
 		bool m_accelerationStructuresRequested; //this frame
 		bool m_accelerationStructuresUsed; //by any frame so far
 	};

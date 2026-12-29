@@ -15,7 +15,6 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_matMngr(nullptr),
 		m_meshMngr(nullptr),
-		m_instanceCount(0),
 		m_meshletCount(0),
 		m_meshletChunkCount(0),
 		m_debugView(0),
@@ -42,7 +41,6 @@ namespace YAPT
 		m_instanceData.init(rend, matMngr, meshMngr);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
 		m_shadowInvalidationBuffer.init(rend->getGfxHandle());
-		m_instanceCount = 0;
 		m_meshletCount = 0;
 		m_meshletChunkCount = 0;
 		m_firstUpdate = true;
@@ -56,42 +54,26 @@ namespace YAPT
 		m_shadowCasters.clear();
 	}
 
-	bool RealtimeSceneResources::hasSceneChanged()
-	{
-		uint64_t meshVersion = m_renderer->getMeshManager().getVersion();
-		uint64_t materialVersion = m_renderer->getMaterialManager().getVersion();
-		uint64_t renderObjectVersion = m_renderer->getRenderObjectManager().getVersion();
-		bool changed = meshVersion != m_lastMeshVersion || materialVersion != m_lastMaterialVersion || renderObjectVersion != m_lastRenderObjectVersion;
-		m_lastMeshVersion = meshVersion;
-		m_lastMaterialVersion = materialVersion;
-		m_lastRenderObjectVersion = renderObjectVersion;
-		return changed;
-	}
-
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
 		m_debugView = (int32_t)m_debugViewVar.get();
 		m_debugPyramidMip = m_pyramidMipVar.get();
-		m_shadowInvalidations.clear();
-		uint64_t poseVersion = m_renderer->getPoseSlotManager().getPoseVersion();
-		if (hasSceneChanged() || m_firstUpdate)
-		{
-			rebuildInstances();
-			diffShadowCasters();
-			m_firstUpdate = false;
-		}
-		else if (poseVersion != m_lastPoseVersion)
-		{
-			diffPosedShadowCasters();
-		}
-		m_lastPoseVersion = poseVersion;
+		m_instanceData.update();
 
-		const AABB* bounds = m_renderer->getRenderObjectManager().getAllBounds();
-		for (size_t dataIndex : m_alwaysInvalidateCasters)
+		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
+		if (m_firstUpdate || m_renderer->getMeshManager().getVersion() != m_lastMeshVersion || objects.getLayoutVersion() != m_lastLayoutVersion)
 		{
-			addShadowInvalidation(bounds[dataIndex]);
+			countMeshlets();
 		}
+		m_shadowInvalidations.clear();
+		updateShadowCasters();
 		uploadShadowInvalidations();
+
+		m_firstUpdate = false;
+		m_lastMeshVersion = m_renderer->getMeshManager().getVersion();
+		m_lastLayoutVersion = objects.getLayoutVersion();
+		m_lastRenderObjectVersion = objects.getVersion();
+		m_lastPoseVersion = m_renderer->getPoseSlotManager().getPoseVersion();
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		RealtimeViewConstants* constants = m_viewConstants.getData();
@@ -107,20 +89,17 @@ namespace YAPT
 		m_viewConstants.flush();
 	}
 
-	void RealtimeSceneResources::rebuildInstances()
+	void RealtimeSceneResources::countMeshlets()
 	{
-		m_instanceOffsetPerRenderObject.resize(m_renderer->getRenderObjectManager().getNumberOfObjects());
-		size_t instanceCount = SceneInstanceData::computeInstanceOffsets(m_renderer, m_instanceOffsetPerRenderObject.data());
-		SceneInstanceData::SceneData sceneData = SceneInstanceData::gatherSceneData(m_renderer, m_instanceOffsetPerRenderObject.data(), instanceCount);
-		m_instanceData.update(sceneData);
-		m_instanceCount = (uint32_t)instanceCount;
-
+		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
 		MeshManager& meshMngr = m_renderer->getMeshManager();
+		const MeshIndex* meshes = objects.getAllMeshes();
+		const size_t objectCount = objects.getNumberOfObjects();
 		m_meshletCount = 0;
 		m_meshletChunkCount = 0;
-		for (size_t i = 0; i < sceneData.objectCount; ++i)
+		for (size_t i = 0; i < objectCount; ++i)
 		{
-			MeshInternal* mesh = meshMngr.getMeshInternal(sceneData.meshes[i]);
+			const MeshInternal* mesh = meshMngr.getMeshInternal(meshes[i]);
 			for (size_t k = 0; k < mesh->getSubmeshCount(); ++k)
 			{
 				uint32_t meshletCount = (uint32_t)mesh->getSubmeshMeshletCount(k);
@@ -135,70 +114,68 @@ namespace YAPT
 		m_shadowInvalidations.push_back({ vec4p(bounds.min, 0.f), vec4p(bounds.max, 0.f) });
 	}
 
-	//against the previous rebuild, so it does not matter how many frames passed in between: a changed caster invalidates where it was
-	//and where it is now
-	void RealtimeSceneResources::diffShadowCasters()
+	void RealtimeSceneResources::updateShadowCasters()
 	{
 		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
-		const PoseSlotManager& slots = m_renderer->getPoseSlotManager();
-		size_t count = objects.getNumberOfObjects();
-		const RenderObjectId* ids = objects.getAllIds();
-		const mat4* objToWorld = objects.getAllWorldMatrices();
-		const MeshIndex* meshes = objects.getAllMeshes();
-		const RenderObjectPose* poses = objects.getAllPoses();
-		const AABB* bounds = objects.getAllBounds();
-		const uint32_t* flags = objects.getAllFlags();
+		const uint64_t objectVersion = objects.getVersion();
+		//a modified mesh changes the bounds of objects that are in none of the lists
+		const bool meshesChanged = m_renderer->getMeshManager().getVersion() != m_lastMeshVersion;
+		const bool missedChanges = objectVersion != m_lastRenderObjectVersion && objects.getDeltaBaseVersion() != m_lastRenderObjectVersion;
+		if (m_firstUpdate || meshesChanged || missedChanges)
+		{
+			compareAllShadowCasters();
+		}
+		else if (objectVersion != m_lastRenderObjectVersion)
+		{
+			const RenderObjectId* ids;
+			size_t count;
+			objects.getDestroyedEntries(ids, count);
+			for (size_t i = 0; i < count; ++i)
+			{
+				auto it = m_shadowCasters.find(ids[i]);
+				forgetShadowCaster(it->second);
+				m_shadowCasters.erase(it);
+			}
+			objects.getCreatedEntries(ids, count);
+			for (size_t i = 0; i < count; ++i)
+			{
+				compareShadowCaster(objects.getDataIndexForRenderObjectId(ids[i]));
+			}
+			objects.getModifiedEntries(ids, count);
+			for (size_t i = 0; i < count; ++i)
+			{
+				compareShadowCaster(objects.getDataIndexForRenderObjectId(ids[i]));
+			}
+		}
 
-		++m_rebuildCount;
-		m_alwaysInvalidateCasters.clear();
-		m_posedShadowCasters.clear();
+		if (m_shadowCasterListsOutdated)
+		{
+			gatherShadowCasterLists();
+		}
+		if (m_renderer->getPoseSlotManager().getPoseVersion() != m_lastPoseVersion)
+		{
+			comparePosedShadowCasters();
+		}
+		for (RenderObjectId id : m_alwaysInvalidateCasters)
+		{
+			addShadowInvalidation(objects.getBoundsForId(id));
+		}
+	}
+
+	void RealtimeSceneResources::compareAllShadowCasters()
+	{
+		++m_comparisonCount;
+		const size_t count = m_renderer->getRenderObjectManager().getNumberOfObjects();
 		for (size_t i = 0; i < count; ++i)
 		{
-			bool castShadow = (flags[i] & RENDEROBJECT_FLAG_CAST_SHADOW) != 0;
-			uint64_t poseVersion = poses[i].hasSlot() ? slots.getPoseVersionForId(poses[i].slot) : 0;
-			auto it = m_shadowCasters.find(ids[i]);
-			if (it == m_shadowCasters.end())
-			{
-				if (castShadow)
-				{
-					addShadowInvalidation(bounds[i]);
-				}
-				it = m_shadowCasters.emplace(ids[i], ShadowCasterState{}).first;
-			}
-			else
-			{
-				const ShadowCasterState& previous = it->second;
-				bool changed = previous.castShadow != castShadow || previous.mesh != meshes[i] || previous.objToWorld != objToWorld[i] ||
-					previous.poseSlot != poses[i].slot || previous.poseVersion != poseVersion ||
-					previous.bounds.min != bounds[i].min || previous.bounds.max != bounds[i].max;
-				if (changed && previous.castShadow)
-				{
-					addShadowInvalidation(previous.bounds);
-				}
-				if (changed && castShadow)
-				{
-					addShadowInvalidation(bounds[i]);
-				}
-			}
-			it->second = { objToWorld[i], meshes[i], poses[i].slot, poseVersion, bounds[i], castShadow, m_rebuildCount };
-			if (castShadow && poses[i].hasSlot())
-			{
-				m_posedShadowCasters.push_back({ i, &it->second });
-			}
-			if (castShadow && (flags[i] & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0)
-			{
-				m_alwaysInvalidateCasters.push_back(i);
-			}
+			compareShadowCaster(i);
 		}
 
 		for (auto it = m_shadowCasters.begin(); it != m_shadowCasters.end();)
 		{
-			if (it->second.lastSeenRebuild != m_rebuildCount)
+			if (it->second.lastSeenComparison != m_comparisonCount)
 			{
-				if (it->second.castShadow)
-				{
-					addShadowInvalidation(it->second.bounds);
-				}
+				forgetShadowCaster(it->second);
 				it = m_shadowCasters.erase(it);
 			}
 			else
@@ -208,19 +185,83 @@ namespace YAPT
 		}
 	}
 
-	//when only poses changed. The parts of one character are neighbours with the same transform, they share a box
-	void RealtimeSceneResources::diffPosedShadowCasters()
+	//against the last time it was compared, so it does not matter how many frames passed in between: a changed caster invalidates
+	//where it was and where it is now
+	void RealtimeSceneResources::compareShadowCaster(size_t dataIndex)
+	{
+		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
+		const mat4& objToWorld = objects.getAllWorldMatrices()[dataIndex];
+		const MeshIndex mesh = objects.getAllMeshes()[dataIndex];
+		const RenderObjectPose& pose = objects.getAllPoses()[dataIndex];
+		const AABB& bounds = objects.getAllBounds()[dataIndex];
+		const uint32_t flags = objects.getAllFlags()[dataIndex];
+		const bool castShadow = (flags & RENDEROBJECT_FLAG_CAST_SHADOW) != 0;
+		const bool alwaysInvalidate = castShadow && (flags & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0;
+		const uint64_t poseVersion = pose.hasSlot() ? m_renderer->getPoseSlotManager().getPoseVersionForId(pose.slot) : 0;
+
+		auto [it, isNew] = m_shadowCasters.try_emplace(objects.getAllIds()[dataIndex], ShadowCasterState{});
+		ShadowCasterState& state = it->second;
+		const bool changed = isNew || state.castShadow != castShadow || state.mesh != mesh || state.objToWorld != objToWorld ||
+			state.poseSlot != pose.slot || state.poseVersion != poseVersion || state.bounds.min != bounds.min || state.bounds.max != bounds.max;
+		if (changed && state.castShadow)
+		{
+			addShadowInvalidation(state.bounds);
+		}
+		if (changed && castShadow)
+		{
+			addShadowInvalidation(bounds);
+		}
+
+		const bool wasPosed = state.isPosed();
+		m_shadowCasterListsOutdated |= state.alwaysInvalidate != alwaysInvalidate;
+		state = { objToWorld, mesh, pose.slot, poseVersion, bounds, castShadow, alwaysInvalidate, m_comparisonCount };
+		m_shadowCasterListsOutdated |= state.isPosed() != wasPosed;
+	}
+
+	void RealtimeSceneResources::forgetShadowCaster(const ShadowCasterState& state)
+	{
+		if (state.castShadow)
+		{
+			addShadowInvalidation(state.bounds);
+		}
+		m_shadowCasterListsOutdated |= state.isPosed() || state.alwaysInvalidate;
+	}
+
+	void RealtimeSceneResources::gatherShadowCasterLists()
+	{
+		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
+		const RenderObjectId* ids = objects.getAllIds();
+		const RenderObjectPose* poses = objects.getAllPoses();
+		const uint32_t* flags = objects.getAllFlags();
+		const size_t count = objects.getNumberOfObjects();
+		m_posedShadowCasters.clear();
+		m_alwaysInvalidateCasters.clear();
+		for (size_t i = 0; i < count; ++i)
+		{
+			if ((flags[i] & RENDEROBJECT_FLAG_CAST_SHADOW) == 0) continue;
+			if (poses[i].hasSlot())
+			{
+				m_posedShadowCasters.push_back({ ids[i], &m_shadowCasters.at(ids[i]) });
+			}
+			if ((flags[i] & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0)
+			{
+				m_alwaysInvalidateCasters.push_back(ids[i]);
+			}
+		}
+		m_shadowCasterListsOutdated = false;
+	}
+
+	//the ones that only got a new pose. The parts of one character are neighbours with the same transform, they share a box
+	void RealtimeSceneResources::comparePosedShadowCasters()
 	{
 		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
 		const PoseSlotManager& slots = m_renderer->getPoseSlotManager();
-		const RenderObjectPose* poses = objects.getAllPoses();
-		const AABB* bounds = objects.getAllBounds();
 
 		AABB box = AABB::createEmpty();
 		const mat4* boxTransform = nullptr;
 		for (const PosedShadowCaster& caster : m_posedShadowCasters)
 		{
-			uint64_t poseVersion = slots.getPoseVersionForId(poses[caster.dataIndex].slot);
+			uint64_t poseVersion = slots.getPoseVersionForId(caster.state->poseSlot);
 			if (poseVersion == caster.state->poseVersion) continue;
 
 			if (boxTransform != nullptr && *boxTransform != caster.state->objToWorld)
@@ -229,9 +270,10 @@ namespace YAPT
 				box = AABB::createEmpty();
 			}
 			boxTransform = &caster.state->objToWorld;
+			const AABB& bounds = objects.getBoundsForId(caster.id);
 			box.encapsulate(caster.state->bounds);
-			box.encapsulate(bounds[caster.dataIndex]);
-			caster.state->bounds = bounds[caster.dataIndex];
+			box.encapsulate(bounds);
+			caster.state->bounds = bounds;
 			caster.state->poseVersion = poseVersion;
 		}
 		if (boxTransform != nullptr)

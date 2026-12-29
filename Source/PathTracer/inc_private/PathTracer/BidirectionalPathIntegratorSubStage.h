@@ -32,7 +32,7 @@ namespace YAPT
 		virtual JobHandle update(const UpdateParams& params) final;
 		virtual void getOutput(OutputResource resource, RenderGraphNode*& node, size_t& slotOut) final;
 
-		virtual void sceneChanged(const PathIntegratorSubStage::SceneData& sceneData) final;
+		virtual void sceneChanged() final;
 
 	private:
 		void recreateTexelCoordinatePermutationTexture(const RenderStage::RenderResolutionDependantResourcesData& data);

@@ -1,5 +1,4 @@
 #include <Renderer/Shared/SceneGpuData.h>
-#include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SkinningPass.h>
 #include <Gfx/GfxApi.h>
@@ -93,7 +92,7 @@ namespace YAPT
 		m_accelerationStructures.updateBottomLevelStructures(traced);
 		if (traced)
 		{
-			updateTopLevelStructure();
+			m_accelerationStructures.updateTopLevelStructure();
 		}
 	}
 
@@ -118,30 +117,5 @@ namespace YAPT
 		}
 		Gfx::stopRecording(gfx, commands);
 		return commands;
-	}
-
-	void SceneGpuData::updateTopLevelStructure()
-	{
-		RenderObjectManager& renderObjects = m_renderer->getRenderObjectManager();
-		MaterialManager& materials = m_renderer->getMaterialManager();
-		m_instanceOffsets.resize(renderObjects.getNumberOfObjects());
-		SceneInstanceData::computeInstanceOffsets(m_renderer, m_instanceOffsets.data());
-		MaterialPerSubmeshArray* materialsPerObject = renderObjects.getAllMaterials();
-		auto assignPerInstanceParams = [this, materialsPerObject, &materials](size_t arrayIndex, RenderObjectId id, size_t submeshIndex, uint32_t& instanceIdOut, uint32_t& instanceMaskOut, size_t& hitGroupShaderTableOffset, bool& forceNonOpaqueOut)
-			{
-				size_t instanceIndex = m_instanceOffsets[arrayIndex] + submeshIndex;
-				instanceIdOut = (uint32_t)instanceIndex;
-				instanceMaskOut = ~0;
-				hitGroupShaderTableOffset = instanceIndex;
-
-				//alpha tested materials need their candidate hits reported
-				forceNonOpaqueOut = false;
-				if (!materialsPerObject[arrayIndex].empty())
-				{
-					MaterialIndex matId = materialsPerObject[arrayIndex].getMaterialIDForSubmeshIndex(submeshIndex);
-					forceNonOpaqueOut = matId != InvalidMaterialId && materials.getMaterialInternal(matId)->getMaterialParams().alphaCutoff > 0.f;
-				}
-			};
-		m_accelerationStructures.updateTopLevelStructure(assignPerInstanceParams);
 	}
 }

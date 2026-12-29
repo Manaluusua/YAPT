@@ -5,13 +5,6 @@
 #include "lightSampling.hlsl"
 #include "scatteringSample.hlsl"
 
-
-struct RayHitShaderTableConstantData
-{
-	uint2 materialAndMeshIndices;
-};
-SHADERTABLE_EXTRADATA_DECLARE(RayHitShaderTableConstantData);
-
 struct ExplicitLightSample
 {
     SpectralSamples emission; //radiance (with emission profile) for mesh lights, incident intensity for punctual lights
@@ -466,7 +459,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
     
     g_spectralMainSampleWavelength = payload.sampledWavelength;
 
-	uint2 materialAndMeshIndices = SHADERTABLE_EXTRADATA.materialAndMeshIndices;
+	uint2 materialAndMeshIndices = getMaterialAndMeshIndicesForInstance(InstanceID());
 	MeshEntryGPU meshEntry = getMeshEntry(materialAndMeshIndices.y);
 
 

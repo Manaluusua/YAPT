@@ -111,7 +111,7 @@ namespace YAPT
 		JobHandle prepare(const RaytraceCommonResources::PrepareParams& params);
 		JobHandle update(const RaytraceCommonResources::UpdateParams& params);
 
-		virtual void sceneChanged(const PathIntegratorSubStage::SceneData& sceneData) final;
+		void sceneChanged();
 
 	private:
 		constexpr static uint32_t COMBINE_BOUNDS_MAX_JOBS = 8;
@@ -140,7 +140,6 @@ namespace YAPT
 		SceneInstanceData m_instanceData;
 		DynamicSizeGpuBufferHelper<LightEntryGPU> m_lightDataGPU;
 		DynamicSizeGpuBufferHelper<float> m_instanceLightSelectionPDFs;
-		size_t m_instanceCount = 0;
 
 		Vector<float> m_lightSelectionPDFs;
 		Vector<float> m_lightAliasThresholds;

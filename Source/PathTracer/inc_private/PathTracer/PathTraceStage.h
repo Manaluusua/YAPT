@@ -67,14 +67,10 @@ namespace YAPT
 		uvec4p getCurrentResolveTargetTexelOffsetParams();
 		vec2p getCurrentRayGenerationOffset();
 		uint64_t getCurrentNumberOfSamplesPerPixel();
-		void updateInstanceOffsets();
 
 
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
-
-		Vector<size_t> m_instanceOffsetPerRenderObject;
-		size_t m_totalInstanceCount;
 
 		PathIntegratorSubStage* m_rtStage;
 		CombineSamplesSubStage m_mergeStage;

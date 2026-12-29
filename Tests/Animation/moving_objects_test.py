@@ -9,6 +9,9 @@
   - no bottom level acceleration structure may be built in realtime, and exactly the missing ones once the path tracer
     runs again
   - setting the transforms that the objects already have must not restart accumulation
+  - no shadow page may be rendered again while nothing changes, except below objects with the flag for it
+  - changing a few of many objects has to write exactly those again, in every pipeline, also in one that was not queued
+    while they changed
   - an emissive object whose number of materials is not the number of its submeshes has to light the scene like one with a
     material per submesh
 
@@ -38,6 +41,9 @@ OUTSIDE = 60.0
 POSE_OFFSET = 6.0
 #a few can change with every switch of the pipeline
 MAX_WRONG_PIXELS = 50
+#of small objects. Enough that every GRID_STEPth one makes more ranges than are written separately
+GRID_SIZE = (60, 40)
+GRID_STEP = 24
 NEW_STRUCTURES = r"Building (\d+) new bottom level acceleration structures"
 
 
@@ -97,6 +103,9 @@ def main():
         obj.setPoseSlot(state.slot)
         apply_material(obj, state)
         apply_transform(obj, state)
+        apply_flags(obj, state)
+
+    def apply_flags(obj, state):
         obj.setFlags(obj.getFlags() | RenderObject.FLAG_CAST_SHADOW if state.cast_shadow else obj.getFlags() & ~RenderObject.FLAG_CAST_SHADOW)
 
     def apply_material(obj, state):
@@ -232,7 +241,7 @@ def main():
                 apply(*entry)
         entry = None
         set_pose(held["slots"][2], 2)
-        own_slots = held["own_slots"] = [renderer.createPoseSlot(held["skinned"], bending_tube.JOINT_COUNT) for _ in range(2)]
+        own_slots = held["own_slots"] = [renderer.createPoseSlot(held["skinned"], bending_tube.JOINT_COUNT) for _ in range(3)]
         for i, slot in enumerate(own_slots):
             set_pose(slot, i, POSE_OFFSET)
         light, moving, changing, posed, switching = [create_object(state) for state in [
@@ -241,6 +250,7 @@ def main():
             place(State(held["meshes"][-1], held["materials"][2]), -5.0, -3.0),
             place(State(held["skinned"][0], held["materials"][0], own_slots[0]), 0.9, 3.0),
             place(State(held["skinned"][0], held["materials"][3], own_slots[1]), 2.2, 3.0)]]
+        attaching = create_object(place(State(held["skinned"][1], held["materials"][2]), 1.4, 1.8))
         #the only object with this mesh, its BLAS has to go too
         single = create_object(place(State(bending_tube.create_mesh(renderer, "single", tube, False), held["materials"][0]), 3.2, 0.0))
         run_frames([lambda: set_geometry(held["meshes"][-1], move_geometry(ball, [OUTSIDE, 0.0, 0.0]))])
@@ -258,6 +268,10 @@ def main():
             switching[1].slot = held["slots"][2]
             switching[0].setPoseSlot(held["slots"][2])
 
+        def attach_slot():
+            attaching[1].slot = own_slots[2]
+            attaching[0].setPoseSlot(own_slots[2])
+
         def create():
             meshes = [bending_tube.create_mesh(renderer, name, geometry, False) for name, geometry in [("new_tube", tube), ("new_ball", ball)]]
             for i, mesh in enumerate(meshes):
@@ -270,7 +284,7 @@ def main():
             harness.process_events(1.0)
             first = log.count_lines()
             run_frames([lambda: set_geometry(held["meshes"][-1], ball), create, lambda: destroy_object(single), change_material, move,
-                        lambda: set_pose(own_slots[0], 0), switch_slot])
+                        lambda: set_pose(own_slots[0], 0), switch_slot, attach_slot, lambda: set_pose(own_slots[2], 1)])
             checks.capture_held("changed", REALTIME)
             harness.process_events(0.5)
             traced = log.count_lines()
@@ -299,6 +313,18 @@ def main():
         checks.check(all(np.array_equal(frame, checks.get_capture("changed", "BPT_WITH_NEE")) for frame in frames),
                      "frames stay the same when objects get the transform they have", "the same transforms")
 
+    def shadow_pages():
+        obj, state = next(entry for entry in held["objects"] if entry[1].cast_shadow)
+
+        def set_always_invalidate(on):
+            flag = RenderObject.FLAG_SHADOW_ALWAYS_INVALIDATE
+            obj.setFlags(obj.getFlags() | flag if on else obj.getFlags() & ~flag)
+
+        set_always_invalidate(True)
+        harness.process_events(0.2)
+        checks.shadow_pages(lambda: set_always_invalidate(False), lambda: set_always_invalidate(True), 1.5)
+        set_always_invalidate(False)
+
     def compare_with_new_objects():
         states = [state for _, state in held["objects"]]
         destroy_all_objects()
@@ -310,6 +336,87 @@ def main():
         for pipeline in PIPELINES:
             checks.capture_held("created", pipeline)
             checks.compare("changed", "created", pipeline, max_wrong_pixels=None if pipeline == "BDPT" else MAX_WRONG_PIXELS)
+
+    def create_grid():
+        """The objects next to each other are also neighbours in the instance data."""
+        destroy_all_objects()
+        held["grid_materials"] = [create_material(f"grid_{i}", albedo) for i, albedo in enumerate([[0.9, 0.9, 0.1], [0.1, 0.6, 0.6], [0.6, 0.1, 0.6]])]
+        columns, rows = GRID_SIZE
+        for i in range(columns * rows):
+            #a few skinned ones, and a few with the mesh that gets other vertices
+            mesh = {50: held["skinned"][0], 60: held["meshes"][-1]}.get(i % 100, held["meshes"][i % 2])
+            state = State(mesh, held["grid_materials"][1 + i % 2])
+            place_in_grid(state, i)
+            create_object(state)
+
+    def place_in_grid(state, i, height=0.0):
+        column, row = i % GRID_SIZE[0], i // GRID_SIZE[0]
+        state.translation = [0.13 * (column - 0.5 * GRID_SIZE[0]), 0.1 + height, 3.0 - 0.2 * row]
+        state.scale = [0.05, 0.05, 0.05]
+
+    def change_grid(offset):
+        """One frame per change, none of them creates or destroys an object or changes a mesh. offset: another one changes others."""
+        objects = held["objects"]
+        count = len(objects)
+
+        def move(indices, height):
+            for i in indices:
+                place_in_grid(objects[i][1], i, height)
+                apply_transform(*objects[i])
+
+        def change_material():
+            entry = objects[count // 4 + 5 + offset]
+            entry[1].material = held["emissive"]
+            apply_material(*entry)
+
+        def change_flags():
+            entry = objects[count // 3 + 5 + offset]
+            entry[1].cast_shadow = False
+            apply_flags(*entry)
+
+        def change_slot():
+            entry = objects[100 * offset + 550]
+            entry[1].slot = held["slots"][0]
+            entry[0].setPoseSlot(entry[1].slot)
+
+        def release_material():
+            #nothing uses it, but the GPU data of the others may move
+            held["grid_materials"][0] = None
+
+        return [lambda: move(range(offset, count, GRID_STEP), 0.25), change_material, change_flags, change_slot, release_material,
+                lambda: move([0, count // 2 + 5 + offset, count - 1], 0.4 + 0.02 * offset)]
+
+    def use_pipeline(pipeline):
+        """The selector makes a new one with every switch, which has not seen any object yet."""
+        app.get_pipeline_selector()._pipeline = pipeline
+
+    def compare_parts():
+        for i, name in enumerate(PIPELINES):
+            create_grid()
+            checks.capture_held("grid", name)
+            run_frames(change_grid(3))
+            checks.capture_held("parts", name)
+            checks.compare("parts", "grid", name, expect_same=False, max_wrong_pixels=MAX_WRONG_PIXELS)
+
+            pipeline = app.get_pipeline_selector().get_pipeline()
+            use_pipeline(renderer.createRenderPipeline("BDPT" if name == REALTIME else REALTIME))
+            harness.process_events(0.5)
+            run_frames(change_grid(10))
+            use_pipeline(pipeline)
+            pipeline = None
+            #while the pipeline is active, so that the new acceleration structure can't get the memory of the old one
+            harness.process_events(0.5)
+            run_frames([lambda: set_geometry(held["meshes"][-1], move_geometry(ball, [0.0, 3.0 + i, 0.0]))])
+            checks.capture_held("skipped", name)
+            checks.compare("skipped", "parts", name, expect_same=False, max_wrong_pixels=MAX_WRONG_PIXELS)
+
+            states = [state for _, state in held["objects"]]
+            destroy_all_objects()
+            harness.process_events(0.3)
+            for state in states:
+                create_object(state)
+            checks.capture_held("new_grid", name)
+            checks.compare("skipped", "new_grid", name, max_wrong_pixels=None if name == "BDPT" else MAX_WRONG_PIXELS)
 
     def compare_material_counts():
         destroy_all_objects()
@@ -333,8 +440,8 @@ def main():
         held.clear()
         gc.collect()
 
-    return checks.run([(load, 2.0), (change_everything, 0.1), (last_changes, 0.1), (same_transforms, 0.1), (compare_with_new_objects, 0.1),
-                       (compare_material_counts, 0.1), (let_go, 0.5)])
+    return checks.run([(load, 2.0), (change_everything, 0.1), (last_changes, 0.1), (same_transforms, 0.1), (shadow_pages, 0.1),
+                       (compare_with_new_objects, 0.1), (compare_parts, 0.1), (compare_material_counts, 0.1), (let_go, 0.5)])
 
 
 if __name__ == "__main__":

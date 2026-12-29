@@ -52,6 +52,7 @@ set(HEADERS
 	inc/Renderer/Shared/BindlessBufferManager.h
 	inc/Renderer/Shared/BindlessMaterialManager.h
 	inc/Renderer/Shared/BindlessMeshManager.h
+	inc/Renderer/Shared/InstanceChangeTracker.h
 	inc/Renderer/Shared/SceneInstanceData.h
 	inc/Renderer/Shared/SceneGpuData.h
 	inc_private/Renderer/Shared/GpuProfiler.h
@@ -143,6 +144,7 @@ set(SOURCE
 	src/Shared/BindlessBufferManager.cpp
 	src/Shared/BindlessMaterialManager.cpp
 	src/Shared/BindlessMeshManager.cpp
+	src/Shared/InstanceChangeTracker.cpp
 	src/Shared/SceneInstanceData.cpp
 	src/Shared/SceneGpuData.cpp
 	src/Shared/GpuProfiler.cpp

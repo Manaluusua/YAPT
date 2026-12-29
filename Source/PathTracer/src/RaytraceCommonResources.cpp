@@ -218,10 +218,9 @@ namespace YAPT
 		Gfx::updateDescriptorSet(m_renderer->getGfxHandle(), handle, updates, countOf(updates));
 	}
 
-	void RaytraceCommonResources::sceneChanged(const PathIntegratorSubStage::SceneData& sceneData)
+	void RaytraceCommonResources::sceneChanged()
 	{
-		m_instanceData.update(sceneData);
-		m_instanceCount = sceneData.instancesCount;
+		m_instanceData.update();
 
 		//update miss
 		{
@@ -374,7 +373,7 @@ namespace YAPT
 		size_t punctualLightCount = lightManager->getPunctualLightCount();
 		size_t lightCount = meshLightCount + punctualLightCount;
 
-		size_t instanceEntries = max((size_t)1, m_instanceCount);
+		size_t instanceEntries = max((size_t)1, m_instanceData.getInstanceCount());
 		if (instanceEntries > m_instanceLightSelectionPDFs.getAllocatedEntryCount())
 		{
 			m_instanceLightSelectionPDFs.allocate(instanceEntries, "InstanceLightSelectionPDFs");

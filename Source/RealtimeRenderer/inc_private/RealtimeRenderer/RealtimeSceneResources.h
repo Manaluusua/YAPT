@@ -55,7 +55,7 @@ namespace YAPT
 		int32_t getDebugView() const { return m_debugView; }
 		int32_t getDebugPyramidMip() const { return m_debugPyramidMip; }
 
-		uint32_t getInstanceCount() const { return m_instanceCount; }
+		uint32_t getInstanceCount() const { return (uint32_t)m_instanceData.getInstanceCount(); }
 		//over all instances: meshlets, and chunks of up to CULL_MESHLET_CHUNK_SIZE meshlets per instance
 		uint32_t getMeshletCount() const { return m_meshletCount; }
 		uint32_t getMeshletChunkCount() const { return m_meshletChunkCount; }
@@ -77,19 +77,25 @@ namespace YAPT
 			uint64_t poseVersion;
 			AABB bounds;
 			bool castShadow;
-			uint64_t lastSeenRebuild;
+			bool alwaysInvalidate;
+			uint64_t lastSeenComparison;
+
+			bool isPosed() const { return castShadow && poseSlot != RenderObjectPose::NO_SLOT; }
 		};
 
 		struct PosedShadowCaster
 		{
-			size_t dataIndex;
+			RenderObjectId id;
 			ShadowCasterState* state;
 		};
 
-		bool hasSceneChanged();
-		void rebuildInstances();
-		void diffShadowCasters();
-		void diffPosedShadowCasters();
+		void countMeshlets();
+		void updateShadowCasters();
+		void compareAllShadowCasters();
+		void compareShadowCaster(size_t dataIndex);
+		void comparePosedShadowCasters();
+		void forgetShadowCaster(const ShadowCasterState& state);
+		void gatherShadowCasterLists();
 		void addShadowInvalidation(const AABB& bounds);
 		void uploadShadowInvalidations();
 
@@ -100,8 +106,6 @@ namespace YAPT
 		SceneInstanceData m_instanceData;
 		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
 
-		Vector<size_t> m_instanceOffsetPerRenderObject;
-		uint32_t m_instanceCount;
 		uint32_t m_meshletCount;
 		uint32_t m_meshletChunkCount;
 		int32_t m_debugView;
@@ -110,14 +114,15 @@ namespace YAPT
 		IntVarHandle m_pyramidMipVar;
 		bool m_firstUpdate;
 		uint64_t m_lastMeshVersion = 0;
-		uint64_t m_lastMaterialVersion = 0;
+		uint64_t m_lastLayoutVersion = 0;
 		uint64_t m_lastRenderObjectVersion = 0;
 		uint64_t m_lastPoseVersion = 0;
 
 		std::unordered_map<RenderObjectId, ShadowCasterState> m_shadowCasters;
-		uint64_t m_rebuildCount = 0;
-		Vector<PosedShadowCaster> m_posedShadowCasters; //the ones with a pose slot, as of the last instance rebuild
-		Vector<size_t> m_alwaysInvalidateCasters; //data indices
+		uint64_t m_comparisonCount = 0; //of all casters
+		Vector<PosedShadowCaster> m_posedShadowCasters;
+		Vector<RenderObjectId> m_alwaysInvalidateCasters;
+		bool m_shadowCasterListsOutdated = false; //the two above
 		Vector<ShadowInvalidationGPU> m_shadowInvalidations;
 		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
 	};

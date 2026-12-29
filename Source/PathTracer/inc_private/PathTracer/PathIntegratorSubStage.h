@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Renderer/Shared/CRenderer.h>
-#include <Renderer/Shared/SceneInstanceData.h>
 #include <Renderer/Shared/RenderPipeline/RenderStage.h>
 #include <Gfx/RenderGraph/RenderNode.h>
 #include <spectralConstants.h>
@@ -36,8 +35,6 @@ namespace YAPT
 			uvec2p raysPerFrame;
 		};
 
-		using SceneData = SceneInstanceData::SceneData;
-
 		class AccelerationStructureProvider
 		{
 		public:
@@ -57,7 +54,8 @@ namespace YAPT
 		
 
 		virtual void getOutput(OutputResource resource, RenderGraphNode*& node, size_t& slotOut) = 0;
-		virtual void sceneChanged(const SceneData& sceneData) = 0;
+		//render objects, meshes, materials or the skybox
+		virtual void sceneChanged() = 0;
 
 		virtual ~PathIntegratorSubStage() {}
 	};

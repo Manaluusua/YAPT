@@ -29,7 +29,7 @@ namespace YAPT
 		virtual JobHandle update(const UpdateParams& params) final;
 		virtual void getOutput(OutputResource resource, RenderGraphNode*& node, size_t& slotOut) final;
 
-		virtual void sceneChanged(const PathIntegratorSubStage::SceneData& sceneData) final;
+		virtual void sceneChanged() final;
 
 	private:
 
@@ -52,15 +52,6 @@ namespace YAPT
 			uint32_t rayState;
 			uint32_t flags;
 		};
-
-		struct RayHitShaderTableConstantData
-		{
-			uvec2p materialAndMeshIndices;
-		};
-
-
-		//stride and offset are assumed in dwords (uint32/float32) in the shader
-		void writeShaderTableEntryAndConstantData(size_t shaderTableIndex, const MaterialPerSubmeshArray& mat, size_t firstMeshEntry, size_t submeshIndex, ShaderTableEntry* entry);
 
 		void executeRaytrace(const RenderGraphNodeExecutionContext& exec);
 
