@@ -40,6 +40,11 @@ def parse_args(doc):
     return Path(args.out).resolve() / args.backend
 
 
+def get_materials(asset):
+    """The material of every primitive of a character. Primitives that share their buffers are one part."""
+    return [material for materials in asset.part_materials for material in materials]
+
+
 class DebugLog:
     """This process's OutputDebugString lines. Only one listener gets a line, so there may be none with a debugger attached."""
 

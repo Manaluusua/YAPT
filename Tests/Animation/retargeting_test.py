@@ -22,7 +22,7 @@ from figure_assets import CROUCH_DURATION, SOURCE, STEP_LENGTH, TALL, WALK_DURAT
 from generate_test_assets import ARMATURE_POSITION, get_asset
 from glb_writer import around, to_matrix
 from gltf_evaluation import LIKE_PARENT, LIKE_REST, GlbFile, retarget_pose
-from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
+from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, get_materials, parse_args
 
 WINDOW_SIZE = (560, 360)
 PATH_TRACER = "BPT_WITH_NEE"
@@ -122,7 +122,7 @@ def main():
         return primitives
 
     def add_static(name, primitives, position):
-        for primitive, (material,) in zip(primitives, state["assets"][name].part_materials, strict=True):
+        for primitive, material in zip(primitives, get_materials(state["assets"][name]), strict=True):
             obj = scene.create_render_object("static")
             geometry = bending_tube.Geometry(primitive.positions, primitive.normals, None, primitive.uvs, primitive.indices, [(0, len(primitive.indices), 0)])
             obj.setMesh(bending_tube.create_mesh(renderer, "static", geometry, False))

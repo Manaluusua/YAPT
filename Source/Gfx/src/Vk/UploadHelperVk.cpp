@@ -10,7 +10,8 @@ namespace YAPT
 {
 	UploadHelperVk::UploadHelperVk(ResourceManagerVk& resourceMngr, SubmissionThreadVk& submitThread, size_t heapSize, size_t numberOfPartitions)
 		:CopyHelperVk(resourceMngr, submitThread),
-		m_uploadHeap(resourceMngr, heapSize, numberOfPartitions),
+		//one more than batches in flight: an upload between a flush and the next prepare is copied one batch later
+		m_uploadHeap(resourceMngr, heapSize, numberOfPartitions + 1),
 		m_pendingBufferUploads(INITIAL_MAX_COPY_ENTRIES_PER_COPY_TYPE),
 		m_pendingTextureUploads(INITIAL_MAX_COPY_ENTRIES_PER_COPY_TYPE),
 		m_pendingUnmaps(128)

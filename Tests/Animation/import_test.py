@@ -6,6 +6,8 @@
   - meshes that animated nodes carry move in a file without skins, and those that share a clip are one character
   - lights below a joint belong to the character, others don't
   - normal maps look the same with tangents from the file and with generated ones, and boxes also without uvs
+  - a sphere with a normal map and a mapping that is mirrored on one half looks like one that has the bumps in its vertex
+    normals, in the path tracer also from the back side of the surface (realtime doesn't draw it)
 
     python Tests/Animation/import_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -177,17 +179,22 @@ def main():
         destroy_objects()
 
     def tangents():
-        look_at([2.6, 2.0, 3.0], [0.0, 0.9, 0.0])
+        #from the side of the sun, since the normal bias of realtime shadows follows the vertex normals
+        look_at([1.8, 4.0, 2.6], [0.0, 0.9, 0.0])
         pipelines = (REALTIME, PATH_TRACER)
-        for name in ("bumps_file", "bumps_generated", "bumps_flipped", "box_file", "box_generated", "box_no_uvs"):
+        for name in ("bumps_file", "bumps_generated", "bumps_flipped", "bumps_normals", "bumps_open", "bumps_open_normals", "box_file", "box_generated", "box_no_uvs"):
+            if name == "box_file":
+                look_at([2.6, 2.0, 3.0], [0.0, 0.9, 0.0])
             others = set(scene.get_all_objects_list())
             SceneLoader(resources, scene, renderer).load_scene_gltf(get_asset(f"{name}.glb"))
             state["objects"] = [obj for obj in scene.get_all_objects_list() if obj not in others]
             others.clear()
-            capture(name, pipelines)
+            capture(name, (PATH_TRACER,) if name.startswith("bumps_open") else pipelines)
+        compare("bumps_open", "bumps_open_normals", PATH_TRACER)
         for pipeline in pipelines:
             compare("bumps_file", "bumps_generated", pipeline)
             compare("bumps_file", "bumps_flipped", pipeline, expect_same=False)
+            compare("bumps_file", "bumps_normals", pipeline)
             compare("box_file", "box_generated", pipeline)
             compare("box_file", "box_no_uvs", pipeline)
 

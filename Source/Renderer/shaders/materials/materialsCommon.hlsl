@@ -226,9 +226,9 @@ bool meshHasValidTangents(in uint2 tangentBuffer)
 }
 
 //for meshes without uvs. Not along an axis, since the normals of boxes are
-static const float3 MISSING_TANGENT = float3(0.36f, 0.48f, 0.8f);
+static const float4 MISSING_TANGENT = float4(0.36f, 0.48f, 0.8f, 1.f);
 
-void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float3 t1, out float3 t2, out float3 t3)
+void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float4 t1, out float4 t2, out float4 t3)
 {
 	uint bufferIndex;
 	uint bufferStride;
@@ -236,28 +236,26 @@ void fetchMeshTangents(in uint2 tangentBuffer, in uint3 indices, out float3 t1, 
 
 	unpackBufferInfo(tangentBuffer, bufferIndex, bufferStride, bufferOffset);
 
-	float4 tan1 = bbLoadFloat4(bufferIndex, bufferOffset + indices.x * bufferStride);
-	float4 tan2 = bbLoadFloat4(bufferIndex, bufferOffset + indices.y * bufferStride);
-	float4 tan3 = bbLoadFloat4(bufferIndex, bufferOffset + indices.z * bufferStride);
-
-	t1 = tan1.xyz * tan1.w;
-	t2 = tan2.xyz * tan2.w;
-	t3 = tan3.xyz * tan3.w;
+	t1 = bbLoadFloat4(bufferIndex, bufferOffset + indices.x * bufferStride);
+	t2 = bbLoadFloat4(bufferIndex, bufferOffset + indices.y * bufferStride);
+	t3 = bbLoadFloat4(bufferIndex, bufferOffset + indices.z * bufferStride);
 }
 
-float3 fetchMeshTangent(in uint2 tangentBuffer, in uint3 indices, in float3 barycentrics)
+//w is the sign of the bitangent like in glTF: cross(normal, tangent.xyz) * tangent.w
+float4 fetchMeshTangent(in uint2 tangentBuffer, in uint3 indices, in float3 barycentrics)
 {
 	if (!meshHasValidTangents(tangentBuffer))
 	{
 		return MISSING_TANGENT;
 	}
 
-	float3 t1;
-	float3 t2;
-	float3 t3;
+	float4 t1;
+	float4 t2;
+	float4 t3;
 	fetchMeshTangents(tangentBuffer, indices, t1, t2, t3);
 
-	return normalize(barycentrics.x * t1.xyz + barycentrics.y * t2.xyz + barycentrics.z * t3.xyz);
+	float4 tangent = barycentrics.x * t1 + barycentrics.y * t2 + barycentrics.z * t3;
+	return float4(normalize(tangent.xyz), tangent.w < 0.f ? -1.f : 1.f);
 }
 
 bool meshHasValidUVs(in uint2 uvBuffer)
@@ -374,7 +372,8 @@ float4 sampleMaterialTexture(in uint2 texIndexAndScale, in MaterialUV uv)
 }
 #endif
 
-void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, in MaterialUV uv, inout float3 normal, inout float3 tangent, inout SurfaceDefinitionRGB surfaceDef)
+//normal and tangent are the ones of the mesh. When the surface's normal was turned to the back side, the mapped one is turned as well
+void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, in MaterialUV uv, in float3 normal, in float4 tangent, inout SurfaceDefinitionRGB surfaceDef)
 {
 
 	if(matEntry.albedoTexIndexAndScale.x != TEX_UNBOUND_INDEX)
@@ -392,9 +391,9 @@ void modifySurfaceMaterialParametersWithTextures(in MaterialEntryGPU matEntry, i
 	{
 		float3 n = sampleMaterialTexture(matEntry.normalTexIndexAndScale, uv).xyz; //TODO: pack normal to something better, octahedral?
         n = normalize(n * 2.f - 1.f);
-        float3x3 tbase = constructBasisTransform(surfaceDef.baseLayerNormal, surfaceDef.tangent);
-        float3 newNormal = mul(n.xzy, tbase);
-        surfaceDef.baseLayerNormal = newNormal;
+        float3x3 tbase = constructBasisTransform(normal, tangent.xyz); //its last axis is cross(tangent, normal)
+        float3 newNormal = mul(float3(n.x, n.z, -n.y * tangent.w), tbase);
+        surfaceDef.baseLayerNormal = dot(surfaceDef.baseLayerNormal, normal) < 0.f ? -newNormal : newNormal;
     }
 	
 	if(matEntry.ormTexIndexAndScale.x != TEX_UNBOUND_INDEX)

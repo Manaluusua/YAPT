@@ -468,7 +468,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
 	uint3 indices = fetchIndices(meshEntry.indexBuffer, PrimitiveIndex());
     float3 geometryNormal = fetchMeshTriangleNormal(meshEntry.positionBuffer, indices, barycentrics);
     float3 normal = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
-	float3 tangent = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
+	float4 tangent = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
 	float2 uv = meshHasValidUVs(meshEntry.uvBuffer) ? fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics) : float2(0.5f, 0.5f);
 	
 	
@@ -478,7 +478,7 @@ void rayHitDefault(inout Payload payload, in BuiltInTriangleIntersectionAttribut
 	//fetch surface material parameters
 	MaterialEntryGPU matEntry = getMaterialEntry(materialAndMeshIndices.x);
 	SurfaceDefinitionRGB surfaceDefRGB;
-    fetchSurfaceMaterialParameters(matEntry, surfaceDefRGB, geometryNormal, normal, normal, tangent);
+    fetchSurfaceMaterialParameters(matEntry, surfaceDefRGB, geometryNormal, normal, normal, tangent.xyz);
     handleTwoSidedMaterialOrientation(surfaceDefRGB, -rayDir);
     setupSurfaceOrientation(surfaceDefRGB);
 	modifySurfaceMaterialParametersWithTextures(matEntry, uv, normal, tangent, surfaceDefRGB);

@@ -34,7 +34,7 @@ namespace YAPT
 		const double READBACK_TIMEOUT_IN_SECONDS = 30.0;
 
 		const size_t UPLOAD_COUNT = 12;
-		//a few of these have to fit into the upload memory of one frame, larger uploads get buffers of their own
+		//has to fit into the upload memory of one frame, larger uploads get buffers of their own
 		const size_t UPLOAD_SIZE = 16 * 1024 * 1024;
 		const size_t UINTS_PER_UPLOAD = UPLOAD_SIZE / sizeof(uint32_t);
 

@@ -55,12 +55,16 @@ void writeTriangle(uint address, MeshEntryGPU entry, uint tri)
 	}
 	writeCorners(address + 36, c1, c2, c3);
 
-	c1 = c2 = c3 = 0.f;
+	float4 t1 = 0.f;
+	float4 t2 = 0.f;
+	float4 t3 = 0.f;
 	if (meshHasValidTangents(entry.tangentBuffer))
 	{
-		fetchMeshTangents(entry.tangentBuffer, indices, c1, c2, c3);
+		fetchMeshTangents(entry.tangentBuffer, indices, t1, t2, t3);
 	}
-	writeCorners(address + 72, c1, c2, c3);
+	g_output.Store4(address + 72, asuint(t1));
+	g_output.Store4(address + 88, asuint(t2));
+	g_output.Store4(address + 104, asuint(t3));
 }
 
 //the entry, then its meshlets, then its triangles

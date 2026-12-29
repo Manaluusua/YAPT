@@ -19,6 +19,8 @@
     file (in a buffer and as a data URI), in image files next to it, and without them
   - bumps_file.glb, bumps_generated.glb and bumps_flipped.glb: a sphere with a normal map and a mapping that is mirrored on
     one half. With tangents, without them, and with bitangents that point the wrong way
+  - bumps_normals.glb: the same sphere with the bumps in its vertex normals, without a normal map
+  - bumps_open.glb and bumps_open_normals.glb: only the lower half of the two spheres, with a double sided material
   - box_file.glb, box_generated.glb and box_no_uvs.glb: a box with tangents, without them, and without uvs too
 
 Tests and examples call get_asset(name), which writes a file again when the scripts are newer. To write them by hand
@@ -374,21 +376,27 @@ def write_textures(path, storage):
 
 # ---------------------------------------------------------------- tangents
 
-BUMP_SEGMENTS = 96
+BUMP_SEGMENTS = 320
+
+
+def get_bumps(u, v):
+    """Normals whose x points to the right in the image and y up."""
+    x, y = 2.0 * math.pi * u, 2.0 * math.pi * v
+    normals = np.stack([0.5 * np.cos(2.0 * x + np.sin(y)), 0.5 * np.sin(3.0 * y), np.full_like(x, 0.8)], axis=-1)
+    return normals / np.linalg.norm(normals, axis=-1, keepdims=True)
 
 
 def create_normal_map():
-    y, x = np.mgrid[0:256, 0:256] * (2.0 * math.pi / 256.0)
-    #the green channel points up in the image
-    normals = np.stack([0.5 * np.cos(2.0 * x + np.sin(y)), 0.5 * np.sin(3.0 * y), np.full_like(x, 0.8)], axis=-1)
-    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+    v, u = (np.mgrid[0:256, 0:256] + 0.5) / 256.0
+    normals = get_bumps(u, v)
     file = io.BytesIO()
     Image.fromarray(np.uint8(np.rint((normals * 0.5 + 0.5) * 255.0))).save(file, "PNG")
     return file.getvalue()
 
 
-def write_bumps(path, tangents):
-    """tangents: "file", "flipped" or None. Without them both halves share their vertices, like in a file of a modelling tool."""
+def write_bumps(path, tangents, is_open=False):
+    """tangents: "file", "flipped" or None. Without them both halves share their vertices, like in a file of a modelling tool.
+    With "normals" there is no normal map, the bumps are in the vertex normals."""
     rows = BUMP_SEGMENTS // 2 + 1
     vertices, indices = [], []
     for half, side in enumerate((1.0, -1.0)):
@@ -400,9 +408,10 @@ def write_bumps(path, tangents):
         u = 2.0 * turns.reshape(-1) if half == 0 else 2.0 - 2.0 * turns.reshape(-1)
         along = side * np.stack([-np.sin(angles), np.zeros_like(angles), -np.cos(angles)], axis=1)
         w = np.full((len(u), 1), side if tangents != "flipped" else -side)
+        up = np.stack([-np.cos(np.pi * v) * np.cos(angles), np.sin(np.pi * v), np.cos(np.pi * v) * np.sin(angles)], axis=1)
         first = len(vertices) and len(vertices[0])
-        vertices.append(np.concatenate([normals, u[:, None], v[:, None], along, w], axis=1))
-        row, column = [grid.reshape(-1) for grid in np.meshgrid(np.arange(rows - 1), np.arange(BUMP_SEGMENTS // 2), indexing="ij")]
+        vertices.append(np.concatenate([normals, u[:, None], v[:, None], along, w, up], axis=1))
+        row, column = [grid.reshape(-1) for grid in np.meshgrid(np.arange(rows // 2 if is_open else 0, rows - 1), np.arange(BUMP_SEGMENTS // 2), indexing="ij")]
         a = first + row * (BUMP_SEGMENTS // 2 + 1) + column
         b = a + BUMP_SEGMENTS // 2 + 1
         indices += [np.stack([a, b, b + 1], axis=1), np.stack([a, b + 1, a + 1], axis=1)]
@@ -413,12 +422,19 @@ def write_bumps(path, tangents):
         vertices, indices = vertices[kept], new_indices.reshape(-1)[indices]
 
     writer = GlbWriter()
-    attributes = {"POSITION": vertices[:, :3] + np.float32([0.0, 1.0, 0.0]), "NORMAL": vertices[:, :3], "TEXCOORD_0": vertices[:, 3:5]}
-    if tangents is not None:
-        attributes["TANGENT"] = vertices[:, 5:]
+    normals, coordinates = vertices[:, :3], vertices[:, 3:5]
+    attributes = {"POSITION": normals + np.float32([0.0, 1.0, 0.0])}
     material = writer.add_material("bumps", [0.6, 0.6, 0.6])
-    writer.add_to("textures", {"source": writer.add_to("images", {"mimeType": "image/png", "bufferView": writer.add_view(create_normal_map())})})
-    writer.content["materials"][material]["normalTexture"] = {"index": 0}
+    writer.content["materials"][material]["doubleSided"] = is_open
+    if tangents == "normals":
+        bumps = get_bumps(*coordinates.T)
+        attributes["NORMAL"] = bumps[:, :1] * vertices[:, 5:8] + bumps[:, 1:2] * vertices[:, 9:] + bumps[:, 2:] * normals
+    else:
+        attributes |= {"NORMAL": normals, "TEXCOORD_0": coordinates}
+        if tangents is not None:
+            attributes["TANGENT"] = vertices[:, 5:9]
+        writer.add_to("textures", {"source": writer.add_to("images", {"mimeType": "image/png", "bufferView": writer.add_view(create_normal_map())})})
+        writer.content["materials"][material]["normalTexture"] = {"index": 0}
     _add_static_mesh(writer, "bumps", material, attributes, indices)
     writer.save(path)
 
@@ -464,6 +480,9 @@ WRITERS = {
     "bumps_file.glb": lambda path: write_bumps(path, "file"),
     "bumps_generated.glb": lambda path: write_bumps(path, None),
     "bumps_flipped.glb": lambda path: write_bumps(path, "flipped"),
+    "bumps_normals.glb": lambda path: write_bumps(path, "normals"),
+    "bumps_open.glb": lambda path: write_bumps(path, "file", is_open=True),
+    "bumps_open_normals.glb": lambda path: write_bumps(path, "normals", is_open=True),
     "box_file.glb": lambda path: write_box(path, True),
     "box_generated.glb": lambda path: write_box(path, False),
     "box_no_uvs.glb": lambda path: write_box(path, False, uvs=False),

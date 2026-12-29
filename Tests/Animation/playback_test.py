@@ -21,7 +21,7 @@ from generate_test_assets import (ARMATURE_POSITION, BREATHE_DURATION, CURVE_ANG
                                   get_asset)
 from glb_writer import around, multiply, rotate
 from gltf_evaluation import GlbFile, add_difference, blend_poses
-from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
+from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, get_materials, parse_args
 
 WINDOW_SIZE = (480, 360)
 PATH_TRACER = "BPT_WITH_NEE"
@@ -253,7 +253,7 @@ def main():
 
         for index, time in enumerate(LAYER_TIMES):
             for place, primitives in zip(places, get_layer_poses(time)):
-                for primitive, (material,) in zip(primitives, asset.part_materials, strict=True):
+                for primitive, material in zip(primitives, get_materials(asset), strict=True):
                     obj = scene.create_render_object("static")
                     geometry = bending_tube.Geometry(primitive.positions - ARMATURE_POSITION, primitive.normals, None, primitive.uvs, primitive.indices, [(0, len(primitive.indices), 0)])
                     obj.setMesh(bending_tube.create_mesh(renderer, "static", geometry, False))

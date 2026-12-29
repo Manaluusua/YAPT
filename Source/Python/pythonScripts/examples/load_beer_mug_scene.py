@@ -376,11 +376,12 @@ def box_arrays(lo, hi, uv_axes=(0, 1), uv_scale=1.0):
                 corners = corners[::-1]
             tangent = np.zeros(3)
             tangent[u_axis] = 1.0
+            bitangent_sign = -np.cross(normal, tangent)[v_axis] #the bitangent points along -v
             base = len(positions)
             for p in corners:
                 positions.append(p)
                 normals.append(normal)
-                tangents.append([*tangent, 1.0])
+                tangents.append([*tangent, bitangent_sign])
                 uvs.append([p[u_axis] / uv_scale, p[v_axis] / uv_scale])
             indices += [[base, base + 1, base + 2], [base, base + 2, base + 3]]
     return (np.array(positions), np.array(normals), np.array(tangents), np.array(indices, dtype=np.int64),

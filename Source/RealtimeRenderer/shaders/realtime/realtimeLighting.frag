@@ -135,19 +135,20 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, 
 	{
 		normalOS = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
 	}
+	float3 meshNormalOS = normalOS;
 	//normals transform with the inverse transpose
 	if (dot(mul(normalOS, worldToObj), geometryNormal) < 0.f)
 	{
 		normalOS = -normalOS;
 	}
 	surface.normalWS = normalize(mul(normalOS, worldToObj));
-	float3 tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
+	float4 tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
 
 	//the normal map is applied in object space like in the path tracer
 	SurfaceDefinition material;
-	fetchSurfaceMaterialParameters(matEntry, material, normalOS, normalOS, normalOS, tangentOS);
+	fetchSurfaceMaterialParameters(matEntry, material, normalOS, normalOS, normalOS, tangentOS.xyz);
 	setupSurfaceOrientation(material);
-	modifySurfaceMaterialParametersWithTextures(matEntry, uv, normalOS, tangentOS, material);
+	modifySurfaceMaterialParametersWithTextures(matEntry, uv, meshNormalOS, tangentOS, material);
 
 	material.baseLayerNormal = bendTowardsView(normalize(mul(material.baseLayerNormal, worldToObj)), -viewDir);
 	material.coatingLayerNormal = bendTowardsView(surface.normalWS, -viewDir);

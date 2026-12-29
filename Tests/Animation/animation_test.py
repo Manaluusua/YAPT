@@ -19,7 +19,7 @@ import numpy as np
 
 from generate_test_assets import ARMATURE_POSITION, get_asset
 from gltf_evaluation import GlbFile
-from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, parse_args
+from image_checks import MAX_FRAMES, REALTIME, ImageChecks, create_test_stage, get_materials, parse_args
 from tube_assets import BEND_ANGLES, BEND_DIRECTION
 
 WINDOW_SIZE = (640, 480)
@@ -127,7 +127,7 @@ def main():
 
         figure_file, walk_file = GlbFile(get_asset("humanoid.glb")), GlbFile(get_asset("humanoid_walk.glb"))
         for x, time in zip([-0.7, 0.7], WALK_TIMES):
-            for primitive, (material,) in zip(figure_file.evaluate(0, time, walk_file), state["humanoid"].part_materials, strict=True):
+            for primitive, material in zip(figure_file.evaluate(0, time, walk_file), get_materials(state["humanoid"]), strict=True):
                 positions = primitive.positions - ARMATURE_POSITION
                 geometry = bending_tube.Geometry(positions, primitive.normals, None, primitive.uvs, primitive.indices, [(0, len(primitive.indices), 0)])
                 add_static(geometry, [material], [x, 0.01, 0.0])

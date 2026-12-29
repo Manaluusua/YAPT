@@ -373,7 +373,8 @@ namespace YAPT
 			dvec3p position;
 			dvec3p positionTolerance;
 			dvec3p normal;
-			dvec3p tangent; //times the bitangent sign, as the shaders read it
+			dvec3p tangent;
+			float bitangentSign;
 		};
 
 		//pose is null for the undeformed mesh
@@ -388,7 +389,11 @@ namespace YAPT
 			{
 				result.position = position;
 				result.normal = mesh.params.normals ? normal : dvec3p(0.0);
-				result.tangent = mesh.params.tangents ? tangent * double(vertex.tangent.w) : dvec3p(0.0);
+				if (mesh.params.tangents)
+				{
+					result.tangent = tangent;
+					result.bitangentSign = vertex.tangent.w;
+				}
 				return result;
 			}
 
@@ -426,8 +431,8 @@ namespace YAPT
 			if (mesh.params.tangents)
 			{
 				dvec3p t(glm::dot(rows[0], tangent), glm::dot(rows[1], tangent), glm::dot(rows[2], tangent));
-				t = glm::normalize(t - result.normal * glm::dot(result.normal, t));
-				result.tangent = t * double(vertex.tangent.w) * mirrored;
+				result.tangent = glm::normalize(t - result.normal * glm::dot(result.normal, t));
+				result.bitangentSign = vertex.tangent.w * float(mirrored);
 			}
 			return result;
 		}
@@ -1266,7 +1271,10 @@ namespace YAPT
 					const double tolerance = entry.isSource ? 0.0 : DIRECTION_TOLERANCE;
 					wrongPositions += isNear(triangle + corner, expected.position, expected.positionTolerance) ? 0 : 1;
 					wrongNormals += isNear(triangle + 9 + corner, expected.normal, dvec3p(tolerance)) ? 0 : 1;
-					wrongTangents += isNear(triangle + 18 + corner, expected.tangent, dvec3p(tolerance)) ? 0 : 1;
+					const uint32_t* tangent = triangle + 18 + i % 3 * 4;
+					float bitangentSign;
+					memcpy(&bitangentSign, tangent + 3, sizeof(float));
+					wrongTangents += isNear(tangent, expected.tangent, dvec3p(tolerance)) && bitangentSign == expected.bitangentSign ? 0 : 1;
 				}
 				m_checkedVertexCount += submesh.indices.size();
 				if (wrongPositions + wrongNormals + wrongTangents > 0)
