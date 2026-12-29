@@ -47,7 +47,7 @@ namespace YAPT
 		}
 
 		//gives pose slots to renderables, which the refresh passes on
-		m_characters->update(update.timeSinceLastFrameInSeconds);
+		m_characters->update(update.timeSinceLastFrameInSeconds, *getMainCamera());
 
 		m_dirtyRenderables->refreshAll();
 		m_dirtyLights->refreshAll();

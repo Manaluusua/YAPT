@@ -13,6 +13,7 @@ namespace YAPT
 		constexpr double MAX_BUCKETS_PER_SECOND = 60.0; //of playback
 		constexpr double CATCH_UP_SPEED = 0.1; //relative to the one of the bucket
 		constexpr double SAME_TIME = 1e-6; //in seconds of the clip
+		constexpr double EVERY_UPDATE = 60.0; //what that counts as when the rate is reduced
 
 		void addToList(Vector<CAnimator*>& list, CAnimator& animator, size_t SkinningGroupMember::* index)
 		{
@@ -94,6 +95,19 @@ namespace YAPT
 		assert(m_members.empty());
 		m_system->groupReleased(this);
 		RCObject::allReferencesReleased();
+	}
+
+	double CSkinningGroup::getUpdateRate(float screenSize, double scale) const
+	{
+		const bool isReduced = m_settings.minUpdateRate > 0.f && screenSize < m_settings.fullRateScreenSize;
+		if (m_settings.updateRate == 0.f && !isReduced && scale >= 1.0) return 0.0;
+
+		double rate = m_settings.updateRate > 0.f ? m_settings.updateRate : EVERY_UPDATE;
+		if (isReduced)
+		{
+			rate = glm::mix(glm::min(double(m_settings.minUpdateRate), rate), rate, double(screenSize / m_settings.fullRateScreenSize));
+		}
+		return rate * scale;
 	}
 
 	void CSkinningGroup::addMember(CAnimator& animator)

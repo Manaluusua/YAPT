@@ -11,7 +11,8 @@
 namespace YAPT
 {
 	static constexpr size_t MIN_INSTANCE_CAPACITY = 256;
-	static constexpr uint64_t HELD_FRAMES_BEFORE_REBUILD = 10;
+	//more than there are between the updates of a pose with a low update rate
+	static constexpr uint64_t HELD_FRAMES_BEFORE_REBUILD = 60;
 	static constexpr uint64_t STATS_INTERVAL_IN_FRAMES = 60;
 
 	void fillGeometryDefinitions(const MeshInternal* mesh, AccelerationStructureGeometryDefinition* targetDef)

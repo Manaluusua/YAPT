@@ -54,9 +54,13 @@ namespace YAPT
 
 		virtual void setSkinningGroup(SkinningGroup* group) final;
 		virtual SkinningGroup* getSkinningGroup() const final { return m_group.get(); }
+		virtual void setScreenSize(float size) final;
 
 		const CSkeleton& getSkeletonInternal() const { return *m_skeleton; }
 		const CSkin& getSkinInternal(size_t index) const { return *m_skins[index]; }
+		const CSkinningGroup* getSkinningGroupInternal() const { return m_group.get(); }
+		float getScreenSize() const { return m_screenSize; }
+		size_t getVertexCount() const { return m_vertexCount; }
 
 		//The following are for the update, when the clips are converted. The pose at the system's current time:
 		void appendTo(PoseRecipe& recipe) const;
@@ -104,7 +108,9 @@ namespace YAPT
 		RCObjectPtr<CAnimationSystem> m_system;
 		RCObjectPtr<CSkeleton> m_skeleton;
 		Vector<RCObjectPtr<CSkin>> m_skins;
+		size_t m_vertexCount; //of all skins
 		const void* m_shareKey;
+		float m_screenSize;
 		RCObjectPtr<CSkinningGroup> m_group;
 
 		std::deque<AnimationLayer> m_layers; //recipes point to their snapshots

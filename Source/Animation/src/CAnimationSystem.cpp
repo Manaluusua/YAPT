@@ -37,7 +37,16 @@ namespace YAPT
 		m_time(0.0),
 		m_timeScale(1.0),
 		m_lastUpdateTime(0.0),
+		m_wasTimeSet(false),
+		m_playTime(0.0),
+		m_updateRateScale(1.0),
+		m_maxVerticesPerUpdate(0),
+		m_nextPhase(0.0),
 		m_isUpdating(false),
+		m_waitingPoseCount(0),
+		m_evaluatedVertexCount(0),
+		m_updateCount(0),
+		m_matrixCount(0),
 		m_scratchBoneCount(0)
 	{
 	}
@@ -79,6 +88,7 @@ namespace YAPT
 	SkinningGroup* CAnimationSystem::createSkinningGroup(const SkinningGroupSettings& settings)
 	{
 		assert(!m_isUpdating);
+		assert(settings.updateRate >= 0.f && settings.minUpdateRate >= 0.f && settings.fullRateScreenSize >= 0.f);
 		CSkinningGroup* group = new CSkinningGroup(this, settings);
 		group->_index = m_groups.size();
 		m_groups.push_back(group);
@@ -101,9 +111,21 @@ namespace YAPT
 		for (CSkinningGroup* group : m_groups) group->activateAll();
 	}
 
+	void CAnimationSystem::setUpdateRateScale(float scale)
+	{
+		assert(!m_isUpdating && scale > 0.f);
+		m_updateRateScale = scale;
+	}
+
+	void CAnimationSystem::setMaxVerticesPerUpdate(size_t vertexCount)
+	{
+		assert(!m_isUpdating);
+		m_maxVerticesPerUpdate = vertexCount;
+	}
+
 	AnimationStats CAnimationSystem::getStats() const
 	{
-		AnimationStats stats = { m_animators.size(), 0, 0 };
+		AnimationStats stats = { m_animators.size(), 0, 0, m_evaluatedVertexCount, m_waitingPoseCount };
 		for (const Pose& pose : m_poses)
 		{
 			if (pose.animatorCount > 0) ++stats.poseCount;
@@ -123,6 +145,7 @@ namespace YAPT
 		assert(!m_isUpdating);
 		applyGroupRules();
 		m_time = seconds;
+		m_wasTimeSet = true;
 	}
 
 	void CAnimationSystem::step(double seconds)
@@ -130,6 +153,7 @@ namespace YAPT
 		assert(!m_isUpdating);
 		applyGroupRules();
 		m_time += seconds;
+		m_wasTimeSet = true;
 	}
 
 	void CAnimationSystem::setTimeScale(double scale)
@@ -234,14 +258,15 @@ namespace YAPT
 		applyGroupRules();
 		m_isUpdating = true;
 
-		if (m_isPlaying)
-		{
-			m_time += glm::clamp(double(timeSinceLastUpdateInSeconds), 0.0, MAX_TIME_STEP) * m_timeScale;
-		}
+		const double elapsedSeconds = m_isPlaying ? glm::clamp(double(timeSinceLastUpdateInSeconds), 0.0, MAX_TIME_STEP) : 0.0;
+		m_time += elapsedSeconds * m_timeScale;
+		m_playTime += elapsedSeconds;
 
 		convertRequestedClips(jobs);
 		assignPoses();
-		collectDuePoses();
+		updateAnimators();
+		collectDuePoses(elapsedSeconds);
+		allocateResults();
 		runInBatches(jobs, m_duePoses.size(), MIN_POSES_PER_BATCH, &CAnimationSystem::evaluatePoses);
 		m_snapshotClips.clear();
 
@@ -297,7 +322,9 @@ namespace YAPT
 			pose = m_freePoses.back();
 			m_freePoses.pop_back();
 		}
-		m_poses[pose].isNew = true;
+		//the golden ratio spreads any number of poses evenly
+		m_poses[pose].progress = m_nextPhase;
+		m_nextPhase = glm::fract(m_nextPhase + 0.6180339887498949);
 		return pose;
 	}
 
@@ -306,6 +333,8 @@ namespace YAPT
 		leavePose(animator);
 		animator._pose = pose;
 		++m_poses[pose].animatorCount;
+		//also when others show it, it may be older than what the animator showed before
+		m_poses[pose].needsEvaluation = true;
 		m_changedAnimators.push_back({ &animator, pose });
 	}
 
@@ -319,14 +348,10 @@ namespace YAPT
 		animator._pose = INVALID_POSE;
 	}
 
-	void CAnimationSystem::collectDuePoses()
+	void CAnimationSystem::updateAnimators()
 	{
 		m_rootMotions.clear();
-		m_duePoses.clear();
-		m_recipe.clear();
-		size_t updateCount = 0;
-		size_t matrixCount = 0;
-		size_t maxBoneCount = 0;
+		for (Pose& pose : m_poses) pose.screenSize = 0.f;
 		for (CAnimator* animator : m_animators)
 		{
 			const GroundMotion movement = animator->takeRootMotion();
@@ -340,48 +365,119 @@ namespace YAPT
 			//all animators that show a pose have the same recipe
 			Pose& pose = m_poses[animator->_pose];
 			if (pose.evaluator == nullptr) pose.evaluator = animator;
-			const bool needsEvaluation = animator->_needsEvaluation || pose.isNew;
+			if (pose.evaluator == animator && animator->_needsEvaluation) pose.needsEvaluation = true;
 			animator->_needsEvaluation = false;
-			if (pose.evaluator != animator) continue;
+			pose.screenSize = glm::max(pose.screenSize, animator->getScreenSize());
+		}
+	}
 
-			Vector<PoseSource>& sources = m_recipe.sources;
-			Vector<PoseStep>& steps = m_recipe.steps;
-			const size_t firstSource = sources.size();
-			const size_t firstStep = steps.size();
-			animator->takeSnapshotRecipe(m_recipe, m_snapshotClips);
-			const size_t snapshotSourceCount = sources.size() - firstSource;
-			const size_t snapshotStepCount = steps.size() - firstStep;
-			animator->appendTo(m_recipe);
+	void CAnimationSystem::collectDuePoses(double elapsedSeconds)
+	{
+		m_duePoses.clear();
+		m_recipe.clear();
+		m_waitingPoses.clear();
+		m_updateCount = 0;
+		m_matrixCount = 0;
+		m_evaluatedVertexCount = 0;
 
-			//new snapshots always come with _needsEvaluation
-			const auto poseSources = sources.begin() + firstSource + snapshotSourceCount;
-			const auto poseSteps = steps.begin() + firstStep + snapshotStepCount;
-			const auto isEqual = [](const auto& a, const auto& b) { return areEqual(a, b); };
-			PoseRecipe& evaluated = pose.evaluatedRecipe;
-			if (!needsEvaluation &&
-				std::equal(poseSources, sources.end(), evaluated.sources.begin(), evaluated.sources.end(), isEqual) &&
-				std::equal(poseSteps, steps.end(), evaluated.steps.begin(), evaluated.steps.end(), isEqual))
+		const bool isEverythingDue = !m_isPlaying || m_wasTimeSet;
+		m_wasTimeSet = false;
+		for (Pose& pose : m_poses)
+		{
+			if (pose.animatorCount == 0) continue;
+
+			const bool canWait = !isEverythingDue && !pose.needsEvaluation && pose.evaluator->getSkinningGroupInternal() != nullptr;
+			const bool isPoseDue = isDue(pose, elapsedSeconds);
+			if (!canWait || (isPoseDue && m_maxVerticesPerUpdate == 0))
 			{
-				sources.resize(firstSource);
-				steps.resize(firstStep);
-				continue;
+				collectPose(pose);
 			}
-
-			pose.isNew = false;
-			evaluated.sources.assign(poseSources, sources.end());
-			evaluated.steps.assign(poseSteps, steps.end());
-			m_duePoses.push_back({ animator, firstSource, firstStep, steps.size() - firstStep, updateCount, matrixCount });
-			maxBoneCount = glm::max(maxBoneCount, animator->getSkeleton()->getBoneCount());
-			updateCount += animator->getSkinCount();
-			for (size_t i = 0; i < animator->getSkinCount(); ++i)
+			else if (isPoseDue)
 			{
-				matrixCount += animator->getSkinInternal(i).getJointCount();
+				m_waitingPoses.push_back(&pose);
 			}
 		}
 
-		m_poseUpdates.resize(updateCount);
-		m_jointMatrices.resize(matrixCount);
+		const auto getPriority = [this](const Pose* pose) { return (m_playTime - pose->evaluatedPlayTime) * glm::max(pose->screenSize, MIN_PRIORITY_SIZE); };
+		std::sort(m_waitingPoses.begin(), m_waitingPoses.end(), [&](const Pose* a, const Pose* b)
+		{
+			const double priorityA = getPriority(a);
+			const double priorityB = getPriority(b);
+			return priorityA != priorityB ? priorityA > priorityB : a < b;
+		});
+		bool hasEvaluated = false;
+		m_waitingPoseCount = m_waitingPoses.size();
+		for (Pose* pose : m_waitingPoses)
+		{
+			if (hasEvaluated && m_evaluatedVertexCount + pose->evaluator->getVertexCount() > m_maxVerticesPerUpdate) break;
+			hasEvaluated = collectPose(*pose) || hasEvaluated;
+			--m_waitingPoseCount;
+		}
+	}
 
+	bool CAnimationSystem::isDue(Pose& pose, double elapsedSeconds) const
+	{
+		const CSkinningGroup* group = pose.evaluator->getSkinningGroupInternal();
+		const double rate = group != nullptr ? group->getUpdateRate(pose.screenSize, m_updateRateScale) : 0.0;
+		if (rate == 0.0) return true;
+
+		pose.progress += elapsedSeconds * rate;
+		return pose.progress >= 1.0;
+	}
+
+	bool CAnimationSystem::collectPose(Pose& pose)
+	{
+		//the rest stays, so that the poses don't move closer together
+		pose.progress = glm::fract(pose.progress);
+		pose.evaluatedPlayTime = m_playTime;
+
+		CAnimator* animator = pose.evaluator;
+		Vector<PoseSource>& sources = m_recipe.sources;
+		Vector<PoseStep>& steps = m_recipe.steps;
+		const size_t firstSource = sources.size();
+		const size_t firstStep = steps.size();
+		animator->takeSnapshotRecipe(m_recipe, m_snapshotClips);
+		const size_t snapshotSourceCount = sources.size() - firstSource;
+		const size_t snapshotStepCount = steps.size() - firstStep;
+		animator->appendTo(m_recipe);
+
+		//new snapshots always come with needsEvaluation
+		const auto poseSources = sources.begin() + firstSource + snapshotSourceCount;
+		const auto poseSteps = steps.begin() + firstStep + snapshotStepCount;
+		const auto isEqual = [](const auto& a, const auto& b) { return areEqual(a, b); };
+		PoseRecipe& evaluated = pose.evaluatedRecipe;
+		if (!pose.needsEvaluation &&
+			std::equal(poseSources, sources.end(), evaluated.sources.begin(), evaluated.sources.end(), isEqual) &&
+			std::equal(poseSteps, steps.end(), evaluated.steps.begin(), evaluated.steps.end(), isEqual))
+		{
+			sources.resize(firstSource);
+			steps.resize(firstStep);
+			return false;
+		}
+
+		pose.needsEvaluation = false;
+		evaluated.sources.assign(poseSources, sources.end());
+		evaluated.steps.assign(poseSteps, steps.end());
+		m_duePoses.push_back({ animator, firstSource, firstStep, steps.size() - firstStep, m_updateCount, m_matrixCount });
+		m_evaluatedVertexCount += animator->getVertexCount();
+		m_updateCount += animator->getSkinCount();
+		for (size_t i = 0; i < animator->getSkinCount(); ++i)
+		{
+			m_matrixCount += animator->getSkinInternal(i).getJointCount();
+		}
+		return true;
+	}
+
+	void CAnimationSystem::allocateResults()
+	{
+		m_poseUpdates.resize(m_updateCount);
+		m_jointMatrices.resize(m_matrixCount);
+
+		size_t maxBoneCount = 0;
+		for (const DuePose& due : m_duePoses)
+		{
+			maxBoneCount = glm::max(maxBoneCount, due.animator->getSkeleton()->getBoneCount());
+		}
 		size_t batchCount = getBatchCount(m_duePoses.size(), MIN_POSES_PER_BATCH);
 		m_scratchBoneCount = maxBoneCount;
 		m_scratchPoses.resize(batchCount * maxBoneCount * 2);

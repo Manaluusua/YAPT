@@ -31,7 +31,7 @@ STRESS_ROUNDS = 12
 DEFAULT_MAX_REFITS = 30
 DEFAULT_TRIANGLE_BUDGET = 200000
 #captures that accumulate fewer frames than this only see the structures from before the rebuild of a held pose
-HELD_FRAMES_BEFORE_REBUILD = 10
+HELD_FRAMES_BEFORE_REBUILD = 60
 REFIT_STATS = r"Acceleration structures of pose slots: (\d+) refits and (\d+) rebuilds so far.* at most (\d+) triangles .* (\d+) slots wait"
 
 
@@ -255,7 +255,7 @@ def main():
         before = get_refit_stats(log)
         play_poses(3, "second")
         frames = []
-        end = time.monotonic() + 1.0
+        end = time.monotonic() + 3.0
         while time.monotonic() < end:
             frames.append(harness.grab_frame())
         changes = [i for i in range(1, len(frames)) if not np.array_equal(frames[i - 1], frames[i])]

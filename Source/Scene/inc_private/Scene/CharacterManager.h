@@ -12,9 +12,11 @@
 
 namespace YAPT
 {
+	class Camera;
 	class CCharacterObject;
 	class Renderer;
 	class RenderVariableFloat;
+	class RenderVariableInt;
 	class RenderVariableOptions;
 
 	/**
@@ -32,7 +34,7 @@ namespace YAPT
 		Animator* addCharacter(CCharacterObject* character);
 		void removeCharacter(CCharacterObject* character);
 
-		void update(float timeSinceLastFrameInSeconds);
+		void update(float timeSinceLastFrameInSeconds, const Camera& camera);
 
 	protected:
 		virtual ~CharacterManager() {}
@@ -46,6 +48,15 @@ namespace YAPT
 		{
 			RCObjectPtr<CCharacterDefinition> definition;
 			Vector<RCObjectPtr<PoseSlot>> slots; //one per skin, null when the renderer couldn't create it
+			AABB bounds; //in the space of the character
+		};
+
+		struct Character
+		{
+			static constexpr uint32_t NO_POSE = uint32_t(-1);
+
+			CCharacterObject* object;
+			uint32_t pose;
 		};
 
 		struct UnusedPose
@@ -62,6 +73,8 @@ namespace YAPT
 		};
 
 		void startJobSystem();
+		//for the update rates
+		void updateScreenSizes(const Camera& camera);
 		static void moveCharacter(CCharacterObject* character, const RootMotion& motion);
 		void releasePose(uint32_t id);
 		Pose takeUnusedPose(CCharacterDefinition* definition);
@@ -74,6 +87,8 @@ namespace YAPT
 		Renderer* m_renderer;
 		RenderVariableOptions* m_playback;
 		RenderVariableFloat* m_timeScale;
+		RenderVariableFloat* m_updateRateScale;
+		RenderVariableInt* m_maxVerticesPerFrame;
 		RenderVariableOptions* m_disableSharing;
 		RenderVariableOptions* m_logStats;
 		RCObjectPtr<AnimationSystem> m_animations;
@@ -82,7 +97,7 @@ namespace YAPT
 		bool m_isJobSystemRunning;
 		UploadJob m_uploadJobs[MAX_UPLOAD_JOBS];
 
-		std::unordered_map<Animator*, CCharacterObject*> m_characters;
+		std::unordered_map<Animator*, Character> m_characters;
 		Vector<Pose> m_poses; //by pose id
 		//slots to use again, creating one also creates mesh entries and BLASes. The oldest are at the front
 		std::unordered_map<CCharacterDefinition*, std::deque<UnusedPose>> m_unusedPoses;
@@ -91,6 +106,8 @@ namespace YAPT
 		double m_lastStatsTime;
 		size_t m_statsFrameCount;
 		size_t m_statsPoseCount;
+		size_t m_statsMaxVertexCount; //of a frame
+		size_t m_statsMaxWaitingPoseCount;
 		double m_statsMilliseconds;
 	};
 }

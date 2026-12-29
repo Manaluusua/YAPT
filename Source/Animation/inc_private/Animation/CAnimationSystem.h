@@ -25,6 +25,8 @@ namespace YAPT
 		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey) final;
 		virtual SkinningGroup* createSkinningGroup(const SkinningGroupSettings& settings) final;
 		virtual void setSharingEnabled(bool enabled) final;
+		virtual void setUpdateRateScale(float scale) final;
+		virtual void setMaxVerticesPerUpdate(size_t vertexCount) final;
 
 		virtual void setPlaying(bool playing) final;
 		virtual bool isPlaying() const final { return m_isPlaying; }
@@ -68,6 +70,7 @@ namespace YAPT
 		static constexpr size_t MAX_BATCHES = MAX_JOBS_PER_UPDATE / 3; //clips, differences and poses
 		static constexpr size_t MIN_POSES_PER_BATCH = 16;
 		static constexpr double MAX_TIME_STEP = 0.25;
+		static constexpr float MIN_PRIORITY_SIZE = 0.02f; //on screen, so that the ones that can't be seen get a turn too
 
 		struct Batch;
 		typedef void (CAnimationSystem::*BatchFunction)(const Batch& batch);
@@ -100,9 +103,12 @@ namespace YAPT
 		struct Pose
 		{
 			size_t animatorCount = 0; //that show it
-			const CAnimator* evaluator = nullptr; //one of them
+			CAnimator* evaluator = nullptr; //one of them
+			float screenSize = 0.f; //the largest one of them
 			PoseRecipe evaluatedRecipe;
-			bool isNew = true;
+			double evaluatedPlayTime = 0.0;
+			double progress = 0.0; //due when it reaches 1
+			bool needsEvaluation = false; //also when it isn't due or the recipe is still the same
 		};
 
 		struct DuePose
@@ -117,7 +123,12 @@ namespace YAPT
 
 		void applyGroupRules();
 		void assignPoses();
-		void collectDuePoses();
+		void updateAnimators();
+		void collectDuePoses(double elapsedSeconds);
+		bool isDue(Pose& pose, double elapsedSeconds) const;
+		//false when it would be the same pose again
+		bool collectPose(Pose& pose);
+		void allocateResults();
 		static size_t getBatchCount(size_t itemCount, size_t minItemsPerBatch);
 		void runInBatches(JobScheduler* jobs, size_t itemCount, size_t minItemsPerBatch, BatchFunction function);
 		static void runBatch(void* batch);
@@ -133,6 +144,12 @@ namespace YAPT
 		double m_time;
 		double m_timeScale;
 		double m_lastUpdateTime; //of the clock
+		bool m_wasTimeSet; //since the last update
+		double m_playTime; //in seconds of all updates that moved the clock, without the time scale
+
+		double m_updateRateScale;
+		size_t m_maxVerticesPerUpdate;
+		double m_nextPhase; //of the progress of new poses
 		bool m_isUpdating;
 
 		Vector<Pose> m_poses; //by id
@@ -147,7 +164,12 @@ namespace YAPT
 		Vector<ClipRequest*> m_clipsToConvert;
 		Vector<DifferenceRequest> m_requestedDifferences;
 		Vector<const DifferenceRequest*> m_differencesToConvert;
+		Vector<Pose*> m_waitingPoses; //due, by priority
+		size_t m_waitingPoseCount; //after the last update
+		size_t m_evaluatedVertexCount;
 		Vector<DuePose> m_duePoses;
+		size_t m_updateCount; //of the due poses, also the following
+		size_t m_matrixCount;
 		PoseRecipe m_recipe; //of all due poses
 		Vector<RCObjectPtr<BoundClip>> m_snapshotClips; //nobody else may need them anymore
 		Vector<PoseUpdate> m_poseUpdates;

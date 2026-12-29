@@ -27,6 +27,7 @@ namespace YAPT
 		m_inverseBindMatrices(jointCount),
 		m_jointBounds(jointCount, AABB::createEmpty()),
 		m_jointBoxes(jointCount, { vec3p(0.f), vec3p(-1.f) }),
+		m_vertexCount(0),
 		m_isUsedByAnimator(false)
 	{
 		m_jointBones.assign(jointBones, jointBones + jointCount);
@@ -51,6 +52,7 @@ namespace YAPT
 		assert(influencesPerVertex == 4 || influencesPerVertex == 8);
 		assert(!m_isUsedByAnimator);
 
+		m_vertexCount += vertexCount;
 		size_t invalidInfluences = 0;
 		for (size_t i = 0; i < vertexCount; ++i)
 		{

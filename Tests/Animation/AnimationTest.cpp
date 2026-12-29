@@ -17,7 +17,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <map>
+#include <memory>
 #include <random>
 #include <set>
 #include <stdarg.h>
@@ -593,6 +595,11 @@ namespace
 				{ "root motion in groups", &AnimationTest::testGroupRootMotion },
 				{ "groups without sharing", &AnimationTest::testSharingDisabled },
 				{ "retargeting in groups", &AnimationTest::testGroupRetargeting },
+				{ "update rates", &AnimationTest::testUpdateRates },
+				{ "update rates by size", &AnimationTest::testScreenSizes },
+				{ "held poses reach the clock", &AnimationTest::testHeldPosesReachClock },
+				{ "limit of vertices", &AnimationTest::testVertexLimit },
+				{ "update rates while figures join", &AnimationTest::testJoinsWithRates },
 				{ "invalid definitions are refused", &AnimationTest::testInvalidDefinitions },
 				{ "one and eight threads give the same bits", &AnimationTest::testThreads },
 #ifdef NDEBUG
@@ -2179,6 +2186,18 @@ namespace
 				return own(world.system->createSkinningGroup(settings));
 			}
 
+			//whose members never share
+			RCObjectPtr<SkinningGroup> createGroupWithRates(float updateRate, float minUpdateRate)
+			{
+				SkinningGroupSettings settings;
+				settings.maxUniquePoses = 0;
+				settings.updateRate = updateRate;
+				settings.minUpdateRate = minUpdateRate;
+				return own(world.system->createSkinningGroup(settings));
+			}
+
+			bool isEvaluated(size_t figure) const { return evaluated.count(figures[figure].pose) > 0; }
+
 			Animator* add(AnimationClip* clip, const PlaySettings& settings, SkinningGroup* group)
 			{
 				Skin* skins[] = { skin.get() };
@@ -2210,9 +2229,11 @@ namespace
 					Matrix& movement = getFigure(result.rootMotions[i].animator).movement;
 					movement = multiply(movement, toMatrix(result.rootMotions[i]));
 				}
+				evaluated.clear();
 				for (size_t i = 0; i < result.poseCount; ++i)
 				{
 					const PoseUpdate& update = result.poses[i];
+					evaluated.insert(update.pose);
 					if (poses.size() <= update.pose) poses.resize(update.pose + 1);
 					poses[update.pose].assign(update.jointMatrices, update.jointMatrices + update.jointCount);
 				}
@@ -2256,6 +2277,7 @@ namespace
 			RCObjectPtr<SkinningGroup> group;
 			Vector<Figure> figures;
 			Vector<Vector<mat3x4p>> poses; //by id
+			std::set<uint32_t> evaluated; //by the last update
 		};
 
 		static double getMaxDistance(const Vector<glm::dvec3>& a, const Vector<glm::dvec3>& b)
@@ -2911,6 +2933,301 @@ namespace
 			party.add(clip, makeSettings(true, 1.f, 0.4f), party.group);
 			party.update(0.f);
 			check(party.countPoses() == 6, "a new member doesn't share with those that got new settings");
+		}
+
+		void testUpdateRates()
+		{
+			constexpr size_t COUNT = 64;
+			constexpr float RATE = 15.f;
+			constexpr int STEPS_PER_INTERVAL = 4;
+			Party party(0);
+			RCObjectPtr<SkinningGroup> group = party.createGroupWithRates(RATE, 0.f);
+			Random random(40);
+			for (size_t i = 0; i < COUNT; ++i) party.add(party.walk, makeSettings(true, 1.f, random.range(0.f, 1.f)), group);
+			check(party.update(0.f) == COUNT, "new poses have to wait");
+
+			Vector<int> counts(COUNT, 0);
+			Vector<int> lastSteps(COUNT, -1);
+			auto evaluateSteps = [&](int stepCount, bool isRegular)
+			{
+				double seconds = 0.0;
+				for (int step = 0; step < stepCount; ++step)
+				{
+					const float duration = isRegular ? 1.f / 60.f : random.range(0.002f, 0.03f);
+					seconds += duration;
+					const size_t count = party.update(duration);
+					if (isRegular && !(count >= COUNT / STEPS_PER_INTERVAL - 3 && count <= COUNT / STEPS_PER_INTERVAL + 3)) fail("step %d: %zu poses are not evenly spread", step, count);
+					for (size_t i = 0; i < COUNT; ++i)
+					{
+						if (!party.isEvaluated(i)) continue;
+						++counts[i];
+						const int interval = step - lastSteps[i];
+						if (isRegular && lastSteps[i] >= 0 && glm::abs(interval - STEPS_PER_INTERVAL) > 1) fail("step %d: figure %zu had to wait for %d steps", step, i, interval);
+						lastSteps[i] = step;
+						const double distance = glm::length(party.getPosition(i) - Party::WALK.getPosition(party.figures[i].animator->getTime()));
+						if (!(distance < Party::TOLERANCE)) fail("step %d: figure %zu is not at the time of the clock, off by %g", step, i, distance);
+					}
+				}
+				return seconds;
+			};
+			double seconds = evaluateSteps(240, true);
+			//the rate is in seconds, not in updates
+			seconds += evaluateSteps(400, false);
+			for (size_t i = 0; i < COUNT; ++i)
+			{
+				if (!(glm::abs(counts[i] - seconds * RATE) <= 1.01)) fail("figure %zu was evaluated %d times in %g s", i, counts[i], seconds);
+			}
+		}
+
+		void testScreenSizes()
+		{
+			constexpr double SECONDS = 4.0;
+			constexpr float STEP = 1.f / 240.f;
+			constexpr double EVERY = 1.0 / STEP;
+			Party party(0);
+			struct Case
+			{
+				float updateRate;
+				float minUpdateRate;
+				float size;
+				double rate;
+				double halfRate; //with half of the scale
+			};
+			const Vector<Case> cases = { { 0.f, 10.f, 0.f, 10.0, 5.0 }, { 0.f, 10.f, 0.05f, 20.0, 10.0 }, { 0.f, 10.f, 0.125f, 35.0, 17.5 }, { 0.f, 10.f, 0.25f, EVERY, 30.0 },
+				{ 0.f, 10.f, 3.f, EVERY, 30.0 }, { 0.f, 0.f, 0.f, EVERY, 30.0 }, { 20.f, 0.f, 0.f, 20.0, 10.0 }, { 20.f, 10.f, 0.125f, 15.0, 7.5 }, { 20.f, 10.f, 1.f, 20.0, 10.0 },
+				{ 20.f, 50.f, 0.f, 20.0, 10.0 } };
+			for (const Case& expected : cases)
+			{
+				RCObjectPtr<SkinningGroup> group = party.createGroupWithRates(expected.updateRate, expected.minUpdateRate);
+				party.add(party.walk, makeSettings(true, 1.f), group)->setScreenSize(expected.size);
+			}
+			party.add(party.walk, makeSettings(true, 1.f), nullptr)->setScreenSize(0.f);
+			auto count = [&]()
+			{
+				party.update(STEP);
+				Vector<int> counts(party.figures.size(), 0);
+				for (int step = 0; step < int(SECONDS * EVERY); ++step)
+				{
+					party.update(STEP);
+					for (size_t i = 0; i < counts.size(); ++i) counts[i] += party.isEvaluated(i);
+				}
+				return counts;
+			};
+			for (float scale : { 1.f, 0.5f })
+			{
+				party.world.system->setUpdateRateScale(scale);
+				const Vector<int> counts = count();
+				for (size_t i = 0; i < cases.size(); ++i)
+				{
+					const double expected = scale == 1.f ? cases[i].rate : cases[i].halfRate;
+					if (!(glm::abs(counts[i] - expected * SECONDS) <= 1.01)) fail("size %g with rates of %g and %g, scaled by %g: %d poses in %g s, not %g per second",
+						cases[i].size, cases[i].updateRate, cases[i].minUpdateRate, scale, counts[i], SECONDS, expected);
+				}
+				check(counts[cases.size()] == int(SECONDS * EVERY), "a figure without a group has to wait");
+			}
+
+			//a shared pose has the size of its largest member
+			party.world.system->setUpdateRateScale(1.f);
+			party.figures.clear();
+			SkinningGroupSettings settings;
+			settings.maxUniquePoses = 2;
+			settings.minUpdateRate = 10.f;
+			RCObjectPtr<SkinningGroup> group = own(party.world.system->createSkinningGroup(settings));
+			for (int i = 0; i < 10; ++i) party.add(party.walk, makeSettings(true, 1.f, i % 2 == 0 ? 0.f : 0.5f), group)->setScreenSize(i == 6 ? 0.25f : 0.01f);
+			const Vector<int> counts = count();
+			check(party.countPoses() == 2 && counts[0] == int(SECONDS * EVERY), "a shared pose doesn't have the rate of its largest member");
+			check(counts[1] < 14 * SECONDS, "the size of one shared pose changes another one");
+			party.figures[6].animator->setScreenSize(0.01f);
+			check(count()[0] < 14 * SECONDS, "a shared pose keeps the rate of a member that has become smaller");
+		}
+
+		//when the clock is stopped or set, poses that aren't due reach it too
+		void testHeldPosesReachClock()
+		{
+			Party held(8);
+			Party exact(8);
+			SkinningGroupSettings settings;
+			settings.maxUniquePoses = 8;
+			settings.updateRate = 5.f;
+			held.group = own(held.world.system->createSkinningGroup(settings));
+			held.world.system->setMaxVerticesPerUpdate(1);
+			auto change = [&](const std::function<void(Party&)>& function)
+			{
+				for (Party* party : { &held, &exact }) function(*party);
+			};
+			change([](Party& party)
+			{
+				Random random(41);
+				for (int i = 0; i < 6; ++i) party.add(party.run, makeSettings(true, 1.f, random.range(0.f, 0.8f)), party.group);
+				for (int i = 0; i < 20; ++i) party.add(party.walk, makeSettings(true, 1.f, random.range(0.f, 1.f)), party.group);
+				party.update(0.1f);
+			});
+			auto play = [&](int seed)
+			{
+				double distance = 0.0;
+				for (int frame = 0; frame < 40; ++frame)
+				{
+					if (frame == 30) change([&](Party& party) { party.figures[seed].animator->play(party.run, makeSettings(true, 1.f, 0.f, 0.4f)); });
+					change([](Party& party) { party.update(0.017f); });
+					distance = glm::max(distance, getMaxDistance(held.getPositions(), exact.getPositions()));
+				}
+				check(distance > 0.05, "poses are not held");
+			};
+			auto expectEqual = [&](const char* what)
+			{
+				change([](Party& party) { party.update(0.f); });
+				const double distance = getMaxDistance(held.getPositions(), exact.getPositions());
+				if (distance != 0.0) fail("%s: off by %g", what, distance);
+			};
+			play(10);
+			change([](Party& party) { party.world.system->setPlaying(false); });
+			expectEqual("stopped");
+			check(held.update(0.017f) == 0, "poses are evaluated again while the clock is stopped");
+			change([](Party& party) { party.world.system->setTime(3.21); });
+			expectEqual("set while it is stopped");
+
+			change([](Party& party) { party.world.system->setPlaying(true); });
+			play(11);
+			change([](Party& party) { party.world.system->setTime(7.77); });
+			expectEqual("set while it plays");
+			play(12);
+			change([](Party& party) { party.world.system->step(0.05); });
+			expectEqual("a step while it plays");
+			held.update(0.017f);
+			check(held.evaluated.size() < held.countPoses(), "poses are not held anymore after the clock was set");
+		}
+
+		void testVertexLimit()
+		{
+			constexpr size_t VERTEX_COUNT = 100;
+			constexpr int STEP_COUNT = 400;
+			constexpr float STEP = 1.f / 60.f;
+			const Vector<vec3p> positions(VERTEX_COUNT, vec3p(0.f));
+			const Vector<SkinnedVertex> weights(VERTEX_COUNT, { { 0, 0, 0, 0 }, { 65535, 0, 0, 0 } });
+			auto createParty = [&](RCObjectPtr<SkinningGroup>& group)
+			{
+				std::unique_ptr<Party> party = std::make_unique<Party>(0);
+				party->skin->addGeometry(positions.data(), weights[0].joints, 4, VERTEX_COUNT);
+				group = party->createGroupWithRates(0.f, 0.f);
+				return party;
+			};
+
+			struct Kind
+			{
+				size_t count;
+				float size;
+				double interval; //in updates, when the waiting time is inversely proportional to the size
+			};
+			const Kind kinds[] = { { 10, 1.f, 1.91 }, { 90, 0.1f, 19.1 }, { 5, 0.f, 95.5 } };
+			RCObjectPtr<SkinningGroup> group;
+			std::unique_ptr<Party> party = createParty(group);
+			party->world.system->setMaxVerticesPerUpdate(10 * VERTEX_COUNT);
+			Vector<double> intervals;
+			for (const Kind& kind : kinds)
+			{
+				for (size_t i = 0; i < kind.count; ++i)
+				{
+					party->add(party->walk, makeSettings(true, 1.f), group)->setScreenSize(kind.size);
+					intervals.push_back(kind.interval);
+				}
+			}
+			const size_t figureCount = party->figures.size();
+			check(party->update(STEP) == figureCount, "new poses have to wait for the limit");
+			Vector<int> counts(figureCount, 0);
+			Vector<int> lastSteps(figureCount, 0);
+			for (int step = 1; step <= STEP_COUNT; ++step)
+			{
+				const size_t count = party->update(STEP);
+				const AnimationStats stats = party->world.system->getStats();
+				if (count != 10 || stats.evaluatedVertexCount != count * VERTEX_COUNT || stats.waitingPoseCount != figureCount - count)
+				{
+					fail("step %d: %zu poses, %zu vertices and %zu waiting", step, count, stats.evaluatedVertexCount, stats.waitingPoseCount);
+				}
+				for (size_t i = 0; i < figureCount; ++i)
+				{
+					if (party->isEvaluated(i))
+					{
+						++counts[i];
+						lastSteps[i] = step;
+					}
+					else if (step - lastSteps[i] > intervals[i] * 1.5 + 2)
+					{
+						fail("step %d: figure %zu has been waiting for %d steps", step, i, step - lastSteps[i]);
+						lastSteps[i] = step;
+					}
+				}
+			}
+			for (size_t i = 0; i < figureCount; ++i)
+			{
+				if (!(glm::abs(counts[i] - STEP_COUNT / intervals[i]) <= 1 + 0.15 * STEP_COUNT / intervals[i])) fail("figure %zu was evaluated %d times, not %g", i, counts[i], STEP_COUNT / intervals[i]);
+			}
+
+			//figures without a group count towards the limit
+			party = createParty(group);
+			party->world.system->setMaxVerticesPerUpdate(10 * VERTEX_COUNT);
+			for (int i = 0; i < 26; ++i) party->add(party->walk, makeSettings(true, 1.f), i < 6 ? nullptr : group);
+			party->update(STEP);
+			for (int step = 0; step < 10; ++step)
+			{
+				if (party->update(STEP) != 10) fail("step %d: %zu poses, not 6 without a group and 4 more", step, party->evaluated.size());
+			}
+
+			//less than one pose. Figures without a group take everything, and still one of the others gets a turn, also when the clips run backwards
+			party = createParty(group);
+			party->world.system->setTimeScale(-1.0);
+			party->world.system->setMaxVerticesPerUpdate(VERTEX_COUNT / 2);
+			for (int i = 0; i < 20; ++i) party->add(party->walk, makeSettings(true, 1.f), nullptr);
+			for (int i = 0; i < 7; ++i) party->add(party->walk, makeSettings(true, 1.f), group);
+			party->update(STEP);
+			Vector<int> turns(7, 0);
+			for (int step = 0; step < 70; ++step)
+			{
+				if (party->update(STEP) != 21) fail("step %d: %zu poses, not 20 without a group and one more", step, party->evaluated.size());
+				for (size_t i = 0; i < 7; ++i) turns[i] += party->isEvaluated(20 + i);
+			}
+			check(std::all_of(turns.begin(), turns.end(), [](int count) { return count == 10; }), "poses don't take turns");
+
+			//poses that stay the same take no turns
+			party = createParty(group);
+			party->world.system->setMaxVerticesPerUpdate(VERTEX_COUNT / 2);
+			for (int i = 0; i < 20; ++i) party->add(party->walk, makeSettings(false, 1.f, 1.f), group);
+			party->add(party->walk, makeSettings(true, 1.f), group);
+			party->update(STEP);
+			for (int step = 0; step < 30; ++step)
+			{
+				if (party->update(STEP) != 1 || !party->isEvaluated(20)) fail("step %d: a pose has to wait for others that don't change", step);
+			}
+		}
+
+		//a shared pose is older than the one that a figure had before
+		void testJoinsWithRates()
+		{
+			constexpr size_t FIRST_MEMBERS = 16;
+			constexpr size_t COUNT = 76;
+			constexpr size_t FRAMES_PER_MEMBER = 6; //so that there are poses for all that are on their way to a bucket
+			Party party(8);
+			SkinningGroupSettings settings;
+			settings.maxUniquePoses = 8;
+			settings.updateRate = 6.f;
+			RCObjectPtr<SkinningGroup> group = own(party.world.system->createSkinningGroup(settings));
+			Random random(42);
+			for (size_t i = 0; i < COUNT; ++i) party.add(party.stride, makeSettings(true, 1.f, random.range(0.f, 1.f)), i < FIRST_MEMBERS ? group.get() : nullptr);
+			party.update(0.017f);
+			Vector<double> times;
+			for (size_t i = 0; i < COUNT; ++i) times.push_back(party.getPosition(i).z / Party::STRIDE);
+			for (size_t frame = 0; frame < COUNT * FRAMES_PER_MEMBER + 60; ++frame)
+			{
+				if (frame % FRAMES_PER_MEMBER == 0 && frame < COUNT * FRAMES_PER_MEMBER) party.figures[frame / FRAMES_PER_MEMBER].animator->setSkinningGroup(group);
+				party.update(0.017f);
+				for (size_t i = 0; i < COUNT; ++i)
+				{
+					const double time = party.getPosition(i).z / Party::STRIDE;
+					const double step = time - times[i] - glm::round(time - times[i]);
+					if (!(step > -1e-5)) fail("frame %zu: figure %zu goes back by %g s", frame, i, -step);
+					times[i] = time;
+				}
+			}
+			check(party.countPoses() <= 8, "figures don't share");
 		}
 
 		void testPoseIds()
@@ -3649,6 +3966,7 @@ namespace
 				SkinningGroupSettings settings;
 				settings.maxUniquePoses = maxUniquePoses;
 				settings.speedTolerance = speedTolerance;
+				settings.updateRate = 25.f;
 				RCObjectPtr<SkinningGroup> group = own(world.system->createSkinningGroup(settings));
 				for (size_t i = 0; i < animators.size(); i += 2) animators[i]->setSkinningGroup(group);
 			}
@@ -3851,10 +4169,13 @@ namespace
 			}
 
 			//characters that share, one of a thousand changes in every frame
-			for (bool isGrouped : { false, true })
+			const std::pair<const char*, float> groups[] = { { "without a group", 0.f }, { "in a group", 0.f }, { "in a group with 15 updates per second", 15.f } };
+			for (const auto& [name, updateRate] : groups)
 			{
+				const bool isGrouped = name != groups[0].first;
 				Crowd crowd(8, 4, POSE_COUNT);
 				SkinningGroupSettings settings;
+				settings.updateRate = updateRate;
 				RCObjectPtr<SkinningGroup> group = own(crowd.world.system->createSkinningGroup(settings));
 				Random random(6);
 				for (RCObjectPtr<Animator>& animator : crowd.animators)
@@ -3873,7 +4194,7 @@ namespace
 					times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 				}
 				std::sort(times.begin(), times.end());
-				printf("    1000 characters%s, 8 threads: %zu poses and %.3f ms per update\n", isGrouped ? " in a group" : "", poseCount / FRAME_COUNT, times[times.size() / 2]);
+				printf("    1000 characters %s, 8 threads: %zu poses and %.3f ms per update\n", name, poseCount / FRAME_COUNT, times[times.size() / 2]);
 			}
 
 			//the update that converts new clips

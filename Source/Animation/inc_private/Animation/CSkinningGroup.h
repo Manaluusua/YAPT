@@ -74,6 +74,8 @@ namespace YAPT
 		virtual size_t getMemberCount() const final { return m_members.size(); }
 
 		CAnimationSystem* getSystem() const { return m_system.get(); }
+		//poses per second, 0: in every update
+		double getUpdateRate(float screenSize, double scale) const;
 		void addMember(CAnimator& animator);
 		void removeMember(CAnimator& animator);
 		//something other than its base motion changed

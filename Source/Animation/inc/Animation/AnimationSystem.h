@@ -62,6 +62,8 @@ namespace YAPT
 		size_t animatorCount;
 		size_t poseCount; //that are shown
 		size_t sharedPoseCount; //by more than one animator
+		size_t evaluatedVertexCount; //of the meshes that show the evaluated poses
+		size_t waitingPoseCount; //that were due, but exceeded the limit
 	};
 
 	/**
@@ -81,8 +83,13 @@ namespace YAPT
 		virtual SkinningGroup* createSkinningGroup(const SkinningGroupSettings& settings) = 0;
 		//For comparisons. false: every member of a group gets a pose of its own, but plays at the same times as before
 		virtual void setSharingEnabled(bool enabled) = 0;
+		//Of all groups. A group without a rate counts as 60 when the scale is below 1
+		virtual void setUpdateRateScale(float scale) = 0;
+		//Poses in groups wait when an update would exceed this, the ones that are large on screen or have waited for long go first. Counts the vertices of Skin::addGeometry.
+		//At least one of them is evaluated per update, and everything outside of groups and new poses always are. 0: no limit
+		virtual void setMaxVerticesPerUpdate(size_t vertexCount) = 0;
 
-		//stopped: updates don't move the clock
+		//Stopped: updates don't move the clock. All poses reach its time in the next update then, also the ones that aren't due. The same goes for setTime and step
 		virtual void setPlaying(bool playing) = 0;
 		virtual bool isPlaying() const = 0;
 

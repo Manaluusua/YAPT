@@ -28,6 +28,7 @@ namespace YAPT
 		const uint32_t* getJointBones() const { return m_jointBones.data(); }
 		const mat3x4p* getInverseBindMatrices() const { return m_inverseBindMatrices.data(); }
 		const JointBox* getJointBoxes() const { return m_jointBoxes.data(); }
+		size_t getVertexCount() const { return m_vertexCount; }
 
 		void setUsedByAnimator() { m_isUsedByAnimator = true; }
 
@@ -40,6 +41,7 @@ namespace YAPT
 		Vector<mat3x4p> m_inverseBindMatrices;
 		Vector<AABB> m_jointBounds;
 		Vector<JointBox> m_jointBoxes;
+		size_t m_vertexCount;
 		bool m_isUsedByAnimator;
 	};
 }

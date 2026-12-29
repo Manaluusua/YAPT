@@ -105,10 +105,17 @@ namespace YAPT
 		return m_scene->getAnimationSystem()->getTime();
 	}
 
-	std::shared_ptr<PySkinningGroup> PyScene::createSkinningGroup(uint32_t maxUniquePoses, float speedTolerance)
+	std::shared_ptr<PySkinningGroup> PyScene::createSkinningGroup(uint32_t maxUniquePoses, float updateRate, float minUpdateRate, float fullRateScreenSize, float speedTolerance)
 	{
+		if (updateRate < 0.f || minUpdateRate < 0.f || fullRateScreenSize < 0.f)
+		{
+			throw pybind11::value_error("the rates and the screen size of a skinning group can't be negative");
+		}
 		SkinningGroupSettings settings;
 		settings.maxUniquePoses = maxUniquePoses;
+		settings.updateRate = updateRate;
+		settings.minUpdateRate = minUpdateRate;
+		settings.fullRateScreenSize = fullRateScreenSize;
 		settings.speedTolerance = speedTolerance;
 		return PySkinningGroup::create(m_scene->getAnimationSystem(), settings);
 	}
@@ -168,7 +175,8 @@ namespace YAPT
 			.def("setAnimationTime", &PyScene::setAnimationTime)
 			.def("stepAnimation", &PyScene::stepAnimation)
 			.def("getAnimationTime", &PyScene::getAnimationTime)
-			.def("createSkinningGroup", &PyScene::createSkinningGroup, pybind11::arg("maxUniquePoses") = SkinningGroupSettings().maxUniquePoses, pybind11::arg("speedTolerance") = SkinningGroupSettings().speedTolerance)
+			.def("createSkinningGroup", &PyScene::createSkinningGroup, pybind11::arg("maxUniquePoses") = SkinningGroupSettings().maxUniquePoses, pybind11::arg("updateRate") = SkinningGroupSettings().updateRate,
+				pybind11::arg("minUpdateRate") = SkinningGroupSettings().minUpdateRate, pybind11::arg("fullRateScreenSize") = SkinningGroupSettings().fullRateScreenSize, pybind11::arg("speedTolerance") = SkinningGroupSettings().speedTolerance)
 			.def("setRetargetSettings", &PyScene::setRetargetSettings, pybind11::arg("source"), pybind11::arg("target"), pybind11::arg("bones") = std::map<std::string, std::optional<std::string>>(),
 				pybind11::arg("movingBones") = std::vector<std::string>(), pybind11::arg("turn") = pybind11::none())
 			.def("getRetargetReport", &PyScene::getRetargetReport, pybind11::arg("source"), pybind11::arg("target"));

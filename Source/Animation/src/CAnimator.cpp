@@ -31,7 +31,9 @@ namespace YAPT
 		_baseChange(BaseChange::JUMPS),
 		m_system(system),
 		m_skeleton(skeleton),
+		m_vertexCount(0),
 		m_shareKey(shareKey),
+		m_screenSize(1.f),
 		m_hasPlayed(false),
 		m_rootMotionMode(RootMotionMode::KEEP),
 		m_rootMotionSource({ skeleton, INVALID_BONE, false }),
@@ -42,6 +44,7 @@ namespace YAPT
 		{
 			m_skins.push_back(static_cast<CSkin*>(skins[i]));
 			m_skins.back()->setUsedByAnimator();
+			m_vertexCount += m_skins.back()->getVertexCount();
 		}
 		m_layers.emplace_back(skeleton->getBoneCount(), LayerMode::OVERRIDE, nullptr, 1.f);
 	}
@@ -269,6 +272,12 @@ namespace YAPT
 		{
 			group->addMember(*this);
 		}
+	}
+
+	void CAnimator::setScreenSize(float size)
+	{
+		assert(!m_system->isUpdating() && size >= 0.f);
+		m_screenSize = size;
 	}
 
 	bool CAnimator::getKindKey(SkinningKind::Key& key) const

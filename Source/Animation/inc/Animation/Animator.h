@@ -100,6 +100,8 @@ namespace YAPT
 		//nullptr: always has a pose of its own, like at the beginning. The animator keeps a reference
 		virtual void setSkinningGroup(SkinningGroup* group) = 0;
 		virtual SkinningGroup* getSkinningGroup() const = 0;
+		//The height on screen relative to the one of the screen, 0: not visible. Only used in a skinning group, where a shared pose has the largest size of its members. 1 at the beginning
+		virtual void setScreenSize(float size) = 0;
 
 	protected:
 		virtual ~Animator() {}

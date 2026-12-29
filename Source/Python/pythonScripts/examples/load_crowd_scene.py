@@ -3,7 +3,8 @@ A crowd that walks and runs on the spot. All characters are in one skinning grou
 The files are written by Tests/Animation/generate_test_assets.py.
 The debug view "PoseSlots" (Realtime.DebugView) shows one color per pose: with the group the colors repeat, with USE_GROUP = False
 every character has its own. _DEBUG.Animation.DisableSharing also gives every character its own pose, without changing the image.
-_DEBUG.Animation.LogStats logs the numbers of characters and poses, and the time.
+Poses that were not skinned in the last frame are darker in this view, which happens with an update rate or with
+Animation.MaxSkinnedVerticesPerFrame. _DEBUG.Animation.LogStats logs the numbers of characters and poses, and the time.
 """
 
 import random
@@ -24,6 +25,10 @@ USE_GROUP = True
 #for the walking and the running ones each
 MAX_UNIQUE_POSES = 32
 SPEED_TOLERANCE = 0.1
+#poses per second, 0: every frame. MIN_UPDATE_RATE is the one of characters that can't be seen, 0: the size on screen makes no difference
+UPDATE_RATE = 0.0
+MIN_UPDATE_RATE = 0.0
+FULL_RATE_SCREEN_SIZE = 0.25
 #characters whose speeds are further apart than the tolerance don't share
 SPEED_VARIATION = 0.04
 
@@ -54,7 +59,8 @@ def create_characters():
     asset = resources.load_character(get_asset("humanoid.glb"))
     walk = resources.load_animations(get_asset("humanoid_walk.glb"))["walk"]
     run = resources.load_animations(get_asset("humanoid_moves.glb"))["run"]
-    group = scene.create_skinning_group(max_unique_poses=MAX_UNIQUE_POSES, speed_tolerance=SPEED_TOLERANCE) if USE_GROUP else None
+    group = scene.create_skinning_group(max_unique_poses=MAX_UNIQUE_POSES, update_rate=UPDATE_RATE, min_update_rate=MIN_UPDATE_RATE,
+                                        full_rate_screen_size=FULL_RATE_SCREEN_SIZE, speed_tolerance=SPEED_TOLERANCE) if USE_GROUP else None
 
     rng = random.Random(1)
     for i in range(CHARACTER_COUNT):
