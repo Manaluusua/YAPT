@@ -17,6 +17,7 @@ namespace YAPT
 	class RealtimeLightingStage;
 	class SubsurfaceScatteringStage;
 	class LightingCompositeStage;
+	class RealtimeMotionStage;
 	class RealtimeLightCullEntriesStage;
 	class RealtimeLightGridStage;
 	class ShadowViewManager;
@@ -65,6 +66,7 @@ namespace YAPT
 		OptionsVarHandle m_subsurfaceVar;
 		LightingCompositeStage* m_compositeStage;
 		RenderStage* m_tonemapStage;
+		RealtimeMotionStage* m_motionStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};
 }

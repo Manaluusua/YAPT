@@ -273,6 +273,25 @@
 				}
 			]
 		},
+		"realtimeCopyDepthHistory": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/copyHistory.comp"
+				}
+			]
+		},
+		"realtimeCopyVisibilityHistory": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/copyHistory.comp",
+					"defines": ["COPY_VISIBILITY"]
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

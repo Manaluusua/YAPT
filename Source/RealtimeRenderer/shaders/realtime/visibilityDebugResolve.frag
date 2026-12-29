@@ -1,5 +1,6 @@
 #include "realtimeCommon.hlsl"
 #include "reprojection.hlsl"
+#include "reprojectionCheck.hlsl"
 #include "common/commonMath.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
@@ -8,6 +9,7 @@ struct ResolvePushConstants
 {
 	uint debugView; //Realtime.DebugView option
 	uint pyramidMip; //_DEBUG.Culling.PyramidMip
+	uint visibilityHistoryIsValid; //RealtimeMotionStage::isVisibilityHistoryValid
 };
 PUSH_CONSTANTS_DECLARE(ResolvePushConstants, g_resolve);
 
@@ -16,6 +18,8 @@ Texture2D<float4> g_litColorHdr : register(t26, space0); //before tonemapping, t
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
 Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z) depth, mip 0 the largest power of two at most the render resolution
+Texture2D<float> g_previousDepth : register(t68, space0);
+Texture2D<uint4> g_previousVisibility : register(t69, space0);
 
 struct Input
 {
@@ -86,6 +90,11 @@ float4 main(Input input) : SV_TARGET
 	}
 
 	uint4 visibility = g_visibility.Load(int3(input.pos.xy, 0));
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REPROJECTION)
+	{
+		float depth = g_depth.Load(int3(input.pos.xy, 0));
+		return float4(checkReprojection(input.pos.xy, depth, visibility, g_previousDepth, g_previousVisibility, g_resolve.visibilityHistoryIsValid != 0), 1.f);
+	}
 	if (visibility.x == 0)
 	{
 		return float4(0.05f, 0.05f, 0.05f, 1.f);
@@ -96,7 +105,7 @@ float4 main(Input input) : SV_TARGET
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_CULL_PHASE)
 	{
 		bool drawnInPhase2 = (visibility.x & REALTIME_CULL_PHASE2_BIT) != 0;
-		uint phaseInstanceIndex = (visibility.x & ~REALTIME_CULL_PHASE2_BIT) - 1;
+		uint phaseInstanceIndex = getVisibilityInstanceIndex(visibility);
 		float phaseShade = 0.85f + 0.15f * ((hash(visibility.y, phaseInstanceIndex) & 0xFF) / 255.f);
 		float3 phaseColor = drawnInPhase2 ? float3(1.f, 0.45f, 0.1f) : float3(0.55f, 0.55f, 0.6f);
 		return float4(phaseColor * phaseShade, 1.f);

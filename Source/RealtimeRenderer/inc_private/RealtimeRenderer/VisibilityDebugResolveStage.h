@@ -8,6 +8,7 @@ namespace YAPT
 {
 	class RealtimeSceneResources;
 	class CullingStage;
+	class RealtimeMotionStage;
 
 	//the realtime pipeline's output: the tonemapped lit image in the Lit view, otherwise colors the visibility target entries based
 	//on instance id, primitive id and uv, or shows the depth / depth pyramid
@@ -22,11 +23,13 @@ namespace YAPT
 			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH,
 			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID,
 			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, //input, tonemapped
-			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR //input, before tonemapping
+			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, //input, before tonemapping
+			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY, //output: where the previous frame's depth was read, for the next node that uses the texture
+			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY //output, likewise
 		};
 
 		//depthPyramidSource gives the mip count of the DEPTH_PYRAMID input
-		VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource);
+		VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource, const RealtimeMotionStage* motionStage);
 		~VisibilityDebugResolveStage();
 
 		virtual void initialize(const InitializeData& data) override;
@@ -48,12 +51,14 @@ namespace YAPT
 		{
 			uint32_t debugView;
 			uint32_t pyramidMip;
+			uint32_t visibilityHistoryIsValid;
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
 		CullingStage* m_depthPyramidSource;
+		const RealtimeMotionStage* m_motionStage;
 		PostProcessGraphicsPassUtility m_resolvePass;
 		RenderNode* m_resolveNode;
 		TextureHandle m_colorTarget;

@@ -60,4 +60,54 @@ Reprojection reprojectPoint(float3 previousPositionWS)
 	return result;
 }
 
+//the texels of the previous frame around a position on its screen
+struct HistoryTexels
+{
+	int2 first; //the four texels are first, first + (1, 0), first + (0, 1) and first + (1, 1)
+	float4 weights; //bilinear weights, 0 where another surface was visible. All 0: there is nothing to reuse
+};
+
+//world space from the previous camera, at view distance 1
+float3 previousViewRay(float2 pixel)
+{
+	return g_realtimeView.prevViewRays[0].xyz + g_realtimeView.prevViewRays[1].xyz * pixel.x + g_realtimeView.prevViewRays[2].xyz * pixel.y;
+}
+
+//depthHistory: the previous frame's depth. normalWS: the triangle's, not used for the sky
+HistoryTexels findHistory(Texture2D<float> depthHistory, Reprojection previous, float3 normalWS)
+{
+	float2 position = previous.pixel - 0.5f;
+	HistoryTexels history;
+	history.first = (int2)floor(position);
+	history.weights = 0.f;
+	if (!previous.valid)
+	{
+		return history;
+	}
+
+	bool sky = previous.viewDistance <= 0.f;
+	float3 expected = previousViewRay(previous.pixel) * previous.viewDistance;
+	float tolerance = MOTION_PLANE_TOLERANCE * previous.viewDistance / g_realtimeView.prevNearFar.w;
+	float2 f = position - history.first;
+	float4 weights = float4((1.f - f.x) * (1.f - f.y), f.x * (1.f - f.y), (1.f - f.x) * f.y, f.x * f.y);
+	[unroll]
+	for (uint i = 0; i < 4; ++i)
+	{
+		int2 texel = history.first + int2(i & 1, i >> 1);
+		if (!isOnScreen(texel + 0.5f))
+		{
+			continue;
+		}
+		float depth = depthHistory.Load(int3(texel, 0));
+		bool sameSurface = sky;
+		if (depth > DEPTH_FAR)
+		{
+			float3 shown = previousViewRay(texel + 0.5f) * depthToViewDistance(depth, g_realtimeView.prevNearFar.xy);
+			sameSurface = !sky && abs(dot(shown - expected, normalWS)) < tolerance;
+		}
+		history.weights[i] = sameSurface ? weights[i] : 0.f;
+	}
+	return history;
+}
+
 #endif

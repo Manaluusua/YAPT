@@ -691,7 +691,16 @@ namespace YAPT
 			const RenderGraphResourceDescription& resourceDesc = m_resourceRequirements.getRenderGraphResourceDescription(resourceIndex);
 
 			imageLayouts.assign(size_t(resourceDesc.mipCount * resourceDesc.arraySliceCount), VK_IMAGE_LAYOUT_UNDEFINED);
-			
+			auto setImageLayouts = [&imageLayouts, &resourceDesc](const RenderGraphResourceUsage& usage, VkImageLayout layout)
+			{
+				for (uint32_t arraySlice = 0; arraySlice < usage.resourceDescription.arraySliceCount; ++arraySlice)
+				{
+					for (uint32_t mipIndex = 0; mipIndex < usage.resourceDescription.mipCount; ++mipIndex)
+					{
+						imageLayouts[calculateSubresourceIndex(mipIndex + usage.mipOffset, arraySlice + usage.arraySliceOffset, resourceDesc.mipCount, resourceDesc.arraySliceCount)] = layout;
+					}
+				}
+			};
 
 			const NodeSlotIdentifier* nodeSlotIdentifiers;
 			size_t numberOfNodeSlotIdentifiers;
@@ -781,6 +790,7 @@ namespace YAPT
 									imageLayouts[subResourceIndex] = imgBarrier.newLayout;
 								}
 							}
+							assert(previousLayout != VK_IMAGE_LAYOUT_UNDEFINED && "The transition would discard the contents");
 							imgBarrier.oldLayout = previousLayout;
 							perSlotBarriers.preGeneratedImageBarriers.push_back(imgBarrier);
 						}
@@ -801,6 +811,15 @@ namespace YAPT
 						perSlotBarriers.srcStages |= getPipelineStageFlags(previousUsage.resourceDescription.resourceUsage, previousUsage.resourceDescription.accessFlags, previousUsage.resourceDescription.shaderStages);
 
 					}
+				}
+
+				//transitions without a barrier from above: the frame start barriers for the first usage, and the render pass, which ends in the layout of the next usage
+				const bool isAttachment = (usageInThisSlot.resourceDescription.resourceUsage & (RESOURCE_USAGE_RENDER_TARGET_TEXTURE | RESOURCE_USAGE_DEPTH_TEXTURE | RESOURCE_USAGE_STENCIL_TEXTURE)) != 0;
+				if (resourceDesc.resourceDimensions != ResourceDimension::BUFFER && (isFirstUsage || isAttachment))
+				{
+					const RenderGraphResourceUsage* nextUsage = isAttachment ? findNeighbourUsage(nodeIndex, slotIndex, false) : nullptr;
+					const RenderGraphResourceDescription& desc = nextUsage != nullptr ? nextUsage->resourceDescription : usageInThisSlot.resourceDescription;
+					setImageLayouts(usageInThisSlot, yaptUsageToVkImageLayout(desc.resourceUsage, desc.accessFlags));
 				}
 			}
 		}
