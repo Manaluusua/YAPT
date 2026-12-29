@@ -1,5 +1,6 @@
 #include <Animation/Motion.h>
 #include <Animation/BoundClip.h>
+#include <assert.h>
 #include <limits>
 #include <utility>
 
@@ -8,6 +9,7 @@ namespace YAPT
 	namespace
 	{
 		constexpr double MOVEMENT_STEPS_PER_SECOND = 60.0;
+		constexpr double ALWAYS = -std::numeric_limits<double>::infinity();
 
 		//of a grid that starts at 0
 		double getNextStep(double value, double stepsPerUnit)
@@ -18,8 +20,9 @@ namespace YAPT
 
 	float Fade::getValue(double clock) const
 	{
-		if (duration == 0.0 || clock >= getEnd()) return to;
-		return from + (to - from) * float(glm::max(clock - start, 0.0) / duration);
+		if (clock >= getEnd()) return to;
+		if (clock <= start) return from;
+		return from + (to - from) * float((clock - start) / duration);
 	}
 
 	double Fade::getStepEnd(double clock) const
@@ -35,6 +38,10 @@ namespace YAPT
 		m_startPosition(0.0),
 		m_startRate(1.0),
 		m_endRate(1.0),
+		m_isFollowing(false),
+		m_catchUpStart(0.0),
+		m_catchUpEnd(0.0),
+		m_catchUpOffset(0.0),
 		m_fadesOut(false),
 		m_fadeOutDuration(0.0),
 		m_fadeOutLength(0.0)
@@ -45,6 +52,7 @@ namespace YAPT
 		:Motion()
 	{
 		m_clips = std::move(clips);
+		if (m_clips.size() == 1) m_clips[0].phaseOffset = 0.0; //there is nothing to be ahead of
 		m_loop = settings.loop;
 		m_speed = settings.speed;
 		for (size_t i = 0; i < m_clips.size() && m_length == 0.0; ++i)
@@ -52,6 +60,7 @@ namespace YAPT
 			m_leadingClip = i;
 			m_length = m_clips[i].clip->getDuration();
 		}
+		m_loop = m_loop || m_length == 0.0;
 		m_startRate = m_endRate = calculateRate(&MotionClip::endWeight);
 		m_weightFade.start = clock;
 		setTime(settings.startTime, clock);
@@ -67,6 +76,24 @@ namespace YAPT
 	{
 		if (m_length == 0.0) return 0.0;
 
+		double position;
+		if (m_isFollowing && clock >= m_catchUpStart)
+		{
+			position = m_bucketTime.getPosition(clock);
+			if (clock < m_catchUpEnd)
+			{
+				position += m_catchUpOffset * ((m_catchUpEnd - clock) / (m_catchUpEnd - m_catchUpStart));
+			}
+		}
+		else
+		{
+			position = getOwnPosition(clock);
+		}
+		return m_loop ? position : glm::clamp(position, 0.0, m_length);
+	}
+
+	double Motion::getOwnPosition(double clock) const
+	{
 		//while the weights fade the rate changes linearly
 		const double elapsed = clock - m_weightFade.start;
 		const double fading = glm::clamp(elapsed, 0.0, m_weightFade.duration);
@@ -77,8 +104,56 @@ namespace YAPT
 		}
 		progress += m_endRate * glm::max(elapsed - m_weightFade.duration, 0.0);
 
-		const double position = m_startPosition + progress * m_speed;
-		return m_loop ? position : glm::clamp(position, 0.0, m_length);
+		return m_startPosition + progress * m_speed;
+	}
+
+	double Motion::getClipTime(const MotionClip& clip, double clock) const
+	{
+		return getClipTimeAt(clip, getPosition(clock));
+	}
+
+	double Motion::getBucketOffset(const BucketTime& time, double clock) const
+	{
+		if (m_length == 0.0) return 0.0;
+		const double position = getPosition(clock);
+		const double bucketPosition = time.getPosition(clock);
+		const double offset = position - bucketPosition;
+		if (m_loop) return offset - glm::round(offset / m_length) * m_length;
+		return glm::clamp(bucketPosition, 0.0, m_length) == position ? 0.0 : offset;
+	}
+
+	void Motion::follow(const BucketTime& time, double clock, double catchUpDuration)
+	{
+		assert(m_clips.size() == 1);
+		m_catchUpOffset = getBucketOffset(time, clock);
+		m_catchUpStart = catchUpDuration > 0.0 ? clock : ALWAYS;
+		m_catchUpEnd = catchUpDuration > 0.0 ? clock + catchUpDuration : ALWAYS;
+		m_bucketTime = time;
+		m_isFollowing = true;
+	}
+
+	void Motion::stopFollowing(double clock)
+	{
+		if (m_isFollowing) restart(clock);
+	}
+
+	bool Motion::hasBucketEnded(double clock) const
+	{
+		const double position = m_bucketTime.getPosition(clock);
+		return !m_loop && (m_bucketTime.speed > 0.0 ? position >= m_length : position <= 0.0);
+	}
+
+	bool Motion::getBucket(double clock, Bucket& bucket) const
+	{
+		if (!isAtBucket(clock)) return false;
+		bucket = m_bucketTime.bucket;
+		if (hasBucketEnded(clock)) bucket.index = END_OF_CLIP;
+		return true;
+	}
+
+	bool Motion::hasSettled(double clock) const
+	{
+		return !m_isFollowing || (isAtBucket(clock) && (m_loop || hasBucketEnded(clock)));
 	}
 
 	double Motion::getClipTimeAt(const MotionClip& clip, double position) const
@@ -120,6 +195,7 @@ namespace YAPT
 		m_startRate += (m_endRate - m_startRate) * t;
 		m_weightFade.duration = glm::clamp(m_weightFade.getEnd() - clock, 0.0, m_weightFade.duration);
 		m_weightFade.start = clock;
+		m_isFollowing = false;
 	}
 
 	double Motion::getTime(double clock) const
@@ -156,7 +232,7 @@ namespace YAPT
 			m_clips[i].endWeight = weights[i];
 		}
 		m_endRate = calculateRate(&MotionClip::endWeight);
-		m_weightFade = { 0.f, 1.f, clock, fadeDuration };
+		m_weightFade = { fadeDuration > 0.0 ? 0.f : 1.f, 1.f, clock, fadeDuration };
 	}
 
 	void Motion::setFadeOut(double duration)

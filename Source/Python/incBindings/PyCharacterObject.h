@@ -76,6 +76,7 @@ namespace YAPT
 		void stopLayer(uint32_t layer, float fadeDuration);
 
 		void setRootMotion(RootMotionMode mode, bool turning, const std::optional<std::string>& bone);
+		void setSkinningGroup(const PySkinningGroup* group) { getAnimator()->setSkinningGroup(group != nullptr ? group->getGroup() : nullptr); }
 
 	private:
 		CharacterObject* getCharacter() const { return static_cast<CharacterObject*>(getWrappedObject()); }

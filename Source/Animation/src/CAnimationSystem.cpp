@@ -1,6 +1,7 @@
 #include <Animation/CAnimationSystem.h>
 #include <Animation/CAnimationClip.h>
 #include <Animation/CAnimator.h>
+#include <Animation/CSkinningGroup.h>
 #include <Animation/PoseEvaluation.h>
 #include <Common/JobScheduler.h>
 #include <Common/Logger.h>
@@ -30,11 +31,13 @@ namespace YAPT
 	}
 
 	CAnimationSystem::CAnimationSystem()
-		:m_isPlaying(true),
+		:m_isSharingEnabled(true),
+		m_kindCount(0),
+		m_isPlaying(true),
 		m_time(0.0),
 		m_timeScale(1.0),
+		m_lastUpdateTime(0.0),
 		m_isUpdating(false),
-		m_poseCount(0),
 		m_scratchBoneCount(0)
 	{
 	}
@@ -42,10 +45,10 @@ namespace YAPT
 	CAnimationSystem::~CAnimationSystem()
 	{
 		//they hold references to the system
-		assert(m_animators.empty());
+		assert(m_animators.empty() && m_groups.empty());
 	}
 
-	Animator* CAnimationSystem::createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount)
+	Animator* CAnimationSystem::createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey)
 	{
 		assert(!m_isUpdating);
 		for (size_t i = 0; i < skinCount; ++i)
@@ -57,7 +60,7 @@ namespace YAPT
 			}
 		}
 
-		CAnimator* animator = new CAnimator(this, static_cast<CSkeleton*>(skeleton), skins, skinCount);
+		CAnimator* animator = new CAnimator(this, static_cast<CSkeleton*>(skeleton), skins, skinCount, shareKey);
 		animator->_index = m_animators.size();
 		m_animators.push_back(animator);
 		return animator;
@@ -70,10 +73,43 @@ namespace YAPT
 		m_animators[animator->_index]->_index = animator->_index;
 		m_animators.pop_back();
 
-		if (animator->_pose != INVALID_POSE)
+		leavePose(*animator);
+	}
+
+	SkinningGroup* CAnimationSystem::createSkinningGroup(const SkinningGroupSettings& settings)
+	{
+		assert(!m_isUpdating);
+		CSkinningGroup* group = new CSkinningGroup(this, settings);
+		group->_index = m_groups.size();
+		m_groups.push_back(group);
+		return group;
+	}
+
+	void CAnimationSystem::groupReleased(CSkinningGroup* group)
+	{
+		assert(!m_isUpdating);
+		m_groups[group->_index] = m_groups.back();
+		m_groups[group->_index]->_index = group->_index;
+		m_groups.pop_back();
+	}
+
+	void CAnimationSystem::setSharingEnabled(bool enabled)
+	{
+		assert(!m_isUpdating);
+		if (enabled == m_isSharingEnabled) return;
+		m_isSharingEnabled = enabled;
+		for (CSkinningGroup* group : m_groups) group->activateAll();
+	}
+
+	AnimationStats CAnimationSystem::getStats() const
+	{
+		AnimationStats stats = { m_animators.size(), 0, 0 };
+		for (const Pose& pose : m_poses)
 		{
-			m_releasedPoses.push_back(animator->_pose);
+			if (pose.animatorCount > 0) ++stats.poseCount;
+			if (pose.animatorCount > 1) ++stats.sharedPoseCount;
 		}
+		return stats;
 	}
 
 	void CAnimationSystem::setPlaying(bool playing)
@@ -85,12 +121,14 @@ namespace YAPT
 	void CAnimationSystem::setTime(double seconds)
 	{
 		assert(!m_isUpdating);
+		applyGroupRules();
 		m_time = seconds;
 	}
 
 	void CAnimationSystem::step(double seconds)
 	{
 		assert(!m_isUpdating);
+		applyGroupRules();
 		m_time += seconds;
 	}
 
@@ -193,6 +231,7 @@ namespace YAPT
 	{
 		YAPT_PROFILE_FUNCTION();
 		assert(!m_isUpdating);
+		applyGroupRules();
 		m_isUpdating = true;
 
 		if (m_isPlaying)
@@ -220,28 +259,64 @@ namespace YAPT
 		return result;
 	}
 
+	void CAnimationSystem::applyGroupRules()
+	{
+		for (CSkinningGroup* group : m_groups) group->applyRules(m_time);
+	}
+
 	void CAnimationSystem::assignPoses()
 	{
-		for (uint32_t pose : m_unusedPoses) m_freePoses.push_back(pose);
-		std::swap(m_unusedPoses, m_releasedPoses);
-		m_releasedPoses.clear();
-
+		m_freePoses.append(m_unusedPoses.begin(), m_unusedPoses.end());
+		m_unusedPoses.clear();
 		m_changedAnimators.clear();
+
+		for (CSkinningGroup* group : m_groups)
+		{
+			//members that have settled may have been on their way at that time
+			if (m_time < m_lastUpdateTime) group->activateAll();
+			group->assignPoses(m_time);
+		}
+		m_lastUpdateTime = m_time;
+
 		for (CAnimator* animator : m_animators)
 		{
-			if (animator->_pose != INVALID_POSE) continue;
-
-			if (m_freePoses.empty())
-			{
-				animator->_pose = m_poseCount++;
-			}
-			else
-			{
-				animator->_pose = m_freePoses.back();
-				m_freePoses.pop_back();
-			}
-			m_changedAnimators.push_back({ animator, animator->_pose });
+			if (animator->_pose == INVALID_POSE) showPose(*animator, createPose());
 		}
+		std::swap(m_unusedPoses, m_releasedPoses);
+	}
+
+	uint32_t CAnimationSystem::createPose()
+	{
+		uint32_t pose = uint32_t(m_poses.size());
+		if (m_freePoses.empty())
+		{
+			m_poses.emplace_back();
+		}
+		else
+		{
+			pose = m_freePoses.back();
+			m_freePoses.pop_back();
+		}
+		m_poses[pose].isNew = true;
+		return pose;
+	}
+
+	void CAnimationSystem::showPose(CAnimator& animator, uint32_t pose)
+	{
+		leavePose(animator);
+		animator._pose = pose;
+		++m_poses[pose].animatorCount;
+		m_changedAnimators.push_back({ &animator, pose });
+	}
+
+	void CAnimationSystem::leavePose(CAnimator& animator)
+	{
+		if (animator._pose == INVALID_POSE) return;
+
+		Pose& pose = m_poses[animator._pose];
+		if (pose.evaluator == &animator) pose.evaluator = nullptr;
+		if (--pose.animatorCount == 0) m_releasedPoses.push_back(animator._pose);
+		animator._pose = INVALID_POSE;
 	}
 
 	void CAnimationSystem::collectDuePoses()
@@ -260,6 +335,14 @@ namespace YAPT
 			{
 				m_rootMotions.push_back(rootMotion);
 			}
+			animator->_baseChange = CAnimator::BaseChange::NONE;
+
+			//all animators that show a pose have the same recipe
+			Pose& pose = m_poses[animator->_pose];
+			if (pose.evaluator == nullptr) pose.evaluator = animator;
+			const bool needsEvaluation = animator->_needsEvaluation || pose.isNew;
+			animator->_needsEvaluation = false;
+			if (pose.evaluator != animator) continue;
 
 			Vector<PoseSource>& sources = m_recipe.sources;
 			Vector<PoseStep>& steps = m_recipe.steps;
@@ -274,8 +357,8 @@ namespace YAPT
 			const auto poseSources = sources.begin() + firstSource + snapshotSourceCount;
 			const auto poseSteps = steps.begin() + firstStep + snapshotStepCount;
 			const auto isEqual = [](const auto& a, const auto& b) { return areEqual(a, b); };
-			PoseRecipe& evaluated = animator->_evaluatedRecipe;
-			if (!animator->_needsEvaluation &&
+			PoseRecipe& evaluated = pose.evaluatedRecipe;
+			if (!needsEvaluation &&
 				std::equal(poseSources, sources.end(), evaluated.sources.begin(), evaluated.sources.end(), isEqual) &&
 				std::equal(poseSteps, steps.end(), evaluated.steps.begin(), evaluated.steps.end(), isEqual))
 			{
@@ -284,7 +367,7 @@ namespace YAPT
 				continue;
 			}
 
-			animator->_needsEvaluation = false;
+			pose.isNew = false;
 			evaluated.sources.assign(poseSources, sources.end());
 			evaluated.steps.assign(poseSteps, steps.end());
 			m_duePoses.push_back({ animator, firstSource, firstStep, steps.size() - firstStep, updateCount, matrixCount });

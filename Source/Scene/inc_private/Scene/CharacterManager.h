@@ -69,11 +69,12 @@ namespace YAPT
 		void uploadPoses(const PoseUpdate* updates, size_t updateCount);
 		static void runUploadJob(void* job);
 		void releaseOldSlots();
-		void logStats(size_t evaluatedPoseCount, double milliseconds);
+		void logStats(const AnimationUpdateResult& result, double milliseconds);
 
 		Renderer* m_renderer;
 		RenderVariableOptions* m_playback;
 		RenderVariableFloat* m_timeScale;
+		RenderVariableOptions* m_disableSharing;
 		RenderVariableOptions* m_logStats;
 		RCObjectPtr<AnimationSystem> m_animations;
 		//not the renderer's, that one belongs to the render thread while it runs. Has no threads until there is a character

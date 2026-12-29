@@ -10,6 +10,7 @@ set(HEADERS
 	inc/Animation/BoneMask.h
 	inc/Animation/Retargeting.h
 	inc/Animation/Animator.h
+	inc/Animation/SkinningGroup.h
 	inc/Animation/AnimationSystem.h
 
 	inc_private/Animation/CSkeleton.h
@@ -22,6 +23,7 @@ set(HEADERS
 	inc_private/Animation/RootMotion.h
 	inc_private/Animation/Motion.h
 	inc_private/Animation/AnimationLayer.h
+	inc_private/Animation/CSkinningGroup.h
 	inc_private/Animation/CAnimator.h
 	inc_private/Animation/PoseEvaluation.h
 	inc_private/Animation/CAnimationSystem.h
@@ -38,6 +40,7 @@ set(SOURCE
 	src/RootMotion.cpp
 	src/Motion.cpp
 	src/AnimationLayer.cpp
+	src/CSkinningGroup.cpp
 	src/CAnimator.cpp
 	src/PoseEvaluation.cpp
 	src/CAnimationSystem.cpp

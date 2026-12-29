@@ -10,6 +10,7 @@ namespace YAPT
 	class BoneMask;
 	class Skeleton;
 	class Skin;
+	class SkinningGroup;
 
 	struct PlaySettings
 	{
@@ -95,6 +96,10 @@ namespace YAPT
 
 		//Of the base layer, the others never move the character. Acts at once, so set it before something is played. false and a logged error when the skeleton doesn't have the bone
 		virtual bool setRootMotion(const RootMotionSettings& settings) = 0;
+
+		//nullptr: always has a pose of its own, like at the beginning. The animator keeps a reference
+		virtual void setSkinningGroup(SkinningGroup* group) = 0;
+		virtual SkinningGroup* getSkinningGroup() const = 0;
 
 	protected:
 		virtual ~Animator() {}

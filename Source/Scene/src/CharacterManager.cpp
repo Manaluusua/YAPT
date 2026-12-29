@@ -37,6 +37,7 @@ namespace YAPT
 		const float minTimeScale = 0.f;
 		m_timeScale = renderer->registerFloatVariable("Animation.TimeScale", 1, &timeScale, &minTimeScale, &MAX_TIME_SCALE)->as<RenderVariableFloat>();
 		const char* offOn[] = { "OFF", "ON" };
+		m_disableSharing = renderer->registerOptionsVariable("_DEBUG.Animation.DisableSharing", 0, offOn, countOf(offOn))->as<RenderVariableOptions>();
 		m_logStats = renderer->registerOptionsVariable("_DEBUG.Animation.LogStats", 0, offOn, countOf(offOn))->as<RenderVariableOptions>();
 	}
 
@@ -50,7 +51,7 @@ namespace YAPT
 		{
 			skins[i] = definition->getSkin(i);
 		}
-		Animator* animator = m_animations->createAnimator(definition->getSkeleton(), skins.data(), skins.size());
+		Animator* animator = m_animations->createAnimator(definition->getSkeleton(), skins.data(), skins.size(), definition);
 		m_characters[animator] = character;
 		return animator;
 	}
@@ -81,6 +82,7 @@ namespace YAPT
 		}
 		m_animations->setPlaying(m_playback->get() == PLAYBACK_PLAYING);
 		m_animations->setTimeScale(m_timeScale->get()[0]);
+		m_animations->setSharingEnabled(m_disableSharing->get() == 0);
 		const AnimationUpdateResult result = m_animations->update(timeSinceLastFrameInSeconds, &m_jobs);
 
 		for (size_t i = 0; i < result.unusedPoseCount; ++i)
@@ -109,7 +111,7 @@ namespace YAPT
 		uploadPoses(result.poses, result.poseCount);
 		releaseOldSlots();
 
-		logStats(result.poseCount, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+		logStats(result, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	}
 
 	void CharacterManager::moveCharacter(CCharacterObject* character, const RootMotion& motion)
@@ -222,12 +224,12 @@ namespace YAPT
 		}
 	}
 
-	void CharacterManager::logStats(size_t evaluatedPoseCount, double milliseconds)
+	void CharacterManager::logStats(const AnimationUpdateResult& result, double milliseconds)
 	{
 		if (m_logStats->get() == 0) return;
 
 		++m_statsFrameCount;
-		m_statsPoseCount += evaluatedPoseCount;
+		m_statsPoseCount += std::count_if(result.poses, result.poses + result.poseCount, [](const PoseUpdate& update) { return update.skinIndex == 0; });
 		m_statsMilliseconds += milliseconds;
 		if (m_time - m_lastStatsTime < STATS_INTERVAL_IN_SECONDS) return;
 
@@ -236,8 +238,9 @@ namespace YAPT
 		{
 			unusedPoseCount += unused.second.size();
 		}
-		YAPT_LOG_DEBUG("Animation: %zu characters, clock at %.2f s. %zu poses evaluated in %zu frames, %.3f ms per frame. The slots of %zu poses are unused",
-			m_characters.size(), m_animations->getTime(), m_statsPoseCount, m_statsFrameCount, m_statsMilliseconds / double(m_statsFrameCount), unusedPoseCount);
+		const AnimationStats stats = m_animations->getStats();
+		YAPT_LOG_DEBUG("Animation: %zu characters with %zu poses, %zu of them shared, clock at %.2f s. %zu poses evaluated in %zu frames, %.3f ms per frame. The slots of %zu poses are unused",
+			stats.animatorCount, stats.poseCount, stats.sharedPoseCount, m_animations->getTime(), m_statsPoseCount, m_statsFrameCount, m_statsMilliseconds / double(m_statsFrameCount), unusedPoseCount);
 		m_lastStatsTime = m_time;
 		m_statsFrameCount = 0;
 		m_statsPoseCount = 0;

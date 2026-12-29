@@ -13,6 +13,7 @@ namespace YAPT
 {
 	class CAnimationClip;
 	class CAnimator;
+	class CSkinningGroup;
 
 	class CAnimationSystem final : public AnimationSystem
 	{
@@ -21,7 +22,9 @@ namespace YAPT
 
 		CAnimationSystem();
 
-		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount) final;
+		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey) final;
+		virtual SkinningGroup* createSkinningGroup(const SkinningGroupSettings& settings) final;
+		virtual void setSharingEnabled(bool enabled) final;
 
 		virtual void setPlaying(bool playing) final;
 		virtual bool isPlaying() const final { return m_isPlaying; }
@@ -35,8 +38,10 @@ namespace YAPT
 		virtual RetargetReport getRetargetReport(Skeleton* source, Skeleton* target) final;
 
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) final;
+		virtual AnimationStats getStats() const final;
 
 		void animatorReleased(CAnimator* animator);
+		void groupReleased(CSkinningGroup* group);
 		//nullptr when the skeletons are equal, so that clips fit as they are
 		Retargeter* getRetargeter(CSkeleton* source, CSkeleton* target);
 		//Converted by the next update. The samples of the clip for a skeleton, or of its difference from a pose of the reference
@@ -45,6 +50,16 @@ namespace YAPT
 		//jobs nullptr: on this thread, for calls between two updates that can't wait
 		void convertRequestedClips(JobScheduler* jobs);
 		bool isUpdating() const { return m_isUpdating; }
+
+		//for the skinning groups
+		bool isSharingEnabled() const { return m_isSharingEnabled; }
+		uint64_t createKindId() { return ++m_kindCount; }
+		//While the poses are assigned. A new one has to be shown at once
+		uint32_t createPose();
+		void showPose(CAnimator& animator, uint32_t pose);
+		//the animator gets a pose of its own in the next update, if it isn't given another one before
+		void leavePose(CAnimator& animator);
+		size_t getAnimatorCount(uint32_t pose) const { return m_poses[pose].animatorCount; }
 
 	protected:
 		virtual ~CAnimationSystem();
@@ -82,6 +97,14 @@ namespace YAPT
 			RCObjectPtr<CSkeleton> skeleton;
 		};
 
+		struct Pose
+		{
+			size_t animatorCount = 0; //that show it
+			const CAnimator* evaluator = nullptr; //one of them
+			PoseRecipe evaluatedRecipe;
+			bool isNew = true;
+		};
+
 		struct DuePose
 		{
 			CAnimator* animator;
@@ -92,6 +115,7 @@ namespace YAPT
 			size_t firstMatrix; //of all skins
 		};
 
+		void applyGroupRules();
 		void assignPoses();
 		void collectDuePoses();
 		static size_t getBatchCount(size_t itemCount, size_t minItemsPerBatch);
@@ -102,14 +126,18 @@ namespace YAPT
 		void evaluatePoses(const Batch& batch);
 
 		Vector<CAnimator*> m_animators;
+		Vector<CSkinningGroup*> m_groups;
+		bool m_isSharingEnabled;
+		uint64_t m_kindCount; //of all groups
 		bool m_isPlaying;
 		double m_time;
 		double m_timeScale;
+		double m_lastUpdateTime; //of the clock
 		bool m_isUpdating;
 
-		uint32_t m_poseCount; //ids handed out so far
+		Vector<Pose> m_poses; //by id
 		Vector<uint32_t> m_freePoses;
-		Vector<uint32_t> m_releasedPoses; //since the last update
+		Vector<uint32_t> m_releasedPoses; //since the last update, or by this one
 		Vector<uint32_t> m_unusedPoses; //in the result of the last update
 		Vector<AnimatorPoseChange> m_changedAnimators;
 		Vector<RootMotion> m_rootMotions;

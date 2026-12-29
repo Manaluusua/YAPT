@@ -5,6 +5,7 @@
 #include <Animation/RootMotion.h>
 #include <Common/RCObjectPtr.h>
 #include <Common/Vector.h>
+#include <stdint.h>
 
 namespace YAPT
 {
@@ -20,6 +21,26 @@ namespace YAPT
 		double getEnd() const { return start + duration; }
 		//the movement of things that fade is blended in steps with a constant weight. The end of the one at a time before the end of the fade
 		double getStepEnd(double clock) const;
+	};
+
+	//One of the evenly spaced times at which members of a skinning group play a clip. Motions that follow the same one are identical
+	struct Bucket
+	{
+		uint64_t kind = 0; //0: none
+		int64_t index = 0;
+
+		bool operator==(const Bucket& other) const { return kind == other.kind && index == other.index; }
+	};
+
+	struct BucketTime
+	{
+		Bucket bucket;
+		double speed = 0.0;
+		double startClock = 0.0;
+		double startPosition = 0.0;
+
+		//in seconds of the clip, before looping or clamping
+		double getPosition(double clock) const { return startPosition + (clock - startClock) * speed; }
 	};
 
 	//where root motion comes from
@@ -53,7 +74,7 @@ namespace YAPT
 		const Vector<MotionClip>& getClips() const { return m_clips; }
 		Vector<MotionClip>& getClips() { return m_clips; }
 		float getWeight(const MotionClip& clip, double clock) const;
-		double getClipTime(const MotionClip& clip, double clock) const { return getClipTimeAt(clip, getPosition(clock)); }
+		double getClipTime(const MotionClip& clip, double clock) const;
 
 		double getTime(double clock) const;
 		void setTime(double seconds, double clock);
@@ -62,16 +83,36 @@ namespace YAPT
 		//one per clip, with a sum of 1
 		void setWeights(const Vector<float>& weights, double fadeDuration, double clock);
 
+		double getLength() const { return m_length; }
+		bool isLooping() const { return m_loop; }
+		//In seconds of the first clip that has a length, the others follow it
+		double getPosition(double clock) const;
+
+		//Only for a motion of one clip. How far it is ahead of a bucket, without whole loops
+		double getBucketOffset(const BucketTime& time, double clock) const;
+		//goes from its own time to the one of the bucket. catchUpDuration 0: jumps there, as if it had always followed it
+		void follow(const BucketTime& time, double clock, double catchUpDuration);
+		//goes on from here with its own speed
+		void stopFollowing(double clock);
+		//false while it follows none, or isn't there yet
+		bool getBucket(double clock, Bucket& bucket) const;
+		//getBucket returns the same from now on
+		bool hasSettled(double clock) const;
+
 		//for a motion that doesn't loop: it becomes invisible at its end instead of holding the last frame
 		void setFadeOut(double duration);
 		float getEndWeight(double clock) const;
+		bool isEndWeightSettled(double clock) const { return !m_fadesOut || m_speed == 0.0 || getEndWeight(clock) == 0.f; }
 
 		//from can't be after to
 		GroundMotion calculateMovement(const RootMotionSource& source, double from, double to) const;
 
 	private:
-		//The position is in seconds of the first clip that has a length, the others follow it
-		double getPosition(double clock) const;
+		static constexpr int64_t END_OF_CLIP = INT64_MAX; //bucket index of all motions that hold the last frame
+
+		double getOwnPosition(double clock) const;
+		bool isAtBucket(double clock) const { return m_isFollowing && clock >= m_catchUpEnd; }
+		bool hasBucketEnded(double clock) const;
 		double getClipTimeAt(const MotionClip& clip, double position) const;
 		//how fast the position moves at speed 1, so that the loops per second are the average of the clips
 		double calculateRate(float MotionClip::* weight) const;
@@ -92,6 +133,12 @@ namespace YAPT
 		double m_startRate;
 		double m_endRate;
 		Fade m_weightFade; //starts when the position is m_startPosition
+
+		bool m_isFollowing;
+		BucketTime m_bucketTime;
+		double m_catchUpStart;
+		double m_catchUpEnd;
+		double m_catchUpOffset; //at the start
 
 		bool m_fadesOut;
 		double m_fadeOutDuration;

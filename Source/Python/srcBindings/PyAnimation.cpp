@@ -106,6 +106,11 @@ namespace YAPT
 		return wrap(createAnimationClip(name.c_str(), skeleton.getSkeleton(), definitions.data(), definitions.size(), duration), &PyAnimationClip::m_clip, "clip " + name);
 	}
 
+	std::shared_ptr<PySkinningGroup> PySkinningGroup::create(AnimationSystem* system, const SkinningGroupSettings& settings)
+	{
+		return wrap(system->createSkinningGroup(settings), &PySkinningGroup::m_group, "skinning group");
+	}
+
 	PyRetargetReport::PyRetargetReport(AnimationSystem* system, Skeleton* sourceSkeleton, Skeleton* targetSkeleton)
 		:source(sourceSkeleton->getName()),
 		target(targetSkeleton->getName())
@@ -190,6 +195,9 @@ namespace YAPT
 			.def("getName", &PyAnimationClip::getName)
 			.def("getSkeleton", &PyAnimationClip::getSkeleton)
 			.def("getDuration", &PyAnimationClip::getDuration);
+
+		pybind11::class_<PySkinningGroup, std::shared_ptr<PySkinningGroup>>(m, "SkinningGroup")
+			.def("getMemberCount", &PySkinningGroup::getMemberCount);
 
 		pybind11::class_<PyRetargetReport>(m, "RetargetReport")
 			.def_property_readonly("isRetargeted", [](const PyRetargetReport& report) { return report.id != 0; })

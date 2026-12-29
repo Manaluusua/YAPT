@@ -14,6 +14,8 @@ namespace YAPT
 	class JobScheduler;
 	class Skeleton;
 	class Skin;
+	class SkinningGroup;
+	struct SkinningGroupSettings;
 
 	//one per pose and skin
 	struct PoseUpdate
@@ -44,7 +46,7 @@ namespace YAPT
 	{
 		const PoseUpdate* poses;
 		size_t poseCount;
-		//animators that show another pose than before, new ones included
+		//Animators that show another pose than before, new ones included. In a skinning group several can show the same one
 		const AnimatorPoseChange* changedAnimators;
 		size_t changedAnimatorCount;
 		//ids of poses that nobody shows anymore. They are not used again before the next update
@@ -53,6 +55,13 @@ namespace YAPT
 		//of the animators with RootMotionMode::EXTRACT that moved
 		const RootMotion* rootMotions;
 		size_t rootMotionCount;
+	};
+
+	struct AnimationStats
+	{
+		size_t animatorCount;
+		size_t poseCount; //that are shown
+		size_t sharedPoseCount; //by more than one animator
 	};
 
 	/**
@@ -65,8 +74,13 @@ namespace YAPT
 		//that one update submits at most, without dependencies
 		static constexpr size_t MAX_JOBS_PER_UPDATE = 192;
 
-		//nullptr and a logged error when a skin is made for another skeleton
-		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount) = 0;
+		//nullptr and a logged error when a skin is made for another skeleton.
+		//shareKey: animators with the same one have the same skins, and can share poses in a skinning group. nullptr: never shares
+		virtual Animator* createAnimator(Skeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey = nullptr) = 0;
+
+		virtual SkinningGroup* createSkinningGroup(const SkinningGroupSettings& settings) = 0;
+		//For comparisons. false: every member of a group gets a pose of its own, but plays at the same times as before
+		virtual void setSharingEnabled(bool enabled) = 0;
 
 		//stopped: updates don't move the clock
 		virtual void setPlaying(bool playing) = 0;
@@ -87,6 +101,8 @@ namespace YAPT
 
 		//moves the clock by at most 0.25 seconds before scaling, so that a pause doesn't make everything jump
 		virtual AnimationUpdateResult update(float timeSinceLastUpdateInSeconds, JobScheduler* jobs) = 0;
+		//of the last update
+		virtual AnimationStats getStats() const = 0;
 
 	protected:
 		virtual ~AnimationSystem() {}

@@ -105,6 +105,14 @@ namespace YAPT
 		return m_scene->getAnimationSystem()->getTime();
 	}
 
+	std::shared_ptr<PySkinningGroup> PyScene::createSkinningGroup(uint32_t maxUniquePoses, float speedTolerance)
+	{
+		SkinningGroupSettings settings;
+		settings.maxUniquePoses = maxUniquePoses;
+		settings.speedTolerance = speedTolerance;
+		return PySkinningGroup::create(m_scene->getAnimationSystem(), settings);
+	}
+
 	void PyScene::setRetargetSettings(const PySkeleton& source, const PySkeleton& target, const std::map<std::string, std::optional<std::string>>& bones,
 		const std::vector<std::string>& movingBones, std::optional<float> turn)
 	{
@@ -160,6 +168,7 @@ namespace YAPT
 			.def("setAnimationTime", &PyScene::setAnimationTime)
 			.def("stepAnimation", &PyScene::stepAnimation)
 			.def("getAnimationTime", &PyScene::getAnimationTime)
+			.def("createSkinningGroup", &PyScene::createSkinningGroup, pybind11::arg("maxUniquePoses") = SkinningGroupSettings().maxUniquePoses, pybind11::arg("speedTolerance") = SkinningGroupSettings().speedTolerance)
 			.def("setRetargetSettings", &PyScene::setRetargetSettings, pybind11::arg("source"), pybind11::arg("target"), pybind11::arg("bones") = std::map<std::string, std::optional<std::string>>(),
 				pybind11::arg("movingBones") = std::vector<std::string>(), pybind11::arg("turn") = pybind11::none())
 			.def("getRetargetReport", &PyScene::getRetargetReport, pybind11::arg("source"), pybind11::arg("target"));

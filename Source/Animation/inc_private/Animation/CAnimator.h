@@ -5,6 +5,7 @@
 #include <Animation/CAnimationClip.h>
 #include <Animation/CSkeleton.h>
 #include <Animation/CSkin.h>
+#include <Animation/CSkinningGroup.h>
 #include <Animation/PoseEvaluation.h>
 #include <Animation/RootMotion.h>
 #include <Common/RCObjectPtr.h>
@@ -18,7 +19,16 @@ namespace YAPT
 	class CAnimator final : public Animator
 	{
 	public:
-		CAnimator(CAnimationSystem* system, CSkeleton* skeleton, Skin* const* skins, size_t skinCount);
+		//What happened to the motion of the base layer since the last update, a later one includes the ones before
+		enum class BaseChange : uint32_t
+		{
+			NONE,
+			GOES_ON, //in another way, from where it is
+			JUMPS, //also when nobody has seen the animator yet
+			STARTS //after something else
+		};
+
+		CAnimator(CAnimationSystem* system, CSkeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey);
 
 		virtual Skeleton* getSkeleton() const final { return m_skeleton.get(); }
 		virtual size_t getSkinCount() const final { return m_skins.size(); }
@@ -42,6 +52,9 @@ namespace YAPT
 
 		virtual bool setRootMotion(const RootMotionSettings& settings) final;
 
+		virtual void setSkinningGroup(SkinningGroup* group) final;
+		virtual SkinningGroup* getSkinningGroup() const final { return m_group.get(); }
+
 		const CSkeleton& getSkeletonInternal() const { return *m_skeleton; }
 		const CSkin& getSkinInternal(size_t index) const { return *m_skins[index]; }
 
@@ -56,11 +69,21 @@ namespace YAPT
 		void settleRootMotion();
 		void requestClips();
 
+		//for the skinning group
+		AnimationLayer& getBaseLayer() { return m_layers[BASE_LAYER]; }
+		//false when it doesn't play a single clip. The speed is its own
+		bool getKindKey(SkinningKind::Key& key) const;
+		//above the base
+		bool hasVisibleLayers(double clock) const;
+		bool hasSettled(double clock) const;
+
 		//owned by the system
 		size_t _index;
-		uint32_t _pose;
-		PoseRecipe _evaluatedRecipe;
+		uint32_t _pose; //can be the one of other animators too
 		bool _needsEvaluation; //also when the recipe is still the same
+		BaseChange _baseChange;
+		//owned by the group
+		SkinningGroupMember _member;
 
 	protected:
 		virtual ~CAnimator() {}
@@ -71,7 +94,8 @@ namespace YAPT
 
 		const Motion& getMotion(uint32_t layer) const;
 		//before a call changes how the layer goes on
-		Motion& getMotionForChange(uint32_t layer);
+		Motion& getMotionForChange(uint32_t layer, BaseChange change);
+		void setChanged(uint32_t layer, BaseChange change);
 		bool isPlayable(const AnimationClip* clip) const;
 		BoundClip* requestSamples(const MotionClip& clip);
 		//nullptr when the movement stays in the clips
@@ -80,6 +104,8 @@ namespace YAPT
 		RCObjectPtr<CAnimationSystem> m_system;
 		RCObjectPtr<CSkeleton> m_skeleton;
 		Vector<RCObjectPtr<CSkin>> m_skins;
+		const void* m_shareKey;
+		RCObjectPtr<CSkinningGroup> m_group;
 
 		std::deque<AnimationLayer> m_layers; //recipes point to their snapshots
 		bool m_hasPlayed;

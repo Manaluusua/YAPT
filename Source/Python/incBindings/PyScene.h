@@ -36,6 +36,8 @@ namespace YAPT
 		void stepAnimation(double seconds);
 		double getAnimationTime() const;
 
+		std::shared_ptr<PySkinningGroup> createSkinningGroup(uint32_t maxUniquePoses, float speedTolerance);
+
 		//See RetargetSettings. bones: the bone of the source for bones of the target, None: no match. turn in degrees, None: depends on where the legs are
 		void setRetargetSettings(const PySkeleton& source, const PySkeleton& target, const std::map<std::string, std::optional<std::string>>& bones,
 			const std::vector<std::string>& movingBones, std::optional<float> turn);

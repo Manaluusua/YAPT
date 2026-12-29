@@ -8,6 +8,7 @@
 #include <Animation/Retargeting.h>
 #include <Animation/Skeleton.h>
 #include <Animation/Skin.h>
+#include <Animation/SkinningGroup.h>
 #include <Common/JobSystem.h>
 #include <Common/RCObjectPtr.h>
 #include <Common/Vector.h>
@@ -16,7 +17,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <random>
+#include <set>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -476,14 +479,22 @@ namespace
 		uint16_t weights[4];
 	};
 
+	//shared, because Tracy keeps 4 MB for every thread that has ended
+	JobSystem& getJobs(size_t threadCount)
+	{
+		static std::map<size_t, JobSystem> jobSystems;
+		const auto [it, isNew] = jobSystems.try_emplace(threadCount);
+		if (isNew) it->second.init(AnimationSystem::MAX_JOBS_PER_UPDATE, 0, threadCount);
+		return it->second;
+	}
+
 	//a system with the job system that a scene would give it
 	class World
 	{
 	public:
 		explicit World(size_t threadCount = 4)
-			:system(own(createAnimationSystem()))
+			:system(own(createAnimationSystem())), m_jobs(getJobs(threadCount))
 		{
-			m_jobs.init(AnimationSystem::MAX_JOBS_PER_UPDATE, 0, threadCount);
 		}
 
 		AnimationUpdateResult update(float seconds)
@@ -494,7 +505,7 @@ namespace
 
 		RCObjectPtr<Animator> createAnimator(Skeleton* skeleton, Skin* skin)
 		{
-			return own(system->createAnimator(skeleton, &skin, 1));
+			return own(system->createAnimator(skeleton, &skin, 1, skin));
 		}
 
 		//the pose at a time of the clock
@@ -514,7 +525,7 @@ namespace
 		RCObjectPtr<AnimationSystem> system;
 
 	private:
-		JobSystem m_jobs;
+		JobSystem& m_jobs;
 	};
 
 	bool areIdentical(const Vector<mat3x4p>& a, const Vector<mat3x4p>& b)
@@ -571,6 +582,17 @@ namespace
 				{ "changed settings for retargeting", &AnimationTest::testRetargetSettingsWhilePlaying },
 				{ "retargeted clips are like others", &AnimationTest::testBakedClips },
 				{ "pose ids", &AnimationTest::testPoseIds },
+				{ "groups share above their limit", &AnimationTest::testGroupLimits },
+				{ "times and speeds in groups", &AnimationTest::testGroupTimes },
+				{ "who can share", &AnimationTest::testGroupMembership },
+				{ "nothing jumps in groups", &AnimationTest::testGroupChanges },
+				{ "groups only depend on the clock", &AnimationTest::testGroupClock },
+				{ "fades in groups", &AnimationTest::testGroupFades },
+				{ "clips that end in groups", &AnimationTest::testGroupEnds },
+				{ "groups with clips that have ended", &AnimationTest::testGroupEndedMembers },
+				{ "root motion in groups", &AnimationTest::testGroupRootMotion },
+				{ "groups without sharing", &AnimationTest::testSharingDisabled },
+				{ "retargeting in groups", &AnimationTest::testGroupRetargeting },
 				{ "invalid definitions are refused", &AnimationTest::testInvalidDefinitions },
 				{ "one and eight threads give the same bits", &AnimationTest::testThreads },
 #ifdef NDEBUG
@@ -2090,6 +2112,807 @@ namespace
 			}
 		}
 
+		//Figures with two bones that move on circles, so that they can only move by a certain distance per second. Keeps what every one of them shows
+		struct Party
+		{
+			struct Figure
+			{
+				RCObjectPtr<Animator> animator;
+				uint32_t pose;
+				Matrix movement; //by root motion
+			};
+
+			struct Circle
+			{
+				double radius;
+				double centerX;
+				double duration;
+
+				glm::dvec3 getPosition(double time) const
+				{
+					const double angle = glm::two_pi<double>() * time / duration;
+					return glm::dvec3(centerX + radius * glm::cos(angle), radius * glm::sin(angle), 0.0);
+				}
+				double getSpeed() const { return glm::two_pi<double>() * radius / duration; }
+			};
+
+			static constexpr Circle WALK = { 1.0, 0.0, 1.0 };
+			static constexpr Circle RUN = { 1.0, 0.5, 0.8 };
+			static constexpr Circle WAVE = { 0.4, 0.0, 0.7 }; //of the second bone
+			static constexpr double STRIDE = 2.0; //per second
+			//between the samples of the circles, and by float
+			static constexpr double TOLERANCE = 0.004;
+
+			explicit Party(uint32_t maxUniquePoses, float speedTolerance = 0.1f)
+				:world(1),
+				skeleton(makeSkeleton({ INVALID_BONE, 0 }, { makeTransform(vec3p(0.f)), makeTransform(vec3p(0.f)) })),
+				skin(makeSkin(skeleton)),
+				walk(createCircle(WALK, 0)),
+				run(createCircle(RUN, 0)),
+				wave(createCircle(WAVE, 1)),
+				group(createGroup(maxUniquePoses, speedTolerance))
+			{
+				ClipBuilder builder;
+				builder.add(0, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, { 0.f, 1.f }, { 0, 0, 0, 0, 0, float(STRIDE) });
+				stride = builder.create(skeleton, 1.f);
+			}
+
+			RCObjectPtr<AnimationClip> createCircle(const Circle& circle, uint32_t bone)
+			{
+				Vector<float> times, values;
+				const int count = int(glm::round(circle.duration * 60.0));
+				for (int i = 0; i <= count; ++i)
+				{
+					times.push_back(float(circle.duration * i / count));
+					append(values, vec3p(circle.getPosition(circle.duration * i / count)));
+				}
+				ClipBuilder builder;
+				builder.add(bone, ChannelPath::TRANSLATION, ChannelInterpolation::LINEAR, times, values);
+				return builder.create(skeleton, float(circle.duration));
+			}
+
+			RCObjectPtr<SkinningGroup> createGroup(uint32_t maxUniquePoses, float speedTolerance = 0.1f)
+			{
+				SkinningGroupSettings settings;
+				settings.maxUniquePoses = maxUniquePoses;
+				settings.speedTolerance = speedTolerance;
+				return own(world.system->createSkinningGroup(settings));
+			}
+
+			Animator* add(AnimationClip* clip, const PlaySettings& settings, SkinningGroup* group)
+			{
+				Skin* skins[] = { skin.get() };
+				figures.push_back({ own(world.system->createAnimator(skeleton, skins, 1, skeleton.get())), uint32_t(-1), IDENTITY });
+				Animator* animator = figures.back().animator.get();
+				animator->setSkinningGroup(group);
+				if (clip != nullptr) animator->play(clip, settings);
+				return animator;
+			}
+
+			void remove(size_t index)
+			{
+				std::swap(figures[index], figures.back());
+				figures.pop_back();
+			}
+
+			//returns how many poses were evaluated
+			size_t update(float seconds)
+			{
+				const AnimationUpdateResult result = world.update(seconds);
+				auto getFigure = [&](Animator* animator) -> Figure&
+				{
+					return *std::find_if(figures.begin(), figures.end(), [&](const Figure& figure) { return figure.animator.get() == animator; });
+				};
+				for (size_t i = 0; i < result.unusedPoseCount; ++i) poses[result.unusedPoses[i]].clear();
+				for (size_t i = 0; i < result.changedAnimatorCount; ++i) getFigure(result.changedAnimators[i].animator).pose = result.changedAnimators[i].pose;
+				for (size_t i = 0; i < result.rootMotionCount; ++i)
+				{
+					Matrix& movement = getFigure(result.rootMotions[i].animator).movement;
+					movement = multiply(movement, toMatrix(result.rootMotions[i]));
+				}
+				for (size_t i = 0; i < result.poseCount; ++i)
+				{
+					const PoseUpdate& update = result.poses[i];
+					if (poses.size() <= update.pose) poses.resize(update.pose + 1);
+					poses[update.pose].assign(update.jointMatrices, update.jointMatrices + update.jointCount);
+				}
+				return result.poseCount;
+			}
+
+			size_t evaluate(double time)
+			{
+				world.system->setPlaying(false);
+				world.system->setTime(time);
+				return update(0.f);
+			}
+
+			//false when its pose is unused or was never evaluated
+			bool isShown(size_t figure) const { return figures[figure].pose < poses.size() && poses[figures[figure].pose].size() == 2; }
+			glm::dvec3 getPosition(size_t figure, size_t bone = 0) const { return ::getPosition(poses[figures[figure].pose][bone]); }
+			Vector<glm::dvec3> getPositions() const
+			{
+				Vector<glm::dvec3> positions;
+				for (size_t i = 0; i < figures.size(); ++i)
+				{
+					positions.push_back(getPosition(i, 0));
+					positions.push_back(getPosition(i, 1));
+				}
+				return positions;
+			}
+			size_t countPoses() const
+			{
+				std::set<uint32_t> ids;
+				for (const Figure& figure : figures) ids.insert(figure.pose);
+				return ids.size();
+			}
+
+			World world;
+			RCObjectPtr<Skeleton> skeleton;
+			RCObjectPtr<Skin> skin;
+			RCObjectPtr<AnimationClip> walk;
+			RCObjectPtr<AnimationClip> run;
+			RCObjectPtr<AnimationClip> wave;
+			RCObjectPtr<AnimationClip> stride;
+			RCObjectPtr<SkinningGroup> group;
+			Vector<Figure> figures;
+			Vector<Vector<mat3x4p>> poses; //by id
+		};
+
+		static double getMaxDistance(const Vector<glm::dvec3>& a, const Vector<glm::dvec3>& b)
+		{
+			double distance = a.size() == b.size() ? 0.0 : 1e9;
+			for (size_t i = 0; i < a.size() && i < b.size(); ++i) distance = glm::max(distance, glm::length(a[i] - b[i]));
+			return distance;
+		}
+
+		//the shorter way around
+		static double getLoopDifference(double a, double b, double duration)
+		{
+			return glm::abs(a - b - glm::round((a - b) / duration) * duration);
+		}
+
+		//everyone plays one circle, without fades or layers
+		void checkCircle(const Party& party, const Party::Circle& circle, const char* what)
+		{
+			for (size_t i = 0; i < party.figures.size(); ++i)
+			{
+				if (!party.isShown(i))
+				{
+					fail("%s: figure %zu has no pose", what, i);
+					continue;
+				}
+				const double distance = glm::length(party.getPosition(i) - circle.getPosition(party.figures[i].animator->getTime()));
+				if (!(distance < Party::TOLERANCE)) fail("%s: figure %zu is off by %g", what, i, distance);
+			}
+		}
+
+		void testGroupLimits()
+		{
+			constexpr size_t LIMIT = 8;
+			Party party(LIMIT);
+			Random random(20);
+			auto expectPoses = [&](size_t min, size_t max, const char* what)
+			{
+				const size_t count = party.countPoses();
+				const AnimationStats stats = party.world.system->getStats();
+				if (count < min || count > max) fail("%s: %zu poses, not %zu to %zu", what, count, min, max);
+				if (stats.poseCount != count || stats.animatorCount != party.figures.size() || (stats.sharedPoseCount > 0) != (count < party.figures.size()))
+				{
+					fail("%s: wrong stats, %zu animators, %zu poses, %zu shared", what, stats.animatorCount, stats.poseCount, stats.sharedPoseCount);
+				}
+				checkCircle(party, Party::WALK, what);
+			};
+			auto wait = [&](int frames) { for (int i = 0; i < frames; ++i) party.update(1.f / 60.f); };
+
+			for (size_t i = 0; i < LIMIT; ++i) party.add(party.walk, makeSettings(true, 1.f, random.range(0.f, 1.f)), party.group);
+			check(party.group->getMemberCount() == LIMIT, "wrong number of members");
+			wait(60);
+			expectPoses(LIMIT, LIMIT, "at the limit");
+
+			party.add(party.walk, makeSettings(true, 1.f, 0.4f), party.group);
+			wait(1);
+			expectPoses(LIMIT, LIMIT + 1, "one more");
+			wait(40);
+			expectPoses(1, LIMIT, "above the limit");
+			for (int i = 0; i < 100; ++i) party.add(party.walk, makeSettings(true, 1.f, random.range(0.f, 1.f)), party.group);
+			wait(1);
+			expectPoses(LIMIT, LIMIT, "100 more");
+			check(party.update(1.f / 60.f) == LIMIT, "poses are evaluated more than once");
+
+			while (party.figures.size() > LIMIT * 3 / 4) party.remove(random.index(party.figures.size()));
+			wait(60);
+			const Vector<glm::dvec3> before = party.getPositions();
+			const size_t remaining = party.countPoses();
+			expectPoses(1, LIMIT * 3 / 4, "three quarters of the limit");
+			party.world.system->setPlaying(false);
+			party.remove(party.figures.size() - 1);
+			wait(2);
+			expectPoses(LIMIT * 3 / 4 - 1, LIMIT * 3 / 4 - 1, "below three quarters of the limit");
+			check(remaining < LIMIT * 3 / 4 || party.figures.size() == LIMIT * 3 / 4 - 1, "nobody shared at three quarters of the limit");
+			Vector<glm::dvec3> after = party.getPositions();
+			after.push_back(before[before.size() - 2]);
+			after.push_back(before.back());
+			check(getMaxDistance(before, after) < 1e-6, "the poses changed when sharing stopped");
+
+			Party none(0);
+			for (int i = 0; i < 40; ++i) none.add(none.walk, makeSettings(true, 1.f, 0.f), none.group);
+			none.update(0.1f);
+			check(none.countPoses() == 40, "sharing without unique poses");
+		}
+
+		void testGroupTimes()
+		{
+			constexpr size_t COUNT = 60;
+			for (size_t limit : { 1, 8, 25 })
+			{
+				Party party(uint32_t(limit), 0.1f);
+				Random random(21);
+				Vector<float> startTimes;
+				for (size_t i = 0; i < COUNT; ++i)
+				{
+					startTimes.push_back(random.range(0.f, 1.f));
+					party.add(party.walk, makeSettings(true, i % 2 == 0 ? 1.f : -1.f, startTimes.back()), party.group);
+				}
+				double maxError = 0.0;
+				for (double time : { 0.0, 0.31, 7.7, 1e6 })
+				{
+					party.evaluate(time);
+					checkCircle(party, Party::WALK, "bucket times");
+					if (party.countPoses() > 2 * limit) fail("%zu poses with a limit of %zu in two directions", party.countPoses(), limit);
+					for (size_t i = 0; i < COUNT; ++i)
+					{
+						const double expected = startTimes[i] + (i % 2 == 0 ? time : -time);
+						maxError = glm::max(maxError, getLoopDifference(party.figures[i].animator->getTime(), expected, 1.0));
+					}
+				}
+				const double halfBucket = 0.5 / double(limit);
+				if (maxError > halfBucket + 1e-6 || maxError < 0.7 * halfBucket) fail("the time is off by %g, half a bucket is %g", maxError, halfBucket);
+			}
+
+			//no more buckets than 60 per second of playback
+			Party slow(100, 0.f);
+			for (int i = 0; i < 200; ++i) slow.add(slow.walk, makeSettings(true, 2.f, float(i) / 200.f), slow.group);
+			slow.update(0.f);
+			check(slow.countPoses() == 30, "wrong number of buckets");
+
+			//speeds that are nearly the same become the same
+			Party speeds(4);
+			const float values[] = { 1.f, 1.04f, 0.96f, 1.f };
+			for (int i = 0; i < 20; ++i) speeds.add(speeds.walk, makeSettings(true, values[i % 4], 0.f), speeds.group);
+			speeds.update(0.f);
+			speeds.evaluate(10.25);
+			check(speeds.countPoses() == 1, "different speeds that are nearly the same don't share");
+			for (int i = 0; i < 4; ++i)
+			{
+				check(speeds.figures[i].animator->getSpeed() == values[i], "the speed of an animator changed");
+				if (!(getLoopDifference(speeds.figures[i].animator->getTime(), 10.25, 1.0) < 1e-6)) fail("at %f with the speed of all", speeds.figures[i].animator->getTime());
+			}
+			for (int i = 0; i < 5; ++i) speeds.add(speeds.walk, makeSettings(true, 1.2f, 0.f), speeds.group);
+			speeds.update(0.f);
+			check(speeds.figures.back().pose != speeds.figures.front().pose, "another speed shares");
+			//all others are below the limit of their own speed
+			for (int i = 0; i < 4; ++i) speeds.add(speeds.walk, makeSettings(true, 0.f, 0.f), speeds.group);
+			for (int i = 0; i < 4; ++i) speeds.add(speeds.walk, makeSettings(false, 1.f, 0.f), speeds.group);
+			speeds.evaluate(10.3);
+			check(speeds.countPoses() == 2 + 8, "speed 0 or another loop mode shares");
+		}
+
+		void testGroupMembership()
+		{
+			Party party(4);
+			RCObjectPtr<SkinningGroup> second = party.createGroup(4);
+			Skin* skins[] = { party.skin.get() };
+			const int otherKey = 0;
+			std::map<uint32_t, int> kindsOfPoses;
+			for (int i = 0; i < 90; ++i)
+			{
+				//two groups, no group, no share key, another share key, another root motion mode
+				const int kind = i % 6;
+				const PlaySettings settings = makeSettings(true, 1.f, 0.f);
+				party.add(nullptr, settings, kind == 2 ? nullptr : kind == 1 ? second.get() : party.group.get());
+				if (kind == 3 || kind == 4)
+				{
+					party.figures.back().animator = own(party.world.system->createAnimator(party.skeleton, skins, 1, kind == 3 ? nullptr : &otherKey));
+					party.figures.back().animator->setSkinningGroup(party.group);
+				}
+				RootMotionSettings rootMotion;
+				rootMotion.mode = kind == 5 ? RootMotionMode::REMOVE : RootMotionMode::KEEP;
+				party.figures.back().animator->setRootMotion(rootMotion);
+				party.figures.back().animator->play(party.walk, settings);
+			}
+			party.update(0.1f);
+			size_t poseCounts[6] = {};
+			for (size_t i = 0; i < party.figures.size(); ++i)
+			{
+				auto [pose, isNew] = kindsOfPoses.try_emplace(party.figures[i].pose, int(i % 6));
+				if (isNew) ++poseCounts[i % 6];
+				if (pose->second != int(i % 6)) fail("kinds %d and %zu share a pose", pose->second, i % 6);
+			}
+			const size_t expected[6] = { 1, 1, 15, 15, 1, 1 };
+			for (int i = 0; i < 6; ++i)
+			{
+				if (poseCounts[i] != expected[i]) fail("%zu poses of kind %d", poseCounts[i], i);
+			}
+
+			//leaving a group takes a pose of its own at the same time, and both groups go on without the others
+			party.world.system->setPlaying(false);
+			const Vector<glm::dvec3> before = party.getPositions();
+			for (size_t i = 0; i < 24; ++i) party.figures[i].animator->setSkinningGroup(i % 12 == 0 ? second.get() : nullptr);
+			party.update(0.f);
+			check(getMaxDistance(before, party.getPositions()) < 1e-6, "a pose changed when its group did");
+			check(party.figures[0].pose == party.figures[1 + 24].pose, "a figure doesn't share in its new group");
+			std::set<uint32_t> own;
+			for (size_t i = 0; i < 24; ++i) if (i % 12 != 0) own.insert(party.figures[i].pose);
+			check(own.size() == 22, "figures without a group share");
+			check(party.update(0.f) == 0, "poses are evaluated again while stopped");
+		}
+
+		//everything that a member can do, without a jump of anyone
+		void testGroupChanges()
+		{
+			constexpr float STEP = 1.f / 240.f;
+			constexpr double MAX_SPEED = 1.1 * 1.05 * 1.1; //of the clips: their own, in steps, while they catch up
+			constexpr double MIN_FADE = 0.25;
+			const glm::dvec3 NOT_SHOWN(1e9);
+			size_t maxPoseCount = 0;
+			size_t sharedFrames = 0;
+			for (uint32_t seed : { 1, 2, 3 })
+			{
+				Party party(16);
+				Random random(seed);
+				Vector<double> fadeEnds; //by figure
+				double time = 0.0;
+				auto getFade = [&](size_t figure)
+				{
+					const float duration = random.range(float(MIN_FADE), 0.4f);
+					//a fade that waits for its clip takes a bit longer
+					fadeEnds[figure] = glm::max(fadeEnds[figure], time + duration + 0.1);
+					return duration;
+				};
+				auto getSpeed = [&]() { return random.index(6) != 0 ? random.range(0.96f, 1.04f) : random.range(0.91f, 1.1f); };
+				auto playRandom = [&](size_t figure, bool isNew)
+				{
+					Party::Figure& target = party.figures[figure];
+					AnimationClip* clip = random.index(10) < 7 ? party.walk.get() : party.run.get();
+					target.animator->play(clip, makeSettings(random.index(5) != 0, getSpeed(), random.range(0.f, 0.7f), isNew ? 0.f : getFade(figure)));
+				};
+				auto add = [&]()
+				{
+					fadeEnds.push_back(0.0);
+					party.add(nullptr, PlaySettings(), random.index(4) != 0 ? party.group.get() : nullptr);
+					playRandom(party.figures.size() - 1, true);
+				};
+				for (int i = 0; i < 60; ++i) add();
+				party.update(STEP);
+
+				Vector<glm::dvec3> before = party.getPositions();
+				for (int frame = 0; frame < 2400; ++frame)
+				{
+					for (int event = 0; event < 2 && random.index(12) == 0; ++event)
+					{
+						const size_t index = random.index(party.figures.size());
+						Animator* animator = party.figures[index].animator.get();
+						switch (random.index(10))
+						{
+						case 0:
+						case 1:
+						case 2:
+							playRandom(index, false);
+							break;
+						case 3:
+							animator->setSpeed(getSpeed());
+							break;
+						case 4:
+							animator->setSkinningGroup(animator->getSkinningGroup() == nullptr ? party.group.get() : nullptr);
+							break;
+						case 5:
+						{
+							const MixEntry entries[] = { { party.walk.get(), random.range(0.1f, 1.f), 0.f }, { party.run.get(), random.range(0.1f, 1.f), random.range(0.f, 0.5f) } };
+							animator->playMix(entries, 2, makeSettings(true, 1.f, 0.f, getFade(index)));
+							break;
+						}
+						case 6:
+							if (animator->getLayerCount() == 1) animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f);
+							animator->play(party.wave, makeSettings(random.index(2) != 0, 1.f, 0.f, getFade(index)), 1);
+							break;
+						case 7:
+							if (animator->getLayerCount() > 1) animator->stopLayer(1, getFade(index));
+							break;
+						case 8:
+							if (animator->getLayerCount() > 1) animator->setLayerWeight(1, random.index(3) != 0 ? 0.f : random.range(0.3f, 1.f), getFade(index));
+							break;
+						default:
+							party.remove(index);
+							std::swap(fadeEnds[index], fadeEnds.back());
+							fadeEnds.pop_back();
+							for (size_t bone = 0; bone < 2; ++bone)
+							{
+								glm::dvec3& last = before[before.size() - 2 + bone];
+								before[index * 2 + bone] = last;
+								last = NOT_SHOWN;
+							}
+							add();
+						}
+					}
+
+					party.update(STEP);
+					time += STEP;
+					const Vector<glm::dvec3> after = party.getPositions();
+					for (size_t i = 0; i < before.size(); ++i)
+					{
+						if (before[i] == NOT_SHOWN) continue;
+						const size_t figure = i / 2;
+						const bool fades = time < fadeEnds[figure] || party.figures[figure].animator->getLayerCount() > 1; //its clip can fade out at the end
+						double limit = MAX_SPEED * Party::RUN.getSpeed() + (i % 2 == 1 ? 1.2 * Party::WAVE.getSpeed() : 0.0);
+						if (fades) limit += 3.4 / MIN_FADE;
+						const double distance = glm::length(after[i] - before[i]);
+						if (!(distance < limit * STEP * 1.01 + 1e-5)) fail("seed %u, frame %d: figure %zu moved by %g instead of %g%s", seed, frame, figure, distance, limit * STEP, fades ? " while it fades" : "");
+					}
+					before = after;
+
+					maxPoseCount = glm::max(maxPoseCount, party.countPoses());
+					if (party.countPoses() < party.figures.size()) ++sharedFrames;
+					if (party.world.system->getStats().poseCount != party.countPoses()) fail("frame %d: %zu poses are used, not %zu", frame, party.world.system->getStats().poseCount, party.countPoses());
+				}
+			}
+			if (sharedFrames < 5000 || maxPoseCount < 40) fail("up to %zu poses, some were shared in %zu frames", maxPoseCount, sharedFrames);
+		}
+
+		//what everyone shows only depends on the time, not on the times before
+		void testGroupClock()
+		{
+			constexpr double START = 5.0;
+			Party party(8);
+			Random random(23);
+			auto playLoops = [&](size_t begin, size_t end, AnimationClip* clip, float fadeDuration)
+			{
+				for (size_t i = begin; i < end; ++i) party.figures[i].animator->play(clip, makeSettings(true, random.range(0.97f, 1.03f), random.range(0.f, 1.f), fadeDuration));
+			};
+			for (int i = 0; i < 60; ++i) party.add(nullptr, PlaySettings(), i < 50 ? party.group.get() : nullptr);
+			playLoops(0, 60, party.walk, 0.f);
+			for (size_t i = 0; i < 4; ++i)
+			{
+				Animator* animator = party.figures[i].animator.get();
+				animator->play(party.wave, PlaySettings(), animator->addLayer(LayerMode::OVERRIDE, nullptr, 1.f));
+			}
+			for (double time = 0.0; time < START; time += 0.05) party.evaluate(time);
+			party.evaluate(START);
+			const Vector<glm::dvec3> atStart = party.getPositions();
+
+			//one after the other: layers end, clips change with fades and without, join the group on the way to a bucket
+			for (size_t i = 0; i < 2; ++i) party.figures[i].animator->stopLayer(1, 0.3f);
+			for (size_t i = 2; i < 4; ++i) party.figures[i].animator->play(party.wave, makeSettings(false, 1.f, 0.2f, 0.2f), 1);
+			playLoops(10, 14, party.run, 0.3f);
+			for (size_t i = 14; i < 24; ++i) party.figures[i].animator->play(party.run, makeSettings(false, 1.f, 0.1f * float(i % 3), i % 2 == 0 ? 0.25f : 0.f));
+			for (size_t i = 50; i < 53; ++i) party.figures[i].animator->setSkinningGroup(party.group);
+
+			Vector<double> offsets = { 0.0 };
+			for (double offset = 0.0; offset < 1.5; offset += 0.011) offsets.push_back(offset);
+			Vector<Vector<glm::dvec3>> expected;
+			for (double offset : offsets)
+			{
+				party.evaluate(START + offset);
+				expected.push_back(party.getPositions());
+			}
+			check(party.countPoses() < 40, "hardly anyone shares");
+			std::shuffle(offsets.begin(), offsets.end(), std::mt19937(5));
+			for (double offset : offsets)
+			{
+				party.evaluate(START + offset);
+				const size_t index = offset == 0.0 ? 0 : size_t(glm::round(offset / 0.011)) + 1;
+				const double distance = getMaxDistance(expected[index], party.getPositions());
+				if (!(distance < 1e-6)) fail("%g s after the changes: off by %g when it is not in order", offset, distance);
+			}
+
+			//also not on whether there was an update between the calls and the next time
+			Vector<glm::dvec3> positions[2];
+			for (bool hasUpdate : { true, false })
+			{
+				Party other(8);
+				Random otherRandom(28);
+				for (int i = 0; i < 30; ++i) other.add(other.walk, makeSettings(true, otherRandom.range(0.97f, 1.03f), otherRandom.range(0.f, 1.f)), nullptr);
+				other.evaluate(START);
+				for (size_t i = 0; i < 12; ++i) other.figures[i].animator->setSkinningGroup(other.group);
+				for (size_t i = 12; i < 24; ++i) other.figures[i].animator->play(other.run, makeSettings(true, otherRandom.range(0.97f, 1.03f), otherRandom.range(0.f, 0.8f), 0.4f));
+				if (hasUpdate) other.evaluate(START);
+				other.evaluate(START + 0.2);
+				positions[hasUpdate] = other.getPositions();
+			}
+			check(getMaxDistance(positions[0], positions[1]) == 0.0, "an update between the calls and the next time changes something");
+
+			//the clock never jumped for those without a new clip
+			party.evaluate(START);
+			Vector<glm::dvec3> again = party.getPositions();
+			for (size_t i = 0; i < again.size(); ++i)
+			{
+				const size_t figure = i / 2;
+				const bool isCut = figure >= 14 && figure < 24;
+				if (!isCut && !(glm::length(again[i] - atStart[i]) < 1e-5)) fail("figure %zu is off by %g at the time of the changes", figure, glm::length(again[i] - atStart[i]));
+			}
+			check(party.update(0.f) == 0, "poses are evaluated again while stopped");
+		}
+
+		void testGroupFades()
+		{
+			constexpr size_t LIMIT = 8;
+			constexpr size_t COUNT = 80;
+			for (bool hasEqualFades : { true, false })
+			{
+				Party party(LIMIT);
+				Random random(24);
+				for (size_t i = 0; i < COUNT; ++i) party.add(party.walk, makeSettings(true, 1.f, float(i) / COUNT), party.group);
+				party.update(0.1f);
+				check(party.countPoses() == LIMIT, "wrong number of poses before the fades");
+
+				for (size_t i = 0; i < COUNT; ++i) party.figures[i].animator->play(party.run, makeSettings(true, 1.f, hasEqualFades ? 0.f : random.range(0.f, 0.8f), 0.3f));
+				size_t maxPoseCount = 0;
+				for (int frame = 0; frame < 30; ++frame)
+				{
+					party.update(1.f / 60.f);
+					maxPoseCount = glm::max(maxPoseCount, party.countPoses());
+				}
+				//every bucket fades to the same one, or some of them to all others and the rest without a fade
+				const size_t expected = hasEqualFades ? LIMIT : 2 * LIMIT;
+				if (maxPoseCount != expected) fail("%zu poses during %s fades", maxPoseCount, hasEqualFades ? "equal" : "different");
+				check(party.countPoses() == (hasEqualFades ? 1 : LIMIT), "wrong number of poses after the fades");
+				checkCircle(party, Party::RUN, "after the fades");
+			}
+
+			//more members on their way to a bucket than there are extra poses
+			Party party(LIMIT);
+			for (size_t i = 0; i < COUNT; ++i) party.add(party.walk, makeSettings(true, 1.f, float(i) / COUNT), nullptr);
+			party.update(0.f);
+			check(party.countPoses() == COUNT, "figures without a group share");
+			for (Party::Figure& figure : party.figures) figure.animator->setSkinningGroup(party.group);
+			party.update(0.01f);
+			check(party.countPoses() == 2 * LIMIT, "wrong number of poses on the way to the buckets");
+			for (int i = 0; i < 60; ++i) party.update(1.f / 60.f);
+			check(party.countPoses() == LIMIT, "not everyone has reached its bucket");
+		}
+
+		//clips that don't loop: they wait for the next bucket, and all show the same last pose
+		void testGroupEnds()
+		{
+			constexpr size_t LIMIT = 8;
+			for (float speed : { 1.f, -1.f })
+			{
+				Party party(LIMIT);
+				Random random(25);
+				for (int i = 0; i < 40; ++i) party.add(party.walk, makeSettings(true, 1.f, random.range(0.f, 1.f)), party.group);
+				party.update(0.1f);
+
+				Vector<glm::dvec3> before = party.getPositions();
+				Vector<double> startTimes(party.figures.size(), 0.0);
+				double time = 0.0;
+				size_t maxPoseCount = 0;
+				//all of them within one loop, without a fade
+				for (int frame = 0; frame < 480; ++frame)
+				{
+					if (frame % 6 == 0 && frame / 6 < 40)
+					{
+						party.figures[frame / 6].animator->play(party.run, makeSettings(false, speed, speed < 0.f ? 0.8f : 0.f));
+						startTimes[frame / 6] = time;
+					}
+					party.update(1.f / 240.f);
+					time += 1.0 / 240.0;
+					maxPoseCount = glm::max(maxPoseCount, party.countPoses());
+					for (size_t i = 0; i < party.figures.size(); ++i)
+					{
+						if (startTimes[i] == 0.0 && (i > 0 || frame == 0)) continue;
+						const double played = speed < 0.f ? 0.8 - party.figures[i].animator->getTime() : party.figures[i].animator->getTime();
+						const double wait = glm::min(time - startTimes[i], 0.8) - played;
+						//the first ones began on their own and joined the nearest bucket later
+						const double minWait = i <= LIMIT ? -0.4 / LIMIT : 0.0;
+						if (!(wait > minWait - 1e-6 && wait < 0.8 / LIMIT + 1e-6)) fail("speed %g: figure %zu waits for %g s", speed, i, wait);
+					}
+				}
+				//the buckets of both clips and the last pose, and while the second one doesn't share yet
+				if (maxPoseCount > 3 * LIMIT + 1) fail("speed %g: %zu poses", speed, maxPoseCount);
+				check(party.countPoses() == 1, "more than one last pose");
+				check(party.update(0.01f) == 0, "the last pose is evaluated again");
+				checkCircle(party, Party::RUN, "last pose");
+
+				//the clip before goes on while a figure waits
+				Animator* animator = party.add(party.walk, makeSettings(true), party.group);
+				party.update(0.001f);
+				animator->play(party.run, makeSettings(false, speed, speed < 0.f ? 0.8f : 0.f));
+				size_t waitingFrames = 0;
+				for (int frame = 0; frame < 120; ++frame)
+				{
+					party.update(0.001f);
+					const double walked = 0.002 + 0.001 * frame;
+					if (glm::length(party.getPosition(40) - Party::WALK.getPosition(walked)) < Party::TOLERANCE) ++waitingFrames;
+				}
+				if (waitingFrames < 5 || waitingFrames > 101) fail("speed %g: the clip before goes on for %zu ms", speed, waitingFrames);
+			}
+		}
+
+		//those that have ended need no way to the bucket
+		void testGroupEndedMembers()
+		{
+			for (int i = 0; i < 10; ++i)
+			{
+				Party party(8);
+				for (int k = 0; k < 8; ++k) party.add(party.walk, makeSettings(false, 1.f, 0.1f * float(k)), party.group);
+				party.update(0.f);
+				party.evaluate(3.0 + 0.013 * i);
+				check(party.countPoses() == 8, "figures share below the limit");
+				party.add(party.walk, makeSettings(false, 1.f, 0.f), party.group);
+				party.evaluate(3.0 + 0.013 * i);
+				if (party.countPoses() != 2) fail("%zu poses, not only the last one and the one of the new figure", party.countPoses());
+			}
+		}
+
+		void testGroupRootMotion()
+		{
+			constexpr size_t COUNT = 40;
+			constexpr double HALF_BUCKET = 0.5 / 8.0;
+			Party party(8);
+			Random random(26);
+			RootMotionSettings settings;
+			settings.mode = RootMotionMode::EXTRACT;
+			for (size_t i = 0; i < COUNT; ++i)
+			{
+				party.add(party.stride, makeSettings(true, i % 2 == 0 ? 1.f : 1.04f, random.range(0.f, 1.f)), nullptr);
+				party.figures.back().animator->setRootMotion(settings);
+			}
+			party.evaluate(2.0);
+			for (Party::Figure& figure : party.figures) figure.movement = IDENTITY;
+			Vector<double> times;
+			for (Party::Figure& figure : party.figures) times.push_back(figure.animator->getTime());
+			auto getDistance = [&](size_t i) { return party.figures[i].movement.m[2][3] / Party::STRIDE; };
+			auto checkDistances = [&](double seconds, double tolerance, const char* what)
+			{
+				for (size_t i = 0; i < COUNT; ++i)
+				{
+					if (!(glm::abs(getDistance(i) - seconds) < tolerance)) fail("%s: figure %zu moved for %g s instead of %g", what, i, getDistance(i), seconds);
+					//the movement and the pose are at the same time
+					const double difference = getLoopDifference(times[i] + getDistance(i), party.figures[i].animator->getTime(), 1.0);
+					if (!(difference < 1e-5)) fail("%s: figure %zu is at another time than its movement, off by %g", what, i, difference);
+				}
+			};
+
+			//in three steps, so that some join the group in the middle of a loop
+			for (Party::Figure& figure : party.figures) figure.animator->setSkinningGroup(party.group);
+			party.evaluate(2.0);
+			check(party.countPoses() <= 16, "too many poses");
+			for (size_t i = 0; i < COUNT; ++i) times[i] = party.figures[i].animator->getTime() - getDistance(i);
+			for (double time : { 2.05, 2.4, 7.3 })
+			{
+				party.evaluate(time);
+				checkDistances(time - 2.0, HALF_BUCKET + 1e-5, "forward");
+			}
+			check(party.countPoses() <= 8, "root motion prevents sharing");
+			for (double time : { 3.6, 2.2, 2.0 })
+			{
+				party.evaluate(time);
+				checkDistances(time - 2.0, HALF_BUCKET + 1e-5, "backward");
+			}
+			for (size_t i = 0; i < COUNT; ++i)
+			{
+				if (!(glm::abs(getDistance(i)) < 1e-5)) fail("figure %zu is off by %g after going back", i, getDistance(i));
+			}
+
+			//a new root motion mode also changes what fades out
+			settings.mode = RootMotionMode::KEEP;
+			party.evaluate(2.7);
+			for (size_t i = 0; i < 4; ++i) party.figures[i].animator->setRootMotion(settings);
+			for (Party::Figure& figure : party.figures) figure.animator->play(party.walk, makeSettings(true, 1.f, 0.f, 0.3f));
+			party.evaluate(2.7);
+			for (size_t i = 0; i < COUNT; ++i)
+			{
+				const double z = party.getPosition(i).z;
+				if ((z > 0.0) != (i < 4)) fail("figure %zu is at %g when the fade begins", i, z);
+			}
+
+			//two kinds begin to share, which is one more than the group has extra poses for. An update before that changes nothing
+			double distances[2][2];
+			for (bool hasUpdate : { true, false })
+			{
+				settings.mode = RootMotionMode::EXTRACT;
+				Party small(1);
+				auto add = [&](float speed, float startTime)
+				{
+					small.add(small.stride, makeSettings(true, speed, startTime), small.group)->setRootMotion(settings);
+				};
+				add(1.04f, 0.3f);
+				add(1.6f, 0.7f);
+				small.evaluate(2.0);
+				for (Party::Figure& figure : small.figures) figure.movement = IDENTITY;
+				small.world.system->setTime(3.0);
+				if (hasUpdate) small.update(0.f);
+				add(1.04f, 0.f);
+				add(1.6f, 0.f);
+				small.evaluate(5.0);
+				for (size_t i = 0; i < 2; ++i) distances[hasUpdate][i] = small.figures[i].movement.m[2][3];
+			}
+			for (size_t i = 0; i < 2; ++i)
+			{
+				if (!(glm::abs(distances[0][i] - distances[1][i]) < 1e-5)) fail("figure %zu moved for %g, without an update before the change %g", i, distances[1][i], distances[0][i]);
+			}
+		}
+
+		void testSharingDisabled()
+		{
+			constexpr size_t COUNT = 50;
+			Party shared(8);
+			Party unique(8);
+			unique.world.system->setSharingEnabled(false);
+			for (Party* party : { &shared, &unique })
+			{
+				Random random(27);
+				for (size_t i = 0; i < COUNT; ++i) party->add(party->walk, makeSettings(true, random.range(0.8f, 1.2f), random.range(0.f, 1.f)), party->group);
+				party->update(0.1f);
+				for (size_t i = 0; i < COUNT; i += 2) party->figures[i].animator->play(party->run, makeSettings(true, 1.f, random.range(0.f, 0.8f), 0.2f));
+			}
+			for (int frame = 0; frame < 60; ++frame)
+			{
+				shared.update(0.017f);
+				unique.update(0.017f);
+				check(unique.countPoses() == COUNT && shared.countPoses() < COUNT, "wrong number of poses");
+				const double distance = getMaxDistance(shared.getPositions(), unique.getPositions());
+				if (distance != 0.0) fail("frame %d: off by %g without sharing", frame, distance);
+			}
+			unique.world.system->setSharingEnabled(true);
+			unique.world.system->setPlaying(false);
+			unique.update(0.f);
+			check(unique.countPoses() == shared.countPoses(), "sharing doesn't start when it is enabled");
+			check(getMaxDistance(shared.getPositions(), unique.getPositions()) == 0.0, "a pose changed when sharing was enabled");
+
+			//with the ids that were freed, for the same poses or others
+			unique.update(0.f);
+			unique.world.system->setSharingEnabled(false);
+			unique.update(0.f);
+			size_t shownCount = 0;
+			for (size_t i = 0; i < COUNT; ++i) shownCount += unique.isShown(i);
+			check(unique.countPoses() == COUNT && shownCount == COUNT, "a pose with a used id was not evaluated");
+			check(shownCount == COUNT && getMaxDistance(shared.getPositions(), unique.getPositions()) == 0.0, "a pose changed when sharing was disabled");
+		}
+
+		void testGroupRetargeting()
+		{
+			Party party(6);
+			RCObjectPtr<Skeleton> other = makeSkeleton({ INVALID_BONE, 0 }, { makeTransform(vec3p(0.f, 2.f, 0.f)), makeTransform(vec3p(0.f, 1.f, 0.f)) }, "rig|Bone_");
+			Vector<float> times, rotations;
+			for (int i = 0; i <= 60; ++i)
+			{
+				times.push_back(float(i) / 60.f);
+				append(rotations, rotateZ(6.f * float(i)));
+			}
+			ClipBuilder builder;
+			builder.add(0, ChannelPath::ROTATION, ChannelInterpolation::LINEAR, times, rotations);
+			RCObjectPtr<AnimationClip> clip = builder.create(other, 1.f);
+			for (int i = 0; i < 30; ++i) party.add(clip, makeSettings(true, 1.f, float(i) / 30.f), party.group);
+			party.update(0.1f);
+			party.world.system->setPlaying(false);
+			auto getMatrices = [&]()
+			{
+				Vector<mat3x4p> matrices;
+				for (const Party::Figure& figure : party.figures) matrices.append(party.poses[figure.pose].begin(), party.poses[figure.pose].end());
+				return matrices;
+			};
+			const Vector<mat3x4p> before = getMatrices();
+			check(party.countPoses() == 6, "wrong number of poses");
+
+			RetargetSettings settings;
+			settings.turn = glm::radians(90.f);
+			settings.findTurn = false;
+			check(party.world.system->setRetargetSettings(other, party.skeleton, settings), "the settings were refused");
+			party.update(0.f);
+			check(party.countPoses() == 6, "wrong number of poses with new settings");
+			const Vector<mat3x4p> turned = getMatrices();
+			check(!areIdentical(before, turned), "new settings change nothing");
+			party.world.system->setSharingEnabled(false);
+			party.update(0.f);
+			check(party.countPoses() == 30 && areIdentical(turned, getMatrices()), "shared poses have the old settings");
+
+			//new members are of the same kind as the ones before
+			party.world.system->setSharingEnabled(true);
+			party.add(clip, makeSettings(true, 1.f, 0.4f), party.group);
+			party.update(0.f);
+			check(party.countPoses() == 6, "a new member doesn't share with those that got new settings");
+		}
+
 		void testPoseIds()
 		{
 			Mover mover;
@@ -2820,6 +3643,16 @@ namespace
 				return builder.create(skeleton, duration);
 			}
 
+			//one group for every second animator
+			void createGroup(uint32_t maxUniquePoses, float speedTolerance)
+			{
+				SkinningGroupSettings settings;
+				settings.maxUniquePoses = maxUniquePoses;
+				settings.speedTolerance = speedTolerance;
+				RCObjectPtr<SkinningGroup> group = own(world.system->createSkinningGroup(settings));
+				for (size_t i = 0; i < animators.size(); i += 2) animators[i]->setSkinningGroup(group);
+			}
+
 			void setRootMotion(size_t animator, bool withTurning)
 			{
 				RootMotionSettings settings;
@@ -2912,11 +3745,14 @@ namespace
 			{
 				rootMotions.clear();
 				for (size_t i = 0; i < result.rootMotionCount; ++i) rootMotions.push_back({ result.rootMotions[i].animator, toMatrix(result.rootMotions[i]) });
-				m_matrices.resize(animators.size() * BONE_COUNT);
-				bounds.resize(animators.size());
 				for (size_t i = 0; i < result.poseCount; ++i)
 				{
 					const PoseUpdate& pose = result.poses[i];
+					if (pose.pose >= bounds.size())
+					{
+						m_matrices.resize((pose.pose + 1) * BONE_COUNT);
+						bounds.resize(pose.pose + 1);
+					}
 					std::copy(pose.jointMatrices, pose.jointMatrices + pose.jointCount, m_matrices.begin() + pose.pose * BONE_COUNT);
 					bounds[pose.pose] = pose.bounds;
 				}
@@ -2937,6 +3773,8 @@ namespace
 				one.setRootMotion(i, true);
 				eight.setRootMotion(i, true);
 			}
+			one.createGroup(3, 1.f);
+			eight.createGroup(3, 1.f);
 			for (int frame = 0; frame < 20; ++frame)
 			{
 				for (int i = 0; i < 200; ++i)
@@ -2954,7 +3792,8 @@ namespace
 				{
 					if (getDifference(one.rootMotions[i].second, eight.rootMotions[i].second) != 0.0) fail("frame %d: root motion %zu differs", frame, i);
 				}
-				for (size_t i = 0; i < POSE_COUNT; ++i)
+				if (one.world.system->getStats().sharedPoseCount < 5) fail("frame %d: hardly anyone shares", frame);
+				for (size_t i = 0; i < one.bounds.size(); ++i)
 				{
 					if (one.bounds[i].min != eight.bounds[i].min || one.bounds[i].max != eight.bounds[i].max) fail("frame %d: the bounds of pose %zu differ", frame, i);
 				}
@@ -3009,6 +3848,32 @@ namespace
 				std::sort(times.begin(), times.end());
 				double median = times[times.size() / 2];
 				printf("    %s, %zu thread%s: %.2f us per pose of %zu bones, %.2f ms for 1000 poses\n", measured.name, threadCount, threadCount == 1 ? "" : "s", median, Crowd::BONE_COUNT, median);
+			}
+
+			//characters that share, one of a thousand changes in every frame
+			for (bool isGrouped : { false, true })
+			{
+				Crowd crowd(8, 4, POSE_COUNT);
+				SkinningGroupSettings settings;
+				RCObjectPtr<SkinningGroup> group = own(crowd.world.system->createSkinningGroup(settings));
+				Random random(6);
+				for (RCObjectPtr<Animator>& animator : crowd.animators)
+				{
+					if (isGrouped) animator->setSkinningGroup(group);
+					animator->play(crowd.clips[0], makeSettings(true, 1.f, random.range(0.f, 1.f)));
+				}
+				crowd.world.update(0.f);
+				Vector<double> times;
+				size_t poseCount = 0;
+				for (int frame = 0; frame < FRAME_COUNT; ++frame)
+				{
+					auto start = std::chrono::steady_clock::now();
+					crowd.animators[random.index(POSE_COUNT)]->play(crowd.clips[0], makeSettings(true, 1.f, random.range(0.f, 1.f), 0.3f));
+					poseCount += crowd.world.update(0.0171f).poseCount;
+					times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+				}
+				std::sort(times.begin(), times.end());
+				printf("    1000 characters%s, 8 threads: %zu poses and %.3f ms per update\n", isGrouped ? " in a group" : "", poseCount / FRAME_COUNT, times[times.size() / 2]);
 			}
 
 			//the update that converts new clips

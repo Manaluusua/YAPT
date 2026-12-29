@@ -62,6 +62,11 @@ class SceneWrapper:
         self._objects.add(character)
         return character
 
+    #For character.setSkinningGroup. When more than max_unique_poses members play the same clip in the same way, they share that many poses. 0: they never share.
+    #speed_tolerance: relative difference between speeds that still counts as the same
+    def create_skinning_group(self, max_unique_poses=32, speed_tolerance=0.1):
+        return self.get_scene().createSkinningGroup(max_unique_poses, speed_tolerance)
+
     def set_animation_playing(self, playing):
         self._playback.setSelectedOption(PLAYBACK_PLAYING if playing else PLAYBACK_STOPPED)
 

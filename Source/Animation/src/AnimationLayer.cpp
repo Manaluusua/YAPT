@@ -21,23 +21,62 @@ namespace YAPT
 
 	void AnimationLayer::play(Motion&& motion, double fadeDuration, double clock, const RootMotionSource* rootMotion)
 	{
-		if (fadeDuration == 0.0 || m_fade.getValue(clock) == 1.f)
+		const float weight = m_fade.getValue(clock);
+		if (weight == 1.f || (weight > 0.f && fadeDuration == 0.0))
 		{
-			m_previousMotion = fadeDuration == 0.0 ? Motion() : std::move(m_motion);
+			m_previousMotion = std::move(m_motion);
 			m_fadesFromSnapshot = false;
 		}
-		else if (isFading(clock))
+		else if (weight > 0.f)
 		{
 			takeSnapshot(clock, rootMotion);
 		}
 		//otherwise nothing of the current motion was visible yet, and what fades out goes on
 		m_motion = std::move(motion);
-		m_fade = { 0.f, 1.f, clock, fadeDuration };
+		m_fade = { fadeDuration > 0.0 ? 0.f : 1.f, 1.f, clock, fadeDuration };
+	}
+
+	void AnimationLayer::delayFade(double start)
+	{
+		m_fade.from = 0.f;
+		m_fade.start = start;
+	}
+
+	void AnimationLayer::skipFade(double clock)
+	{
+		m_fade.start = glm::min(m_fade.start, clock);
+		m_fade.duration = 0.0;
+	}
+
+	bool AnimationLayer::isVisible(double clock) const
+	{
+		if (m_weight.getValue(clock) == 0.f) return false;
+		auto isMotionVisible = [&](const Motion& motion) { return !motion.getClips().empty() && motion.getEndWeight(clock) > 0.f; };
+		const float weight = m_fade.getValue(clock);
+		return (weight < 1.f && (m_fadesFromSnapshot || isMotionVisible(m_previousMotion))) || (weight > 0.f && isMotionVisible(m_motion));
+	}
+
+	bool AnimationLayer::hasSettled(double clock) const
+	{
+		return clock >= m_weight.getEnd() && clock >= m_fade.getEnd() && m_motion.isEndWeightSettled(clock) && m_motion.hasSettled(clock);
+	}
+
+	bool AnimationLayer::getPoseKey(double clock, PoseKey& key) const
+	{
+		key = PoseKey();
+		const float weight = m_fade.getValue(clock);
+		if (weight == 1.f) return m_motion.getBucket(clock, key.to);
+		if (m_fadesFromSnapshot) return false;
+		if (weight == 0.f) return m_previousMotion.getBucket(clock, key.to);
+		key.fadeStart = m_fade.start;
+		key.fadeDuration = m_fade.duration;
+		return m_previousMotion.getBucket(clock, key.from) && m_motion.getBucket(clock, key.to);
 	}
 
 	void AnimationLayer::setWeight(float weight, double fadeDuration, double clock)
 	{
-		m_weight = { m_weight.getValue(clock), glm::clamp(weight, 0.f, 1.f), clock, fadeDuration };
+		weight = glm::clamp(weight, 0.f, 1.f);
+		m_weight = { fadeDuration > 0.0 ? m_weight.getValue(clock) : weight, weight, clock, fadeDuration };
 	}
 
 	void AnimationLayer::takeSnapshot(double clock, const RootMotionSource* rootMotion)
@@ -128,7 +167,7 @@ namespace YAPT
 		GroundMotion movement;
 		for (double time = from; time < to;)
 		{
-			if (m_fade.duration == 0.0 || time >= m_fade.getEnd())
+			if (m_fade.from == 1.f || time >= m_fade.getEnd())
 			{
 				return movement * m_motion.calculateMovement(source, time, to);
 			}

@@ -6,6 +6,7 @@
 #include <Animation/AnimationSystem.h>
 #include <Animation/Skeleton.h>
 #include <Animation/Skin.h>
+#include <Animation/SkinningGroup.h>
 #include <Common/RCObjectPtr.h>
 #include <array>
 #include <map>
@@ -67,6 +68,18 @@ namespace YAPT
 
 	private:
 		RCObjectPtr<AnimationClip> m_clip;
+	};
+
+	class PySkinningGroup
+	{
+	public:
+		static std::shared_ptr<PySkinningGroup> create(AnimationSystem* system, const SkinningGroupSettings& settings);
+
+		size_t getMemberCount() const { return m_group->getMemberCount(); }
+		SkinningGroup* getGroup() const { return m_group.get(); }
+
+	private:
+		RCObjectPtr<SkinningGroup> m_group;
 	};
 
 	//see RetargetReport

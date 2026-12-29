@@ -1,6 +1,7 @@
 #include <Animation/CAnimator.h>
 #include <Animation/CAnimationSystem.h>
 #include <Common/Logger.h>
+#include <algorithm>
 #include <assert.h>
 #include <utility>
 
@@ -23,12 +24,14 @@ namespace YAPT
 		}
 	}
 
-	CAnimator::CAnimator(CAnimationSystem* system, CSkeleton* skeleton, Skin* const* skins, size_t skinCount)
+	CAnimator::CAnimator(CAnimationSystem* system, CSkeleton* skeleton, Skin* const* skins, size_t skinCount, const void* shareKey)
 		:_index(0),
 		_pose(CAnimationSystem::INVALID_POSE),
 		_needsEvaluation(true),
+		_baseChange(BaseChange::JUMPS),
 		m_system(system),
 		m_skeleton(skeleton),
+		m_shareKey(shareKey),
 		m_hasPlayed(false),
 		m_rootMotionMode(RootMotionMode::KEEP),
 		m_rootMotionSource({ skeleton, INVALID_BONE, false }),
@@ -97,10 +100,15 @@ namespace YAPT
 
 		double fadeDuration = glm::max(settings.fadeDuration, 0.f);
 		Motion motion(std::move(clips), settings, clock);
+		BaseChange change = BaseChange::STARTS;
 		if (layerIndex == BASE_LAYER)
 		{
 			//there is nothing to fade from yet
-			if (!m_hasPlayed) fadeDuration = 0.0;
+			if (!m_hasPlayed)
+			{
+				fadeDuration = 0.0;
+				change = BaseChange::JUMPS;
+			}
 			m_hasPlayed = true;
 		}
 		else if (!settings.loop && !settings.holdAtEnd)
@@ -109,6 +117,7 @@ namespace YAPT
 		}
 
 		layer.play(std::move(motion), fadeDuration, clock, rootMotion);
+		setChanged(layerIndex, change);
 		_needsEvaluation = true;
 		return true;
 	}
@@ -143,6 +152,7 @@ namespace YAPT
 				}
 			}
 		}
+		setChanged(BASE_LAYER, BaseChange::GOES_ON);
 	}
 
 	void CAnimator::setMixWeights(const float* weights, size_t weightCount, float fadeDuration, uint32_t layer)
@@ -153,7 +163,7 @@ namespace YAPT
 		normalized = normalizeWeights(std::move(normalized));
 		if (!normalized.empty())
 		{
-			getMotionForChange(layer).setWeights(normalized, glm::max(fadeDuration, 0.f), m_system->getTime());
+			getMotionForChange(layer, BaseChange::GOES_ON).setWeights(normalized, glm::max(fadeDuration, 0.f), m_system->getTime());
 		}
 	}
 
@@ -165,7 +175,7 @@ namespace YAPT
 
 	void CAnimator::setTime(float seconds, uint32_t layer)
 	{
-		getMotionForChange(layer).setTime(seconds, m_system->getTime());
+		getMotionForChange(layer, BaseChange::JUMPS).setTime(seconds, m_system->getTime());
 	}
 
 	float CAnimator::getTime(uint32_t layer) const
@@ -175,7 +185,7 @@ namespace YAPT
 
 	void CAnimator::setSpeed(float speed, uint32_t layer)
 	{
-		getMotionForChange(layer).setSpeed(speed, m_system->getTime());
+		getMotionForChange(layer, BaseChange::GOES_ON).setSpeed(speed, m_system->getTime());
 	}
 
 	uint32_t CAnimator::addLayer(LayerMode mode, BoneMask* maskInterface, float weight)
@@ -196,6 +206,7 @@ namespace YAPT
 	{
 		assert(!m_system->isUpdating() && layer != BASE_LAYER && layer < m_layers.size());
 		m_layers[layer].setWeight(weight, glm::max(fadeDuration, 0.f), m_system->getTime());
+		setChanged(layer, BaseChange::NONE);
 	}
 
 	void CAnimator::stopLayer(uint32_t layer, float fadeDuration)
@@ -211,14 +222,87 @@ namespace YAPT
 		return m_layers[layer].getMotion();
 	}
 
-	Motion& CAnimator::getMotionForChange(uint32_t layer)
+	Motion& CAnimator::getMotionForChange(uint32_t layer, BaseChange change)
 	{
 		assert(!m_system->isUpdating() && layer < m_layers.size());
 		if (layer == BASE_LAYER)
 		{
 			settleRootMotion();
 		}
+		setChanged(layer, change);
 		return m_layers[layer].getMotion();
+	}
+
+	void CAnimator::setChanged(uint32_t layer, BaseChange change)
+	{
+		if (layer == BASE_LAYER)
+		{
+			_baseChange = std::max(_baseChange, change);
+		}
+		if (m_group.get() == nullptr) return;
+
+		if (layer == BASE_LAYER)
+		{
+			m_group->memberChanged(*this);
+		}
+		else
+		{
+			m_group->activate(*this);
+		}
+	}
+
+	void CAnimator::setSkinningGroup(SkinningGroup* groupInterface)
+	{
+		assert(!m_system->isUpdating());
+		CSkinningGroup* group = static_cast<CSkinningGroup*>(groupInterface);
+		assert(group == nullptr || group->getSystem() == m_system.get());
+		if (group == m_group.get()) return;
+
+		if (m_group.get() != nullptr)
+		{
+			settleRootMotion();
+			getBaseLayer().getMotion().stopFollowing(m_system->getTime());
+			m_group->removeMember(*this);
+		}
+		m_group = group;
+		if (group != nullptr)
+		{
+			group->addMember(*this);
+		}
+	}
+
+	bool CAnimator::getKindKey(SkinningKind::Key& key) const
+	{
+		const Motion& motion = getMotion(BASE_LAYER);
+		if (m_shareKey == nullptr || motion.getClips().size() != 1 || motion.getSpeed() == 0.0) return false;
+
+		const RootMotionSource* rootMotion = getRootMotionSource(BASE_LAYER);
+		key.shareKey = m_shareKey;
+		key.clip = motion.getClips()[0].samples.get();
+		key.loop = motion.isLooping();
+		key.speed = motion.getSpeed();
+		key.rootMotionMode = m_rootMotionMode;
+		key.withTurning = rootMotion != nullptr && rootMotion->withTurning;
+		key.rootMotionBone = rootMotion != nullptr ? rootMotion->bone : INVALID_BONE;
+		return true;
+	}
+
+	bool CAnimator::hasVisibleLayers(double clock) const
+	{
+		for (size_t i = BASE_LAYER + 1; i < m_layers.size(); ++i)
+		{
+			if (m_layers[i].isVisible(clock)) return true;
+		}
+		return false;
+	}
+
+	bool CAnimator::hasSettled(double clock) const
+	{
+		for (const AnimationLayer& layer : m_layers)
+		{
+			if (!layer.hasSettled(clock)) return false;
+		}
+		return true;
 	}
 
 	void CAnimator::appendTo(PoseRecipe& recipe) const
@@ -253,6 +337,7 @@ namespace YAPT
 		m_rootMotionSource.bone = bone;
 		m_rootMotionSource.withTurning = settings.withTurning;
 		m_layers[BASE_LAYER].stopSnapshot();
+		setChanged(BASE_LAYER, BaseChange::GOES_ON);
 		_needsEvaluation = true;
 		return true;
 	}
@@ -287,6 +372,10 @@ namespace YAPT
 
 	void CAnimator::allReferencesReleased()
 	{
+		if (m_group.get() != nullptr)
+		{
+			m_group->removeMember(*this);
+		}
 		m_system->animatorReleased(this);
 		RCObject::allReferencesReleased();
 	}

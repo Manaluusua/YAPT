@@ -7,6 +7,21 @@
 
 namespace YAPT
 {
+	//what a layer shows. Layers with equal keys show the same
+	struct PoseKey
+	{
+		Bucket from; //that fades out, if any
+		Bucket to;
+		double fadeStart = 0.0;
+		double fadeDuration = 0.0;
+
+		bool isFade() const { return from.kind != 0; }
+		bool operator==(const PoseKey& other) const
+		{
+			return from == other.from && to == other.to && fadeStart == other.fadeStart && fadeDuration == other.fadeDuration;
+		}
+	};
+
 	//one layer of an animator: a motion, and another one that fades out
 	class AnimationLayer
 	{
@@ -20,6 +35,19 @@ namespace YAPT
 
 		//while one motion fades into another one, both are partly visible
 		bool isFading(double clock) const;
+		const Fade& getFade() const { return m_fade; }
+		//until then what was there before stays
+		void delayFade(double start);
+		//only the motion is visible from now on
+		void skipFade(double clock);
+
+		//whether it changes the pose below
+		bool isVisible(double clock) const;
+		//isVisible and getPoseKey return the same from now on
+		bool hasSettled(double clock) const;
+		//false when it is something that no other layer shows
+		bool getPoseKey(double clock, PoseKey& key) const;
+
 		//rootMotion: nullptr when it stays in the clips. Otherwise the clips have to be converted when the layer is fading
 		void play(Motion&& motion, double fadeDuration, double clock, const RootMotionSource* rootMotion);
 		void setWeight(float weight, double fadeDuration, double clock);
@@ -46,7 +74,7 @@ namespace YAPT
 		Motion m_motion;
 		Fade m_fade; //of the motion, what was there before has the rest
 
-		//what fades out, kept for when the clock is set back
+		//what was there before, kept for when the clock is set back
 		Motion m_previousMotion;
 		//replaces the previous motion when a fade was interrupted
 		bool m_fadesFromSnapshot;

@@ -222,6 +222,7 @@ namespace YAPT
 			.def("getLayerCount", &PyCharacterObject::getLayerCount)
 			.def("setLayerWeight", &PyCharacterObject::setLayerWeight, pybind11::arg("layer"), pybind11::arg("weight"), pybind11::arg("fadeDuration") = 0.f)
 			.def("stopLayer", &PyCharacterObject::stopLayer, pybind11::arg("layer"), pybind11::arg("fadeDuration") = 0.f)
-			.def("setRootMotion", &PyCharacterObject::setRootMotion, pybind11::arg("mode"), pybind11::arg("turning") = false, pybind11::arg("bone") = pybind11::none());
+			.def("setRootMotion", &PyCharacterObject::setRootMotion, pybind11::arg("mode"), pybind11::arg("turning") = false, pybind11::arg("bone") = pybind11::none())
+			.def("setSkinningGroup", &PyCharacterObject::setSkinningGroup, pybind11::arg("group").none(true));
 	}
 }
