@@ -18,12 +18,23 @@ bool historyIsValid()
 	return (g_realtimeView.history.x & REALTIME_HISTORY_VALID) != 0;
 }
 
+bool haveSurfacesMoved()
+{
+	return (g_realtimeView.history.x & REALTIME_HISTORY_SURFACES_MOVED) != 0;
+}
+
+//xyz: previous minus current world position, w: not 0 without a previous position
+float4 loadDisplacement(Texture2D<float4> displacement, int2 pixel)
+{
+	return haveSurfacesMoved() ? displacement.Load(int3(pixel, 0)) : 0.f;
+}
+
 bool isOnScreen(float2 pixel)
 {
 	return all(pixel >= 0.f) && all(pixel < g_realtimeView.renderResolution.xy);
 }
 
-//pixel: its center. displacement: xyz: previous minus current world position, w: not 0 without a previous position
+//pixel: its center. displacement: see loadDisplacement
 Reprojection reprojectPixel(float2 pixel, float depth, float4 displacement)
 {
 	bool sky = depth <= DEPTH_FAR;
@@ -67,7 +78,12 @@ struct HistoryTexels
 	float4 weights; //bilinear weights, 0 where another surface was visible. All 0: there is nothing to reuse
 };
 
-//world space from the previous camera, at view distance 1
+//world space from the camera, at view distance 1
+float3 viewRay(float2 pixel)
+{
+	return g_realtimeView.viewRays[0].xyz + g_realtimeView.viewRays[1].xyz * pixel.x + g_realtimeView.viewRays[2].xyz * pixel.y;
+}
+
 float3 previousViewRay(float2 pixel)
 {
 	return g_realtimeView.prevViewRays[0].xyz + g_realtimeView.prevViewRays[1].xyz * pixel.x + g_realtimeView.prevViewRays[2].xyz * pixel.y;

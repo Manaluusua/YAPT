@@ -10,10 +10,17 @@ namespace YAPT
 {
 	namespace
 	{
-		enum Slots
+		enum MotionSlots
 		{
-			SLOT_HISTORY,
-			SLOT_SOURCE
+			MOTION_SLOT_DISPLACEMENT,
+			MOTION_SLOT_VISIBILITY,
+			MOTION_SLOT_DEPTH
+		};
+
+		enum CopySlots
+		{
+			COPY_SLOT_HISTORY,
+			COPY_SLOT_SOURCE
 		};
 
 		enum Copies
@@ -25,7 +32,8 @@ namespace YAPT
 
 	RealtimeMotionStage::RealtimeMotionStage(RealtimeSceneResources* sceneResources)
 		:m_sceneResources(sceneResources),
-		m_nodes{},
+		m_motionNode(nullptr),
+		m_copyNodes{},
 		m_histories{},
 		m_renderWidth(0),
 		m_renderHeight(0),
@@ -49,16 +57,40 @@ namespace YAPT
 
 	void RealtimeMotionStage::initialize(const InitializeData& data)
 	{
+		m_motionPass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeMotionVectors"));
+		m_motionPass.createPipelineState();
 		const char* const pipelineNames[CopyCount] = { "realtimeCopyDepthHistory", "realtimeCopyVisibilityHistory" };
 		for (uint32_t i = 0; i < CopyCount; ++i)
 		{
-			m_passes[i].init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline(pipelineNames[i]));
-			m_passes[i].createPipelineState();
+			m_copyPasses[i].init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline(pipelineNames[i]));
+			m_copyPasses[i].createPipelineState();
 		}
 		m_debugViewVar = getRenderer()->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
 	}
 
 	void RealtimeMotionStage::createNodes()
+	{
+		createMotionNode();
+		createCopyNodes();
+	}
+
+	void RealtimeMotionStage::createMotionNode()
+	{
+		RenderGraphNodeSlotDefinition slotdefs[] =
+		{
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
+		};
+		m_motionNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+			{
+				static_cast<RealtimeMotionStage*>(usrData)->executeMotion(execContext);
+			},
+			this, "motionVectors");
+	}
+
+	void RealtimeMotionStage::createCopyNodes()
 	{
 		m_keepsVisibility = isReprojectionView();
 
@@ -66,8 +98,8 @@ namespace YAPT
 		const char* const names[CopyCount] = { "depthHistoryCopy", "visibilityHistoryCopy" };
 		const RenderGraphNodeExecutionCallback callbacks[CopyCount] =
 		{
-			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<RealtimeMotionStage*>(usrData)->execute(COPY_DEPTH, execContext); },
-			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<RealtimeMotionStage*>(usrData)->execute(COPY_VISIBILITY, execContext); }
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<RealtimeMotionStage*>(usrData)->executeCopy(COPY_DEPTH, execContext); },
+			[](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData) { static_cast<RealtimeMotionStage*>(usrData)->executeCopy(COPY_VISIBILITY, execContext); }
 		};
 		for (uint32_t i = 0; i < CopyCount; ++i)
 		{
@@ -76,7 +108,7 @@ namespace YAPT
 				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, formats[i], RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 				{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
 			};
-			m_nodes[i] = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, callbacks[i], this, names[i]);
+			m_copyNodes[i] = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, callbacks[i], this, names[i]);
 		}
 	}
 
@@ -87,7 +119,8 @@ namespace YAPT
 
 	void RealtimeMotionStage::shutdown()
 	{
-		for (PostProcessComputePassUtility& pass : m_passes)
+		m_motionPass.deinit();
+		for (PostProcessComputePassUtility& pass : m_copyPasses)
 		{
 			pass.deinit();
 		}
@@ -98,11 +131,16 @@ namespace YAPT
 		m_renderWidth = data.newRenderResolutionWidth;
 		m_renderHeight = data.newRenderResolutionHeight;
 
+		RenderGraphResourceId displacementId = m_motionNode->getRenderGraphResourceIdForSlot(MOTION_SLOT_DISPLACEMENT);
+		const RenderGraphResourceDescription& displacementDesc = getGraph()->getRenderGraphResourceDescription(displacementId);
+		TextureHandle displacement = data.resolutionDependantResourcesPool->requestTexture(TextureDesc(displacementDesc.resourceDimensions, displacementDesc.resourceFormat, displacementDesc.resourceUsage, m_renderWidth, m_renderHeight, 1, 1), "Realtime Displacement");
+		getGraph()->setRenderGraphResourceTexture(displacementId, displacement);
+
 		const char* const names[CopyCount] = { "Realtime Depth History", "Realtime Visibility History" };
 		for (uint32_t i = 0; i < CopyCount; ++i)
 		{
 			const bool isUsed = i != COPY_VISIBILITY || m_keepsVisibility;
-			RenderGraphResourceId resId = m_nodes[i]->getRenderGraphResourceIdForSlot(SLOT_HISTORY);
+			RenderGraphResourceId resId = m_copyNodes[i]->getRenderGraphResourceIdForSlot(COPY_SLOT_HISTORY);
 			const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(resId);
 			TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, isUsed ? m_renderWidth : 1, isUsed ? m_renderHeight : 1, 1, 1);
 			m_histories[i] = data.resolutionDependantResourcesPool->requestTexture(textureDesc, names[i]);
@@ -133,35 +171,74 @@ namespace YAPT
 	{
 		updateVisibilityHistory();
 
+		{
+			const size_t nodeIndex = m_motionNode->getSortedIndex();
+			TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(nodeIndex, MOTION_SLOT_DISPLACEMENT);
+			TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(nodeIndex, MOTION_SLOT_VISIBILITY);
+			TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(nodeIndex, MOTION_SLOT_DEPTH);
+			BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+			BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
+			BufferViewHandle instanceWords = m_sceneResources->getInstanceMotion().getInstanceWordsView();
+			BufferViewHandle objectRecords = m_sceneResources->getInstanceMotion().getObjectRecordsView();
+			DescriptorSetUpdate updates[] = {
+				{0, 0, 1, DescriptorPtr(&viewConstants)},
+				{2, 0, 1, DescriptorPtr(&visibility)},
+				{3, 0, 1, DescriptorPtr(&transforms)},
+				{10, 0, 1, DescriptorPtr(&depth)},
+				{65, 0, 1, DescriptorPtr(&instanceWords)},
+				{66, 0, 1, DescriptorPtr(&objectRecords)},
+				{70, 0, 1, DescriptorPtr(&displacement)}
+			};
+			m_motionPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		}
+
 		const uint32_t sourceRegisters[CopyCount] = { 10, 2 };
 		for (uint32_t i = 0; i < CopyCount; ++i)
 		{
-			TextureViewHandle history = getGraph()->getTextureViewFromNodeSlot(m_nodes[i]->getSortedIndex(), SLOT_HISTORY);
-			TextureViewHandle source = getGraph()->getTextureViewFromNodeSlot(m_nodes[i]->getSortedIndex(), SLOT_SOURCE);
+			TextureViewHandle history = getGraph()->getTextureViewFromNodeSlot(m_copyNodes[i]->getSortedIndex(), COPY_SLOT_HISTORY);
+			TextureViewHandle source = getGraph()->getTextureViewFromNodeSlot(m_copyNodes[i]->getSortedIndex(), COPY_SLOT_SOURCE);
 			DescriptorSetUpdate updates[] = {
 				{sourceRegisters[i], 0, 1, DescriptorPtr(&source)},
 				{70, 0, 1, DescriptorPtr(&history)}
 			};
-			m_passes[i].reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			m_copyPasses[i].reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
 		return {};
 	}
 
-	void RealtimeMotionStage::execute(uint32_t copyIndex, const RenderGraphNodeExecutionContext& execContext)
+	void RealtimeMotionStage::executeMotion(const RenderGraphNodeExecutionContext& execContext)
 	{
-		if (copyIndex == COPY_VISIBILITY && !m_keepsVisibility)
+		if (m_sceneResources->getFrameHistory().haveSurfacesMoved())
 		{
-			return;
+			dispatchForAllPixels(m_motionPass, execContext);
 		}
-		uint32_t groupsX = (m_renderWidth + REALTIME_HISTORY_COPY_GROUP_SIZE - 1) / REALTIME_HISTORY_COPY_GROUP_SIZE;
-		uint32_t groupsY = (m_renderHeight + REALTIME_HISTORY_COPY_GROUP_SIZE - 1) / REALTIME_HISTORY_COPY_GROUP_SIZE;
-		m_passes[copyIndex].dispatch(execContext.cmdBuffer, groupsX, groupsY, 1);
+	}
+
+	void RealtimeMotionStage::executeCopy(uint32_t copyIndex, const RenderGraphNodeExecutionContext& execContext)
+	{
+		if (copyIndex != COPY_VISIBILITY || m_keepsVisibility)
+		{
+			dispatchForAllPixels(m_copyPasses[copyIndex], execContext);
+		}
+	}
+
+	void RealtimeMotionStage::dispatchForAllPixels(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext)
+	{
+		pass.dispatch(execContext.cmdBuffer, (m_renderWidth + MOTION_GROUP_SIZE - 1) / MOTION_GROUP_SIZE, (m_renderHeight + MOTION_GROUP_SIZE - 1) / MOTION_GROUP_SIZE, 1);
 	}
 
 	RenderStageConnection RealtimeMotionStage::getOutputConnection(size_t id)
 	{
-		assert(false && "Stage connection id not recognized");
-		return {};
+		RenderStageConnection conn = {};
+		switch (id)
+		{
+		case REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT:
+			conn = { m_motionNode, MOTION_SLOT_DISPLACEMENT };
+			break;
+		default:
+			assert(false && "Stage connection id not recognized");
+		}
+		return conn;
 	}
 
 	void RealtimeMotionStage::setInputConnection(size_t id, const RenderStageConnection& connection)
@@ -169,16 +246,18 @@ namespace YAPT
 		switch (id)
 		{
 		case REALTIMEMOTION_STAGE_CONNECTION_DEPTH:
-			getGraph()->createEdge(connection.node, connection.slot, m_nodes[COPY_DEPTH], SLOT_SOURCE);
+			getGraph()->createEdge(connection.node, connection.slot, m_motionNode, MOTION_SLOT_DEPTH);
+			getGraph()->createEdge(connection.node, connection.slot, m_copyNodes[COPY_DEPTH], COPY_SLOT_SOURCE);
 			break;
 		case REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY:
-			getGraph()->createEdge(connection.node, connection.slot, m_nodes[COPY_VISIBILITY], SLOT_SOURCE);
+			getGraph()->createEdge(connection.node, connection.slot, m_motionNode, MOTION_SLOT_VISIBILITY);
+			getGraph()->createEdge(connection.node, connection.slot, m_copyNodes[COPY_VISIBILITY], COPY_SLOT_SOURCE);
 			break;
 		case REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY:
-			getGraph()->createEdge(connection.node, connection.slot, m_nodes[COPY_DEPTH], SLOT_HISTORY);
+			getGraph()->createEdge(connection.node, connection.slot, m_copyNodes[COPY_DEPTH], COPY_SLOT_HISTORY);
 			break;
 		case REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY_HISTORY:
-			getGraph()->createEdge(connection.node, connection.slot, m_nodes[COPY_VISIBILITY], SLOT_HISTORY);
+			getGraph()->createEdge(connection.node, connection.slot, m_copyNodes[COPY_VISIBILITY], COPY_SLOT_HISTORY);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

@@ -1,6 +1,6 @@
 """Checks where the realtime pipeline thinks that surfaces were in the previous frame, with its Motion and Reprojection debug views.
 
-Every check looks at consecutive frames. With the Motion view:
+Every check looks at consecutive frames. In a scene that stands still, with the Motion view:
   - still camera: every pixel is black
   - camera that turns: the colors match the motion of every pixel, calculated in numpy from the two orientations
   - camera that turns and moves: hardly any pixel is black, and all of them are in the first frame after it stopped
@@ -11,6 +11,13 @@ With the Reprojection view, which finds the real positions in the previous visib
   - still camera: no error at all
   - nothing is compared in the first frame of the view and when objects were created or deleted, and there are no positions in the first
     frame after the pipeline was selected again
+In examples/load_motion_test_scene.py, where objects turn, move with changing speed and are mirrored and stretched:
+  - still camera: only the moving objects have motion, and nothing has in the first frame after they stopped. Also 10 km from the origin
+  - still and moving camera: how far the calculated positions are off, for every object
+  - new objects and meshes have no previous position for one frame, also objects that replace others
+  - nothing is left of motion from before the pipeline was selected again, or was not queued for a few frames
+  - objects that are created and deleted don't change the motion of others
+In a grid of objects, of which other ones move in every frame: only those have motion, and it is right
 
     python Tests/Motion/motion_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -59,6 +66,25 @@ WRONGLY_ACCEPTED = (255, 0, 0)
 WRONGLY_REJECTED = (255, 255, 0)
 NO_POSITION = (0, 0, 255)
 NOT_COMPARABLE = (0, 0, 124)
+
+#the camera in consecutive frames while objects move, like CAMERA_PATHS
+MOVING_SCENE_PATHS = {
+    "still": [(0, 0, (0, 0, 0))] * 5,
+    "turning and moving": [(0.5, 0.2, (0.03, -0.01, 0.04)), (-1.0, 0.6, (0.2, 0.1, -0.1)), (1.0, -0.3, (-0.1, 0.05, 0.2)), (1.0, -0.3, (-0.1, 0.05, 0.2))],
+}
+FIRST_FRAME = 20
+#of the pixels of an object
+MIN_COLORED_SHARE = 0.99
+MIN_COMPARED_OBJECT_SHARE = 0.1
+FAR_ORIGIN = (10000.0, 0.0, 0.0)
+#world positions have steps of 1 mm there
+MAX_FAR_ERROR = 0.2
+GRID_COLUMNS, GRID_ROWS, GRID_SPACING = 24, 18, 0.5
+GRID_FRAMES = 8
+GRID_MOVING_SHARE = 0.4
+#in pixels. An object with the motion of another one, or of another frame, has a larger error everywhere
+GRID_TOLERANCE = 0.1
+MAX_WRONG_GRID_SHARE = 0.0002
 
 
 def record(harness, actions):
@@ -126,10 +152,19 @@ def motion_to_color(motion):
     return np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1.0 / 2.4) - 0.055) * 255.0
 
 
-def get_errors(frame):
+def get_errors(pixels):
     """In pixels, of all pixels of the Reprojection view that were compared: the gray ones."""
-    encoded = frame[(frame == frame[..., :1]).all(axis=2)][:, 0] / 255.0
+    encoded = pixels[(pixels == pixels[..., :1]).all(axis=-1)][:, 0] / 255.0
     return np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
+
+
+def get_worst_errors(pixels_of_frames):
+    """Average, limit of 99 %, and the smallest share of compared pixels. None without any compared pixel in a frame."""
+    errors = [get_errors(pixels) for pixels in pixels_of_frames]
+    compared = min(e.size / (pixels.size // 3) for e, pixels in zip(errors, pixels_of_frames))
+    if compared == 0.0:
+        return None
+    return max(float(e.mean()) for e in errors), max(float(np.percentile(e, 99)) for e in errors), compared
 
 
 def main():
@@ -272,14 +307,11 @@ def main():
                 record(harness, [place_camera(start["orientation"], offset)])
                 frames = record(harness, [place_camera(turn(yaw, pitch), offset + scale * np.array(position)) for yaw, pitch, position in steps])
                 checks.save(f"reprojection_{stand}_{path.replace(' ', '_')}", REALTIME, frames[1])
-                errors = [get_errors(frame) for frame in frames]
-                compared = min(e.size / (frame.size // 3) for e, frame in zip(errors, frames))
-                if compared == 0.0:
+                errors = get_worst_errors(frames)
+                if errors is None:
                     checks.check(False, f"{stand} camera, {path}: a frame without any compared pixel", f"reprojection with a {stand} camera, {path}")
                     continue
-                #the worst frame counts
-                mean = max(float(e.mean()) for e in errors)
-                nearly_all = max(float(np.percentile(e, 99)) for e in errors)
+                mean, nearly_all, compared = errors
                 accepted = max(share_of(frame, WRONGLY_ACCEPTED) for frame in frames)
                 rejected = max(share_of(frame, WRONGLY_REJECTED) for frame in frames)
                 checks.check(mean < MAX_MEAN_ERROR and nearly_all < MAX_99_PERCENT_ERROR and accepted < MAX_WRONGLY_ACCEPTED_SHARE and
@@ -287,8 +319,254 @@ def main():
                              f"{stand} camera, {path}: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * accepted:.3f} % wrongly accepted, "
                              f"{100 * rejected:.3f} % wrongly rejected, {100 * compared:.1f} % compared", f"reprojection with a {stand} camera, {path}")
 
+    moving = {}
+
+    def clear_scene():
+        for obj in harness._app.get_scene().get_all_objects_list():
+            harness._app.get_scene().destroy_object(obj)
+
+    def create_hidden_object(name):
+        obj = harness._app.get_scene().create_render_object(name)
+        obj.setMesh(moving["ball"])
+        obj.setMaterial(moving["material"], 0)
+        obj.getTransform().setTranslation(vec3([0.0, -1000.0, 0.0]))
+        return obj
+
+    def load_moving_objects():
+        clear_scene()
+        moving["ball"] = harness._app.get_resources().load_meshes_from_path("models/Sphere.glb")[0][0][0]
+        moving["material"] = harness.renderer.createMaterial("motion_test_material")
+        #when this is deleted, the data indices of others change
+        moving["first"] = create_hidden_object("motion_test_first")
+        harness.resize(*WINDOW_SIZE)
+        moving["scene"] = harness.load_scene(SCRIPTS_DIR / "examples" / "load_motion_test_scene.py")["motion_scene"]
+        harness._app.remove_tick_listener(moving["scene"].tick)
+        translation, orientation = camera.getTransform().getTranslation(), camera.getTransform().getOrientation()
+        start["translation"] = np.array([translation.x, translation.y, translation.z])
+        start["orientation"] = (orientation.x, orientation.y, orientation.z, orientation.w)
+
+    def show(view):
+        """The next frame has a history again."""
+        harness.set_option("Realtime.DebugView", view)
+        record(harness, [None] * 2)
+
+    def place(frame, step=(0, 0, (0, 0, 0)), hidden=()):
+        yaw, pitch, position = step
+
+        def action():
+            moving["scene"].place(frame, hidden)
+            place_camera(turn(yaw, pitch), moving["scene"].origin + position)()
+        return action
+
+    def get_masks(placements):
+        """Of every frame: name of a moving object -> its pixels, the ones that change in the Instances view when it is hidden."""
+        show("Instances")
+        names = list(moving["scene"].moving)
+        frames = record(harness, [place(frame, step, hidden) for frame, step in placements for hidden in [()] + [(name,) for name in names]])
+        frames = [frames[i:i + len(names) + 1] for i in range(0, len(frames), len(names) + 1)]
+        return [{name: (image != all_objects).any(axis=2) for name, image in zip(names, others)} for all_objects, *others in frames]
+
+    def get_background(masks):
+        return ~np.any(list(masks.values()), axis=0)
+
+    def check_moving_objects(text="moving objects"):
+        placements = [(FIRST_FRAME + i, (0, 0, (0, 0, 0))) for i in range(6)]
+        masks = get_masks(placements)
+        show("Motion")
+        record(harness, [place(FIRST_FRAME - 1)])
+        frames = record(harness, [place(*placement) for placement in placements] + [None] * 2)
+        moved, stopped = frames[:len(placements)], frames[len(placements):]
+        checks.save(text.replace(" ", "_").replace(",", ""), REALTIME, moved[2])
+        colored = [(frame != 0).any(axis=2) for frame in moved]
+        outside = max(int((pixels & get_background(mask)).sum()) for pixels, mask in zip(colored, masks))
+        shares = {name: min(float(pixels[mask[name]].mean()) for pixels, mask in zip(colored, masks)) for name in masks[0]}
+        checks.check(outside == 0 and min(shares.values()) >= MIN_COLORED_SHARE,
+                     f"{text}: {outside} pixels with motion around them, and {', '.join(f'{100 * share:.2f} % of the {name}' for name, share in shares.items())}", text)
+        check_all(stopped, 0, f"{text} stopped", f"{text} stopped")
+
+    def check_moving_reprojection():
+        for path, steps in MOVING_SCENE_PATHS.items():
+            placements = [(FIRST_FRAME + i, step) for i, step in enumerate(steps)]
+            masks = get_masks(placements)
+            show("Reprojection")
+            record(harness, [place(FIRST_FRAME - 1)])
+            frames = record(harness, [place(*placement) for placement in placements])
+            checks.save(f"moving_objects_{path.replace(' ', '_')}", REALTIME, frames[1])
+            for name in [*masks[0], "background"]:
+                pixels = [frame[get_background(mask) if name == "background" else mask[name]] for frame, mask in zip(frames, masks)]
+                errors = get_worst_errors(pixels)
+                failure = f"reprojection of the {name} with the camera {path}"
+                if errors is None:
+                    checks.check(False, f"{name}, camera {path}: a frame without any compared pixel", failure)
+                    continue
+                mean, nearly_all, compared = errors
+                checks.check(mean < MAX_MEAN_ERROR and nearly_all < MAX_99_PERCENT_ERROR and compared > MIN_COMPARED_OBJECT_SHARE,
+                             f"{name}, camera {path}: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * compared:.1f} % compared", failure)
+            accepted = max(share_of(frame, WRONGLY_ACCEPTED) for frame in frames)
+            rejected = max(share_of(frame, WRONGLY_REJECTED) for frame in frames)
+            checks.check(accepted < MAX_WRONGLY_ACCEPTED_SHARE and rejected < MAX_WRONGLY_REJECTED_SHARE,
+                         f"camera {path}: {100 * accepted:.3f} % wrongly accepted, {100 * rejected:.3f} % wrongly rejected", f"history of moving objects, camera {path}")
+
+    def check_new_surfaces():
+        """New ones are white for one frame, everything else is black."""
+        from yapt import bending_tube
+        extra = []
+
+        def create(x=0.0):
+            extra.append(create_hidden_object("motion_test_new"))
+            extra[0].getTransform().setTranslation(vec3([x, 2.5, 0.0]))
+
+        def replace():
+            """The new object has the mesh of the old one."""
+            harness._app.get_scene().destroy_object(extra.pop())
+            create(1.0)
+
+        def replace_and_create_mesh():
+            moving["new_mesh"] = bending_tube.create_mesh(harness.renderer, "motion_test_new_mesh", bending_tube.create_ball(), False)
+            harness._app.get_scene().destroy_object(extra.pop())
+            create(-1.0)
+
+        def set_ball():
+            moving["scene"].objects["cube"].setMesh(moving["ball"])
+
+        show("Motion")
+        record(harness, [place(FIRST_FRAME)] + [None] * 2)
+        frames = record(harness, [create, None, set_ball, None, replace, None, replace_and_create_mesh, None])
+        checks.save("new_mesh", REALTIME, frames[2])
+        for frame, text in zip(frames[::2], ["new object", "another mesh", "object replaced", "object replaced while a mesh was created"]):
+            white, black = share_of(frame, 255), share_of(frame, 0)
+            checks.check(white > 0.005 and white + black == 1.0, f"{text}: {100 * white:.2f} % white, {100 * black:.2f} % black", text)
+        check_all(frames[1::2], 0, "frames after a new object and mesh", "frames after a new object and mesh")
+        harness._app.get_scene().destroy_object(extra.pop())
+        moving["scene"].objects["cube"].setMesh(moving["cube_mesh"])
+        record(harness, [None] * 2)
+
+    def remember_cube_mesh():
+        moving["cube_mesh"] = moving["scene"].objects["cube"].getMesh()
+
+    def check_moved_without_history():
+        """Objects that moved while another pipeline ran have to be compared with the first frame after that, not with one before it."""
+        selector = harness._app.get_pipeline_selector()
+        realtime, other = selector.get_pipeline(), harness.renderer.createRenderPipeline("BPT_WITH_NEE")
+
+        def use(pipeline, action):
+            def run():
+                selector._pipeline = pipeline
+                action()
+            return run
+
+        def select(name, action):
+            def run():
+                harness.set_option("RenderPipeline", name)
+                action()
+            return run
+
+        show("Motion")
+        record(harness, [place(29), place(30)])
+        expected = record(harness, [place(31), place(32)])
+        for text, leave, come_back in [("not queued for some frames", use(other, place(5)), use(realtime, place(30))),
+                                       ("selected again", select("BPT_WITH_NEE", place(5)), select(REALTIME, place(30)))]:
+            frames = record(harness, [leave, place(8), come_back, None, place(31), place(32)])
+            check_all(frames[2:3], 255, f"objects moved, {text}: first frame", f"first frame, objects moved, {text}")
+            check_all(frames[3:4], 0, f"objects moved, {text}: second frame", f"second frame, objects moved, {text}")
+            same = all(np.array_equal(a, b) for a, b in zip(frames[4:], expected))
+            checks.check(same, f"objects moved, {text}: the motion after that is the same as before", f"motion, objects moved, {text}")
+
+    def check_changing_layout():
+        show("Motion")
+        frame_numbers = range(FIRST_FRAME, FIRST_FRAME + 8)
+        record(harness, [place(FIRST_FRAME - 1)])
+        expected = record(harness, [place(frame) for frame in frame_numbers])
+        extra = []
+
+        def create():
+            extra.append(create_hidden_object("motion_test_extra"))
+
+        def delete_first():
+            harness._app.get_scene().destroy_object(moving.pop("first"))
+
+        def delete_extra():
+            harness._app.get_scene().destroy_object(extra.pop())
+
+        changes = {1: create, 3: delete_first, 5: delete_extra}
+
+        def place_and_change(i, frame):
+            def action():
+                place(frame)()
+                changes.get(i, lambda: None)()
+            return action
+        record(harness, [place(FIRST_FRAME - 1)])
+        frames = record(harness, [place_and_change(i, frame) for i, frame in enumerate(frame_numbers)])
+        wrong = [int((a != b).any(axis=2).sum()) for a, b in zip(frames, expected)]
+        checks.check(max(wrong) == 0, f"objects created and deleted while others move: {max(wrong)} wrong pixels", "motion while objects are created and deleted")
+
+    def check_far_from_origin():
+        moving["scene"].origin = np.array(FAR_ORIGIN)
+        record(harness, [place(FIRST_FRAME)] * 3)
+        check_moving_objects("moving objects, 10 km from the origin")
+        show("Reprojection")
+        record(harness, [place(FIRST_FRAME - 1)])
+        frames = record(harness, [place(FIRST_FRAME + i) for i in range(5)])
+        mean, nearly_all, compared = get_worst_errors(frames)
+        checks.check(nearly_all < MAX_FAR_ERROR, f"10 km from the origin: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * compared:.1f} % compared",
+                     "reprojection 10 km from the origin")
+
+    def load_grid():
+        from yapt import bending_tube
+        cube, tube = moving["cube_mesh"], bending_tube.create_mesh(harness.renderer, "motion_test_tube", bending_tube.create_tube(), False)
+        moving.pop("scene")
+        clear_scene()
+        moving["grid"] = []
+        for i in range(GRID_COLUMNS * GRID_ROWS):
+            obj = harness._app.get_scene().create_render_object(f"motion_test_grid_{i}")
+            #the tube has two submeshes
+            obj.setMesh(cube if i % 3 else tube)
+            for submesh in range(obj.getMesh().getSubmeshCount()):
+                obj.setMaterial(moving["material"], submesh)
+            obj.getTransform().setScale(vec3(0.17 if i % 3 else 0.12))
+            moving["grid"].append(obj)
+        start["translation"], start["orientation"] = np.array([0.0, 0.0, 10.0]), (0.0, 0.0, 0.0, 1.0)
+
+    def check_grid():
+        positions = np.array([[(i % GRID_COLUMNS - 0.5 * (GRID_COLUMNS - 1)) * GRID_SPACING, (i // GRID_COLUMNS - 0.5 * (GRID_ROWS - 1)) * GRID_SPACING, 0.0]
+                              for i in range(GRID_COLUMNS * GRID_ROWS)])
+
+        def move(offsets):
+            def action():
+                for obj, position in zip(moving["grid"], positions + offsets):
+                    obj.getTransform().setTranslation(vec3(position.tolist()))
+            return action
+
+        #a third of the frames moves only a few neighbours, or nothing
+        rng = np.random.default_rng(1)
+        offsets, moved = [np.zeros_like(positions)], []
+        for i in range(GRID_FRAMES):
+            moves = rng.random(len(positions)) < GRID_MOVING_SHARE if i % 3 else (np.arange(len(positions)) // 5 == 3 * i + 7) & (i != 3)
+            moved.append(moves)
+            offsets.append(np.where(moves[:, None], rng.uniform(-0.06, 0.06, positions.shape), offsets[-1]))
+
+        record(harness, [place_camera(start["orientation"]), move(offsets[0])])
+        for view in ("Motion", "Reprojection"):
+            show(view)
+            record(harness, [move(offsets[0]), None])
+            frames = record(harness, [move(offset) for offset in offsets[1:]])
+            checks.save(f"grid_{view.lower()}", REALTIME, frames[1])
+            if view == "Motion":
+                black = share_of(frames[3], 0)
+                colored = [1.0 - share_of(frame, 0) for frame in frames]
+                checks.check(black == 1.0 and min(colored[1:3]) > 0.02, f"grid, {', '.join(str(int(m.sum())) for m in moved)} objects moved: "
+                             f"{', '.join(f'{100 * share:.2f}' for share in colored)} % with motion", "motion in a grid")
+            else:
+                mean, nearly_all, compared = get_worst_errors(frames)
+                wrong = max(float((get_errors(frame) > GRID_TOLERANCE).sum()) / (frame.size // 3) + share_of(frame, WRONGLY_REJECTED) for frame in frames)
+                checks.check(wrong < MAX_WRONG_GRID_SHARE and compared > MIN_COMPARED_SHARE,
+                             f"grid: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * wrong:.4f} % wrong, {100 * compared:.1f} % compared", "reprojection in a grid")
+
     return checks.run([(load, 1.0), (check_still, 0.1), (check_turning, 0.1), (check_turning_and_moving, 0.1), (check_selected_again, 0.1),
-                       (check_no_comparison, 0.1), (check_reprojection, 0.1), (select_motion_view, 0.1), (check_resize, 0.1)])
+                       (check_no_comparison, 0.1), (check_reprojection, 0.1), (select_motion_view, 0.1), (check_resize, 0.1),
+                       (load_moving_objects, 1.0), (remember_cube_mesh, 0.0), (check_moving_objects, 0.1), (check_moving_reprojection, 0.1), (check_new_surfaces, 0.1),
+                       (check_moved_without_history, 0.1), (check_changing_layout, 0.1), (check_far_from_origin, 0.1),
+                       (load_grid, 1.0), (check_grid, 0.1), (moving.clear, 0.0)])
 
 
 if __name__ == "__main__":

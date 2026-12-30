@@ -13,13 +13,14 @@ struct RealtimeViewConstants
 	float4 nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 	float4 cameraPositionWS;
 	float4x4 worldToView; //looking along -z
+	float4 viewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
 	//the previous frame's camera, or this one without a history. See realtime/reprojection.hlsl
 	float4x4 prevWorldToClip;
 	float4x4 clipToPrevClip; //exactly the identity while the camera stands still
 	float4 prevCameraPositionWS;
-	float4 prevViewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
+	float4 prevViewRays[3]; //like viewRays
 	float4 prevNearFar; //like nearFar
-	uint4 history; //x: REALTIME_HISTORY_VALID, y: frame index, truncated like MeshEntryGPU::skinnedFrame
+	uint4 history; //x: REALTIME_HISTORY_*, y: frame index, truncated like MeshEntryGPU::skinnedFrame
 };
 
 //Realtime.DebugView options

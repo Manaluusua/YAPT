@@ -6,6 +6,7 @@
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/PoseSlotManager.h>
 #include <Common/Logger.h>
+#include <Common/Profiler.h>
 #include <Math/MathUtility.h>
 #include <cullingTypes.h>
 #include <renderObjectFlags.h>
@@ -42,6 +43,7 @@ namespace YAPT
 		m_logMotionStatsVar = m_renderer->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_MOTION_LOG_STATS);
 
 		m_instanceData.init(rend, matMngr, meshMngr);
+		m_instanceMotion.init(rend);
 		m_viewConstants.init(pipelineLifetimeResources, "RealtimeViewConstants");
 		m_shadowInvalidationBuffer.init(rend->getGfxHandle());
 		m_meshletCount = 0;
@@ -52,18 +54,15 @@ namespace YAPT
 	void RealtimeSceneResources::shutdown()
 	{
 		m_instanceData.shutdown();
+		m_instanceMotion.shutdown();
 		m_shadowInvalidationBuffer.free();
 		m_posedShadowCasters.clear();
-		m_shadowCasters.clear();
+		m_objectStates.clear();
 	}
 
 	void RealtimeSceneResources::update(uvec2 renderResolution)
 	{
 		m_frameHistory.beginFrame(m_renderer->getFrameIndex(), renderResolution, m_renderer->getCurrentRenderView());
-		if (!m_frameHistory.isValid() && m_logMotionStatsVar.get() != 0)
-		{
-			YAPT_LOG_DEBUG("Realtime motion: no history in frame %llu, %s", (unsigned long long)m_renderer->getFrameIndex(), m_frameHistory.getInvalidReason());
-		}
 
 		m_debugView = (int32_t)m_debugViewVar.get();
 		m_debugPyramidMip = m_pyramidMipVar.get();
@@ -75,8 +74,15 @@ namespace YAPT
 			countMeshlets();
 		}
 		m_shadowInvalidations.clear();
-		updateShadowCasters();
+		m_instanceMotion.beginFrame();
+		updateObjectStates();
 		uploadShadowInvalidations();
+		m_instanceMotion.upload(m_instanceData);
+		m_frameHistory.setSurfacesMoved(m_instanceMotion.hasMotion());
+		if (m_logMotionStatsVar.get() != 0)
+		{
+			logMotionStatistics();
+		}
 
 		m_firstUpdate = false;
 		m_lastMeshVersion = m_renderer->getMeshManager().getVersion();
@@ -103,10 +109,12 @@ namespace YAPT
 		constants->prevCameraPositionWS = vec4p(previousView.cameraPosition, 1.f);
 		for (int i = 0; i < countOf(previousView.viewRays); ++i)
 		{
+			constants->viewRays[i] = vec4p(view.viewRays[i], 0.f);
 			constants->prevViewRays[i] = vec4p(previousView.viewRays[i], 0.f);
 		}
 		constants->prevNearFar = previousView.nearFar;
-		constants->history = uvec4p(m_frameHistory.isValid() ? REALTIME_HISTORY_VALID : 0u, (uint32_t)m_renderer->getFrameIndex(), 0u, 0u);
+		const uint32_t historyFlags = (m_frameHistory.isValid() ? REALTIME_HISTORY_VALID : 0u) | (m_frameHistory.haveSurfacesMoved() ? REALTIME_HISTORY_SURFACES_MOVED : 0u);
+		constants->history = uvec4p(historyFlags, (uint32_t)m_renderer->getFrameIndex(), 0u, 0u);
 		m_viewConstants.flush();
 	}
 
@@ -135,16 +143,18 @@ namespace YAPT
 		m_shadowInvalidations.push_back({ vec4p(bounds.min, 0.f), vec4p(bounds.max, 0.f) });
 	}
 
-	void RealtimeSceneResources::updateShadowCasters()
+	void RealtimeSceneResources::updateObjectStates()
 	{
+		YAPT_PROFILE_FUNCTION();
 		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
 		const uint64_t objectVersion = objects.getVersion();
 		//a modified mesh changes the bounds of objects that are in none of the lists
 		const bool meshesChanged = m_renderer->getMeshManager().getVersion() != m_lastMeshVersion;
 		const bool missedChanges = objectVersion != m_lastRenderObjectVersion && objects.getDeltaBaseVersion() != m_lastRenderObjectVersion;
+		m_objectStates.resize(objects.getHighestId() + 1);
 		if (m_firstUpdate || meshesChanged || missedChanges)
 		{
-			compareAllShadowCasters();
+			compareAllObjects();
 		}
 		else if (objectVersion != m_lastRenderObjectVersion)
 		{
@@ -153,19 +163,17 @@ namespace YAPT
 			objects.getDestroyedEntries(ids, count);
 			for (size_t i = 0; i < count; ++i)
 			{
-				auto it = m_shadowCasters.find(ids[i]);
-				forgetShadowCaster(it->second);
-				m_shadowCasters.erase(it);
+				forgetObject(m_objectStates[ids[i]]);
 			}
 			objects.getCreatedEntries(ids, count);
 			for (size_t i = 0; i < count; ++i)
 			{
-				compareShadowCaster(objects.getDataIndexForRenderObjectId(ids[i]));
+				compareObject(objects.getDataIndexForRenderObjectId(ids[i]));
 			}
 			objects.getModifiedEntries(ids, count);
 			for (size_t i = 0; i < count; ++i)
 			{
-				compareShadowCaster(objects.getDataIndexForRenderObjectId(ids[i]));
+				compareObject(objects.getDataIndexForRenderObjectId(ids[i]));
 			}
 		}
 
@@ -183,32 +191,27 @@ namespace YAPT
 		}
 	}
 
-	void RealtimeSceneResources::compareAllShadowCasters()
+	void RealtimeSceneResources::compareAllObjects()
 	{
 		++m_comparisonCount;
 		const size_t count = m_renderer->getRenderObjectManager().getNumberOfObjects();
 		for (size_t i = 0; i < count; ++i)
 		{
-			compareShadowCaster(i);
+			compareObject(i);
 		}
 
-		for (auto it = m_shadowCasters.begin(); it != m_shadowCasters.end();)
+		for (RenderedObjectState& state : m_objectStates)
 		{
-			if (it->second.lastSeenComparison != m_comparisonCount)
+			if (state.exists && state.lastSeenComparison != m_comparisonCount)
 			{
-				forgetShadowCaster(it->second);
-				it = m_shadowCasters.erase(it);
-			}
-			else
-			{
-				++it;
+				forgetObject(state);
 			}
 		}
 	}
 
-	//against the last time it was compared, so it does not matter how many frames passed in between: a changed caster invalidates
-	//where it was and where it is now
-	void RealtimeSceneResources::compareShadowCaster(size_t dataIndex)
+	//against the last time it was compared, so for shadows it does not matter how many frames passed in between: a changed caster
+	//invalidates where it was and where it is now
+	void RealtimeSceneResources::compareObject(size_t dataIndex)
 	{
 		RenderObjectManager& objects = m_renderer->getRenderObjectManager();
 		const mat4& objToWorld = objects.getAllWorldMatrices()[dataIndex];
@@ -220,10 +223,20 @@ namespace YAPT
 		const bool alwaysInvalidate = castShadow && (flags & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0;
 		const uint64_t poseVersion = pose.hasSlot() ? m_renderer->getPoseSlotManager().getPoseVersionForId(pose.slot) : 0;
 
-		auto [it, isNew] = m_shadowCasters.try_emplace(objects.getAllIds()[dataIndex], ShadowCasterState{});
-		ShadowCasterState& state = it->second;
-		const bool changed = isNew || state.castShadow != castShadow || state.mesh != mesh || state.objToWorld != objToWorld ||
-			state.poseSlot != pose.slot || state.poseVersion != poseVersion || state.bounds.min != bounds.min || state.bounds.max != bounds.max;
+		RenderedObjectState& state = m_objectStates[objects.getAllIds()[dataIndex]];
+		const bool hasPreviousSurface = state.exists && state.mesh == mesh;
+		const bool moved = hasPreviousSurface && state.objToWorld != objToWorld;
+		if (m_frameHistory.isValid() && moved)
+		{
+			m_instanceMotion.addMovedObject(dataIndex, state.objToWorld, objToWorld);
+		}
+		else if (m_frameHistory.isValid() && !hasPreviousSurface)
+		{
+			m_instanceMotion.addObjectWithoutPrevious(dataIndex);
+		}
+
+		const bool changed = !hasPreviousSurface || moved || state.castShadow != castShadow || state.poseSlot != pose.slot ||
+			state.poseVersion != poseVersion || state.bounds.min != bounds.min || state.bounds.max != bounds.max;
 		if (changed && state.castShadow)
 		{
 			addShadowInvalidation(state.bounds);
@@ -233,19 +246,20 @@ namespace YAPT
 			addShadowInvalidation(bounds);
 		}
 
-		const bool wasPosed = state.isPosed();
+		const bool wasPosed = state.isPosedShadowCaster();
 		m_shadowCasterListsOutdated |= state.alwaysInvalidate != alwaysInvalidate;
-		state = { objToWorld, mesh, pose.slot, poseVersion, bounds, castShadow, alwaysInvalidate, m_comparisonCount };
-		m_shadowCasterListsOutdated |= state.isPosed() != wasPosed;
+		state = { objToWorld, mesh, pose.slot, poseVersion, bounds, castShadow, alwaysInvalidate, true, m_comparisonCount };
+		m_shadowCasterListsOutdated |= state.isPosedShadowCaster() != wasPosed;
 	}
 
-	void RealtimeSceneResources::forgetShadowCaster(const ShadowCasterState& state)
+	void RealtimeSceneResources::forgetObject(RenderedObjectState& state)
 	{
 		if (state.castShadow)
 		{
 			addShadowInvalidation(state.bounds);
 		}
-		m_shadowCasterListsOutdated |= state.isPosed() || state.alwaysInvalidate;
+		m_shadowCasterListsOutdated |= state.isPosedShadowCaster() || state.alwaysInvalidate;
+		state = {};
 	}
 
 	void RealtimeSceneResources::gatherShadowCasterLists()
@@ -262,7 +276,7 @@ namespace YAPT
 			if ((flags[i] & RENDEROBJECT_FLAG_CAST_SHADOW) == 0) continue;
 			if (poses[i].hasSlot())
 			{
-				m_posedShadowCasters.push_back({ ids[i], &m_shadowCasters.at(ids[i]) });
+				m_posedShadowCasters.push_back(ids[i]);
 			}
 			if ((flags[i] & RENDEROBJECT_FLAG_SHADOW_ALWAYS_INVALIDATE) != 0)
 			{
@@ -280,26 +294,41 @@ namespace YAPT
 
 		AABB box = AABB::createEmpty();
 		const mat4* boxTransform = nullptr;
-		for (const PosedShadowCaster& caster : m_posedShadowCasters)
+		for (RenderObjectId id : m_posedShadowCasters)
 		{
-			uint64_t poseVersion = slots.getPoseVersionForId(caster.state->poseSlot);
-			if (poseVersion == caster.state->poseVersion) continue;
+			RenderedObjectState& state = m_objectStates[id];
+			uint64_t poseVersion = slots.getPoseVersionForId(state.poseSlot);
+			if (poseVersion == state.poseVersion) continue;
 
-			if (boxTransform != nullptr && *boxTransform != caster.state->objToWorld)
+			if (boxTransform != nullptr && *boxTransform != state.objToWorld)
 			{
 				addShadowInvalidation(box);
 				box = AABB::createEmpty();
 			}
-			boxTransform = &caster.state->objToWorld;
-			const AABB& bounds = objects.getBoundsForId(caster.id);
-			box.encapsulate(caster.state->bounds);
+			boxTransform = &state.objToWorld;
+			const AABB& bounds = objects.getBoundsForId(id);
+			box.encapsulate(state.bounds);
 			box.encapsulate(bounds);
-			caster.state->bounds = bounds;
-			caster.state->poseVersion = poseVersion;
+			state.bounds = bounds;
+			state.poseVersion = poseVersion;
 		}
 		if (boxTransform != nullptr)
 		{
 			addShadowInvalidation(box);
+		}
+	}
+
+	void RealtimeSceneResources::logMotionStatistics() const
+	{
+		if (!m_frameHistory.isValid())
+		{
+			YAPT_LOG_DEBUG("Realtime motion: no history in frame %llu, %s", (unsigned long long)m_renderer->getFrameIndex(), m_frameHistory.getInvalidReason());
+		}
+		const RealtimeInstanceMotion::Statistics& stats = m_instanceMotion.getStatistics();
+		if (stats.movedObjects > 0 || stats.uploadedBytes > 0)
+		{
+			YAPT_LOG_DEBUG("Realtime motion: %zu moved objects, %zu without a previous position, %zu words written, %zu bytes uploaded",
+				stats.movedObjects, stats.objectsWithoutPrevious, stats.writtenWords, stats.uploadedBytes);
 		}
 	}
 

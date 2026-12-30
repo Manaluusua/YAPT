@@ -1,0 +1,28 @@
+#include "realtime/motion.hlsl"
+#include "realtime/visibilitySurface.hlsl"
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+Texture2D<float> g_depth : register(t10, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_displacement : register(u70, space0); //see loadDisplacement
+
+[numthreads(MOTION_GROUP_SIZE, MOTION_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	float3 displacement = 0.f;
+	bool hasPrevious = true;
+	if (visibility.x != 0)
+	{
+		float viewDistance = depthToViewDistance(g_depth.Load(int3(pixel, 0)), g_realtimeView.nearFar.xy);
+		float3 positionWS = g_realtimeView.cameraPositionWS.xyz + viewRay(pixel + 0.5f) * viewDistance;
+		hasPrevious = surfaceDisplacement(getVisibilityInstanceIndex(visibility), positionWS, displacement);
+	}
+	g_displacement[pixel] = hasPrevious ? float4(displacement, 0.f) : float4(0.f, 0.f, 0.f, 1.f);
+}

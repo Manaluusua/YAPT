@@ -134,6 +134,7 @@ namespace YAPT
 		addRenderStage(m_meshletCullEntriesStage);
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
+		addRenderStage(m_motionStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_lightGridStage);
@@ -145,7 +146,6 @@ namespace YAPT
 		addRenderStage(m_subsurfaceStage);
 		addRenderStage(m_compositeStage);
 		addRenderStage(m_tonemapStage);
-		addRenderStage(m_motionStage);
 		addRenderStage(m_resolveStage);
 
 		m_numberOfCommandBuffers = 1;
@@ -221,9 +221,10 @@ namespace YAPT
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_FINAL, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
 
-		//what the previous frame left in the history textures: read first, then overwritten with this frame
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
+		//what the previous frame left in the history textures: read first, then overwritten with this frame
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY));
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));

@@ -33,7 +33,8 @@ namespace YAPT
 		m_invalidReason("nothing was rendered"),
 		m_renderResolution(0, 0),
 		m_frameIndex(0),
-		m_hasRendered(false)
+		m_hasRendered(false),
+		m_surfacesMoved(false)
 	{
 
 	}
@@ -42,6 +43,7 @@ namespace YAPT
 	{
 		m_invalidReason = findInvalidReason(frameIndex, renderResolution);
 		m_hasRendered = true;
+		m_surfacesMoved = false;
 		m_frameIndex = frameIndex;
 		m_renderResolution = renderResolution;
 

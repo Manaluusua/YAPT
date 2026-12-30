@@ -18,6 +18,7 @@ Texture2D<float4> g_litColorHdr : register(t26, space0); //before tonemapping, t
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
 Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z) depth, mip 0 the largest power of two at most the render resolution
+Texture2D<float4> g_displacement : register(t67, space0);
 Texture2D<float> g_previousDepth : register(t68, space0);
 Texture2D<uint4> g_previousVisibility : register(t69, space0);
 
@@ -84,8 +85,9 @@ float4 main(Input input) : SV_TARGET
 	//since the previous frame. White without a previous position
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_MOTION)
 	{
-		Reprojection previous = reprojectPixel(input.pos.xy, g_depth.Load(int3(input.pos.xy, 0)), 0.f);
-		bool hasPrevious = historyIsValid() && previous.viewDistance >= 0.f;
+		float4 displacement = loadDisplacement(g_displacement, (int2)input.pos.xy);
+		Reprojection previous = reprojectPixel(input.pos.xy, g_depth.Load(int3(input.pos.xy, 0)), displacement);
+		bool hasPrevious = historyIsValid() && displacement.w == 0.f && previous.viewDistance >= 0.f;
 		return float4(hasPrevious ? motionToColor(input.pos.xy - previous.pixel) : 1.f, 1.f);
 	}
 
@@ -93,7 +95,8 @@ float4 main(Input input) : SV_TARGET
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REPROJECTION)
 	{
 		float depth = g_depth.Load(int3(input.pos.xy, 0));
-		return float4(checkReprojection(input.pos.xy, depth, visibility, g_previousDepth, g_previousVisibility, g_resolve.visibilityHistoryIsValid != 0), 1.f);
+		float4 displacement = loadDisplacement(g_displacement, (int2)input.pos.xy);
+		return float4(checkReprojection(input.pos.xy, depth, displacement, visibility, g_previousDepth, g_previousVisibility, g_resolve.visibilityHistoryIsValid != 0), 1.f);
 	}
 	if (visibility.x == 0)
 	{

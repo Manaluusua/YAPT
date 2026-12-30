@@ -273,6 +273,15 @@
 				}
 			]
 		},
+		"realtimeMotionVectors": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/motionVectors.comp"
+				}
+			]
+		},
 		"realtimeCopyDepthHistory": {
 			"stages":
 			[

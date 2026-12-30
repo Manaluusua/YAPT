@@ -13,7 +13,7 @@ Texture2D<float> g_source : register(t10, space0);
 RWTexture2D<float> g_history : register(u70, space0);
 #endif
 
-[numthreads(REALTIME_HISTORY_COPY_GROUP_SIZE, REALTIME_HISTORY_COPY_GROUP_SIZE, 1)]
+[numthreads(MOTION_GROUP_SIZE, MOTION_GROUP_SIZE, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
 {
 	uint2 pixel = dispatchId.xy;

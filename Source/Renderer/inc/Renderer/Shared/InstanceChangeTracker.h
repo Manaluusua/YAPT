@@ -29,7 +29,10 @@ namespace YAPT
 		//everything: the consumer needs all instances, no matter what changed
 		RENDERER_MODULE_INTERFACE void update(CRenderer& renderer, bool everything);
 
-		//of the last update, sorted and at most MAX_RANGES: unchanged objects in small gaps are included
+		//sortedObjects: data indices, not empty. Appends at most MAX_RANGES ranges that contain them, unchanged objects in small gaps are included
+		RENDERER_MODULE_INTERFACE void combineToRanges(const Vector<size_t>& sortedObjects, Vector<Range>& ranges) const;
+
+		//of the last update, see combineToRanges
 		const Vector<Range>& getChangedRanges() const { return m_changedRanges; }
 		size_t getInstanceCount() const { return m_instanceOffsets.empty() ? 0 : m_instanceOffsets.back(); }
 		//up to and including the number of render objects
@@ -38,13 +41,11 @@ namespace YAPT
 	private:
 		void updateInstanceOffsets(CRenderer& renderer);
 		void findChangedObjects(CRenderer& renderer, uint64_t lastVersion);
-		void combineToRanges();
 
 		uint64_t m_version;
 		uint64_t m_layoutVersion;
 		Vector<size_t> m_instanceOffsets;
 		Vector<size_t> m_changedObjects; //data indices in order
-		Vector<size_t> m_rangeEnds; //in m_changedObjects
 		Vector<Range> m_changedRanges;
 	};
 }

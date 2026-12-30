@@ -2,6 +2,7 @@
 
 #include <Math/Math.h>
 #include <RealtimeRenderer/RealtimeFrameHistory.h>
+#include <RealtimeRenderer/RealtimeInstanceMotion.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Gfx/GfxTypes.h>
 #include <Renderer/Shared/SceneInstanceData.h>
@@ -9,7 +10,6 @@
 #include <Renderer/Shared/RenderObjectManager.h>
 #include <Math/AABB.h>
 #include <Common/Vector.h>
-#include <unordered_map>
 
 namespace YAPT
 {
@@ -27,12 +27,13 @@ namespace YAPT
 		vec4p nearFar; //xy: near and far plane distance, zw: pixels per world unit along x and y at view distance 1
 		vec4p cameraPositionWS;
 		mat4p worldToView;
+		vec4p viewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
 		mat4p prevWorldToClip;
 		mat4p clipToPrevClip; //exactly the identity while the camera stands still
 		vec4p prevCameraPositionWS;
-		vec4p prevViewRays[3]; //world space, at view distance 1: through the corner of pixel (0, 0), change per pixel in x and in y
+		vec4p prevViewRays[3]; //like viewRays
 		vec4p prevNearFar; //like nearFar
-		uvec4p history; //x: REALTIME_HISTORY_VALID, y: frame index, truncated like MeshEntryGPU::skinnedFrame
+		uvec4p history; //x: REALTIME_HISTORY_*, y: frame index, truncated like MeshEntryGPU::skinnedFrame
 	};
 
 	//keep in sync with realtime/shadowInvalidate.comp: a world space box whose shadow pages are rendered again
@@ -57,6 +58,7 @@ namespace YAPT
 		BindlessMeshManager* getMeshManager() const { return m_meshMngr; }
 		const SceneInstanceData& getInstanceData() const { return m_instanceData; }
 		const RealtimeFrameHistory& getFrameHistory() const { return m_frameHistory; }
+		const RealtimeInstanceMotion& getInstanceMotion() const { return m_instanceMotion; }
 
 		BufferViewHandle getViewConstantsView() { return m_viewConstants.getView(); }
 		//this frame's Realtime.DebugView option and _DEBUG.Culling.PyramidMip
@@ -76,43 +78,40 @@ namespace YAPT
 
 	private:
 
-		//what a render object's shadow depends on, as of the last update
-		struct ShadowCasterState
+		//what a render object's shadow and motion depend on, as of the last update
+		struct RenderedObjectState
 		{
 			mat4 objToWorld;
 			MeshIndex mesh;
 			uint32_t poseSlot;
 			uint64_t poseVersion;
 			AABB bounds;
-			bool castShadow;
-			bool alwaysInvalidate;
-			uint64_t lastSeenComparison;
+			bool castShadow = false;
+			bool alwaysInvalidate = false;
+			bool exists = false;
+			uint64_t lastSeenComparison = 0;
 
-			bool isPosed() const { return castShadow && poseSlot != RenderObjectPose::NO_SLOT; }
-		};
-
-		struct PosedShadowCaster
-		{
-			RenderObjectId id;
-			ShadowCasterState* state;
+			bool isPosedShadowCaster() const { return castShadow && poseSlot != RenderObjectPose::NO_SLOT; }
 		};
 
 		void updateViewConstants(uvec2 renderResolution);
 		void countMeshlets();
-		void updateShadowCasters();
-		void compareAllShadowCasters();
-		void compareShadowCaster(size_t dataIndex);
+		void updateObjectStates();
+		void compareAllObjects();
+		void compareObject(size_t dataIndex);
 		void comparePosedShadowCasters();
-		void forgetShadowCaster(const ShadowCasterState& state);
+		void forgetObject(RenderedObjectState& state);
 		void gatherShadowCasterLists();
 		void addShadowInvalidation(const AABB& bounds);
 		void uploadShadowInvalidations();
+		void logMotionStatistics() const;
 
 		CRenderer* m_renderer;
 		BindlessMaterialManager* m_matMngr;
 		BindlessMeshManager* m_meshMngr;
 
 		RealtimeFrameHistory m_frameHistory;
+		RealtimeInstanceMotion m_instanceMotion;
 		SceneInstanceData m_instanceData;
 		FixedSizeGpuBufferHelper<RealtimeViewConstants> m_viewConstants;
 
@@ -129,9 +128,9 @@ namespace YAPT
 		uint64_t m_lastRenderObjectVersion = 0;
 		uint64_t m_lastPoseVersion = 0;
 
-		std::unordered_map<RenderObjectId, ShadowCasterState> m_shadowCasters;
-		uint64_t m_comparisonCount = 0; //of all casters
-		Vector<PosedShadowCaster> m_posedShadowCasters;
+		Vector<RenderedObjectState> m_objectStates; //by render object id
+		uint64_t m_comparisonCount = 0; //of all objects
+		Vector<RenderObjectId> m_posedShadowCasters;
 		Vector<RenderObjectId> m_alwaysInvalidateCasters;
 		bool m_shadowCasterListsOutdated = false; //the two above
 		Vector<ShadowInvalidationGPU> m_shadowInvalidations;

@@ -9,14 +9,16 @@ namespace YAPT
 {
 	class RealtimeSceneResources;
 
-	//keeps this frame's depth for the next frame, and its visibility target for the Reprojection debug view. The copies overwrite what the
-	//previous frame left there, so everything that reads that has to be connected in front of them
+	//writes the displacement of every pixel since the previous frame, right after the raster and only in frames in which a surface moved.
+	//At the end of the frame it keeps the depth for the next one, and the visibility target for the Reprojection debug view. These copies
+	//overwrite what the previous frame left there, so everything that reads that has to be connected in front of them
 	class RealtimeMotionStage final : public RenderStage
 	{
 	public:
 
 		enum RealtimeMotionStageConnection
 		{
+			REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT, //output, only for loadDisplacement in realtime/reprojection.hlsl
 			REALTIMEMOTION_STAGE_CONNECTION_DEPTH, //input
 			REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY, //input
 			REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY, //input, from the last reader of the previous frame's depth
@@ -56,12 +58,18 @@ namespace YAPT
 		};
 
 		bool isReprojectionView() const;
+		void createMotionNode();
+		void createCopyNodes();
 		void updateVisibilityHistory();
-		void execute(uint32_t copyIndex, const RenderGraphNodeExecutionContext& execContext);
+		void executeMotion(const RenderGraphNodeExecutionContext& execContext);
+		void executeCopy(uint32_t copyIndex, const RenderGraphNodeExecutionContext& execContext);
+		void dispatchForAllPixels(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
-		PostProcessComputePassUtility m_passes[CopyCount];
-		ComputeNode* m_nodes[CopyCount];
+		PostProcessComputePassUtility m_motionPass;
+		ComputeNode* m_motionNode;
+		PostProcessComputePassUtility m_copyPasses[CopyCount];
+		ComputeNode* m_copyNodes[CopyCount];
 		TextureHandle m_histories[CopyCount];
 		OptionsVarHandle m_debugViewVar;
 		uint32_t m_renderWidth;

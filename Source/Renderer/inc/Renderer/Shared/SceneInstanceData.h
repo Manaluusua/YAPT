@@ -40,6 +40,7 @@ namespace YAPT
 		BufferViewHandle getFlagsBufferView() const { return m_flags.getBufferViewHandle(); }
 		size_t getInstanceCount() const { return m_changes.getInstanceCount(); }
 		size_t getInstanceOffset(size_t renderObjectDataIndex) const { return m_changes.getInstanceOffset(renderObjectDataIndex); }
+		const InstanceChangeTracker& getChangeTracker() const { return m_changes; }
 
 	private:
 		void writeInstances(const InstanceChangeTracker::Range& objects);

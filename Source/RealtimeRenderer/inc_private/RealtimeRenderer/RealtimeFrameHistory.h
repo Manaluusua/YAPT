@@ -28,6 +28,10 @@ namespace YAPT
 		bool isValid() const { return m_invalidReason == nullptr; }
 		const char* getInvalidReason() const { return m_invalidReason; }
 
+		//false: every surface is where it was in the previous frame, all displacements are 0. Known after RealtimeSceneResources::update
+		bool haveSurfacesMoved() const { return m_surfacesMoved; }
+		void setSurfacesMoved(bool moved) { m_surfacesMoved = moved; }
+
 		const View& getView() const { return m_view; }
 		const View& getPreviousView() const { return m_previousView; }
 		//exactly the identity while the camera stands still
@@ -44,5 +48,6 @@ namespace YAPT
 		uvec2 m_renderResolution;
 		uint64_t m_frameIndex;
 		bool m_hasRendered;
+		bool m_surfacesMoved;
 	};
 }

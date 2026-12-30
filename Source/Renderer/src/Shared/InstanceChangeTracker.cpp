@@ -49,7 +49,7 @@ namespace YAPT
 		else if (m_version != lastVersion)
 		{
 			findChangedObjects(renderer, lastVersion);
-			combineToRanges();
+			combineToRanges(m_changedObjects, m_changedRanges);
 		}
 	}
 
@@ -98,33 +98,33 @@ namespace YAPT
 		}
 	}
 
-	void InstanceChangeTracker::combineToRanges()
+	void InstanceChangeTracker::combineToRanges(const Vector<size_t>& sortedObjects, Vector<Range>& ranges) const
 	{
-		assert(!m_changedObjects.empty());
-		auto getGapBefore = [this](size_t i) { return m_instanceOffsets[m_changedObjects[i]] - m_instanceOffsets[m_changedObjects[i - 1] + 1]; };
+		assert(!sortedObjects.empty());
+		auto getGapBefore = [&](size_t i) { return m_instanceOffsets[sortedObjects[i]] - m_instanceOffsets[sortedObjects[i - 1] + 1]; };
 
-		m_rangeEnds.clear();
-		for (size_t i = 1; i < m_changedObjects.size(); ++i)
+		Vector<size_t, MAX_RANGES> rangeEnds; //in sortedObjects
+		for (size_t i = 1; i < sortedObjects.size(); ++i)
 		{
 			if (getGapBefore(i) > MAX_WRITTEN_GAP)
 			{
-				m_rangeEnds.push_back(i);
+				rangeEnds.push_back(i);
 			}
 		}
-		if (m_rangeEnds.size() >= MAX_RANGES)
+		if (rangeEnds.size() >= MAX_RANGES)
 		{
 			//only the largest gaps are left out
-			std::nth_element(m_rangeEnds.begin(), m_rangeEnds.begin() + MAX_RANGES - 1, m_rangeEnds.end(), [&](size_t a, size_t b) { return getGapBefore(a) > getGapBefore(b); });
-			m_rangeEnds.resize(MAX_RANGES - 1);
-			std::sort(m_rangeEnds.begin(), m_rangeEnds.end());
+			std::nth_element(rangeEnds.begin(), rangeEnds.begin() + MAX_RANGES - 1, rangeEnds.end(), [&](size_t a, size_t b) { return getGapBefore(a) > getGapBefore(b); });
+			rangeEnds.resize(MAX_RANGES - 1);
+			std::sort(rangeEnds.begin(), rangeEnds.end());
 		}
-		m_rangeEnds.push_back(m_changedObjects.size());
+		rangeEnds.push_back(sortedObjects.size());
 
 		size_t begin = 0;
-		for (size_t end : m_rangeEnds)
+		for (size_t end : rangeEnds)
 		{
-			const size_t firstObject = m_changedObjects[begin];
-			m_changedRanges.push_back({ firstObject, m_changedObjects[end - 1] + 1 - firstObject });
+			const size_t firstObject = sortedObjects[begin];
+			ranges.push_back({ firstObject, sortedObjects[end - 1] + 1 - firstObject });
 			begin = end;
 		}
 	}

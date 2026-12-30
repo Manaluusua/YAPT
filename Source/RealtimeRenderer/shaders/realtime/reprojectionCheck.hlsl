@@ -11,7 +11,7 @@
 static const float3 REPROJECTION_CHECK_REJECTED = float3(0.f, 1.f, 0.f); //another object was visible there
 static const float3 REPROJECTION_CHECK_WRONGLY_ACCEPTED = float3(1.f, 0.f, 0.f); //another object was visible there
 static const float3 REPROJECTION_CHECK_WRONGLY_REJECTED = float3(1.f, 1.f, 0.f); //the same triangle was visible there
-static const float3 REPROJECTION_CHECK_NO_POSITION = float3(0.f, 0.f, 1.f); //no history, or outside of the previous screen
+static const float3 REPROJECTION_CHECK_NO_POSITION = float3(0.f, 0.f, 1.f); //no history, new objects, or outside of the previous screen
 static const float3 REPROJECTION_CHECK_NOT_COMPARABLE = float3(0.f, 0.f, 0.2f); //sky, triangle edges, tiny triangles, meshes without uvs
 
 bool showedTriangle(Texture2D<uint4> visibilityHistory, int2 texel, uint4 visibility)
@@ -64,10 +64,11 @@ bool findPreviousPosition(Texture2D<float> depthHistory, Texture2D<uint4> visibi
 	return true;
 }
 
-//judged at the texel closest to the calculated position. visibilityIsComparable: the previous frame's instances and triangles have the same numbers
-float3 checkReprojection(float2 pixel, float depth, uint4 visibility, Texture2D<float> depthHistory, Texture2D<uint4> visibilityHistory, bool visibilityIsComparable)
+//judged at the texel closest to the calculated position. displacement: see loadDisplacement.
+//visibilityIsComparable: the previous frame's instances and triangles have the same numbers
+float3 checkReprojection(float2 pixel, float depth, float4 displacement, uint4 visibility, Texture2D<float> depthHistory, Texture2D<uint4> visibilityHistory, bool visibilityIsComparable)
 {
-	Reprojection previous = reprojectPixel(pixel, depth, 0.f);
+	Reprojection previous = reprojectPixel(pixel, depth, displacement);
 	if (!previous.valid)
 	{
 		return REPROJECTION_CHECK_NO_POSITION;

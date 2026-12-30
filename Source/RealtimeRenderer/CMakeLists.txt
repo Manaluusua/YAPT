@@ -9,6 +9,7 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimePipeline.h
 	inc_private/RealtimeRenderer/RealtimeSceneResources.h
 	inc_private/RealtimeRenderer/RealtimeFrameHistory.h
+	inc_private/RealtimeRenderer/RealtimeInstanceMotion.h
 	inc_private/RealtimeRenderer/RealtimeMotionStage.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
@@ -31,6 +32,7 @@ set(SOURCE
 	src/RealtimePipeline.cpp
 	src/RealtimeSceneResources.cpp
 	src/RealtimeFrameHistory.cpp
+	src/RealtimeInstanceMotion.cpp
 	src/RealtimeMotionStage.cpp
 	src/RealtimeVariables.cpp
 	src/DeferredMaterialsStage.cpp
