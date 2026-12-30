@@ -85,6 +85,11 @@ namespace YAPT
 			return GfxApiConventions{ false };
 		}
 
+		bool isInlineRaytracingSupported(GfxApiHandle h)
+		{
+			return native(h)->isInlineRaytracingSupported();
+		}
+
 		//Resources
 
 		TextureHandle createTexture(GfxApiHandle h, const YAPT::TextureDesc& desc, const ResourceStateDescription& initialState, const char* name)

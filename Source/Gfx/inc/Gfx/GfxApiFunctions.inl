@@ -14,6 +14,8 @@ GFX_API_FUNCTION(void, executeBegin, (GfxApiHandle h), (h))
 GFX_API_FUNCTION(void, executeEnd, (GfxApiHandle h), (h))
 GFX_API_FUNCTION(void, waitForDeviceIdle, (GfxApiHandle h), (h))
 GFX_API_FUNCTION(GfxApiConventions, getApiConventions, (GfxApiHandle h), (h))
+//whether shaders outside of raytracing pipelines can trace rays (RayQuery)
+GFX_API_FUNCTION(bool, isInlineRaytracingSupported, (GfxApiHandle h), (h))
 //swapchain
 GFX_API_FUNCTION(SwapChainHandle, createSwapChain, (GfxApiHandle h, const WindowSurfaceDefinition& windowSurface), (h, windowSurface))
 GFX_API_FUNCTION(void, destroySwapChain, (GfxApiHandle h, SwapChainHandle swapChain), (h, swapChain))
