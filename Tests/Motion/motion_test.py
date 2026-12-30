@@ -19,6 +19,10 @@ In examples/load_motion_test_scene.py, where objects turn, move with changing sp
   - objects that are created and deleted don't change the motion of others
   - skinned objects over many frames: they bend, move, share a slot, switch between slots and the undeformed mesh, and hold their pose
   - frames in which only poses change, a held pose with a moving camera, and a slot that is deleted in the frame in which its object switches to another one
+In a scene that changes at random for some hundred frames (random_scene.py), objects, slots and the camera, with frames without the pipeline:
+  - how far the calculated positions are off and how often the test for the previous frame is wrong, in every frame that can be compared
+  - every frame without a history is recognized
+  - the motion only depends on the two last states: a jump to the same two states in another order gives the same image
 In a grid of objects, of which other ones move in every frame: only those have motion, and it is right
 
     python Tests/Motion/motion_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -87,9 +91,23 @@ MIN_POSED_SHARE = 0.01
 FAR_ORIGIN = (10000.0, 0.0, 0.0)
 #world positions have steps of 1 mm there
 MAX_FAR_ERROR = 0.2
+RANDOM_SEED = 1
+RANDOM_FRAMES = 300
+#pairs of states that are shown again in another order
+RANDOM_PAIRS = 120
+#frames whose images are read back together
+RANDOM_BATCH = 50
+#in pixels. What is further off counts as wrong
+RANDOM_TOLERANCE = 0.25
+#of all pixels
+MAX_WRONG_RANDOM_SHARE = 0.00005
 GRID_COLUMNS, GRID_ROWS, GRID_SPACING = 24, 18, 0.5
 GRID_FRAMES = 8
 GRID_MOVING_SHARE = 0.4
+#in some frames only a few objects far from each other move. Changes with more unchanged objects between them are uploaded separately
+GRID_SPARSE_SHARE = 0.02
+MAX_UPLOADED_GAP = 16
+MIN_SEPARATE_CHANGES = 4
 #in pixels. An object with the motion of another one, or of another frame, has a larger error everywhere
 GRID_TOLERANCE = 0.1
 MAX_WRONG_GRID_SHARE = 0.0002
@@ -609,6 +627,74 @@ def main():
         checks.check(nearly_all < MAX_FAR_ERROR, f"10 km from the origin: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * compared:.1f} % compared",
                      "reprojection 10 km from the origin")
 
+    def load_random_scene():
+        from random_scene import RandomScene
+        scene, app_scene = moving["scene"], harness._app.get_scene()
+        scene.origin = np.zeros(3)
+        scene.place(FIRST_FRAME)
+        meshes = {name: scene.objects[name].getMesh() for name in ("cube", "head", "ball", "tube")}
+        for name in scene.moving:
+            app_scene.destroy_object(scene.objects.pop(name))
+        moving["random"] = RandomScene(app_scene, harness.renderer, meshes, scene.geometries, moving["material"])
+
+    def check_random_changes():
+        from random_scene import RandomStates
+        generated = RandomStates(RANDOM_SEED, RANDOM_FRAMES)
+        states = generated.states
+        selector = harness._app.get_pipeline_selector()
+        realtime, other = selector.get_pipeline(), harness.renderer.createRenderPipeline("BPT_WITH_NEE")
+
+        def change_to(state, is_queued=True):
+            def action():
+                selector._pipeline = realtime if is_queued else other
+                moving["random"].show(state)
+                yaw, pitch, offset = state.camera
+                place_camera(turn(yaw, pitch), np.array(offset))()
+            return action
+
+        def play(view):
+            show(view)
+            record(harness, [change_to(states[0]), None])
+            frames = [None]
+            for first in range(1, len(states), RANDOM_BATCH):
+                frames += record(harness, [change_to(state, state.is_queued) for state in states[first:first + RANDOM_BATCH]])
+            record(harness, [change_to(states[-1])])
+            return frames
+
+        print(f"         {len(states) - 1} random frames: {', '.join(f'{count} {name}' for name, count in generated.changes.items())}", flush=True)
+        first_frames = [i for i in range(1, len(states)) if states[i].is_queued and not states[i - 1].is_queued]
+        with_history = [i for i in range(1, len(states)) if states[i].is_queued and states[i - 1].is_queued]
+        judged = [i for i in with_history if not states[i].layout_changed]
+        changed = [i for i in with_history if states[i].layout_changed]
+
+        frames = play("Reprojection")
+        shares = np.array([(share_of(frames[i], WRONGLY_ACCEPTED), share_of(frames[i], WRONGLY_REJECTED), float((get_errors(frames[i]) > RANDOM_TOLERANCE).sum()) / (frames[i].size // 3),
+                            float(get_errors(frames[i]).size) / (frames[i].size // 3)) for i in judged])
+        accepted, rejected, wrong = shares[:, :3].max(axis=0)
+        worst = judged[int(shares[:, 0].argmax())]
+        checks.save("random_worst", REALTIME, frames[worst])
+        checks.check(accepted < MAX_WRONGLY_ACCEPTED_SHARE and rejected < MAX_WRONGLY_REJECTED_SHARE,
+                     f"random changes, {len(judged)} frames compared: at most {100 * accepted:.3f} % wrongly accepted (frame {worst}, on average {100 * shares[:, 0].mean():.3f} %), "
+                     f"{100 * rejected:.3f} % wrongly rejected", "history with random changes")
+        checks.check(wrong < MAX_WRONG_RANDOM_SHARE and shares[:, 3].min() > MIN_COMPARED_SHARE,
+                     f"random changes: at most {100 * wrong:.4f} % of the pixels are more than {RANDOM_TOLERANCE} pixels off, at least {100 * shares[:, 3].min():.1f} % compared", "reprojection with random changes")
+        not_compared = min(share_of(frames[i], NOT_COMPARABLE) + share_of(frames[i], NO_POSITION) for i in changed)
+        checks.check(not_compared == 1.0, f"random changes, {len(changed)} frames with other objects or meshes: at least {100 * not_compared:.2f} % not compared", "frames with other objects")
+
+        frames = play("Motion")
+        checks.save("random_motion", REALTIME, frames[worst])
+        check_all([frames[i] for i in first_frames], 255, "random changes, first frame after others without the pipeline", "first frames with random changes")
+
+        rng = np.random.default_rng(RANDOM_SEED)
+        pairs = rng.permutation(changed + rng.permutation(judged).tolist()[:max(RANDOM_PAIRS - len(changed), 0)]).tolist()
+        again = []
+        for first in range(0, len(pairs), RANDOM_BATCH // 3):
+            again += record(harness, [action for i in pairs[first:first + RANDOM_BATCH // 3] for action in (change_to(states[i - 1]), None, change_to(states[i]))])[2::3]
+        different = np.array([int((image != frames[i]).any(axis=2).sum()) for i, image in zip(pairs, again)])
+        checks.check(different.max() == 0, f"random changes, {len(pairs)} pairs of states in another order: {int((different > 0).sum())} images differ, by at most {different.max()} pixels",
+                     "motion in another order")
+        moving["random"].clear()
+
     def load_grid():
         from yapt import bending_tube
         cube, tube = moving["cube_mesh"], bending_tube.create_mesh(harness.renderer, "motion_test_tube", bending_tube.create_tube(), False)
@@ -635,14 +721,18 @@ def main():
                     obj.getTransform().setTranslation(vec3(position.tolist()))
             return action
 
-        #a third of the frames moves only a few neighbours, or nothing
+        #many objects, a few that are far apart, a few neighbours, or nothing
         rng = np.random.default_rng(1)
         offsets, moved = [np.zeros_like(positions)], []
         for i in range(GRID_FRAMES):
-            moves = rng.random(len(positions)) < GRID_MOVING_SHARE if i % 3 else (np.arange(len(positions)) // 5 == 3 * i + 7) & (i != 3)
+            share = GRID_MOVING_SHARE if i % 3 == 1 else GRID_SPARSE_SHARE
+            moves = rng.random(len(positions)) < share if i % 3 else (np.arange(len(positions)) // 5 == 3 * i + 7) & (i != 3)
             moved.append(moves)
             offsets.append(np.where(moves[:, None], rng.uniform(-0.06, 0.06, positions.shape), offsets[-1]))
 
+        sparse = moved[2::3]
+        separate = min(int((np.diff(np.flatnonzero(moves)) > MAX_UPLOADED_GAP).sum()) + 1 for moves in sparse)
+        checks.check(separate >= MIN_SEPARATE_CHANGES, f"grid: at least {separate} separate groups of objects move in {len(sparse)} of the frames", "separate changes in a grid")
         record(harness, [place_camera(start["orientation"]), move(offsets[0])])
         for view in ("Motion", "Reprojection"):
             show(view)
@@ -652,7 +742,7 @@ def main():
             if view == "Motion":
                 black = share_of(frames[3], 0)
                 colored = [1.0 - share_of(frame, 0) for frame in frames]
-                checks.check(black == 1.0 and min(colored[1:3]) > 0.02, f"grid, {', '.join(str(int(m.sum())) for m in moved)} objects moved: "
+                checks.check(black == 1.0 and min(colored[1::3]) > 0.02 and min(colored[2::3]) > 0.0, f"grid, {', '.join(str(int(m.sum())) for m in moved)} objects moved: "
                              f"{', '.join(f'{100 * share:.2f}' for share in colored)} % with motion", "motion in a grid")
             else:
                 mean, nearly_all, compared = get_worst_errors(frames)
@@ -665,6 +755,7 @@ def main():
                        (load_moving_objects, 1.0), (remember_cube_mesh, 0.0), (check_moving_objects, 0.1), (check_moving_reprojection, 0.1), (check_skinned_surfaces, 0.1), (check_only_poses, 0.1), (check_deleted_slot, 0.1),
                        (check_new_surfaces, 0.1),
                        (check_moved_without_history, 0.1), (check_changing_layout, 0.1), (check_far_from_origin, 0.1),
+                       (load_random_scene, 1.0), (check_random_changes, 0.1),
                        (load_grid, 1.0), (check_grid, 0.1), (moving.clear, 0.0)])
 
 
