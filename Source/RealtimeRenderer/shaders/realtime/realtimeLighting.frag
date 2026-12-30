@@ -4,6 +4,7 @@
 #include "materials/materialEvaluation.hlsl"
 #include "realtimeLights.hlsl"
 #include "realtime/lightGrid.hlsl"
+#include "realtime/visibilitySurface.hlsl"
 #include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
@@ -61,37 +62,6 @@ struct LitSurface
 
 static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
 
-//through the pixel center, from the camera
-float3 viewRayDirection(float2 pixel)
-{
-	float2 ndc = platformUVToNdc(pixel * g_realtimeView.renderResolution.zw);
-	float4 p = mul(g_realtimeView.clipToWorld, float4(ndc, DEPTH_NEAR, 1.f));
-	return normalize(p.xyz / p.w - g_realtimeView.cameraPositionWS.xyz);
-}
-
-//ray against the triangle's plane: barycentrics of the hit, false if the ray runs (nearly) parallel to it
-bool intersectTrianglePlane(float3 origin, float3 dir, float3 p0, float3 p1, float3 p2, out float t, out float3 barycentrics)
-{
-	float3 e1 = p1 - p0;
-	float3 e2 = p2 - p0;
-	float3 pv = cross(dir, e2);
-	float det = dot(e1, pv);
-	t = 0.f;
-	barycentrics = float3(1.f, 0.f, 0.f) / 3.f;
-	if (abs(det) < 1e-12f)
-	{
-		return false;
-	}
-	float invDet = 1.f / det;
-	float3 tv = origin - p0;
-	float u = dot(tv, pv) * invDet;
-	float3 qv = cross(tv, e1);
-	float v = dot(dir, qv) * invDet;
-	t = dot(e2, qv) * invDet;
-	barycentrics = float3(1.f - u - v, u, v);
-	return true;
-}
-
 //evaluateSurface needs wo above the shading normals
 float3 bendTowardsView(float3 normal, float3 toViewWS)
 {
@@ -100,8 +70,9 @@ float3 bendTowardsView(float3 normal, float3 toViewWS)
 	return cosTheta < MIN_COS_THETA ? normalize(normal + toViewWS * (MIN_COS_THETA - cosTheta)) : normal;
 }
 
-LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, float3 viewDir)
+LitSurface fetchSurface(uint4 visibility, MaterialUV uv, float3 viewDir)
 {
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
 	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
 	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
 	MaterialEntryGPU matEntry = getMaterialEntry(matMeshIndices.x);
@@ -109,40 +80,23 @@ LitSurface fetchSurface(uint instanceIndex, uint primitiveIndex, MaterialUV uv, 
 	float3x4 objToWorld = transform.getObjToWorld();
 	float3x3 worldToObj = (float3x3)transform.getWorldToObj();
 
-	uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
-	float3 p0;
-	float3 p1;
-	float3 p2;
-	fetchMeshPositions(meshEntry.positionBuffer, indices, p0, p1, p2);
-	float3 normalOS = normalize(cross(p1 - p0, p2 - p0));
-	p0 = mul(objToWorld, float4(p0, 1.f));
-	p1 = mul(objToWorld, float4(p1, 1.f));
-	p2 = mul(objToWorld, float4(p2, 1.f));
-
+	VisibilitySurface visible = fetchVisibilitySurface(visibility, meshEntry, transform, viewDir);
 	LitSurface surface;
-	float t;
-	float3 barycentrics;
-	float3 cameraPos = g_realtimeView.cameraPositionWS.xyz;
-	//the rasterizer found the pixel center inside the triangle, a grazing ray falls back to its centroid
-	surface.positionWS = intersectTrianglePlane(cameraPos, viewDir, p0, p1, p2, t, barycentrics) ? cameraPos + viewDir * t : (p0 + p1 + p2) / 3.f;
+	surface.positionWS = visible.positionWS;
 
-	float3 geometryNormal = normalize(cross(p1 - p0, p2 - p0));
-	if (dot(geometryNormal, viewDir) > 0.f)
-	{
-		geometryNormal = -geometryNormal;
-	}
+	float3 normalOS = visible.normalOS;
 	if (isValidPackedBufferInfo(meshEntry.normalBuffer))
 	{
-		normalOS = fetchMeshNormal(meshEntry.normalBuffer, indices, barycentrics);
+		normalOS = fetchMeshNormal(meshEntry.normalBuffer, visible.indices, visible.barycentrics);
 	}
 	float3 meshNormalOS = normalOS;
 	//normals transform with the inverse transpose
-	if (dot(mul(normalOS, worldToObj), geometryNormal) < 0.f)
+	if (dot(mul(normalOS, worldToObj), visible.normalWS) < 0.f)
 	{
 		normalOS = -normalOS;
 	}
 	surface.normalWS = normalize(mul(normalOS, worldToObj));
-	float4 tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, indices, barycentrics);
+	float4 tangentOS = fetchMeshTangent(meshEntry.tangentBuffer, visible.indices, visible.barycentrics);
 
 	//the normal map is applied in object space like in the path tracer
 	SurfaceDefinition material;
@@ -557,8 +511,7 @@ ShadingTargets main(Input input)
 
 	float3 viewDir = viewRayDirection(input.pos.xy);
 	uint2 pixel = (uint2)input.pos.xy;
-	uint instanceIndex = visibility.x - 1;
-	LitSurface surface = fetchSurface(instanceIndex, visibility.y, uv, viewDir);
+	LitSurface surface = fetchSurface(visibility, uv, viewDir);
 	if (lightCountView)
 	{
 		return makeUnlitTargets(lightCountToHeat(countLightsReaching(surface.positionWS, pixel)));
@@ -575,5 +528,5 @@ ShadingTargets main(Input input)
 	{
 		return makeUnlitTargets(shadowDebugColor(surface, pixel, shadowAtlasView));
 	}
-	return shade(surface, instanceIndex, pixel, -viewDir);
+	return shade(surface, getVisibilityInstanceIndex(visibility), pixel, -viewDir);
 }

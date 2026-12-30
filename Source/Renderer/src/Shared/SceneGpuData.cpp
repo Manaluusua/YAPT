@@ -60,6 +60,11 @@ namespace YAPT
 		return &m_meshes;
 	}
 
+	bool SceneGpuData::hasSkinningWork() const
+	{
+		return m_skinning->hasSkinningWork();
+	}
+
 	void SceneGpuData::requestAccelerationStructures()
 	{
 		m_accelerationStructuresRequested = true;

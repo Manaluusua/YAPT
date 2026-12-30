@@ -9,7 +9,8 @@ namespace YAPT
 		m_bounds(AABB::createEmpty()),
 		m_usesMeshBounds(true),
 		m_poseVersion(0),
-		m_skinnedFrame(0)
+		m_skinnedFrame(0),
+		m_isFirstSkinning(true)
 	{
 
 	}
@@ -58,5 +59,10 @@ namespace YAPT
 	uint32_t PoseSlotInternal::getSkinnedFrame() const
 	{
 		return m_skinnedFrame;
+	}
+
+	bool PoseSlotInternal::isFirstSkinning() const
+	{
+		return m_isFirstSkinning;
 	}
 }

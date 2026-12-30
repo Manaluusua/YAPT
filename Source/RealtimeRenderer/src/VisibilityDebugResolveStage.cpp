@@ -4,14 +4,18 @@
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/BindlessMaterialManager.h>
+#include <Renderer/Shared/BindlessTextureManager.h>
+#include <Renderer/Shared/BindlessBufferManager.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
+#include <RealtimeRenderer/RealtimeMotionStage.h>
 #include <Renderer/Shared/RenderPipeline/CullingStage.h>
 
 namespace YAPT
 {
-	VisibilityDebugResolveStage::VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource)
+	VisibilityDebugResolveStage::VisibilityDebugResolveStage(RealtimeSceneResources* sceneResources, CullingStage* depthPyramidSource, const RealtimeMotionStage* motionStage)
 		:m_sceneResources(sceneResources),
 		m_depthPyramidSource(depthPyramidSource),
+		m_motionStage(motionStage),
 		m_resolveNode(nullptr),
 		m_colorTarget(YAPT_NULL_HANDLE)
 	{
@@ -26,7 +30,14 @@ namespace YAPT
 	void VisibilityDebugResolveStage::initialize(const InitializeData& data)
 	{
 		const ShaderLibrary::ShaderPipelineInfo* resolve = getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeVisibilityDebugResolve");
-		m_resolvePass.init(getRenderer(), resolve, nullptr, 0);
+		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
+		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
+		ExplicitDescriptorSetDefinition explicitDescSetDefs[] =
+		{
+			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
+			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
+		};
+		m_resolvePass.init(getRenderer(), resolve, nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
 		m_resolvePass.getPipelineStateHelper().setDefaults();
 	}
 
@@ -61,6 +72,27 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				m_depthPyramidSource->getDepthPyramidMipCount(),
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
 				1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
 				ResourceFormat::UNKNOWN,
@@ -121,7 +153,11 @@ namespace YAPT
 		TextureViewHandle depthPyramid = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 3);
 		TextureViewHandle litColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 4);
 		TextureViewHandle litColorHdr = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 5);
+		TextureViewHandle previousDepth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 6);
+		TextureViewHandle previousVisibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 7);
+		TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 8);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
@@ -131,15 +167,21 @@ namespace YAPT
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
 			{1, 0, 1, DescriptorPtr(&litColor)},
 			{2, 0, 1, DescriptorPtr(&visibility)},
+			{3, 0, 1, DescriptorPtr(&transforms)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{6, 0, 1, DescriptorPtr(&materialEntries)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
 			{8, 0, 1, DescriptorPtr(&meshlets)},
 			{10, 0, 1, DescriptorPtr(&depth)},
 			{11, 0, 1, DescriptorPtr(&depthPyramid)},
-			{26, 0, 1, DescriptorPtr(&litColorHdr)}
+			{26, 0, 1, DescriptorPtr(&litColorHdr)},
+			{67, 0, 1, DescriptorPtr(&displacement)},
+			{68, 0, 1, DescriptorPtr(&previousDepth)},
+			{69, 0, 1, DescriptorPtr(&previousVisibility)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		m_resolvePass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+		m_resolvePass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
 		return {};
 	}
 
@@ -148,7 +190,7 @@ namespace YAPT
 		PushConstants pushConstants;
 		pushConstants.debugView = (uint32_t)m_sceneResources->getDebugView();
 		pushConstants.pyramidMip = (uint32_t)m_sceneResources->getDebugPyramidMip();
-		pushConstants.frameIndex = (uint32_t)getRenderer()->getFrameIndex();
+		pushConstants.visibilityHistoryIsValid = m_motionStage->isVisibilityHistoryValid() ? 1u : 0u;
 		m_resolvePass.drawFullscreenPass(execContext.cmdBuffer, &pushConstants, sizeof(pushConstants));
 	}
 
@@ -160,6 +202,14 @@ namespace YAPT
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR:
 			conn.node = m_resolveNode;
 			conn.slot = 0;
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY:
+			conn.node = m_resolveNode;
+			conn.slot = 6;
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY:
+			conn.node = m_resolveNode;
+			conn.slot = 7;
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
@@ -185,6 +235,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 5);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 8);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

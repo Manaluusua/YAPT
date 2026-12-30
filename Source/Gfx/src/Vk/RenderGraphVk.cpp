@@ -8,6 +8,7 @@
 #include <Gfx/Vk/RaytraceNodeVk.h>
 #include <Gfx/Vk/ResourceHandlesVk.h>
 
+#include <algorithm>
 #include <array>
 
 #include <Gfx/Vk/YaptToVkConversions.h>
@@ -471,6 +472,41 @@ namespace YAPT
 		return found != nullptr ? &requirements.getRenderGraphResourceUsage(found->sortedNodeIndex, found->slotIndex) : nullptr;
 	}
 
+	void RenderGraphVk::addFollowingReaders(size_t nodeIndex, size_t slotIndex, VkPipelineStageFlags& stages, VkAccessFlags& access) const
+	{
+		RenderGraphResourceRequirements& requirements = const_cast<RenderGraphResourceRequirements&>(m_resourceRequirements);
+		const NodeSlotIdentifier* nodeSlots = nullptr;
+		size_t nodeSlotCount = 0;
+		requirements.getNodeSlotsUsingResource(getRenderGraphResourceIdUsedInSlot(nodeIndex, slotIndex), nodeSlots, nodeSlotCount);
+
+		auto isReader = [](const RenderGraphResourceDescription& desc)
+		{
+			return (desc.accessFlags & ACCESS_FLAGS_WRITE) == 0 &&
+				(desc.resourceUsage & (RESOURCE_USAGE_RENDER_TARGET_TEXTURE | RESOURCE_USAGE_DEPTH_TEXTURE | RESOURCE_USAGE_STENCIL_TEXTURE)) == 0;
+		};
+
+		size_t endNode = getNodeCount();
+		for (size_t i = 0; i < nodeSlotCount; ++i)
+		{
+			const size_t candidate = nodeSlots[i].sortedNodeIndex;
+			if (candidate > nodeIndex && !isReader(requirements.getRenderGraphResourceUsage(candidate, nodeSlots[i].slotIndex).resourceDescription))
+			{
+				endNode = std::min(endNode, candidate);
+			}
+		}
+
+		for (size_t i = 0; i < nodeSlotCount; ++i)
+		{
+			const size_t candidate = nodeSlots[i].sortedNodeIndex;
+			if (candidate > nodeIndex && candidate < endNode)
+			{
+				const RenderGraphResourceDescription& desc = requirements.getRenderGraphResourceUsage(candidate, nodeSlots[i].slotIndex).resourceDescription;
+				stages |= getPipelineStageFlags(desc.resourceUsage, desc.accessFlags, desc.shaderStages);
+				access |= yaptUsageAccessToVkAccess(desc.resourceUsage, desc.accessFlags);
+			}
+		}
+	}
+
 	VkRenderPass RenderGraphVk::createRenderPass(RenderNode* node) const
 	{
 		VkRenderPass renderPass;
@@ -564,6 +600,8 @@ namespace YAPT
 				accessAfter = yaptUsageAccessToVkAccess(desc.resourceUsage, desc.accessFlags);
 				stagesAfterSubpass |= getPipelineStageFlags(desc.resourceUsage, desc.accessFlags, desc.shaderStages);
 				accessAfterSubpass |= accessAfter;
+				//no reader of an attachment has a barrier of its own
+				addFollowingReaders(nodeIndex, slotIndex, stagesAfterSubpass, accessAfterSubpass);
 			}
 
 			fillAttachmentDescription(node, slotIndex, initialLayout, finalLayout, attachDesc);
@@ -691,7 +729,16 @@ namespace YAPT
 			const RenderGraphResourceDescription& resourceDesc = m_resourceRequirements.getRenderGraphResourceDescription(resourceIndex);
 
 			imageLayouts.assign(size_t(resourceDesc.mipCount * resourceDesc.arraySliceCount), VK_IMAGE_LAYOUT_UNDEFINED);
-			
+			auto setImageLayouts = [&imageLayouts, &resourceDesc](const RenderGraphResourceUsage& usage, VkImageLayout layout)
+			{
+				for (uint32_t arraySlice = 0; arraySlice < usage.resourceDescription.arraySliceCount; ++arraySlice)
+				{
+					for (uint32_t mipIndex = 0; mipIndex < usage.resourceDescription.mipCount; ++mipIndex)
+					{
+						imageLayouts[calculateSubresourceIndex(mipIndex + usage.mipOffset, arraySlice + usage.arraySliceOffset, resourceDesc.mipCount, resourceDesc.arraySliceCount)] = layout;
+					}
+				}
+			};
 
 			const NodeSlotIdentifier* nodeSlotIdentifiers;
 			size_t numberOfNodeSlotIdentifiers;
@@ -781,6 +828,7 @@ namespace YAPT
 									imageLayouts[subResourceIndex] = imgBarrier.newLayout;
 								}
 							}
+							assert(previousLayout != VK_IMAGE_LAYOUT_UNDEFINED && "The transition would discard the contents");
 							imgBarrier.oldLayout = previousLayout;
 							perSlotBarriers.preGeneratedImageBarriers.push_back(imgBarrier);
 						}
@@ -801,6 +849,15 @@ namespace YAPT
 						perSlotBarriers.srcStages |= getPipelineStageFlags(previousUsage.resourceDescription.resourceUsage, previousUsage.resourceDescription.accessFlags, previousUsage.resourceDescription.shaderStages);
 
 					}
+				}
+
+				//transitions without a barrier from above: the frame start barriers for the first usage, and the render pass, which ends in the layout of the next usage
+				const bool isAttachment = (usageInThisSlot.resourceDescription.resourceUsage & (RESOURCE_USAGE_RENDER_TARGET_TEXTURE | RESOURCE_USAGE_DEPTH_TEXTURE | RESOURCE_USAGE_STENCIL_TEXTURE)) != 0;
+				if (resourceDesc.resourceDimensions != ResourceDimension::BUFFER && (isFirstUsage || isAttachment))
+				{
+					const RenderGraphResourceUsage* nextUsage = isAttachment ? findNeighbourUsage(nodeIndex, slotIndex, false) : nullptr;
+					const RenderGraphResourceDescription& desc = nextUsage != nullptr ? nextUsage->resourceDescription : usageInThisSlot.resourceDescription;
+					setImageLayouts(usageInThisSlot, yaptUsageToVkImageLayout(desc.resourceUsage, desc.accessFlags));
 				}
 			}
 		}

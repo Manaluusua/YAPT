@@ -26,6 +26,9 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE BindlessMaterialManager* getMaterialManager();
 		RENDERER_MODULE_INTERFACE BindlessMeshManager* getMeshManager();
 
+		//render thread, from a pipeline's prepare on: whether this frame gives any pose slot new vertices
+		RENDERER_MODULE_INTERFACE bool hasSkinningWork() const;
+
 		//from a pipeline's prepare, in every frame that traces: only then they follow the scene. Nothing pays for them before the first request,
 		//later frames without one only release what is outdated.
 		//the instance id is the index in SceneInstanceData. All instances use the first hit group record

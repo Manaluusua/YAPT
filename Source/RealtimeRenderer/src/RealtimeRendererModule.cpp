@@ -12,7 +12,7 @@ namespace YAPT
 		//relative to the working directory, the build copies the shaders there
 		const char* SHADER_ROOT = "shaders/RealtimeRenderer";
 
-		const char* const REALTIME_VARIABLES[] = { "Realtime", "Culling", "_DEBUG.Culling", "_DEBUG.Shadows" };
+		const char* const REALTIME_VARIABLES[] = { "Realtime", "Culling", "_DEBUG.Culling", "_DEBUG.Shadows", "_DEBUG.Motion" };
 
 		RenderPipeline* createRealtimePipeline(void*)
 		{

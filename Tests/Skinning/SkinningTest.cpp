@@ -1,5 +1,5 @@
-//Creates skinned meshes and pose slots, reads back what a shader sees through their mesh entries (vertices, bounds and meshlets) and
-//compares it with skinning on the CPU. The meshes the slots use have to stay undeformed.
+//Creates skinned meshes and pose slots, reads back what a shader sees through their mesh entries (vertices, previous positions, bounds and
+//meshlets) and compares it with skinning on the CPU. The meshes the slots use have to stay undeformed.
 //
 //    SkinningTest.exe                      both backends
 //    SkinningTest.exe --backend Vulkan     only one (DirectX12 or Vulkan)
@@ -141,9 +141,16 @@ namespace YAPT
 		struct TestMesh
 		{
 			MeshParams params;
-			Vector<TestVertex> vertices;
+			std::shared_ptr<const Vector<TestVertex>> vertices; //a new one for every change
 			Vector<TestSubmesh> submeshes;
 			RCPtr<Mesh> mesh;
+		};
+
+		//what a slot was skinned from
+		struct SkinningInput
+		{
+			Vector<mat3x4p> pose;
+			Vector<std::shared_ptr<const Vector<TestVertex>>> vertices; //of every mesh
 		};
 
 		struct TestSlot
@@ -155,6 +162,9 @@ namespace YAPT
 			bool usesMeshBounds; //until the first pose
 			bool isSkinnedNextFrame;
 			uint32_t skinnedFrame;
+			bool isSkinnedOnce; //so far, the previous positions are the same as the current ones then
+			SkinningInput skinned; //by the last skinning
+			SkinningInput skinnedBefore; //by the one before
 		};
 
 		enum class Mirrored
@@ -186,6 +196,8 @@ namespace YAPT
 			BufferHandle readback;
 			FenceHandle fence;
 			bool boundsWereReset;
+			bool hadSkinningWork;
+			BufferHandle entryBuffer;
 			std::map<std::string, double> timers; //milliseconds of the GPU timers while they are on
 		};
 
@@ -265,6 +277,8 @@ namespace YAPT
 					}
 				}
 				m_context->boundsWereReset = meshes->haveSlotMeshletBoundsBeenReset();
+				m_context->hadSkinningWork = renderer->getSceneGpuData()->hasSkinningWork();
+				m_context->entryBuffer = meshes->getBufferHandle();
 				collectTimers();
 
 				BufferViewDesc rawDesc;
@@ -378,9 +392,8 @@ namespace YAPT
 		};
 
 		//pose is null for the undeformed mesh
-		SkinnedVertex skinOnCpu(const TestMesh& mesh, size_t vertexIndex, const mat3x4p* pose)
+		SkinnedVertex skinOnCpu(const TestVertex& vertex, const MeshParams& params, const mat3x4p* pose)
 		{
-			const TestVertex& vertex = mesh.vertices[vertexIndex];
 			const dvec3p position(vertex.position);
 			const dvec3p normal(vertex.normal);
 			const dvec3p tangent(vertex.tangent);
@@ -388,8 +401,8 @@ namespace YAPT
 			if (pose == nullptr)
 			{
 				result.position = position;
-				result.normal = mesh.params.normals ? normal : dvec3p(0.0);
-				if (mesh.params.tangents)
+				result.normal = params.normals ? normal : dvec3p(0.0);
+				if (params.tangents)
 				{
 					result.tangent = tangent;
 					result.bitangentSign = vertex.tangent.w;
@@ -424,11 +437,11 @@ namespace YAPT
 
 			const dvec3p cofactors[3] = { glm::cross(rows[1], rows[2]), glm::cross(rows[2], rows[0]), glm::cross(rows[0], rows[1]) };
 			const double mirrored = glm::dot(rows[0], cofactors[0]) < 0.0 ? -1.0 : 1.0;
-			if (mesh.params.normals)
+			if (params.normals)
 			{
 				result.normal = glm::normalize(dvec3p(glm::dot(cofactors[0], normal), glm::dot(cofactors[1], normal), glm::dot(cofactors[2], normal)) * mirrored);
 			}
-			if (mesh.params.tangents)
+			if (params.tangents)
 			{
 				dvec3p t(glm::dot(rows[0], tangent), glm::dot(rows[1], tangent), glm::dot(rows[2], tangent));
 				result.tangent = glm::normalize(t - result.normal * glm::dot(result.normal, t));
@@ -482,6 +495,8 @@ namespace YAPT
 					{ "slot without a pose", &SkinningTest::testUnposedSlot },
 					{ "meshlets of one triangle, more than one dispatch", &SkinningTest::testManyMeshlets },
 					{ "more vertices than fit into one page", &SkinningTest::testSeveralPages },
+					{ "previous positions over several frames", &SkinningTest::testPreviousPositions },
+					{ "mesh entry buffer grows while a slot is held", &SkinningTest::testGrowingEntryBuffer },
 					{ "many slots, posed on several threads", &SkinningTest::testManySlots },
 					{ "meshlet buffer grows while a slot exists", &SkinningTest::testGrowingMeshletBuffer },
 					{ "mesh changes while slots use it", &SkinningTest::testModifiedMesh },
@@ -666,6 +681,80 @@ namespace YAPT
 				check({ &first, &second, &third, &small }, false);
 			}
 
+			void testPreviousPositions()
+			{
+				MeshParams params;
+				params.submeshCount = 3;
+				params.leadingBytes = 160;
+				TestMesh& first = createMesh(params);
+				params.seed = 2;
+				params.influenceCount = 8;
+				params.tangents = false;
+				TestMesh& second = createMesh(params);
+				TestSlot& moving = createSlot({ &first, &second });
+				TestSlot& held = createSlot({ &second });
+				setRandomPose(moving);
+				setRandomPose(held);
+				check({ &moving, &held }, true);
+				setRandomPose(held);
+				check({ &moving, &held }, true);
+
+				for (size_t i = 0; i < 3; ++i)
+				{
+					setRandomPose(moving);
+					check({ &moving, &held }, true);
+				}
+				//nobody reads these back
+				for (size_t i = 0; i < 3; ++i)
+				{
+					setRandomPose(moving);
+					renderFrame();
+				}
+				check({ &moving, &held }, true);
+
+				//a slot in memory that a frame has just used
+				held.slot = nullptr;
+				renderFrame();
+				TestSlot& created = createSlot({ &second });
+				check({ &moving, &created }, true);
+				setRandomPose(created);
+				check({ &moving, &created }, true);
+			}
+
+			void testGrowingEntryBuffer()
+			{
+				MeshParams params;
+				params.submeshCount = 2;
+				TestSlot& posed = createSlot({ &createMesh(params) });
+				TestSlot& unposed = createSlot({ &createMesh({}) });
+				for (size_t i = 0; i < 2; ++i)
+				{
+					setRandomPose(posed);
+					check({ &posed, &unposed }, true);
+				}
+
+				const BufferHandle entryBuffer = m_context.entryBuffer;
+				params.gridWidth = 2;
+				params.gridHeight = 2;
+				params.meshlets = Meshlets::NONE;
+				params.submeshCount = 32;
+				for (size_t i = 0; i < 64 && !m_stopped; ++i)
+				{
+					for (size_t k = 0; k < 4; ++k)
+					{
+						createMesh(params);
+					}
+					check({ &posed, &unposed }, true);
+					if (m_context.entryBuffer != entryBuffer)
+					{
+						setRandomPose(posed);
+						check({ &posed, &unposed }, true);
+						return;
+					}
+				}
+				fail("the mesh entry buffer never grew");
+			}
+
 			void testManySlots()
 			{
 				const size_t meshCount = 100;
@@ -709,8 +798,11 @@ namespace YAPT
 				params.submeshCount = 2;
 				TestSlot& posed = createSlot({ &createMesh(params) });
 				TestSlot& unposed = createSlot({ &createMesh({}) });
-				setRandomPose(posed);
-				check({ &posed, &unposed }, true);
+				for (size_t i = 0; i < 2; ++i)
+				{
+					setRandomPose(posed);
+					check({ &posed, &unposed }, true);
+				}
 
 				params.gridWidth = 400;
 				params.gridHeight = 300;
@@ -860,8 +952,8 @@ namespace YAPT
 			{
 				const MeshParams& params = mesh.params;
 				Random random(params.seed);
-				mesh.vertices.clear();
-				mesh.vertices.reserve(size_t(params.gridWidth) * params.gridHeight * params.submeshCount);
+				auto vertices = std::make_shared<Vector<TestVertex>>();
+				vertices->reserve(size_t(params.gridWidth) * params.gridHeight * params.submeshCount);
 				for (uint32_t submesh = 0; submesh < params.submeshCount; ++submesh)
 				{
 					for (uint32_t y = 0; y < params.gridHeight; ++y)
@@ -875,10 +967,11 @@ namespace YAPT
 							tangent = glm::normalize(glm::cross(vertex.normal, abs(glm::dot(vertex.normal, tangent)) < 0.9f ? tangent : vec3p(vertex.normal.y, vertex.normal.z, -vertex.normal.x)));
 							vertex.tangent = vec4p(tangent, (random.next() & 0x100) != 0 ? 1.f : -1.f);
 							setInfluences(vertex, params, random);
-							mesh.vertices.push_back(vertex);
+							vertices->push_back(vertex);
 						}
 					}
 				}
+				mesh.vertices = vertices;
 			}
 
 			void setInfluences(TestVertex& vertex, const MeshParams& params, Random& random)
@@ -932,7 +1025,7 @@ namespace YAPT
 				AABB bounds = AABB::createEmpty();
 				for (size_t i = firstIndex; i < firstIndex + indexCount; ++i)
 				{
-					bounds.encapsulate(vec3(mesh.vertices[submesh.firstVertex + submesh.indices[i]].position));
+					bounds.encapsulate(vec3((*mesh.vertices)[submesh.firstVertex + submesh.indices[i]].position));
 				}
 				return bounds;
 			}
@@ -945,7 +1038,7 @@ namespace YAPT
 					MeshletBuildInput input;
 					input.indices = submesh.indices.data();
 					input.indexCount = submesh.indices.size();
-					input.positions = &mesh.vertices[submesh.firstVertex].position;
+					input.positions = &(*mesh.vertices)[submesh.firstVertex].position;
 					input.positionStrideInBytes = sizeof(TestVertex);
 					input.vertexCount = size_t(mesh.params.gridWidth) * mesh.params.gridHeight;
 					RCPtr<MeshletBuildResult> result = own(m_renderer->buildMeshlets(input));
@@ -995,7 +1088,7 @@ namespace YAPT
 
 				Vector<uint8_t> vertices(params.leadingBytes, uint8_t(0xAB));
 				Vector<uint8_t> influences(params.leadingBytes, uint8_t(0xAB));
-				for (const TestVertex& vertex : mesh.vertices)
+				for (const TestVertex& vertex : *mesh.vertices)
 				{
 					append(vertices, &vertex.position, 1);
 					if (params.normals) append(vertices, &vertex.normal, 1);
@@ -1098,6 +1191,7 @@ namespace YAPT
 				slot.usesMeshBounds = true;
 				slot.isSkinnedNextFrame = true;
 				slot.skinnedFrame = 0;
+				slot.isSkinnedOnce = false;
 				return slot;
 			}
 
@@ -1185,6 +1279,7 @@ namespace YAPT
 					return;
 				}
 
+				const bool expectsSkinning = std::any_of(m_slots.begin(), m_slots.end(), [](const std::unique_ptr<TestSlot>& slot) { return slot->isSkinnedNextFrame && slot->slot.get() != nullptr; });
 				m_renderer->queueRenderPipeline(m_pipeline.get(), {});
 				renderFrame();
 				if (!waitForReadback())
@@ -1194,6 +1289,10 @@ namespace YAPT
 					return;
 				}
 
+				if (m_context.hadSkinningWork != expectsSkinning)
+				{
+					fail("hasSkinningWork returned %s", expectsSkinning ? "false" : "true");
+				}
 				const uint32_t* output = static_cast<const uint32_t*>(Gfx::map(m_gfx, m_context.readback, 0, m_context.outputDwordCount * sizeof(uint32_t)));
 				m_output.assign(output, output + m_context.outputDwordCount);
 				Gfx::unmap(m_gfx, m_context.readback, 0, 0);
@@ -1250,6 +1349,7 @@ namespace YAPT
 				if (output[2] != poseSlot) failEntry(entry, "pose slot %u instead of %u", output[2], poseSlot);
 				if (output[3] != skinnedFrame) failEntry(entry, "skinned in frame %u instead of %u", output[3], skinnedFrame);
 				if (!isEqual(output + 4, vec3p(bounds.min)) || !isEqual(output + 7, vec3p(bounds.max))) failEntry(entry, "wrong bounds");
+				if (output[10] != (entry.isSource ? 0u : 1u)) failEntry(entry, "%s previous positions", entry.isSource ? "has" : "has no");
 
 				const uint32_t* meshlets = output + READ_ENTRY_SIZE_IN_DWORDS;
 				const uint32_t* triangles = meshlets + submesh.meshlets.size() * READ_MESHLET_SIZE_IN_DWORDS;
@@ -1262,10 +1362,12 @@ namespace YAPT
 				size_t wrongPositions = 0;
 				size_t wrongNormals = 0;
 				size_t wrongTangents = 0;
+				size_t wrongPreviousPositions = 0;
+				const SkinningInput& before = entry.slot->skinnedBefore;
 				for (size_t i = 0; i < submesh.indices.size(); ++i)
 				{
 					const size_t vertexIndex = submesh.firstVertex + submesh.indices[i];
-					const SkinnedVertex expected = skinOnCpu(mesh, vertexIndex, entry.isSource ? nullptr : entry.slot->pose.data());
+					const SkinnedVertex expected = skinOnCpu((*mesh.vertices)[vertexIndex], mesh.params, entry.isSource ? nullptr : entry.slot->pose.data());
 					const uint32_t* triangle = triangles + i / 3 * READ_TRIANGLE_SIZE_IN_DWORDS;
 					const size_t corner = i % 3 * 3;
 					const double tolerance = entry.isSource ? 0.0 : DIRECTION_TOLERANCE;
@@ -1275,11 +1377,16 @@ namespace YAPT
 					float bitangentSign;
 					memcpy(&bitangentSign, tangent + 3, sizeof(float));
 					wrongTangents += isNear(tangent, expected.tangent, dvec3p(tolerance)) && bitangentSign == expected.bitangentSign ? 0 : 1;
+					if (entry.isSource) continue;
+
+					const SkinnedVertex previous = skinOnCpu((*before.vertices[entry.meshIndex])[vertexIndex], mesh.params, before.pose.data());
+					const bool isRight = entry.slot->isSkinnedOnce ? memcmp(triangle + 30 + corner, triangle + corner, sizeof(vec3p)) == 0 : isNear(triangle + 30 + corner, previous.position, previous.positionTolerance);
+					wrongPreviousPositions += isRight ? 0 : 1;
 				}
 				m_checkedVertexCount += submesh.indices.size();
-				if (wrongPositions + wrongNormals + wrongTangents > 0)
+				if (wrongPositions + wrongNormals + wrongTangents + wrongPreviousPositions > 0)
 				{
-					failEntry(entry, "%zu wrong positions, %zu normals and %zu tangents of %zu", wrongPositions, wrongNormals, wrongTangents, submesh.indices.size());
+					failEntry(entry, "%zu wrong positions, %zu normals, %zu tangents and %zu previous positions of %zu", wrongPositions, wrongNormals, wrongTangents, wrongPreviousPositions, submesh.indices.size());
 				}
 			}
 
@@ -1371,6 +1478,15 @@ namespace YAPT
 				{
 					if (slot->isSkinnedNextFrame)
 					{
+						SkinningInput input;
+						input.pose = slot->pose;
+						for (const TestMesh* mesh : slot->meshes)
+						{
+							input.vertices.push_back(mesh->vertices);
+						}
+						slot->isSkinnedOnce = slot->skinned.pose.empty();
+						slot->skinnedBefore = slot->isSkinnedOnce ? input : slot->skinned;
+						slot->skinned = input;
 						slot->skinnedFrame = m_frameCount;
 						slot->isSkinnedNextFrame = false;
 					}

@@ -107,6 +107,7 @@ namespace YAPT
 		entry.normalBuffer = packVertexStream(mesh, info.normal0, submesh.vertexOffset);
 		entry.tangentBuffer = packVertexStream(mesh, info.tangent0, submesh.vertexOffset);
 		entry.uvBuffer = packVertexStream(mesh, info.uv0, submesh.vertexOffset);
+		entry.previousPositionBuffer = glm::uvec2(-1, -1);
 		return entry;
 	}
 
@@ -270,6 +271,7 @@ namespace YAPT
 				const SubmeshDefinition& submesh = mesh.getSubmesh(i);
 				MeshEntryGPU entry = createMeshEntry(mesh, i, meshletOffset);
 				entry.positionBuffer = getSkinnedStreamInfo(slot, slotMesh.positionOffset, submesh, 3);
+				entry.previousPositionBuffer = getSkinnedStreamInfo(slot, slotMesh.previousPositionOffset, submesh, 3);
 				entry.normalBuffer = getSkinnedStreamInfo(slot, slotMesh.normalOffset, submesh, 3);
 				entry.tangentBuffer = getSkinnedStreamInfo(slot, slotMesh.tangentOffset, submesh, 4);
 				entry.boundsMin = vec3p(slot.getBounds().min);

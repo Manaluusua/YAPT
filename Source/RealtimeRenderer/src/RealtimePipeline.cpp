@@ -11,6 +11,7 @@
 #include <RealtimeRenderer/RealtimeLightingStage.h>
 #include <RealtimeRenderer/SubsurfaceScatteringStage.h>
 #include <RealtimeRenderer/LightingCompositeStage.h>
+#include <RealtimeRenderer/RealtimeMotionStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <RealtimeRenderer/RealtimeLightGridStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
@@ -42,6 +43,7 @@ namespace YAPT
 		m_subsurfaceStage(nullptr),
 		m_compositeStage(nullptr),
 		m_tonemapStage(nullptr),
+		m_motionStage(nullptr),
 		m_resolveStage(nullptr)
 	{
 
@@ -124,13 +126,15 @@ namespace YAPT
 		m_subsurfaceStage = new SubsurfaceScatteringStage(m_sceneResources);
 		m_compositeStage = new LightingCompositeStage(m_sceneResources);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
-		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage);
+		m_motionStage = new RealtimeMotionStage(m_sceneResources);
+		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage, m_motionStage);
 
 		addRenderStage(m_instanceCullEntriesStage);
 		addRenderStage(m_instanceCullingStage);
 		addRenderStage(m_meshletCullEntriesStage);
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
+		addRenderStage(m_motionStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_lightGridStage);
@@ -216,6 +220,13 @@ namespace YAPT
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_meshletCullingStage->setInputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_FINAL, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_PYRAMID, m_meshletCullingStage->getOutputConnection(CullingStage::CULLING_STAGE_CONNECTION_DEPTH_PYRAMID));
+
+		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
+		//what the previous frame left in the history textures: read first, then overwritten with this frame
+		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY));
+		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
 

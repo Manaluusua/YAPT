@@ -13,6 +13,8 @@
 #define REALTIME_DEBUG_VIEW_OPTION_SUBSURFACE_RADIUS 12
 #define REALTIME_DEBUG_VIEW_OPTION_FROXEL_LIGHTS 13
 #define REALTIME_DEBUG_VIEW_OPTION_POSE_SLOTS 14
+#define REALTIME_DEBUG_VIEW_OPTION_MOTION 15
+#define REALTIME_DEBUG_VIEW_OPTION_REPROJECTION 16
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -54,6 +56,8 @@
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LOG_STATS "_DEBUG.Shadows.LogStats"
 //index of the light the ShadowTiles and ShadowAtlas debug views show, -1 for the first visible shadow caster reaching the pixel
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
+//logs the frames in which nothing from the previous one could be used, and why
+#define RVARNAME_REALTIME_DEBUG_MOTION_LOG_STATS "_DEBUG.Motion.LogStats"
 //constant ambient light, scaled by the material's occlusion
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse
