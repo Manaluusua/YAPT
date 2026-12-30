@@ -89,6 +89,7 @@ namespace YAPT
 			streams[i].mesh = InvalidMeshIndex;
 			streams[i].vertexCount = uint32_t(info.numberOfVertices);
 			streams[i].positionOffset = addStream(true, info.numberOfVertices * POSITION_SIZE_IN_DWORDS);
+			streams[i].previousPositionOffset = addStream(true, info.numberOfVertices * POSITION_SIZE_IN_DWORDS);
 			streams[i].normalOffset = addStream(info.normal0.isValid(), info.numberOfVertices * NORMAL_SIZE_IN_DWORDS);
 			streams[i].tangentOffset = addStream(info.tangent0.isValid(), info.numberOfVertices * TANGENT_SIZE_IN_DWORDS);
 		}
@@ -97,7 +98,7 @@ namespace YAPT
 		if (!m_vertexMemory->allocate(dwordCount, vertices)) return nullptr;
 		for (PoseSlotMesh& mesh : streams)
 		{
-			for (uint32_t* offset : { &mesh.positionOffset, &mesh.normalOffset, &mesh.tangentOffset })
+			for (uint32_t* offset : { &mesh.positionOffset, &mesh.previousPositionOffset, &mesh.normalOffset, &mesh.tangentOffset })
 			{
 				*offset += *offset != PoseSlotMesh::NO_STREAM ? vertices.offset : 0;
 			}
@@ -199,6 +200,7 @@ namespace YAPT
 		for (PoseSlotId id : m_updatedEntries)
 		{
 			PoseSlotInternal& slot = m_slots.getDataEntryWithId(id);
+			slot.m_isFirstSkinning = slot.m_poseVersion == 0;
 			slot.m_poseVersion = m_poseVersion;
 			slot.m_skinnedFrame = uint32_t(m_renderer->getFrameIndex());
 		}

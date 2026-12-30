@@ -49,8 +49,7 @@ struct MeshEntryGPU
 	uint meshletOffset;
 	uint meshletCount;
 	uint poseSlot; //slot id + 1, 0 for meshes
-	uint pad1;
-	uint pad2;
+	uint2 previousPositionBuffer; //positions before the slot was skinned last, invalid for meshes
 	float3 boundsMin;
 	uint skinnedFrame; //the frame that skinned the slot last, 0xFFFFFFFF for meshes
 	float3 boundsMax;

@@ -62,23 +62,23 @@ def _grid_indices(rows, columns):
     return np.stack([a, b, c, a, c, d], axis=-1).reshape(-1)
 
 
-def create_tube():
-    angles = 2.0 * np.pi * np.arange(SEGMENTS) / SEGMENTS
-    circle = np.stack([np.cos(angles), np.zeros(SEGMENTS), np.sin(angles)], axis=1)
-    along = np.stack([-np.sin(angles), np.zeros(SEGMENTS), np.cos(angles), np.ones(SEGMENTS)], axis=1)
+def create_tube(rings=RINGS, segments=SEGMENTS):
+    angles = 2.0 * np.pi * np.arange(segments) / segments
+    circle = np.stack([np.cos(angles), np.zeros(segments), np.sin(angles)], axis=1)
+    along = np.stack([-np.sin(angles), np.zeros(segments), np.cos(angles), np.ones(segments)], axis=1)
 
-    side = np.concatenate([circle * RADIUS + [0.0, HEIGHT * i / (RINGS - 1), 0.0] for i in range(RINGS)])
-    positions, normals, tangents = [side], [np.tile(circle, (RINGS, 1))], [np.tile(along, (RINGS, 1))]
-    side_indices = _grid_indices(RINGS, SEGMENTS)
+    side = np.concatenate([circle * RADIUS + [0.0, HEIGHT * i / (rings - 1), 0.0] for i in range(rings)])
+    positions, normals, tangents = [side], [np.tile(circle, (rings, 1))], [np.tile(along, (rings, 1))]
+    side_indices = _grid_indices(rings, segments)
 
     cap_indices = []
     for cap, (height, up) in enumerate([(0.0, -1.0), (HEIGHT, 1.0)]):
-        center = cap * (SEGMENTS + 1)
+        center = cap * (segments + 1)
         positions.append(np.concatenate([[[0.0, height, 0.0]], circle * RADIUS + [0.0, height, 0.0]]))
-        normals.append(np.tile([0.0, up, 0.0], (SEGMENTS + 1, 1)))
-        tangents.append(np.tile([1.0, 0.0, 0.0, 1.0], (SEGMENTS + 1, 1)))
-        for i in range(SEGMENTS):
-            edge = [center + 1 + i, center + 1 + (i + 1) % SEGMENTS]
+        normals.append(np.tile([0.0, up, 0.0], (segments + 1, 1)))
+        tangents.append(np.tile([1.0, 0.0, 0.0, 1.0], (segments + 1, 1)))
+        for i in range(segments):
+            edge = [center + 1 + i, center + 1 + (i + 1) % segments]
             cap_indices += [center] + (edge if up < 0.0 else edge[::-1])
 
     submeshes = [(0, len(side_indices), 0), (len(side_indices), len(cap_indices), len(side))]
@@ -89,10 +89,10 @@ def create_tube():
                     np.concatenate([side_indices, np.array(cap_indices)]), submeshes)
 
 
-def create_ball():
-    rows = SEGMENTS // 2 + 1
+def create_ball(segments=SEGMENTS):
+    rows = segments // 2 + 1
     polar = np.pi * np.arange(rows) / (rows - 1)
-    angles = 2.0 * np.pi * np.arange(SEGMENTS) / SEGMENTS
+    angles = 2.0 * np.pi * np.arange(segments) / segments
     polar, angles = [grid.reshape(-1) for grid in np.meshgrid(polar, angles, indexing="ij")]
     normals = np.stack([np.sin(polar) * np.cos(angles), -np.cos(polar), np.sin(polar) * np.sin(angles)], axis=1)
     tangents = np.stack([-np.sin(angles), np.zeros(len(angles)), np.cos(angles), np.ones(len(angles))], axis=1)
@@ -100,7 +100,7 @@ def create_ball():
     positions = normals * BALL_RADIUS + [0.0, HEIGHT + 0.7 * BALL_RADIUS, 0.0]
 
     #the triangles at the poles that have no area
-    triangles = _grid_indices(rows, SEGMENTS).reshape(-1, 3)
+    triangles = _grid_indices(rows, segments).reshape(-1, 3)
     corners = positions[triangles]
     area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
     indices = triangles[area > 1e-6].reshape(-1)

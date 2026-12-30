@@ -7,6 +7,8 @@
 
 namespace YAPT
 {
+	static_assert(sizeof(ObjectMotionGPU) == 64, "ObjectMotionGPU must match the HLSL layout");
+
 	RealtimeInstanceMotion::RealtimeInstanceMotion()
 		:m_renderer(nullptr),
 		m_layoutVersion(UINT64_MAX),
@@ -38,12 +40,18 @@ namespace YAPT
 		m_statistics = {};
 	}
 
-	void RealtimeInstanceMotion::addMovedObject(size_t dataIndex, const mat4& previousObjToWorld, const mat4& objToWorld)
+	uint32_t RealtimeInstanceMotion::getWordWithoutMotion(size_t dataIndex) const
+	{
+		return m_renderer->getRenderObjectManager().getAllPoses()[dataIndex].hasSlot() ? MOTION_DEFORMS : 0u;
+	}
+
+	void RealtimeInstanceMotion::addMovedObject(size_t dataIndex, const mat4& previousObjToWorld, const mat4& objToWorld, int32_t meshEntryDelta)
 	{
 		const mat4 previousMinusCurrentT = glm::transpose(previousObjToWorld - objToWorld);
-		m_records.push_back({ previousMinusCurrentT[0], previousMinusCurrentT[1], previousMinusCurrentT[2] });
+		m_records.push_back({ { previousMinusCurrentT[0], previousMinusCurrentT[1], previousMinusCurrentT[2] }, meshEntryDelta });
 		assert(m_records.size() <= MOTION_RECORD_MASK);
-		m_objects.push_back({ dataIndex, (uint32_t)m_records.size() });
+		const uint32_t deforms = meshEntryDelta != 0 ? MOTION_DEFORMS : getWordWithoutMotion(dataIndex);
+		m_objects.push_back({ dataIndex, (uint32_t)m_records.size() | deforms });
 	}
 
 	void RealtimeInstanceMotion::addObjectWithoutPrevious(size_t dataIndex)
@@ -52,7 +60,7 @@ namespace YAPT
 		++m_statistics.objectsWithoutPrevious;
 	}
 
-	void RealtimeInstanceMotion::upload(const SceneInstanceData& instanceData)
+	void RealtimeInstanceMotion::upload(const SceneInstanceData& instanceData, bool hasHistory)
 	{
 		YAPT_PROFILE_FUNCTION();
 		std::sort(m_objects.begin(), m_objects.end(), [](const ObjectWord& a, const ObjectWord& b) { return a.dataIndex < b.dataIndex; });
@@ -62,7 +70,7 @@ namespace YAPT
 		//data indices and instances only move with the layout
 		m_changedRanges.clear();
 		const uint64_t layoutVersion = m_renderer->getRenderObjectManager().getLayoutVersion();
-		if (layoutVersion != m_layoutVersion)
+		if (layoutVersion != m_layoutVersion || !hasHistory)
 		{
 			m_layoutVersion = layoutVersion;
 			writeAllWords(instanceData);
@@ -105,7 +113,11 @@ namespace YAPT
 			m_wordBuffer.allocate(std::max({ size_t(1), instanceData.getInstanceCount(), 2 * capacity }), "RealtimeInstanceMotion");
 		}
 
-		m_objectWords.assign(m_renderer->getRenderObjectManager().getNumberOfObjects(), 0u);
+		m_objectWords.resize(m_renderer->getRenderObjectManager().getNumberOfObjects());
+		for (size_t i = 0; i < m_objectWords.size(); ++i)
+		{
+			m_objectWords[i] = getWordWithoutMotion(i);
+		}
 		for (const ObjectWord& object : m_objects)
 		{
 			m_objectWords[object.dataIndex] = object.word;
@@ -125,7 +137,7 @@ namespace YAPT
 		{
 			for (; last != m_lastObjects.end() && last->dataIndex < object.dataIndex; ++last)
 			{
-				setWord(last->dataIndex, 0);
+				setWord(last->dataIndex, getWordWithoutMotion(last->dataIndex));
 			}
 			if (last != m_lastObjects.end() && last->dataIndex == object.dataIndex)
 			{
@@ -135,7 +147,7 @@ namespace YAPT
 		}
 		for (; last != m_lastObjects.end(); ++last)
 		{
-			setWord(last->dataIndex, 0);
+			setWord(last->dataIndex, getWordWithoutMotion(last->dataIndex));
 		}
 	}
 

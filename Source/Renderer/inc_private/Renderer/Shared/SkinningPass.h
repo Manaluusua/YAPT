@@ -36,6 +36,8 @@ namespace YAPT
 
 		//all of these on the render thread. Once per frame after the mesh entries were updated
 		void update(const BindlessMeshManager& meshes);
+		//since the last update, false when it only wrote bounds
+		bool hasSkinningWork() const;
 		//after the frame's executeBegin, null when there is nothing to do
 		CommandBufferHandle record(const BindlessMeshManager& meshes);
 		void afterSubmit();

@@ -15,6 +15,7 @@
 #define SKINNING_JOB_FLAG_EIGHT_INFLUENCES 0x1u
 #define SKINNING_JOB_FLAG_NORMALS 0x2u
 #define SKINNING_JOB_FLAG_TANGENTS 0x4u
+#define SKINNING_JOB_FLAG_FIRST_SKINNING 0x8u
 
 //the parts of MeshEntryGPU and MeshletGPU that the shaders write, in bytes
 #define MESH_ENTRY_SIZE_IN_BYTES 96

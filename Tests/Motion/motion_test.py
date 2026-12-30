@@ -11,12 +11,14 @@ With the Reprojection view, which finds the real positions in the previous visib
   - still camera: no error at all
   - nothing is compared in the first frame of the view and when objects were created or deleted, and there are no positions in the first
     frame after the pipeline was selected again
-In examples/load_motion_test_scene.py, where objects turn, move with changing speed and are mirrored and stretched:
+In examples/load_motion_test_scene.py, where objects turn, move with changing speed, are mirrored and stretched, and bend with pose slots:
   - still camera: only the moving objects have motion, and nothing has in the first frame after they stopped. Also 10 km from the origin
   - still and moving camera: how far the calculated positions are off, for every object
   - new objects and meshes have no previous position for one frame, also objects that replace others
   - nothing is left of motion from before the pipeline was selected again, or was not queued for a few frames
   - objects that are created and deleted don't change the motion of others
+  - skinned objects over many frames: they bend, move, share a slot, switch between slots and the undeformed mesh, and hold their pose
+  - frames in which only poses change, a held pose with a moving camera, and a slot that is deleted in the frame in which its object switches to another one
 In a grid of objects, of which other ones move in every frame: only those have motion, and it is right
 
     python Tests/Motion/motion_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -76,6 +78,12 @@ FIRST_FRAME = 20
 #of the pixels of an object
 MIN_COLORED_SHARE = 0.99
 MIN_COMPARED_OBJECT_SHARE = 0.1
+#every combination of a switch and a step of load_motion_test_scene.py
+SKINNED_FRAMES = 24
+#in pixels, average and 99 %. A switch moves the surface so far that the half floats of the displacement can be noticed
+MAX_SWITCHING_ERRORS = (0.03, 0.1)
+#of all pixels
+MIN_POSED_SHARE = 0.01
 FAR_ORIGIN = (10000.0, 0.0, 0.0)
 #world positions have steps of 1 mm there
 MAX_FAR_ERROR = 0.2
@@ -161,7 +169,7 @@ def get_errors(pixels):
 def get_worst_errors(pixels_of_frames):
     """Average, limit of 99 %, and the smallest share of compared pixels. None without any compared pixel in a frame."""
     errors = [get_errors(pixels) for pixels in pixels_of_frames]
-    compared = min(e.size / (pixels.size // 3) for e, pixels in zip(errors, pixels_of_frames))
+    compared = min(e.size / max(pixels.size // 3, 1) for e, pixels in zip(errors, pixels_of_frames))
     if compared == 0.0:
         return None
     return max(float(e.mean()) for e in errors), max(float(np.percentile(e, 99)) for e in errors), compared
@@ -358,10 +366,10 @@ def main():
             place_camera(turn(yaw, pitch), moving["scene"].origin + position)()
         return action
 
-    def get_masks(placements):
+    def get_masks(placements, names=None):
         """Of every frame: name of a moving object -> its pixels, the ones that change in the Instances view when it is hidden."""
         show("Instances")
-        names = list(moving["scene"].moving)
+        names = list(names or moving["scene"].moving)
         frames = record(harness, [place(frame, step, hidden) for frame, step in placements for hidden in [()] + [(name,) for name in names]])
         frames = [frames[i:i + len(names) + 1] for i in range(0, len(frames), len(names) + 1)]
         return [{name: (image != all_objects).any(axis=2) for name, image in zip(names, others)} for all_objects, *others in frames]
@@ -379,9 +387,16 @@ def main():
         checks.save(text.replace(" ", "_").replace(",", ""), REALTIME, moved[2])
         colored = [(frame != 0).any(axis=2) for frame in moved]
         outside = max(int((pixels & get_background(mask)).sum()) for pixels, mask in zip(colored, masks))
-        shares = {name: min(float(pixels[mask[name]].mean()) for pixels, mask in zip(colored, masks)) for name in masks[0]}
-        checks.check(outside == 0 and min(shares.values()) >= MIN_COLORED_SHARE,
-                     f"{text}: {outside} pixels with motion around them, and {', '.join(f'{100 * share:.2f} % of the {name}' for name, share in shares.items())}", text)
+        shares, held = {}, 0
+        for (frame, _), pixels, mask in zip(placements, colored, masks):
+            for name in mask:
+                if moving["scene"].is_moving(name, frame):
+                    shares[name] = min(shares.get(name, 1.0), float(pixels[mask[name]].mean()))
+                else:
+                    held += int(pixels[mask[name]].sum())
+        checks.check(outside == 0 and held == 0 and len(shares) == len(masks[0]) and min(shares.values()) >= MIN_COLORED_SHARE,
+                     f"{text}: {outside} pixels with motion around them, {held} on objects that hold still, "
+                     f"and {', '.join(f'{100 * share:.2f} % of the {name}' for name, share in shares.items())}", text)
         check_all(stopped, 0, f"{text} stopped", f"{text} stopped")
 
     def check_moving_reprojection():
@@ -394,18 +409,100 @@ def main():
             checks.save(f"moving_objects_{path.replace(' ', '_')}", REALTIME, frames[1])
             for name in [*masks[0], "background"]:
                 pixels = [frame[get_background(mask) if name == "background" else mask[name]] for frame, mask in zip(frames, masks)]
-                errors = get_worst_errors(pixels)
-                failure = f"reprojection of the {name} with the camera {path}"
-                if errors is None:
-                    checks.check(False, f"{name}, camera {path}: a frame without any compared pixel", failure)
-                    continue
-                mean, nearly_all, compared = errors
-                checks.check(mean < MAX_MEAN_ERROR and nearly_all < MAX_99_PERCENT_ERROR and compared > MIN_COMPARED_OBJECT_SHARE,
-                             f"{name}, camera {path}: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * compared:.1f} % compared", failure)
-            accepted = max(share_of(frame, WRONGLY_ACCEPTED) for frame in frames)
-            rejected = max(share_of(frame, WRONGLY_REJECTED) for frame in frames)
-            checks.check(accepted < MAX_WRONGLY_ACCEPTED_SHARE and rejected < MAX_WRONGLY_REJECTED_SHARE,
-                         f"camera {path}: {100 * accepted:.3f} % wrongly accepted, {100 * rejected:.3f} % wrongly rejected", f"history of moving objects, camera {path}")
+                check_object_errors(get_worst_errors(pixels), get_limits(name), f"{name}, camera {path}", f"reprojection of the {name} with the camera {path}")
+            check_history(frames, f"camera {path}", f"history of moving objects, camera {path}")
+
+    def get_limits(name):
+        return MAX_SWITCHING_ERRORS if name == "switching" else (MAX_MEAN_ERROR, MAX_99_PERCENT_ERROR)
+
+    def check_object_errors(errors, limits, text, failure):
+        mean, nearly_all, compared = errors or (math.inf, math.inf, 0.0)
+        checks.check(mean < limits[0] and nearly_all < limits[1] and compared > MIN_COMPARED_OBJECT_SHARE,
+                     f"{text}: {mean:.4f} pixels off on average, 99 % below {nearly_all:.4f}, {100 * compared:.1f} % compared", failure)
+
+    def check_history(frames, text, failure):
+        accepted = max(share_of(frame, WRONGLY_ACCEPTED) for frame in frames)
+        rejected = max(share_of(frame, WRONGLY_REJECTED) for frame in frames)
+        checks.check(accepted < MAX_WRONGLY_ACCEPTED_SHARE and rejected < MAX_WRONGLY_REJECTED_SHARE,
+                     f"{text}: {100 * accepted:.3f} % wrongly accepted, {100 * rejected:.3f} % wrongly rejected", failure)
+
+    def check_skinned_surfaces():
+        def get_step(i):
+            return 0.8 * math.sin(0.9 * i), 0.4 * math.cos(0.7 * i), (0.1 * math.sin(i), 0.05 * math.cos(1.3 * i), 0.1 * math.cos(i))
+        placements = [(FIRST_FRAME + i, get_step(i)) for i in range(SKINNED_FRAMES)]
+        names = list(moving["scene"].shown_slots)
+        masks = get_masks(placements, names)
+        show("Reprojection")
+        record(harness, [place(FIRST_FRAME - 1)])
+        frames = record(harness, [place(*placement) for placement in placements])
+        checks.save("skinned", REALTIME, frames[1])
+        for name in names:
+            check_object_errors(get_worst_errors([frame[mask[name]] for frame, mask in zip(frames, masks)]), get_limits(name),
+                                f"{name}, {len(frames)} frames", f"reprojection of the {name} over many frames")
+        check_history(frames, f"skinned objects, {len(frames)} frames", "history of skinned objects")
+
+        held = [(FIRST_FRAME, get_step(i)) for i in range(5)]
+        masks = get_masks(held, names)
+        show("Reprojection")
+        record(harness, [place(FIRST_FRAME)] * 2)
+        frames = record(harness, [place(*placement) for placement in held])
+        for name in names:
+            check_object_errors(get_worst_errors([frame[mask[name]] for frame, mask in zip(frames, masks)]), (MAX_MEAN_ERROR, MAX_99_PERCENT_ERROR),
+                                f"{name}, pose held while the camera moves", f"reprojection of the {name} with a held pose")
+
+    def check_only_poses():
+        """No object has a record in these frames."""
+        def pose(frame):
+            return lambda: moving["scene"].set_poses(frame)
+        images = {}
+        for view in ("Motion", "Reprojection"):
+            show(view)
+            record(harness, [place(FIRST_FRAME)] * 2)
+            images[view] = record(harness, [pose(FIRST_FRAME + i) for i in range(1, 5)] + [None])
+        colored = [(frame != 0).any(axis=2) for frame in images["Motion"]]
+        share = min(float(pixels.mean()) for pixels in colored[:-1])
+        checks.check(share > MIN_POSED_SHARE and not colored[-1].any(),
+                     f"only poses change: at least {100 * share:.2f} % with motion, {100 * colored[-1].mean():.2f} % in the first frame after it", "motion of poses alone")
+        posed = list(zip(images["Reprojection"], colored))[:-1]
+        check_object_errors(get_worst_errors([frame[pixels] for frame, pixels in posed]), (MAX_MEAN_ERROR, MAX_99_PERCENT_ERROR),
+                            "only poses change, what has motion", "reprojection of poses alone")
+        wrong = max(int((get_errors(frame[~pixels]) > 0.0).sum()) for frame, pixels in posed)
+        checks.check(wrong == 0, f"only poses change: {wrong} other pixels are off", "reprojection of the others while only poses change")
+
+    def check_deleted_slot():
+        """The motion of a switch needs the old slot, also when nobody refers to it anymore and a new slot could take its place."""
+        from yapt import bending_tube
+        scene, obj, created = moving["scene"], moving["scene"].objects["stepping"], {}
+
+        def create_slot(angle):
+            matrices = bending_tube.bend(angle)
+            slot = harness.renderer.createPoseSlot(scene.slots["slow"].getMeshes(), bending_tube.JOINT_COUNT)
+            slot.setPose(matrices, *bending_tube.get_posed_bounds(scene.geometries, matrices))
+            return slot
+
+        def show_old():
+            created["old"] = create_slot(1.0)
+            obj.setPoseSlot(created["old"])
+
+        def switch(delete):
+            def action():
+                created["new"] = create_slot(-1.2)
+                obj.setPoseSlot(scene.slots["slow"])
+                if delete:
+                    created.pop("old")
+            return action
+
+        show("Motion")
+        record(harness, [place(FIRST_FRAME)] * 2)
+        images = []
+        for delete in (False, True):
+            images.append(record(harness, [show_old, None, None, switch(delete), None]))
+            created.clear()
+            record(harness, [None] * 2)
+        kept, deleted = images
+        moved = 1.0 - share_of(kept[3], 0)
+        wrong = max(int((a != b).any(axis=2).sum()) for a, b in zip(kept, deleted))
+        checks.check(moved > 0.002 and wrong == 0, f"slot deleted while its object switches: {100 * moved:.2f} % with motion, {wrong} wrong pixels", "motion of a switch from a deleted slot")
 
     def check_new_surfaces():
         """New ones are white for one frame, everything else is black."""
@@ -462,11 +559,12 @@ def main():
             return run
 
         show("Motion")
-        record(harness, [place(29), place(30)])
-        expected = record(harness, [place(31), place(32)])
-        for text, leave, come_back in [("not queued for some frames", use(other, place(5)), use(realtime, place(30))),
-                                       ("selected again", select("BPT_WITH_NEE", place(5)), select(REALTIME, place(30)))]:
-            frames = record(harness, [leave, place(8), come_back, None, place(31), place(32)])
+        #the switching tube shows the undeformed mesh in frame 31, and the same slot in 29 and 30
+        record(harness, [place(28), place(29)])
+        expected = record(harness, [place(30), place(31)])
+        for text, leave, come_back in [("not queued for some frames", use(other, place(5)), use(realtime, place(29))),
+                                       ("selected again", select("BPT_WITH_NEE", place(5)), select(REALTIME, place(29)))]:
+            frames = record(harness, [leave, place(8), come_back, None, place(30), place(31)])
             check_all(frames[2:3], 255, f"objects moved, {text}: first frame", f"first frame, objects moved, {text}")
             check_all(frames[3:4], 0, f"objects moved, {text}: second frame", f"second frame, objects moved, {text}")
             same = all(np.array_equal(a, b) for a, b in zip(frames[4:], expected))
@@ -564,7 +662,8 @@ def main():
 
     return checks.run([(load, 1.0), (check_still, 0.1), (check_turning, 0.1), (check_turning_and_moving, 0.1), (check_selected_again, 0.1),
                        (check_no_comparison, 0.1), (check_reprojection, 0.1), (select_motion_view, 0.1), (check_resize, 0.1),
-                       (load_moving_objects, 1.0), (remember_cube_mesh, 0.0), (check_moving_objects, 0.1), (check_moving_reprojection, 0.1), (check_new_surfaces, 0.1),
+                       (load_moving_objects, 1.0), (remember_cube_mesh, 0.0), (check_moving_objects, 0.1), (check_moving_reprojection, 0.1), (check_skinned_surfaces, 0.1), (check_only_poses, 0.1), (check_deleted_slot, 0.1),
+                       (check_new_surfaces, 0.1),
                        (check_moved_without_history, 0.1), (check_changing_layout, 0.1), (check_far_from_origin, 0.1),
                        (load_grid, 1.0), (check_grid, 0.1), (moving.clear, 0.0)])
 

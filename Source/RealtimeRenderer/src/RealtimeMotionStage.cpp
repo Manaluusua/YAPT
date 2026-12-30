@@ -3,6 +3,9 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
+#include <Renderer/Shared/BindlessBufferManager.h>
+#include <Renderer/Shared/BindlessMeshManager.h>
+#include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <realtime/motionTypes.h>
 
@@ -57,7 +60,14 @@ namespace YAPT
 
 	void RealtimeMotionStage::initialize(const InitializeData& data)
 	{
-		m_motionPass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeMotionVectors"));
+		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
+		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
+		ExplicitDescriptorSetDefinition explicitDescSetDefs[] =
+		{
+			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
+			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
+		};
+		m_motionPass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeMotionVectors"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
 		m_motionPass.createPipelineState();
 		const char* const pipelineNames[CopyCount] = { "realtimeCopyDepthHistory", "realtimeCopyVisibilityHistory" };
 		for (uint32_t i = 0; i < CopyCount; ++i)
@@ -178,18 +188,24 @@ namespace YAPT
 			TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(nodeIndex, MOTION_SLOT_DEPTH);
 			BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 			BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
+			BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
+			BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 			BufferViewHandle instanceWords = m_sceneResources->getInstanceMotion().getInstanceWordsView();
 			BufferViewHandle objectRecords = m_sceneResources->getInstanceMotion().getObjectRecordsView();
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(&viewConstants)},
 				{2, 0, 1, DescriptorPtr(&visibility)},
 				{3, 0, 1, DescriptorPtr(&transforms)},
+				{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+				{7, 0, 1, DescriptorPtr(&meshEntries)},
 				{10, 0, 1, DescriptorPtr(&depth)},
 				{65, 0, 1, DescriptorPtr(&instanceWords)},
 				{66, 0, 1, DescriptorPtr(&objectRecords)},
 				{70, 0, 1, DescriptorPtr(&displacement)}
 			};
 			m_motionPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+			m_motionPass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+			m_motionPass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
 		}
 
 		const uint32_t sourceRegisters[CopyCount] = { 10, 2 };

@@ -20,9 +20,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	bool hasPrevious = true;
 	if (visibility.x != 0)
 	{
+		uint instanceIndex = getVisibilityInstanceIndex(visibility);
+		float3 ray = viewRay(pixel + 0.5f);
+		float3 barycentrics = 0.f;
+		if (isSurfaceDeforming(instanceIndex))
+		{
+			MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+			barycentrics = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), normalize(ray)).barycentrics;
+		}
 		float viewDistance = depthToViewDistance(g_depth.Load(int3(pixel, 0)), g_realtimeView.nearFar.xy);
-		float3 positionWS = g_realtimeView.cameraPositionWS.xyz + viewRay(pixel + 0.5f) * viewDistance;
-		hasPrevious = surfaceDisplacement(getVisibilityInstanceIndex(visibility), positionWS, displacement);
+		float3 positionWS = g_realtimeView.cameraPositionWS.xyz + ray * viewDistance;
+		hasPrevious = surfaceDisplacement(instanceIndex, visibility.y, barycentrics, positionWS, displacement);
 	}
 	g_displacement[pixel] = hasPrevious ? float4(displacement, 0.f) : float4(0.f, 0.f, 0.f, 1.f);
 }

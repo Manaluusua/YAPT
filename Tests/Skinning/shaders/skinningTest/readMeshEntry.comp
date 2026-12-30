@@ -18,6 +18,7 @@ void writeEntry(uint address, MeshEntryGPU entry)
 	g_output.Store4(address, uint4(entry.indexCount, entry.meshletCount, entry.poseSlot, entry.skinnedFrame));
 	g_output.Store3(address + 16, asuint(entry.boundsMin));
 	g_output.Store3(address + 28, asuint(entry.boundsMax));
+	g_output.Store(address + 40, isValidPackedBufferInfo(entry.previousPositionBuffer) ? 1 : 0);
 }
 
 void writeMeshlet(uint address, MeshletGPU meshlet)
@@ -65,6 +66,13 @@ void writeTriangle(uint address, MeshEntryGPU entry, uint tri)
 	g_output.Store4(address + 72, asuint(t1));
 	g_output.Store4(address + 88, asuint(t2));
 	g_output.Store4(address + 104, asuint(t3));
+
+	c1 = c2 = c3 = 0.f;
+	if (isValidPackedBufferInfo(entry.previousPositionBuffer))
+	{
+		fetchMeshPositions(entry.previousPositionBuffer, indices, c1, c2, c3);
+	}
+	writeCorners(address + 120, c1, c2, c3);
 }
 
 //the entry, then its meshlets, then its triangles

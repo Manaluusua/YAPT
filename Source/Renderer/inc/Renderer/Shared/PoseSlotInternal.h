@@ -29,6 +29,7 @@ namespace YAPT
 		uint32_t vertexCount;
 		//tightly packed streams of the whole vertex range, in dwords from the start of the page
 		uint32_t positionOffset;
+		uint32_t previousPositionOffset; //before the slot was skinned last
 		uint32_t normalOffset;
 		uint32_t tangentOffset;
 	};
@@ -54,6 +55,8 @@ namespace YAPT
 		RENDERER_MODULE_INTERFACE uint64_t getPoseVersion() const;
 		//CRenderer::getFrameIndex of the frame that skinned the slot last, truncated
 		RENDERER_MODULE_INTERFACE uint32_t getSkinnedFrame() const;
+		//true until something makes the slot skin again: its memory still has what was there before the slot
+		RENDERER_MODULE_INTERFACE bool isFirstSkinning() const;
 
 	private:
 		PoseSlotId m_id;
@@ -64,5 +67,6 @@ namespace YAPT
 		bool m_usesMeshBounds; //until the first setPose
 		uint64_t m_poseVersion;
 		uint32_t m_skinnedFrame;
+		bool m_isFirstSkinning;
 	};
 }

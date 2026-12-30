@@ -20,8 +20,7 @@ namespace YAPT
 		uint32_t meshletOffset; // first entry in the meshlet buffer
 		uint32_t meshletCount;
 		uint32_t poseSlot; // slot id + 1, 0 for meshes
-		uint32_t pad1;
-		uint32_t pad2;
+		uvec2p previousPositionBuffer; // positions before the slot was skinned last, invalid for meshes
 		vec3p boundsMin;
 		uint32_t skinnedFrame; // PoseSlotInternal::getSkinnedFrame, 0xFFFFFFFF for meshes
 		vec3p boundsMax;

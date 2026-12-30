@@ -29,7 +29,8 @@ namespace YAPT
 		uint32_t firstJointMatrix;
 		uint32_t vertexCount;
 		uint32_t flags;
-		uvec2p pad;
+		uint32_t previousPositionOutput;
+		uint32_t pad;
 	};
 	static_assert(sizeof(SkinningJobGPU) == 64, "SkinningJobGPU must match the HLSL layout");
 
@@ -300,7 +301,8 @@ namespace YAPT
 			gpuJob.firstJointMatrix = lists.firstJointMatrix;
 			gpuJob.vertexCount = slotMesh.vertexCount;
 			gpuJob.flags = (layout.joints1.isValid() ? SKINNING_JOB_FLAG_EIGHT_INFLUENCES : 0u) | (layout.normal0.isValid() ? SKINNING_JOB_FLAG_NORMALS : 0u) |
-				(layout.tangent0.isValid() ? SKINNING_JOB_FLAG_TANGENTS : 0u);
+				(layout.tangent0.isValid() ? SKINNING_JOB_FLAG_TANGENTS : 0u) | (slot.isFirstSkinning() ? SKINNING_JOB_FLAG_FIRST_SKINNING : 0u);
+			gpuJob.previousPositionOutput = slotMesh.previousPositionOffset;
 			memcpy(mapped.jobs + job, &gpuJob, sizeof(gpuJob));
 
 			for (uint32_t firstVertex = 0; firstVertex < slotMesh.vertexCount; firstVertex += SKINNING_CHUNK_SIZE)
@@ -433,6 +435,11 @@ namespace YAPT
 			updateDescriptors(meshes);
 		}
 		logStats();
+	}
+
+	bool SkinningPass::hasSkinningWork() const
+	{
+		return m_counts.jobs > 0;
 	}
 
 	CommandBufferHandle SkinningPass::record(const BindlessMeshManager& meshes)

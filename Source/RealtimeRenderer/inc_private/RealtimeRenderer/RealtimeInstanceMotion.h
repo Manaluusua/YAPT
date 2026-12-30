@@ -14,10 +14,12 @@ namespace YAPT
 	struct ObjectMotionGPU
 	{
 		vec4p previousMinusCurrent[3]; //rows of the previous object to world matrix minus the current one
+		int32_t meshEntryDelta; //first mesh entry in the previous frame minus the current one
+		uint32_t pad[3];
 	};
 
 	//tells realtime/motion.hlsl which render objects are not where they were in the previous frame: a word per instance (MOTION_*) and a
-	//record per moved object
+	//record per object that moved or shows another mesh entry
 	class RealtimeInstanceMotion
 	{
 	public:
@@ -37,10 +39,10 @@ namespace YAPT
 
 		//in every frame: beginFrame, every object that changed at most once, then upload
 		void beginFrame();
-		void addMovedObject(size_t dataIndex, const mat4& previousObjToWorld, const mat4& objToWorld);
+		void addMovedObject(size_t dataIndex, const mat4& previousObjToWorld, const mat4& objToWorld, int32_t meshEntryDelta);
 		void addObjectWithoutPrevious(size_t dataIndex);
-		//instanceData: of this frame. The buffers may be replaced
-		void upload(const SceneInstanceData& instanceData);
+		//instanceData: of this frame. hasHistory: false writes all words again. The buffers may be replaced
+		void upload(const SceneInstanceData& instanceData, bool hasHistory);
 
 		bool hasMotion() const { return !m_objects.empty(); }
 		const Statistics& getStatistics() const { return m_statistics; }
@@ -57,6 +59,7 @@ namespace YAPT
 			uint32_t word;
 		};
 
+		uint32_t getWordWithoutMotion(size_t dataIndex) const;
 		void uploadRecords();
 		void writeAllWords(const SceneInstanceData& instanceData);
 		void findChangedWords();
@@ -66,7 +69,7 @@ namespace YAPT
 		CRenderer* m_renderer;
 		uint64_t m_layoutVersion;
 
-		Vector<ObjectWord> m_objects; //this frame's, the words of all others are 0
+		Vector<ObjectWord> m_objects; //this frame's, all others have their word without motion
 		Vector<ObjectWord> m_lastObjects;
 		Vector<ObjectMotionGPU> m_records;
 		Vector<uint32_t> m_objectWords; //per render object, what the buffer has for all of its instances

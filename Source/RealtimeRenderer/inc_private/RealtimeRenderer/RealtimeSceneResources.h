@@ -83,6 +83,7 @@ namespace YAPT
 		{
 			mat4 objToWorld;
 			MeshIndex mesh;
+			uint32_t firstMeshEntry;
 			uint32_t poseSlot;
 			uint64_t poseVersion;
 			AABB bounds;

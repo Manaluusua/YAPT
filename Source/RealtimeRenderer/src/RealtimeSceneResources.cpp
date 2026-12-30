@@ -5,6 +5,7 @@
 #include <Renderer/Shared/BindlessMaterialManager.h>
 #include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/PoseSlotManager.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <Common/Logger.h>
 #include <Common/Profiler.h>
 #include <Math/MathUtility.h>
@@ -77,8 +78,8 @@ namespace YAPT
 		m_instanceMotion.beginFrame();
 		updateObjectStates();
 		uploadShadowInvalidations();
-		m_instanceMotion.upload(m_instanceData);
-		m_frameHistory.setSurfacesMoved(m_instanceMotion.hasMotion());
+		m_instanceMotion.upload(m_instanceData, m_frameHistory.isValid());
+		m_frameHistory.setSurfacesMoved(m_frameHistory.isValid() && (m_instanceMotion.hasMotion() || m_renderer->getSceneGpuData()->hasSkinningWork()));
 		if (m_logMotionStatsVar.get() != 0)
 		{
 			logMotionStatistics();
@@ -217,6 +218,7 @@ namespace YAPT
 		const mat4& objToWorld = objects.getAllWorldMatrices()[dataIndex];
 		const MeshIndex mesh = objects.getAllMeshes()[dataIndex];
 		const RenderObjectPose& pose = objects.getAllPoses()[dataIndex];
+		const uint32_t firstMeshEntry = uint32_t(m_meshMngr->getFirstEntryIndex(mesh, pose));
 		const AABB& bounds = objects.getAllBounds()[dataIndex];
 		const uint32_t flags = objects.getAllFlags()[dataIndex];
 		const bool castShadow = (flags & RENDEROBJECT_FLAG_CAST_SHADOW) != 0;
@@ -226,9 +228,10 @@ namespace YAPT
 		RenderedObjectState& state = m_objectStates[objects.getAllIds()[dataIndex]];
 		const bool hasPreviousSurface = state.exists && state.mesh == mesh;
 		const bool moved = hasPreviousSurface && state.objToWorld != objToWorld;
-		if (m_frameHistory.isValid() && moved)
+		if (m_frameHistory.isValid() && hasPreviousSurface && (moved || state.firstMeshEntry != firstMeshEntry))
 		{
-			m_instanceMotion.addMovedObject(dataIndex, state.objToWorld, objToWorld);
+			//the previous entry still exists, an object keeps its last pose slot until the commit after the switch
+			m_instanceMotion.addMovedObject(dataIndex, state.objToWorld, objToWorld, int32_t(state.firstMeshEntry) - int32_t(firstMeshEntry));
 		}
 		else if (m_frameHistory.isValid() && !hasPreviousSurface)
 		{
@@ -248,7 +251,7 @@ namespace YAPT
 
 		const bool wasPosed = state.isPosedShadowCaster();
 		m_shadowCasterListsOutdated |= state.alwaysInvalidate != alwaysInvalidate;
-		state = { objToWorld, mesh, pose.slot, poseVersion, bounds, castShadow, alwaysInvalidate, true, m_comparisonCount };
+		state = { objToWorld, mesh, firstMeshEntry, pose.slot, poseVersion, bounds, castShadow, alwaysInvalidate, true, m_comparisonCount };
 		m_shadowCasterListsOutdated |= state.isPosedShadowCaster() != wasPosed;
 	}
 

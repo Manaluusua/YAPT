@@ -20,7 +20,8 @@ struct SkinningJobGPU
 	uint firstJointMatrix;
 	uint vertexCount;
 	uint flags; //SKINNING_JOB_FLAG_*
-	uint2 pad;
+	uint previousPositionOutput;
+	uint pad;
 };
 
 struct SkinningChunkGPU
@@ -94,7 +95,14 @@ void main(uint3 groupId : SV_GroupID, uint groupIndex : SV_GroupIndex)
 
 	float3x4 blended = blendJointMatrices(job, vertex);
 	float3 position = mul(blended, float4(fetchMeshVertexPosition(job.positionBuffer, vertex), 1.f));
-	g_page.Store3((job.positionOutput + vertex * 3) << 2, asuint(position));
+	uint positionAddress = (job.positionOutput + vertex * 3) << 2;
+	uint3 previousPosition = asuint(position);
+	if ((job.flags & SKINNING_JOB_FLAG_FIRST_SKINNING) == 0)
+	{
+		previousPosition = g_page.Load3(positionAddress);
+	}
+	g_page.Store3((job.previousPositionOutput + vertex * 3) << 2, previousPosition);
+	g_page.Store3(positionAddress, asuint(position));
 
 	//the cofactor matrix is the inverse transpose without the division, so it also works for degenerate matrices
 	float3x3 m = (float3x3)blended;
