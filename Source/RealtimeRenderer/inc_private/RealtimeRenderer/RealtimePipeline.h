@@ -18,6 +18,9 @@ namespace YAPT
 	class SubsurfaceScatteringStage;
 	class LightingCompositeStage;
 	class RealtimeMotionStage;
+	class RealtimeGIData;
+	class GIReferenceStage;
+	class GIDebugViewStage;
 	class RealtimeLightCullEntriesStage;
 	class RealtimeLightGridStage;
 	class ShadowViewManager;
@@ -34,6 +37,7 @@ namespace YAPT
 		virtual ~RealtimePipeline();
 		virtual void initialize(const InitializeContext& cntx) final;
 		virtual void shutdown() final;
+		virtual JobHandle prepare(const PrepareContext& cntx) final;
 		virtual JobHandle update(const UpdateContext& cntx) final;
 
 	protected:
@@ -43,6 +47,7 @@ namespace YAPT
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeLightData* m_lightData;
 		ShadowViewManager* m_shadowViews;
+		RealtimeGIData* m_giData;
 
 		InstanceCullEntriesStage* m_instanceCullEntriesStage;
 		CullingStage* m_instanceCullingStage;
@@ -67,6 +72,8 @@ namespace YAPT
 		LightingCompositeStage* m_compositeStage;
 		RenderStage* m_tonemapStage;
 		RealtimeMotionStage* m_motionStage;
+		GIReferenceStage* m_giReferenceStage;
+		GIDebugViewStage* m_giDebugViewStage;
 		VisibilityDebugResolveStage* m_resolveStage;
 	};
 }

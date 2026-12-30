@@ -15,6 +15,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_POSE_SLOTS 14
 #define REALTIME_DEBUG_VIEW_OPTION_MOTION 15
 #define REALTIME_DEBUG_VIEW_OPTION_REPROJECTION 16
+#define REALTIME_DEBUG_VIEW_OPTION_GI_INDIRECT 17
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -58,7 +59,13 @@
 #define RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT "_DEBUG.Shadows.Light"
 //logs the frames in which nothing from the previous one could be used, and why
 #define RVARNAME_REALTIME_DEBUG_MOTION_LOG_STATS "_DEBUG.Motion.LogStats"
-//constant ambient light, scaled by the material's occlusion
+//indirect light, and the direct light of emissive meshes and the environment. Options: GI_MODE_* in realtime/gi/giTypes.h
+#define RVARNAME_REALTIME_GI_MODE "Realtime.GI.Mode"
+//frames without a change until the indirect light is finished and costs nothing anymore
+#define RVARNAME_REALTIME_GI_SETTLE_FRAMES "Realtime.GI.SettleFrames"
+//paths per pixel and frame in the mode REFERENCE
+#define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS "_DEBUG.GI.ReferencePaths"
+//constant ambient light, scaled by the material's occlusion. With global illumination only the color of the sky without an environment
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse
 #define RVARNAME_REALTIME_SUBSURFACE_ENABLE "Realtime.Subsurface.Enable"

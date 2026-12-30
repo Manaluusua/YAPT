@@ -31,6 +31,8 @@ DOOR_HEIGHT = 2
 CEILING_HOLE = ((-4, -2), (-1.5, 0.5))
 BOX_CENTER = (-2.5, 0.375, -1.0) #its bottom is below the floor, two tiles must not lie in the same plane
 LIGHT_POSITION = (-3.5, 2.25, 0.5)
+#of the emissive sphere, which always gives the same amount of light
+LIGHT_RADIUS = 0.1
 CAMERAS = {
     "BRIGHT": ((-5.75, 1.75, 0.0), (0.0, 1.0, 0.0)),
     "DARK": ((5.5, 1.75, 1.75), (0.0, 1.0, -0.5)),
@@ -162,8 +164,8 @@ def add_light():
     if LIGHT == "EMISSIVE":
         #the path tracer leaves out what an emissive surface reflects, so it reflects nothing
         material = create_diffuse_material("interior_light_mat", [0.0, 0.0, 0.0])
-        material.setEmission(vec3([75.0, 70.0, 62.0]))
-        return add_object("interior_light", sphere_mesh, material, LIGHT_POSITION, 0.1)
+        material.setEmission(vec3([value / LIGHT_RADIUS ** 2 for value in (0.75, 0.7, 0.62)]))
+        return add_object("interior_light", sphere_mesh, material, LIGHT_POSITION, LIGHT_RADIUS)
 
     light_type, position, target, intensity = {
         "POINT": (Light.LightType.POINT, LIGHT_POSITION, (LIGHT_POSITION[0], 0.0, LIGHT_POSITION[2] - 0.01), 2.5),

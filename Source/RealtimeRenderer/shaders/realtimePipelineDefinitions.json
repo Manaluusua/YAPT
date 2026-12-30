@@ -301,6 +301,24 @@
 				}
 			]
 		},
+		"realtimeGIReference": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giReference.comp"
+				}
+			]
+		},
+		"realtimeGIDebugView": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

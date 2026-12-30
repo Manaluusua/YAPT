@@ -28,16 +28,19 @@ MAX_FRAMES = 64
 PIXEL_TOLERANCE = 3
 
 
-def parse_args(doc):
-    """Returns the folder for captures."""
+def parse_args(doc, cases=None):
+    """Returns the folder for captures. With cases, the names of parts of the test, also those that --cases selects (all by default)."""
     parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to test")
     parser.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
     parser.add_argument("--out", default=str(Path(sys.argv[0]).resolve().parent / "results"), help="captures are written to a folder per backend in here")
+    if cases:
+        parser.add_argument("--cases", nargs="+", default=list(cases), choices=list(cases))
     args = parser.parse_args()
     os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
     os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
-    return Path(args.out).resolve() / args.backend
+    out = Path(args.out).resolve() / args.backend
+    return (out, args.cases) if cases else out
 
 
 def get_materials(asset):

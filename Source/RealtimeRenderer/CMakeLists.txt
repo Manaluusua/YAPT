@@ -11,6 +11,9 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeFrameHistory.h
 	inc_private/RealtimeRenderer/RealtimeInstanceMotion.h
 	inc_private/RealtimeRenderer/RealtimeMotionStage.h
+	inc_private/RealtimeRenderer/RealtimeGIData.h
+	inc_private/RealtimeRenderer/GIReferenceStage.h
+	inc_private/RealtimeRenderer/GIDebugViewStage.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
 	inc_private/RealtimeRenderer/DeferredMaterialsStage.h
 	inc_private/RealtimeRenderer/RealtimeLightData.h
@@ -34,6 +37,9 @@ set(SOURCE
 	src/RealtimeFrameHistory.cpp
 	src/RealtimeInstanceMotion.cpp
 	src/RealtimeMotionStage.cpp
+	src/RealtimeGIData.cpp
+	src/GIReferenceStage.cpp
+	src/GIDebugViewStage.cpp
 	src/RealtimeVariables.cpp
 	src/DeferredMaterialsStage.cpp
 	src/RealtimeLightData.cpp

@@ -1,5 +1,6 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
+#include <realtime/gi/giTypes.h>
 #include <realtime/shadowTypes.h>
 #include <realtime/subsurfaceTypes.h>
 
@@ -7,7 +8,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -19,6 +20,11 @@ namespace YAPT
 		config.registerOptions(RVARNAME_REALTIME_LIGHTS_FROXEL_CULLING, 1, offOn);
 		config.registerFloat(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF, 0.01f, 1e-5f, 10.f);
 		config.registerFloat(RVARNAME_REALTIME_LIGHTING_AMBIENT, 0.05f, 0.f, 10.f);
+
+		const char* const giModes[] = { "OFF", "REFERENCE" };
+		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_OFF, giModes);
+		config.registerInt(RVARNAME_REALTIME_GI_SETTLE_FRAMES, 240, 1, 100000);
+		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
 
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);

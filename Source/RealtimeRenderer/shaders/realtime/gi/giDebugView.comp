@@ -1,0 +1,17 @@
+#include "realtime/gi/giResources.hlsl"
+
+Texture2D<float4> g_giLight : register(t72, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_target : register(u79, space0);
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+	float3 light = g_gi.mode == GI_MODE_OFF ? 0.f : g_giLight.Load(int3(pixel, 0)).rgb;
+	g_target[pixel] = float4(light / (1.f + light), 1.f);
+}

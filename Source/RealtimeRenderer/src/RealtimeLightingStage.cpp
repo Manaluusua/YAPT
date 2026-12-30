@@ -1,6 +1,7 @@
 #include <RealtimeRenderer/RealtimeLightingStage.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeLightData.h>
+#include <RealtimeRenderer/RealtimeGIData.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
 #include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <RealtimeRenderer/ShadowPoseStage.h>
@@ -16,11 +17,12 @@
 
 namespace YAPT
 {
-	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas)
+	RealtimeLightingStage::RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas, RealtimeGIData* giData)
 		:m_sceneResources(sceneResources),
 		m_lightData(lightData),
 		m_shadowViews(shadowViews),
 		m_shadowAtlas(shadowAtlas),
+		m_giData(giData),
 		m_node(nullptr),
 		m_sliceSlotCount(0),
 		m_targets{},
@@ -74,6 +76,8 @@ namespace YAPT
 			SLOT_SHADOW_PAGE_META,
 			SLOT_SHADOW_VIEWS,
 			SLOT_SHADOW_POSE_STATES,
+			SLOT_GI_LIGHT,
+			SLOT_GI_DIRECTION,
 			SLOT_SHADOW_SLICE_0
 		};
 
@@ -119,7 +123,9 @@ namespace YAPT
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
-			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)}
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT, 1, 1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_FRAGMENT, 1, 1)}
 		};
 		m_sliceSlotCount = m_shadowAtlas->getSliceCount();
 		for (uint32_t slice = 0; slice < m_sliceSlotCount; ++slice)
@@ -187,6 +193,9 @@ namespace YAPT
 		BufferViewHandle shadowViews = ShadowPoseStage::getViewsView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_VIEWS));
 		BufferViewHandle poseStates = Gfx::getBufferView(getRenderer()->getGfxHandle(), getGraph()->getBufferFromNodeSlot(m_node->getSortedIndex(), SLOT_SHADOW_POSE_STATES), rawDesc);
 		BufferViewHandle lightShadowViews = m_shadowViews->getLightViewsView();
+		BufferViewHandle giConstants = m_giData->getConstantsView();
+		TextureViewHandle giLight = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SLOT_GI_LIGHT);
+		TextureViewHandle giDirection = getGraph()->getTextureViewFromNodeSlot(m_node->getSortedIndex(), SLOT_GI_DIRECTION);
 		TextureViewHandle singleScatterAlbedoNoFresnel = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleScatterDirectionalAlbedoNoFresnel();
 		TextureViewHandle singleAndMultiScatterAlbedo = getRenderer()->getCoreResources()->getMultiScatteringLUTs().getSingleAndMultiScatterDirectionalAlbedo();
 		//every array element gets a view, the ones past the pool's slices the first slice's (never read)
@@ -215,6 +224,9 @@ namespace YAPT
 			{34, 0, 1, DescriptorPtr(&pageMeta)},
 			{58, 0, 1, DescriptorPtr(&lightGrid)},
 			{59, 0, 1, DescriptorPtr(&poseStates)},
+			{71, 0, 1, DescriptorPtr(&giConstants)},
+			{72, 0, 1, DescriptorPtr(&giLight)},
+			{73, 0, 1, DescriptorPtr(&giDirection)},
 			{SHADOW_SLICES_REGISTER, 0, SHADOW_MAX_POOL_SLICES, DescriptorPtr(slices)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
@@ -288,6 +300,12 @@ namespace YAPT
 			break;
 		case REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_POSE_STATES:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_SHADOW_POSE_STATES);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_GI_LIGHT);
+			break;
+		case REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_GI_DIRECTION);
 			break;
 		default:
 			assert(id >= REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 && id < REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + m_sliceSlotCount && "Stage connection id not recognized");

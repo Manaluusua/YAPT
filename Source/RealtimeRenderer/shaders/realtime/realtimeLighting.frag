@@ -7,6 +7,7 @@
 #include "realtime/visibilitySurface.hlsl"
 #include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
+#include "realtime/gi/giResources.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
 //keep in sync with RealtimeLightingStage::PushConstants
@@ -32,6 +33,9 @@ ByteAddressBuffer g_shadowPageTables : register(t33, space0);
 ByteAddressBuffer g_shadowPageMeta : register(t34, space0);
 //the pool slices (ShadowRasterStage), the ones past the pool's are bound to the first one. Takes registers t50 to t57 in DX12
 Texture2D<float> g_shadowSlices[SHADOW_MAX_POOL_SLICES] : register(t50, space0);
+//a single pixel while GI is off
+Texture2D<float4> g_giLight : register(t72, space0);
+Texture2D<uint> g_giDirection : register(t73, space0);
 
 //neighbouring pixels can read different slices
 float loadShadowSlice(uint slice, uint2 texel)
@@ -59,8 +63,6 @@ struct LitSurface
 	float ambientOcclusion;
 	SurfaceDefinition material; //world space
 };
-
-static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
 
 //evaluateSurface needs wo above the shading normals
 float3 bendTowardsView(float3 normal, float3 toViewWS)
@@ -442,15 +444,51 @@ ShadingTargets makeUnlitTargets(float3 color)
 	return targets;
 }
 
+//light around direction when the average direction of all light is lightDirection, 1 for light from everywhere.
+//Like 1 + 2 * dot(lightDirection, direction), but never negative (non-linear L1 reconstruction, Geomerics)
+float giLightAround(float3 lightDirection, float3 direction)
+{
+	float directionLength = length(lightDirection);
+	float towardsLight = saturate(0.5f + 0.5f * dot(lightDirection, direction) / max(directionLength, 1e-4f));
+	float exponent = 1.f + 2.f * directionLength;
+	return lerp((exponent + 1.f) * pow(towardsLight, exponent), 1.f, (1.f - directionLength) / (1.f + directionLength));
+}
+
+//light around direction compared with the light around normalWS
+float giDirectionRatio(float3 lightDirection, float3 normalWS, float3 direction)
+{
+	return giLightAround(lightDirection, direction) / max(0.05f, giLightAround(lightDirection, normalWS));
+}
+
+//diffuse: without the albedo
+void fetchIndirectLight(LitSurface surface, uint2 pixel, float3 toViewWS, out float3 diffuse, out float3 specular)
+{
+	SurfaceDefinition material = surface.material;
+	if (g_gi.mode == GI_MODE_OFF)
+	{
+		float ambient = g_lighting.ambient * surface.ambientOcclusion;
+		diffuse = ambient;
+		specular = lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness) * ambient;
+		return;
+	}
+	//giLight is the light around the interpolated normal, the ratio adapts it to the normal map
+	float3 indirect = g_giLight.Load(int3(pixel, 0)).rgb * surface.ambientOcclusion;
+	float3 lightDirection = unpackGIDirection(g_giDirection.Load(int3(pixel, 0)));
+	diffuse = indirect * giDirectionRatio(lightDirection, surface.normalWS, material.baseLayerNormal);
+	float3 reflectance = lerp((0.04f * material.specularAmount).xxx, material.albedo, material.metalness);
+	specular = reflectance * indirect * giDirectionRatio(lightDirection, surface.normalWS, reflect(-toViewWS, material.baseLayerNormal));
+}
+
 ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3 toViewWS)
 {
 	SurfaceDefinition material = surface.material;
 	SurfaceSamplingContext context = makeSurfaceEvaluationContext(material, 1.f, 1.f, toViewWS, true);
 	SurfaceLayers layers = makeSurfaceLayers(context);
 
-	float ambient = g_lighting.ambient * surface.ambientOcclusion;
-	float3 diffuse = ambient;
-	float3 specular = material.emissive + lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness) * ambient;
+	float3 diffuse;
+	float3 specular;
+	fetchIndirectLight(surface, pixel, toViewWS, diffuse, specular);
+	specular += material.emissive;
 	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
 	uint slot;
 	while (nextFroxelLight(lights, slot))
@@ -504,12 +542,16 @@ ShadingTargets main(Input input)
 	{
 		return makeUnlitTargets(insetColor);
 	}
+	float3 viewDir = viewRayDirection(input.pos.xy);
 	if (visibility.x == 0)
 	{
-		return makeUnlitTargets(lightCountView || froxelLightsView || shadowTilesView || shadowAtlasView || shadowFactorView ? float3(0.05f, 0.05f, 0.05f) : SKY_TINT * g_lighting.ambient);
+		if (lightCountView || froxelLightsView || shadowTilesView || shadowAtlasView || shadowFactorView)
+		{
+			return makeUnlitTargets(float3(0.05f, 0.05f, 0.05f));
+		}
+		return makeUnlitTargets(g_gi.mode == GI_MODE_OFF ? SKY_TINT * g_lighting.ambient : giEnvironment(viewDir));
 	}
 
-	float3 viewDir = viewRayDirection(input.pos.xy);
 	uint2 pixel = (uint2)input.pos.xy;
 	LitSurface surface = fetchSurface(visibility, uv, viewDir);
 	if (lightCountView)

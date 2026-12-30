@@ -41,6 +41,7 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_POSE_SLOTS 14
 #define REALTIME_DEBUG_VIEW_MOTION 15
 #define REALTIME_DEBUG_VIEW_REPROJECTION 16
+#define REALTIME_DEBUG_VIEW_GI_INDIRECT 17
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase

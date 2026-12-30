@@ -12,6 +12,9 @@
 #include <RealtimeRenderer/SubsurfaceScatteringStage.h>
 #include <RealtimeRenderer/LightingCompositeStage.h>
 #include <RealtimeRenderer/RealtimeMotionStage.h>
+#include <RealtimeRenderer/RealtimeGIData.h>
+#include <RealtimeRenderer/GIReferenceStage.h>
+#include <RealtimeRenderer/GIDebugViewStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <RealtimeRenderer/RealtimeLightGridStage.h>
 #include <RealtimeRenderer/ShadowViewManager.h>
@@ -20,6 +23,7 @@
 #include <RealtimeRenderer/ShadowAtlasStage.h>
 #include <RealtimeRenderer/ShadowRasterStage.h>
 #include <Renderer/Shared/RenderPipeline/TonemapStage.h>
+#include <realtime/gi/giTypes.h>
 
 namespace YAPT
 {
@@ -27,6 +31,7 @@ namespace YAPT
 		:m_sceneResources(nullptr),
 		m_lightData(nullptr),
 		m_shadowViews(nullptr),
+		m_giData(nullptr),
 		m_instanceCullEntriesStage(nullptr),
 		m_instanceCullingStage(nullptr),
 		m_meshletCullEntriesStage(nullptr),
@@ -44,6 +49,8 @@ namespace YAPT
 		m_compositeStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_motionStage(nullptr),
+		m_giReferenceStage(nullptr),
+		m_giDebugViewStage(nullptr),
 		m_resolveStage(nullptr)
 	{
 
@@ -74,6 +81,8 @@ namespace YAPT
 		delete m_shadowViews;
 		m_shadowViews = nullptr;
 
+		delete m_giData;
+		m_giData = nullptr;
 	}
 
 	void RealtimePipeline::createStages()
@@ -84,6 +93,8 @@ namespace YAPT
 		m_lightData->init(m_renderer);
 		m_shadowViews = new ShadowViewManager();
 		m_shadowViews->init(m_renderer);
+		m_giData = new RealtimeGIData();
+		m_giData->init(m_renderer, m_pipelineLifetimeResources, m_sceneResources, m_lightData);
 
 		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
 		m_frustumCullingVar = config.getOptionsVariable(RVARNAME_REALTIME_CULLING_FRUSTUM);
@@ -122,11 +133,13 @@ namespace YAPT
 		m_shadowRequestStage = new ShadowRequestStage(m_sceneResources, m_lightData, m_shadowViews);
 		m_shadowAtlasStage = new ShadowAtlasStage(m_sceneResources, m_shadowViews);
 		m_shadowRasterStage = new ShadowRasterStage(m_sceneResources, m_shadowViews, m_shadowAtlasStage);
-		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage);
+		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage, m_giData);
 		m_subsurfaceStage = new SubsurfaceScatteringStage(m_sceneResources);
 		m_compositeStage = new LightingCompositeStage(m_sceneResources);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_motionStage = new RealtimeMotionStage(m_sceneResources);
+		m_giReferenceStage = new GIReferenceStage(m_sceneResources, m_lightData, m_giData);
+		m_giDebugViewStage = new GIDebugViewStage(m_sceneResources, m_giData);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage, m_motionStage);
 
 		addRenderStage(m_instanceCullEntriesStage);
@@ -135,6 +148,7 @@ namespace YAPT
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_motionStage);
+		addRenderStage(m_giReferenceStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_lightGridStage);
@@ -146,6 +160,7 @@ namespace YAPT
 		addRenderStage(m_subsurfaceStage);
 		addRenderStage(m_compositeStage);
 		addRenderStage(m_tonemapStage);
+		addRenderStage(m_giDebugViewStage);
 		addRenderStage(m_resolveStage);
 
 		m_numberOfCommandBuffers = 1;
@@ -205,6 +220,11 @@ namespace YAPT
 			m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADOW_SLICE_0 + slice, m_shadowRasterStage->getOutputConnection(ShadowRasterStage::SHADOWRASTER_STAGE_CONNECTION_SLICE_0 + slice));
 		}
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION));
+		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_GI_DEBUG_COLOR, m_giDebugViewStage->getOutputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_COLOR));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
@@ -230,10 +250,21 @@ namespace YAPT
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
 
+	JobHandle RealtimePipeline::prepare(const PrepareContext& cntx)
+	{
+		//whether anything changed is only known in update. Without changes nothing is built
+		if (m_giData->getMode() != GI_MODE_OFF)
+		{
+			m_renderer->getSceneGpuData()->requestAccelerationStructures();
+		}
+		return RenderPipelineBase::prepare(cntx);
+	}
+
 	JobHandle RealtimePipeline::update(const UpdateContext& cntx)
 	{
 		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
 		m_lightData->update();
+		m_giData->update();
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		m_shadowViews->update(view, uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));

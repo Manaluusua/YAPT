@@ -21,6 +21,7 @@ Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z)
 Texture2D<float4> g_displacement : register(t67, space0);
 Texture2D<float> g_previousDepth : register(t68, space0);
 Texture2D<uint4> g_previousVisibility : register(t69, space0);
+Texture2D<float4> g_giDebugColor : register(t80, space0); //a single pixel in all other views
 
 struct Input
 {
@@ -67,6 +68,10 @@ float4 main(Input input) : SV_TARGET
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_LIGHT_COUNT || g_resolve.debugView == REALTIME_DEBUG_VIEW_FROXEL_LIGHTS || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_TILES || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_ATLAS || g_resolve.debugView == REALTIME_DEBUG_VIEW_SHADOW_FACTOR)
 	{
 		return g_litColorHdr.Load(int3(input.pos.xy, 0));
+	}
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_INDIRECT)
+	{
+		return g_giDebugColor.Load(int3(input.pos.xy, 0));
 	}
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_DEPTH)
 	{
