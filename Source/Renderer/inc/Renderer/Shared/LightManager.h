@@ -60,8 +60,11 @@ namespace YAPT
 		//once after every commit
 		JobHandle update(JobSystem& pool, JobHandle deps);
 
+		//complete once the jobs of update are done. The submeshes of an object are next to each other
 		RENDERER_MODULE_INTERFACE const LightReference* getAllLightReferences() const;
 		RENDERER_MODULE_INTERFACE size_t getLightReferenceCount() const;
+		//bumped whenever the references are gathered again, which includes every change of the layout version, a material or an object's materials
+		RENDERER_MODULE_INTERFACE uint64_t getLightReferenceVersion() const;
 
 		RENDERER_MODULE_INTERFACE const PunctualLightParameters* getAllPunctualLights() const;
 		RENDERER_MODULE_INTERFACE size_t getPunctualLightCount() const;
@@ -91,13 +94,13 @@ namespace YAPT
 		static void fillParameters(const LightProxy* src, PunctualLightParameters& dst);
 
 		bool areLightReferencesOutdated();
-		void checkLightCacheValid() const;
+		void mergeLightReferences();
 
 		CRenderer* m_renderer;
 		std::array<GatherLightsJob, MAX_GATHER_JOBS> m_gatherLightsJobs;
 
-		mutable Vector<LightReference> m_lightReferencesCache;
-		mutable bool m_lightReferencesCacheValid;
+		Vector<LightReference> m_lightReferences;
+		uint64_t m_lightReferenceVersion = 0;
 		uint64_t m_lastLayoutVersion = 0;
 
 		Vector<LightProxy*> m_punctualLights; //proxy _id is the index in this array

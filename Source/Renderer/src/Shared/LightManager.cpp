@@ -12,7 +12,6 @@ namespace YAPT
 {
 	LightManager::LightManager(CRenderer* renderer)
 		:m_renderer(renderer),
-		m_lightReferencesCacheValid(false),
 		m_changedLights(64),
 		m_punctualLightsChanged(false)
 	{
@@ -144,8 +143,7 @@ namespace YAPT
 
 		std::array<JobHandle, MAX_GATHER_JOBS> lightJobs;
 
-		m_lightReferencesCache.clear();
-		m_lightReferencesCacheValid = false;
+		++m_lightReferenceVersion;
 
 		auto gatherLightsFunc = [](void* usrData)
 		{
@@ -202,44 +200,42 @@ namespace YAPT
 			lightJobs[i] = pool.submit(gatherLightsFunc, &m_gatherLightsJobs[i], &deps, 1);
 		}
 
-		return pool.combineDependencies(lightJobs.data(), numberOfJobs);
+		return pool.submit([](void* usrData) { static_cast<LightManager*>(usrData)->mergeLightReferences(); }, this, lightJobs.data(), numberOfJobs);
 	}
 
-	void LightManager::checkLightCacheValid() const
+	void LightManager::mergeLightReferences()
 	{
-		if (m_lightReferencesCacheValid) return;
-
 		size_t lightCount = 0;
 		for (size_t i = 0; i < MAX_GATHER_JOBS; ++i)
 		{
 			lightCount += m_gatherLightsJobs[i].referencesFound.size();
 		}
 
-		m_lightReferencesCache.reserve(lightCount);
-
-	
+		m_lightReferences.clear();
+		m_lightReferences.reserve(lightCount);
 		for (size_t i = 0; i < MAX_GATHER_JOBS; ++i)
 		{
 			const Vector<LightReference>& references = m_gatherLightsJobs[i].referencesFound;
 			for (size_t k = 0; k < references.size(); ++k)
 			{
-				m_lightReferencesCache.push_back(references[k]);
+				m_lightReferences.push_back(references[k]);
 			}
 		}
-
-		m_lightReferencesCacheValid = true;
 	}
 
 	const LightManager::LightReference* LightManager::getAllLightReferences() const
 	{
-		checkLightCacheValid();
-		return m_lightReferencesCache.data();
+		return m_lightReferences.data();
 	}
 
 	size_t LightManager::getLightReferenceCount() const
 	{
-		checkLightCacheValid();
-		return m_lightReferencesCache.size();
+		return m_lightReferences.size();
+	}
+
+	uint64_t LightManager::getLightReferenceVersion() const
+	{
+		return m_lightReferenceVersion;
 	}
 
 	const PunctualLightParameters* LightManager::getAllPunctualLights() const

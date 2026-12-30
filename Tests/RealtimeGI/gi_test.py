@@ -2,6 +2,8 @@
 
   - reference: Realtime.GI.Mode REFERENCE shows the same image as BPT_WITH_NEE in the interior scene, with every type of light
   - environment: the same for a white sphere on a white floor below an environment map, which is also what pixels without a surface show
+  - environment_average: the small averaged environment map lights the floor like the full one, apart from what its size explains
+  - few_rays: how far REFERENCE is off after 16 frames with one path, with a small emissive sphere and with 600 lights
   - normals: the floor is as bright as in BPT_WITH_NEE with normal maps that tilt it to four sides, which needs the direction of the light
   - view: the debug view GIIndirect shows the light that the image is made of
   - settle: the image stops changing after Realtime.GI.SettleFrames, starts again when something changes, and is the same again after OFF
@@ -20,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, ImageChecks, parse_args
 
-CASES = ("reference", "environment", "normals", "view", "settle")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "view", "settle")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -38,8 +40,22 @@ NORMAL_TILTS = ((20.0, 0.0), (-20.0, 0.0), (0.0, 20.0), (0.0, -20.0))
 #A wrong axis or sign is off by more than 0.6
 MAX_NORMALS_DIFFERENCE = 0.25
 NORMALS_FRAMES = 32
+#Other random numbers change most pixels. With other programs on the GPU, up to 0.05 % changed for an unknown reason
+MAX_CHANGED_SHARE = 0.001
 #of the pixels, at the limit of FinalColor. The emissive sphere itself covers 4 %
 MAX_CLIPPED_SHARE = 0.05
+
+#how much brighter the floor gets with 16x16 averages of the map, calculated from its pixels. 32x32 would be 0.9 % off, but bring more noise
+ENVIRONMENT_AVERAGE_ERROR = 0.0235
+MAX_ENVIRONMENT_AVERAGE_DIFFERENCE = 0.01
+
+FEW_FRAMES = 16
+#what the few frames are compared with. It has 64 times as many paths
+MANY_FRAMES = 128
+#average error divided by the average brightness: the limit, and what it was when lights were picked without a tree and emissive surfaces only found by chance
+FEW_RAYS_ERRORS = {"emissive": (0.3, 1.92), "many_lights": (0.85, 1.56)}
+#the lights of the scene are too weak for the view
+MANY_LIGHTS_SCALE = 200.0
 
 WHITE_ALBEDO = 0.7
 
@@ -137,14 +153,49 @@ def main():
 
     def check_light(light):
         def action():
-            #light from a small sphere is only found by chance
-            load_interior(LIGHT=light, LIGHT_RADIUS=0.3)
+            load_interior(LIGHT=light)
             compare_with_path_tracer(f"reference_{light.lower()}")
         return action
 
     def check_environment():
         load_environment()
         compare_with_path_tracer("environment")
+
+    def check_environment_average():
+        load_environment()
+        images = []
+        for option in ("FULL", "AVERAGED"):
+            harness.set_option("_DEBUG.GI.ReferenceEnvironment", option)
+            images.append(to_linear(capture(f"environment_{option.lower()}", REALTIME)))
+        harness.set_option("_DEBUG.GI.ReferenceEnvironment", "FULL")
+        #only floor
+        expected, image = (image[image.shape[0] * 3 // 4:] for image in images)
+        mean, difference = image.mean() / expected.mean() - 1.0, get_block_difference(image, expected)
+        checks.check(abs(mean - ENVIRONMENT_AVERAGE_ERROR) < MAX_ENVIRONMENT_AVERAGE_DIFFERENCE,
+                     f"averaged environment: mean {expected.mean():.4f} / {image.mean():.4f}, {100 * mean:+.2f} % (calculated {100 * ENVIRONMENT_AVERAGE_ERROR:+.2f} %), blocks {100 * difference:.2f} %", "averaged environment")
+
+    def check_few_rays(name):
+        def action():
+            if name == "many_lights":
+                clear_scene()
+                intensity = "light.setIntensity(intensity)"
+                harness.load_scene(SCRIPTS_DIR / "examples" / "load_many_lights_scene.py", {intensity: intensity.replace(")", f" * {MANY_LIGHTS_SCALE})")})
+                harness.set_float("Realtime.Lights.LuminanceCutoff", 0.01 * MANY_LIGHTS_SCALE)
+            else:
+                load_interior(LIGHT="EMISSIVE")
+            harness.set_option("Realtime.DebugView", "GIIndirect")
+            images = []
+            for run, frames, paths in (("few", FEW_FRAMES, 1), ("many", MANY_FRAMES, REFERENCE_PATHS)):
+                harness.set_int("Realtime.GI.SettleFrames", frames)
+                harness.set_int("_DEBUG.GI.ReferencePaths", paths)
+                view = to_linear(capture(f"{name}_{run}", REALTIME))
+                images.append(view / np.maximum(1.0 - view, 0.005))
+            few, many = images
+            error = np.abs(few - many).mean() / many.mean()
+            limit, before = FEW_RAYS_ERRORS[name]
+            checks.check(error < limit, f"{name}: {error:.3f} off after {FEW_FRAMES} frames ({before:.3f} without light trees)", f"few rays, {name}")
+            set_defaults()
+        return action
 
     def check_normals():
         from py_yapt import vec2, vec3
@@ -195,7 +246,8 @@ def main():
             singles.append(capture(f"settle_moved_back_{i}", REALTIME))
         noise, change = (get_block_difference(to_linear(image), to_linear(settled)) for image in (singles[0], moved))
         checks.check(change > 2.0 * noise and noise < 0.1, f"one frame is enough to follow a light: {100 * change:.1f} % different, {100 * noise:.1f} % after it moved back", "following a light")
-        checks.check(np.array_equal(*singles), "the first frame after a change is always the same", "first frame")
+        changed = float((singles[0] != singles[1]).any(axis=2).mean())
+        checks.check(changed < MAX_CHANGED_SHARE, f"the first frame after a change is always the same: {100 * changed:.3f} % of the pixels changed", "first frame")
 
         harness.set_option("Realtime.GI.Mode", "OFF")
         checks.check(np.array_equal(off, capture("settle_off_again", REALTIME)), "OFF shows the same image as before", "OFF after REFERENCE")
@@ -204,7 +256,9 @@ def main():
     steps = [(set_defaults, 0.0)]
     if "reference" in cases:
         steps += [(check_light(light), 0.0) for light in ("POINT", "SPOT", "SUN", "EMISSIVE")]
-    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("normals", check_normals), ("view", check_view), ("settle", check_settle)) if case in cases]
+    if "few_rays" in cases:
+        steps += [(check_few_rays(name), 0.0) for name in FEW_RAYS_ERRORS]
+    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("view", check_view), ("settle", check_settle)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

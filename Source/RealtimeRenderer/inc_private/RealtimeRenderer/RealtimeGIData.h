@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Math/Math.h>
+#include <Common/JobScheduler.h>
+#include <RealtimeRenderer/RealtimeLightTree.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 
@@ -16,15 +18,19 @@ namespace YAPT
 	{
 		uint32_t mode;
 		uint32_t unchangedFrames;
-		uint32_t lightCount;
 		uint32_t referencePaths;
+		uint32_t referenceUsesAveragedEnvironment;
+		uint32_t punctualLightCount;
+		uint32_t directionalLightCount;
+		uint32_t emitterCount;
 		uint32_t environmentType;
 		uint32_t environmentTexture;
 		float environmentIntensity;
 		float ambient;
+		uint32_t pad;
 	};
 
-	//what the stages of global illumination share: the mode, the environment, and for how many frames nothing has changed.
+	//what the stages of global illumination share: the mode, the environment, the light trees, and for how many frames nothing has changed.
 	//The passes average their results over these frames, and record nothing once there were Realtime.GI.SettleFrames of them
 	class RealtimeGIData
 	{
@@ -32,8 +38,9 @@ namespace YAPT
 		RealtimeGIData();
 
 		void init(CRenderer* renderer, RenderResourcesPool* pipelineLifetimeResources, const RealtimeSceneResources* sceneResources, const RealtimeLightData* lightData);
+		void shutdown();
 		//after the scene resources and the lights
-		void update();
+		JobHandle update(JobScheduler& jobs);
 
 		//false without ray queries, then the mode is always GI_MODE_OFF
 		bool isSupported() const { return m_supported; }
@@ -43,6 +50,12 @@ namespace YAPT
 		bool isRunning() const { return m_running; }
 
 		BufferViewHandle getConstantsView() { return m_constants.getView(); }
+		//only up to date in modes other than GI_MODE_OFF
+		const RealtimeLightTree& getLightTree() const { return m_lightTree; }
+		//nullptr if there is none that shaders can use
+		const Texture* getEnvironment() const;
+		//false in the first frame after others without this pipeline. The environment could have been replaced by one at the same address
+		bool hasHistory() const;
 
 	private:
 
@@ -60,6 +73,7 @@ namespace YAPT
 			float lightCutoff;
 			uint32_t mode;
 			uint32_t referencePaths;
+			uint32_t referenceEnvironment;
 
 			bool operator==(const Inputs& o) const;
 		};
@@ -70,10 +84,12 @@ namespace YAPT
 		CRenderer* m_renderer;
 		const RealtimeSceneResources* m_sceneResources;
 		const RealtimeLightData* m_lightData;
+		RealtimeLightTree m_lightTree;
 		FixedSizeGpuBufferHelper<GIConstants> m_constants;
 		OptionsVarHandle m_modeVar;
 		IntVarHandle m_settleFramesVar;
 		IntVarHandle m_referencePathsVar;
+		OptionsVarHandle m_referenceEnvironmentVar;
 		TextureVarHandle m_environmentVar;
 		FloatVarHandle m_environmentIntensityVar;
 		FloatVarHandle m_ambientVar;

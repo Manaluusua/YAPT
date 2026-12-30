@@ -65,6 +65,8 @@
 #define RVARNAME_REALTIME_GI_SETTLE_FRAMES "Realtime.GI.SettleFrames"
 //paths per pixel and frame in the mode REFERENCE
 #define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS "_DEBUG.GI.ReferencePaths"
+//what the rays of REFERENCE see where they hit nothing: the environment map, or the average that the faster modes use
+#define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT "_DEBUG.GI.ReferenceEnvironment"
 //constant ambient light, scaled by the material's occlusion. With global illumination only the color of the sky without an environment
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse

@@ -3,7 +3,7 @@
 #include "realtime/visibilitySurface.hlsl"
 
 //what the other modes are compared with: complete paths from every pixel, averaged over all frames since the last change.
-//The light value is irradiance / PI, which is the average of what rays with a cosine distribution bring
+//The light value is irradiance / PI, which is the average of what rays with a cosine distribution bring, plus the light of the sampled emitters
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 [[vk::image_format("rgba16f")]]
@@ -18,19 +18,23 @@ RWTexture2D<float4> g_directionAverage : register(u77, space0); //xyz: direction
 //rays along the surface stand for a large solid angle, without a limit single ones would decide the direction
 static const float MIN_COS_FOR_DIRECTION = 0.05f;
 
-float3 followPath(float3 originWS, float3 directionWS, inout GIRandom random)
+//directionWS: above the triangle of the start
+float3 followPath(GISurface start, float3 directionWS, inout GIRandom random)
 {
 	float3 light = 0.f;
 	float3 throughput = 1.f;
 	for (uint i = 0; i < GI_REFERENCE_MAX_HITS; ++i)
 	{
-		GIRayResult ray = traceGIRay(originWS, directionWS);
+		GIRayResult ray = traceGIRay(spawnRayOrigin(start.positionWS, start.triangleNormalWS, directionWS), directionWS);
 		if (!ray.isHit)
 		{
-			return light + throughput * giEnvironment(directionWS);
+			return light + throughput * (g_gi.referenceUsesAveragedEnvironment != 0 ? giAveragedEnvironment(directionWS) : giEnvironment(directionWS));
 		}
 		RayHit hit = fetchRayHit(ray.instanceIndex, ray.primitiveIndex, ray.barycentrics, directionWS, 0.f);
-		light += throughput * hit.emission;
+		if (any(hit.emission > 0.f) && !isSampledEmitter(ray.instanceIndex, start.positionWS, GI_EMITTER_LIMIT_REFERENCE))
+		{
+			light += throughput * hit.emission;
+		}
 		throughput *= hit.albedo;
 
 		//russian roulette
@@ -39,16 +43,23 @@ float3 followPath(float3 originWS, float3 directionWS, inout GIRandom random)
 		{
 			return light;
 		}
-		light += throughput * sampleGILights(hit.positionWS, hit.normalWS, hit.triangleNormalWS, random);
+		start = makeGISurface(hit.positionWS, hit.normalWS, hit.triangleNormalWS);
+		float3 toEmitterWS;
+		light += throughput * (sampleGIPunctualLights(start, random) + sampleGIDirectionalLights(start, random)
+			+ sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, toEmitterWS));
 		directionWS = sampleGIDirection(hit.normalWS, random.next2());
 		if (random.next() >= survival || dot(directionWS, hit.triangleNormalWS) <= 0.f)
 		{
 			return light;
 		}
 		throughput /= survival;
-		originWS = spawnRayOrigin(hit.positionWS, hit.triangleNormalWS, directionWS);
 	}
 	return light;
+}
+
+float4 weighDirection(float3 directionWS, float3 light, float3 normalWS)
+{
+	return float4(directionWS, 1.f) * (giBrightness(light) / max(dot(directionWS, normalWS), MIN_COS_FOR_DIRECTION));
 }
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
@@ -72,7 +83,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
 	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, transform, viewRayDirection(pixel + 0.5f));
 	float3 normalWS = fetchVisibilityNormal(surface, meshEntry, transform);
-	float3 positionWS = calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz);
+	GISurface start = makeGISurface(calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz), normalWS, surface.normalWS);
 
 	float3 light = 0.f;
 	float4 direction = 0.f;
@@ -83,13 +94,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		//the first directions of a pixel are evenly spread (R2 sequence)
 		uint2 offset = uint2(hashPixel(pixel), hash(hashPixel(pixel)));
 		float3 rayDirWS = sampleGIDirection(normalWS, uintToFloat01(offset + sampleIndex * uint2(3242174889u, 2447445414u)));
-		if (dot(rayDirWS, surface.normalWS) <= 0.f)
+		if (dot(rayDirWS, surface.normalWS) > 0.f)
 		{
-			continue;
+			float3 pathLight = followPath(start, rayDirWS, random);
+			light += pathLight;
+			direction += weighDirection(rayDirWS, pathLight, normalWS);
 		}
-		float3 pathLight = followPath(spawnRayOrigin(positionWS, surface.normalWS, rayDirWS), rayDirWS, random);
-		light += pathLight;
-		direction += float4(rayDirWS, 1.f) * (giBrightness(pathLight) / max(dot(rayDirWS, normalWS), MIN_COS_FOR_DIRECTION));
+		float3 toEmitterWS;
+		float3 emitterLight = sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, toEmitterWS);
+		light += emitterLight;
+		direction += weighDirection(toEmitterWS, emitterLight, normalWS);
 	}
 
 	float4 lightAverage = float4(light / g_gi.referencePaths, 1.f);

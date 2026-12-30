@@ -25,6 +25,8 @@ namespace YAPT
 		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_OFF, giModes);
 		config.registerInt(RVARNAME_REALTIME_GI_SETTLE_FRAMES, 240, 1, 100000);
 		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
+		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);
 
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);

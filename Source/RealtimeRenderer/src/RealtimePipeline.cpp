@@ -13,6 +13,7 @@
 #include <RealtimeRenderer/LightingCompositeStage.h>
 #include <RealtimeRenderer/RealtimeMotionStage.h>
 #include <RealtimeRenderer/RealtimeGIData.h>
+#include <RealtimeRenderer/GIEnvironmentStage.h>
 #include <RealtimeRenderer/GIReferenceStage.h>
 #include <RealtimeRenderer/GIDebugViewStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
@@ -49,6 +50,7 @@ namespace YAPT
 		m_compositeStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_motionStage(nullptr),
+		m_giEnvironmentStage(nullptr),
 		m_giReferenceStage(nullptr),
 		m_giDebugViewStage(nullptr),
 		m_resolveStage(nullptr)
@@ -81,6 +83,7 @@ namespace YAPT
 		delete m_shadowViews;
 		m_shadowViews = nullptr;
 
+		m_giData->shutdown();
 		delete m_giData;
 		m_giData = nullptr;
 	}
@@ -138,6 +141,7 @@ namespace YAPT
 		m_compositeStage = new LightingCompositeStage(m_sceneResources);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_motionStage = new RealtimeMotionStage(m_sceneResources);
+		m_giEnvironmentStage = new GIEnvironmentStage(m_giData);
 		m_giReferenceStage = new GIReferenceStage(m_sceneResources, m_lightData, m_giData);
 		m_giDebugViewStage = new GIDebugViewStage(m_sceneResources, m_giData);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage, m_motionStage);
@@ -148,6 +152,7 @@ namespace YAPT
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_motionStage);
+		addRenderStage(m_giEnvironmentStage);
 		addRenderStage(m_giReferenceStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
@@ -221,6 +226,7 @@ namespace YAPT
 		}
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION));
 		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
@@ -264,7 +270,7 @@ namespace YAPT
 	{
 		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
 		m_lightData->update();
-		m_giData->update();
+		JobHandle jobs[2] = { m_giData->update(*cntx.updateTasksPool), {} };
 
 		const RenderView& view = m_renderer->getCurrentRenderView();
 		m_shadowViews->update(view, uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
@@ -296,6 +302,7 @@ namespace YAPT
 		bool subsurface = m_subsurfaceVar.get() != 0;
 		m_subsurfaceStage->setEnabled(subsurface);
 		m_compositeStage->setSubsurfaceEnabled(subsurface);
-		return RenderPipelineBase::update(cntx);
+		jobs[1] = RenderPipelineBase::update(cntx);
+		return cntx.updateTasksPool->combineDependencies(jobs, countOf(jobs));
 	}
 }

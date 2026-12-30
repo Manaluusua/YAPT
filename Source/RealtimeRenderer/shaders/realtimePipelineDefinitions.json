@@ -301,6 +301,25 @@
 				}
 			]
 		},
+		"realtimeGIEnvironment": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giEnvironment.comp"
+				}
+			]
+		},
+		"realtimeGIEnvironmentAverage": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giEnvironment.comp",
+					"defines": ["GI_ENVIRONMENT_AVERAGE"]
+				}
+			]
+		},
 		"realtimeGIReference": {
 			"stages":
 			[

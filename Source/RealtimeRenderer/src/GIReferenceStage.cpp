@@ -23,7 +23,8 @@ namespace YAPT
 			SLOT_DIRECTION,
 			SLOT_LIGHT_AVERAGE,
 			SLOT_DIRECTION_AVERAGE,
-			SLOT_VISIBILITY
+			SLOT_VISIBILITY,
+			SLOT_ENVIRONMENT
 		};
 
 		constexpr uint32_t TARGET_COUNT = SLOT_VISIBILITY;
@@ -82,6 +83,7 @@ namespace YAPT
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_UINT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA32_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA32_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
 		};
 		m_node = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
@@ -145,6 +147,7 @@ namespace YAPT
 		TextureViewHandle lightAverage = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_LIGHT_AVERAGE);
 		TextureViewHandle directionAverage = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_DIRECTION_AVERAGE);
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_VISIBILITY);
+		TextureViewHandle environment = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_ENVIRONMENT);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
@@ -152,6 +155,8 @@ namespace YAPT
 		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 		BufferViewHandle giConstants = m_giData->getConstantsView();
+		BufferViewHandle lightNodes = m_giData->getLightTree().getNodesView();
+		BufferViewHandle lightIndices = m_giData->getLightTree().getIndicesView();
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
 			{2, 0, 1, DescriptorPtr(&visibility)},
@@ -165,7 +170,10 @@ namespace YAPT
 			{75, 0, 1, DescriptorPtr(&direction)},
 			{76, 0, 1, DescriptorPtr(&lightAverage)},
 			{77, 0, 1, DescriptorPtr(&directionAverage)},
-			{78, 0, 1, DescriptorPtr(&scene)}
+			{78, 0, 1, DescriptorPtr(&scene)},
+			{81, 0, 1, DescriptorPtr(&lightNodes)},
+			{82, 0, 1, DescriptorPtr(&lightIndices)},
+			{83, 0, 1, DescriptorPtr(&environment)}
 		};
 		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -196,6 +204,9 @@ namespace YAPT
 		{
 		case GIREFERENCE_STAGE_CONNECTION_VISIBILITY:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBILITY);
+			break;
+		case GIREFERENCE_STAGE_CONNECTION_ENVIRONMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_ENVIRONMENT);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

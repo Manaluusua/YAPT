@@ -13,6 +13,8 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_lights(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, false, false),
 		m_lightCount(0),
+		m_directionalLightCount(0),
+		m_version(0),
 		m_lastLightVersion(0),
 		m_lastLuminanceCutoff(0.f),
 		m_firstUpdate(true)
@@ -45,6 +47,11 @@ namespace YAPT
 		return glm::sqrt(glm::max(maxIntensity, 0.f) / glm::max(luminanceCutoff, 1e-8f));
 	}
 
+	float RealtimeLightData::getLightRange(const PunctualLightParameters& light) const
+	{
+		return light.type == LightType::DIRECTIONAL ? 0.f : computeRange(vec3(light.intensity), m_lastLuminanceCutoff);
+	}
+
 	void RealtimeLightData::update()
 	{
 		const LightManager& lightMngr = *m_renderer->getLightManager();
@@ -57,6 +64,7 @@ namespace YAPT
 		m_firstUpdate = false;
 		m_lastLightVersion = lightVersion;
 		m_lastLuminanceCutoff = luminanceCutoff;
+		++m_version;
 
 		const PunctualLightParameters* lights = lightMngr.getAllPunctualLights();
 		m_lightCount = (uint32_t)lightMngr.getPunctualLightCount();
@@ -69,6 +77,7 @@ namespace YAPT
 
 		RealtimeLightGPU* dst = reinterpret_cast<RealtimeLightGPU*>(m_lights.map(0, entryCount));
 		memset(dst, 0, entryCount * sizeof(RealtimeLightGPU));
+		m_directionalLightCount = 0;
 		for (uint32_t i = 0; i < m_lightCount; ++i)
 		{
 			const PunctualLightParameters& src = lights[i];
@@ -79,10 +88,10 @@ namespace YAPT
 			case LightType::SPOT: type = LIGHT_TYPE_SPOT; break;
 			case LightType::DIRECTIONAL: type = LIGHT_TYPE_DIRECTIONAL; break;
 			}
-			float range = type == LIGHT_TYPE_DIRECTIONAL ? 0.f : computeRange(vec3(src.intensity), luminanceCutoff);
+			m_directionalLightCount += type == LIGHT_TYPE_DIRECTIONAL ? 1 : 0;
 
 			RealtimeLightGPU& light = dst[i];
-			light.positionRange = vec4p(src.positionWS.x, src.positionWS.y, src.positionWS.z, range);
+			light.positionRange = vec4p(src.positionWS.x, src.positionWS.y, src.positionWS.z, getLightRange(src));
 			light.directionCosOuter = vec4p(src.directionWS.x, src.directionWS.y, src.directionWS.z, src.cosOuterAngle);
 			light.intensityCosInner = vec4p(src.intensity.x, src.intensity.y, src.intensity.z, src.cosInnerAngle);
 			light.type = type;

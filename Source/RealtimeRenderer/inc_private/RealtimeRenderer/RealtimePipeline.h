@@ -19,6 +19,7 @@ namespace YAPT
 	class LightingCompositeStage;
 	class RealtimeMotionStage;
 	class RealtimeGIData;
+	class GIEnvironmentStage;
 	class GIReferenceStage;
 	class GIDebugViewStage;
 	class RealtimeLightCullEntriesStage;
@@ -72,6 +73,7 @@ namespace YAPT
 		LightingCompositeStage* m_compositeStage;
 		RenderStage* m_tonemapStage;
 		RealtimeMotionStage* m_motionStage;
+		GIEnvironmentStage* m_giEnvironmentStage;
 		GIReferenceStage* m_giReferenceStage;
 		GIDebugViewStage* m_giDebugViewStage;
 		VisibilityDebugResolveStage* m_resolveStage;

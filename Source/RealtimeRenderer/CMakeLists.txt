@@ -12,6 +12,8 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeInstanceMotion.h
 	inc_private/RealtimeRenderer/RealtimeMotionStage.h
 	inc_private/RealtimeRenderer/RealtimeGIData.h
+	inc_private/RealtimeRenderer/RealtimeLightTree.h
+	inc_private/RealtimeRenderer/GIEnvironmentStage.h
 	inc_private/RealtimeRenderer/GIReferenceStage.h
 	inc_private/RealtimeRenderer/GIDebugViewStage.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
@@ -38,6 +40,8 @@ set(SOURCE
 	src/RealtimeInstanceMotion.cpp
 	src/RealtimeMotionStage.cpp
 	src/RealtimeGIData.cpp
+	src/RealtimeLightTree.cpp
+	src/GIEnvironmentStage.cpp
 	src/GIReferenceStage.cpp
 	src/GIDebugViewStage.cpp
 	src/RealtimeVariables.cpp

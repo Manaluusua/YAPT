@@ -14,24 +14,34 @@
 //t78: the scene's acceleration structure (giTracing.hlsl)
 //u79: target of giDebugView.comp
 //t80: the same in visibilityDebugResolve.frag
+//t81: LightTreeNode (lightTree.hlsl)
+//t82: light indices of the trees (lightTree.hlsl)
+//t83: averaged environment
+//u84: target of giEnvironment.comp
+//t85: its first result, where the second pass reads it
 
 //keep in sync with RealtimeGIData
 struct GIConstants
 {
 	uint mode; //GI_MODE_*
 	uint unchangedFrames; //since the last change, 0 in the frame of a change
-	uint lightCount;
 	uint referencePaths; //_DEBUG.GI.ReferencePaths
+	uint referenceUsesAveragedEnvironment; //_DEBUG.GI.ReferenceEnvironment
+	uint punctualLightCount; //point and spot lights
+	uint directionalLightCount;
+	uint emitterCount;
 	uint environmentType; //GI_ENVIRONMENT_*
 	uint environmentTexture;
 	float environmentIntensity;
 	float ambient; //Realtime.Lighting.Ambient
+	uint pad;
 };
 ConstantBuffer<GIConstants> g_gi : register(b71, space0);
+Texture2D<float4> g_giAveragedEnvironment : register(t83, space0);
 
 static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
 
-//what rays and pixels see where they hit nothing
+//what pixels see where they hit nothing, and the paths of REFERENCE
 float3 giEnvironment(float3 directionWS)
 {
 	if (g_gi.environmentType == GI_ENVIRONMENT_NONE)
@@ -39,6 +49,17 @@ float3 giEnvironment(float3 directionWS)
 		return SKY_TINT * g_gi.ambient;
 	}
 	return getSkyBoxColor(directionWS, g_gi.environmentType, g_gi.environmentTexture).rgb * g_gi.environmentIntensity;
+}
+
+//giEnvironment averaged over fields of about 14 degrees. The same on average, but no field is much brighter than the others
+float3 giAveragedEnvironment(float3 directionWS)
+{
+	if (g_gi.environmentType == GI_ENVIRONMENT_NONE)
+	{
+		return SKY_TINT * g_gi.ambient;
+	}
+	uint2 field = min((uint2)((encodeOctahedral(directionWS) * 0.5f + 0.5f) * GI_ENVIRONMENT_SIZE), GI_ENVIRONMENT_SIZE - 1);
+	return g_giAveragedEnvironment.Load(int3(field, 0)).rgb * g_gi.environmentIntensity;
 }
 
 float giBrightness(float3 light)

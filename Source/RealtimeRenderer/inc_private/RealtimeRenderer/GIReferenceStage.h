@@ -19,7 +19,8 @@ namespace YAPT
 		{
 			GIREFERENCE_STAGE_CONNECTION_LIGHT, //output, light value per pixel. A single pixel in other modes, like the direction
 			GIREFERENCE_STAGE_CONNECTION_DIRECTION, //output, see packGIDirection
-			GIREFERENCE_STAGE_CONNECTION_VISIBILITY //input
+			GIREFERENCE_STAGE_CONNECTION_VISIBILITY, //input
+			GIREFERENCE_STAGE_CONNECTION_ENVIRONMENT //input, see GIEnvironmentStage
 		};
 
 		GIReferenceStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, RealtimeGIData* giData);

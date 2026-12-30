@@ -12,12 +12,19 @@
 #define GI_ENVIRONMENT_CUBE 1
 #define GI_ENVIRONMENT_LONGLAT 2
 
+//texels per side of the averaged environment (octahedral), and of the map it is made from
+#define GI_ENVIRONMENT_SIZE 16
+#define GI_ENVIRONMENT_FINE_SIZE 256
+
 #define GI_GROUP_SIZE 8
 
 #define GI_REFERENCE_MAX_PATHS 64 //per pixel and frame
 #define GI_REFERENCE_MAX_HITS 16 //per path
 
-//random lights that a point compares before it picks one
-#define GI_LIGHT_CANDIDATES 8
+//from the light trees, a point compares them before it tests one with a ray
+#define GI_LIGHT_CANDIDATES 4
+
+//see isSampledEmitter
+#define GI_EMITTER_LIMIT_REFERENCE 1.f
 
 #endif
