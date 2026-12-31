@@ -61,9 +61,9 @@ namespace YAPT
 		m_objectStates.clear();
 	}
 
-	void RealtimeSceneResources::update(uvec2 renderResolution)
+	void RealtimeSceneResources::update(uvec2 renderResolution, bool keepsPixelSurfaces)
 	{
-		m_frameHistory.beginFrame(m_renderer->getFrameIndex(), renderResolution, m_renderer->getCurrentRenderView());
+		m_frameHistory.beginFrame(m_renderer->getFrameIndex(), renderResolution, m_renderer->getCurrentRenderView(), keepsPixelSurfaces);
 
 		m_debugView = (int32_t)m_debugViewVar.get();
 		m_debugPyramidMip = m_pyramidMipVar.get();
@@ -114,7 +114,8 @@ namespace YAPT
 			constants->prevViewRays[i] = vec4p(previousView.viewRays[i], 0.f);
 		}
 		constants->prevNearFar = previousView.nearFar;
-		const uint32_t historyFlags = (m_frameHistory.isValid() ? REALTIME_HISTORY_VALID : 0u) | (m_frameHistory.haveSurfacesMoved() ? REALTIME_HISTORY_SURFACES_MOVED : 0u);
+		const uint32_t historyFlags = (m_frameHistory.isValid() ? REALTIME_HISTORY_VALID : 0u) | (m_frameHistory.haveSurfacesMoved() ? REALTIME_HISTORY_SURFACES_MOVED : 0u)
+			| (m_frameHistory.hasPixelSurfaces() ? REALTIME_HISTORY_PIXEL_SURFACES : 0u);
 		constants->history = uvec4p(historyFlags, (uint32_t)m_renderer->getFrameIndex(), 0u, 0u);
 		m_viewConstants.flush();
 	}

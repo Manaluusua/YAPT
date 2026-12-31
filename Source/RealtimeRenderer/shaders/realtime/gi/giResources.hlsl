@@ -2,6 +2,7 @@
 #define GI_RESOURCES_HLSL_INCL
 
 #include "realtime/realtimeCommon.hlsl"
+#include "realtime/surfaceHistory.hlsl"
 #include "realtime/gi/giTypes.h"
 
 //All registers of global illumination. Every number belongs to one resource, because all types share one range on Vulkan
@@ -68,18 +69,6 @@ float3 giAveragedEnvironment(float3 directionWS)
 	}
 	uint2 field = min((uint2)((encodeOctahedral(directionWS) * 0.5f + 0.5f) * GI_ENVIRONMENT_SIZE), GI_ENVIRONMENT_SIZE - 1);
 	return g_giAveragedEnvironment.Load(int3(field, 0)).rgb * g_gi.environmentIntensity;
-}
-
-//the axes are exact
-uint packGINormal(float3 normal)
-{
-	uint2 octahedral = (uint2)round(saturate(encodeOctahedral(normal) * 0.5f + 0.5f) * 65534.f);
-	return octahedral.x | (octahedral.y << 16);
-}
-
-float3 unpackGINormal(uint packed)
-{
-	return decodeOctahedral(float2(packed & 0xFFFF, packed >> 16) / 65534.f * 2.f - 1.f);
 }
 
 float giBrightness(float3 light)

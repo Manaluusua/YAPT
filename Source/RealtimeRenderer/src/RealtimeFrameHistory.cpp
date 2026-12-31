@@ -34,14 +34,18 @@ namespace YAPT
 		m_renderResolution(0, 0),
 		m_frameIndex(0),
 		m_hasRendered(false),
-		m_surfacesMoved(false)
+		m_surfacesMoved(false),
+		m_keepsPixelSurfaces(false),
+		m_hasPixelSurfaces(false)
 	{
 
 	}
 
-	void RealtimeFrameHistory::beginFrame(uint64_t frameIndex, uvec2 renderResolution, const RenderView& view)
+	void RealtimeFrameHistory::beginFrame(uint64_t frameIndex, uvec2 renderResolution, const RenderView& view, bool keepsPixelSurfaces)
 	{
 		m_invalidReason = findInvalidReason(frameIndex, renderResolution);
+		m_hasPixelSurfaces = isValid() && keepsPixelSurfaces && m_keepsPixelSurfaces;
+		m_keepsPixelSurfaces = keepsPixelSurfaces;
 		m_hasRendered = true;
 		m_surfacesMoved = false;
 		m_frameIndex = frameIndex;

@@ -3,6 +3,7 @@
 
 #include "realtimeCommon.hlsl"
 #include "realtime/motionTypes.h"
+#include "realtime/surfaceHistory.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
 //where a surface point was on the previous frame's screen
@@ -21,6 +22,12 @@ bool historyIsValid()
 bool haveSurfacesMoved()
 {
 	return (g_realtimeView.history.x & REALTIME_HISTORY_SURFACES_MOVED) != 0;
+}
+
+//false: the previous frame's distances and normals may not be read. findHistory checks this itself
+bool surfaceHistoryIsValid()
+{
+	return (g_realtimeView.history.x & REALTIME_HISTORY_PIXEL_SURFACES) != 0;
 }
 
 //xyz: previous minus current world position, w: not 0 without a previous position
@@ -89,14 +96,14 @@ float3 previousViewRay(float2 pixel)
 	return g_realtimeView.prevViewRays[0].xyz + g_realtimeView.prevViewRays[1].xyz * pixel.x + g_realtimeView.prevViewRays[2].xyz * pixel.y;
 }
 
-//depthHistory: the previous frame's depth. normalWS: the triangle's, not used for the sky
-HistoryTexels findHistory(Texture2D<float> depthHistory, Reprojection previous, float3 normalWS)
+//previousSurfaces: the previous frame's texture of RealtimeSurfaceStage. normalWS: the triangle's, not used for the sky
+HistoryTexels findHistory(Texture2D<uint2> previousSurfaces, Reprojection previous, float3 normalWS)
 {
 	float2 position = previous.pixel - 0.5f;
 	HistoryTexels history;
 	history.first = (int2)floor(position);
 	history.weights = 0.f;
-	if (!previous.valid)
+	if (!previous.valid || !surfaceHistoryIsValid())
 	{
 		return history;
 	}
@@ -114,11 +121,11 @@ HistoryTexels findHistory(Texture2D<float> depthHistory, Reprojection previous, 
 		{
 			continue;
 		}
-		float depth = depthHistory.Load(int3(texel, 0));
+		float viewDistance = loadViewDistance(previousSurfaces, texel);
 		bool sameSurface = sky;
-		if (depth > DEPTH_FAR)
+		if (viewDistance > 0.f)
 		{
-			float3 shown = previousViewRay(texel + 0.5f) * depthToViewDistance(depth, g_realtimeView.prevNearFar.xy);
+			float3 shown = previousViewRay(texel + 0.5f) * viewDistance;
 			sameSurface = !sky && abs(dot(shown - expected, normalWS)) < tolerance;
 		}
 		history.weights[i] = sameSurface ? weights[i] : 0.f;

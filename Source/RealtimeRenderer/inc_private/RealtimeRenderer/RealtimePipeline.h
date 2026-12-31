@@ -18,6 +18,7 @@ namespace YAPT
 	class SubsurfaceScatteringStage;
 	class LightingCompositeStage;
 	class RealtimeMotionStage;
+	class RealtimeSurfaceStage;
 	class RealtimeGIData;
 	class GIEnvironmentStage;
 	class GIReferenceStage;
@@ -75,6 +76,7 @@ namespace YAPT
 		LightingCompositeStage* m_compositeStage;
 		RenderStage* m_tonemapStage;
 		RealtimeMotionStage* m_motionStage;
+		RealtimeSurfaceStage* m_surfaceStage;
 		GIEnvironmentStage* m_giEnvironmentStage;
 		GIReferenceStage* m_giReferenceStage;
 		WorldCacheStage* m_worldCacheStage;

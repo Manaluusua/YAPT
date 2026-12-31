@@ -52,7 +52,8 @@ namespace YAPT
 
 		void init(CRenderer* rend, RenderResourcesPool* pipelineLifetimeResources, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr);
 		void shutdown();
-		void update(uvec2 renderResolution);
+		//keepsPixelSurfaces: see RealtimeFrameHistory::beginFrame
+		void update(uvec2 renderResolution, bool keepsPixelSurfaces);
 
 		BindlessMaterialManager* getMaterialManager() const { return m_matMngr; }
 		BindlessMeshManager* getMeshManager() const { return m_meshMngr; }

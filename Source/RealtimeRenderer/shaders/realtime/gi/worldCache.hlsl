@@ -10,7 +10,7 @@
 struct CacheCell
 {
 	float3 positionWS; //of whoever asked first in the frame, the rays of the cell start there
-	uint normal; //of the triangle, packGINormal
+	uint normal; //of the triangle, packNormal
 	float3 directLight; //light value from point, spot and directional lights
 	uint directUpdates; //0: the cell has no light yet
 	float3 indirectLight; //light value from everything else, also the direct light of emissive meshes and the environment
@@ -220,7 +220,7 @@ uint requestCacheCell(float3 positionWS, float3 normalWS, uint requestType, uint
 	if (previousRequest < 2 * frame)
 	{
 		g_cacheCells[cell].positionWS = positionWS;
-		g_cacheCells[cell].normal = packGINormal(normalWS);
+		g_cacheCells[cell].normal = packNormal(normalWS);
 		uint slot;
 		g_cacheRequests.InterlockedAdd(0, 1, slot);
 		g_cacheRequests.Store(GI_CACHE_LIST_HEADER_SIZE_IN_BYTES + slot * 4, cell);

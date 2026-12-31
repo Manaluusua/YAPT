@@ -21,12 +21,15 @@ namespace YAPT
 
 		RealtimeFrameHistory();
 
-		//the first step of RealtimeSceneResources::update, in every frame this pipeline renders
-		void beginFrame(uint64_t frameIndex, uvec2 renderResolution, const RenderView& view);
+		//the first step of RealtimeSceneResources::update, in every frame this pipeline renders.
+		//keepsPixelSurfaces: RealtimeSurfaceStage::isUsed
+		void beginFrame(uint64_t frameIndex, uvec2 renderResolution, const RenderView& view, bool keepsPixelSurfaces);
 
 		//false: nothing from the previous frame may be used, and the previous view is the current one
 		bool isValid() const { return m_invalidReason == nullptr; }
 		const char* getInvalidReason() const { return m_invalidReason; }
+		//false: distances and normals of the previous frame's pixels may not be read, also if the rest of the history is valid
+		bool hasPixelSurfaces() const { return m_hasPixelSurfaces; }
 
 		//false: every surface is where it was in the previous frame, all displacements are 0. Known after RealtimeSceneResources::update
 		bool haveSurfacesMoved() const { return m_surfacesMoved; }
@@ -49,5 +52,7 @@ namespace YAPT
 		uint64_t m_frameIndex;
 		bool m_hasRendered;
 		bool m_surfacesMoved;
+		bool m_keepsPixelSurfaces;
+		bool m_hasPixelSurfaces;
 	};
 }

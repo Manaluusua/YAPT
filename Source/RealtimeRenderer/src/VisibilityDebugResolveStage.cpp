@@ -160,7 +160,7 @@ namespace YAPT
 		TextureViewHandle depthPyramid = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 3);
 		TextureViewHandle litColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 4);
 		TextureViewHandle litColorHdr = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 5);
-		TextureViewHandle previousDepth = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 6);
+		TextureViewHandle previousSurfaces = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 6);
 		TextureViewHandle previousVisibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 7);
 		TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 8);
 		TextureViewHandle giDebugColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 9);
@@ -184,7 +184,7 @@ namespace YAPT
 			{11, 0, 1, DescriptorPtr(&depthPyramid)},
 			{26, 0, 1, DescriptorPtr(&litColorHdr)},
 			{67, 0, 1, DescriptorPtr(&displacement)},
-			{68, 0, 1, DescriptorPtr(&previousDepth)},
+			{68, 0, 1, DescriptorPtr(&previousSurfaces)},
 			{69, 0, 1, DescriptorPtr(&previousVisibility)},
 			{80, 0, 1, DescriptorPtr(&giDebugColor)}
 		};
@@ -211,10 +211,6 @@ namespace YAPT
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR:
 			conn.node = m_resolveNode;
 			conn.slot = 0;
-			break;
-		case VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY:
-			conn.node = m_resolveNode;
-			conn.slot = 6;
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY:
 			conn.node = m_resolveNode;
@@ -244,6 +240,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 5);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_PREVIOUS_SURFACES:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 6);
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 8);

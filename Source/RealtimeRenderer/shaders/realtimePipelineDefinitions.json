@@ -282,12 +282,12 @@
 				}
 			]
 		},
-		"realtimeCopyDepthHistory": {
+		"realtimeSurfaceHistory": {
 			"stages":
 			[
 				{
 					"type": "compute",
-					"sourceFile": "realtime/copyHistory.comp"
+					"sourceFile": "realtime/surfaceHistory.comp"
 				}
 			]
 		},
@@ -296,8 +296,7 @@
 			[
 				{
 					"type": "compute",
-					"sourceFile": "realtime/copyHistory.comp",
-					"defines": ["COPY_VISIBILITY"]
+					"sourceFile": "realtime/copyHistory.comp"
 				}
 			]
 		},

@@ -65,7 +65,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		uint request = g_grantedRequests.Load(dispatchId.x * 4);
 		uint index = request & GI_CACHE_LIST_CELL_MASK;
 		CacheCell cell = g_cacheCells[index];
-		float3 normalWS = unpackGINormal(cell.normal);
+		float3 normalWS = unpackNormal(cell.normal);
 		GISurface surface = makeGISurface(cell.positionWS, normalWS, normalWS);
 		GIRandom random = makeGIRandom(g_cacheKeys.Load(index * 4), g_gi.randomSeed);
 		bool isUnchanged = g_gi.frame - cell.updateFrame <= g_gi.unchangedFrames;

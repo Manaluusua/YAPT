@@ -12,6 +12,7 @@
 #include <RealtimeRenderer/SubsurfaceScatteringStage.h>
 #include <RealtimeRenderer/LightingCompositeStage.h>
 #include <RealtimeRenderer/RealtimeMotionStage.h>
+#include <RealtimeRenderer/RealtimeSurfaceStage.h>
 #include <RealtimeRenderer/RealtimeGIData.h>
 #include <RealtimeRenderer/GIEnvironmentStage.h>
 #include <RealtimeRenderer/GIReferenceStage.h>
@@ -52,6 +53,7 @@ namespace YAPT
 		m_compositeStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_motionStage(nullptr),
+		m_surfaceStage(nullptr),
 		m_giEnvironmentStage(nullptr),
 		m_giReferenceStage(nullptr),
 		m_worldCacheStage(nullptr),
@@ -145,6 +147,7 @@ namespace YAPT
 		m_compositeStage = new LightingCompositeStage(m_sceneResources);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_motionStage = new RealtimeMotionStage(m_sceneResources);
+		m_surfaceStage = new RealtimeSurfaceStage(m_sceneResources, m_giData);
 		m_giEnvironmentStage = new GIEnvironmentStage(m_giData);
 		m_giReferenceStage = new GIReferenceStage(m_sceneResources, m_lightData, m_giData);
 		m_worldCacheStage = new WorldCacheStage(m_sceneResources, m_lightData, m_giData);
@@ -158,6 +161,7 @@ namespace YAPT
 		addRenderStage(m_meshletCullingStage);
 		addRenderStage(m_deferredMaterialsStage);
 		addRenderStage(m_motionStage);
+		addRenderStage(m_surfaceStage);
 		addRenderStage(m_giEnvironmentStage);
 		addRenderStage(m_giReferenceStage);
 		addRenderStage(m_worldCacheStage);
@@ -271,8 +275,10 @@ namespace YAPT
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
-		//what the previous frame left in the history textures: read first, then overwritten with this frame
-		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY));
+		m_surfaceStage->setInputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_surfaceStage->setInputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_PREVIOUS_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_PREVIOUS));
+		//what the previous frame left in the visibility history: read first, then overwritten with this frame
 		m_motionStage->setInputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY_HISTORY, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY));
 		setOutput(NamedRenderPipelineTexture::FinalColor, m_resolveStage->getOutputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_COLOR));
 	}
@@ -289,7 +295,7 @@ namespace YAPT
 
 	JobHandle RealtimePipeline::update(const UpdateContext& cntx)
 	{
-		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight));
+		m_sceneResources->update(uvec2((uint32_t)m_renderResolutionWidth, (uint32_t)m_renderResolutionHeight), m_surfaceStage->isUsed());
 		m_lightData->update();
 		JobHandle jobs[2] = { m_giData->update(*cntx.updateTasksPool), {} };
 

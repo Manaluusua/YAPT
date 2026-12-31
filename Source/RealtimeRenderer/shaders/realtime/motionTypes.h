@@ -6,6 +6,7 @@
 //RealtimeViewConstants::history.x
 #define REALTIME_HISTORY_VALID 0x1u
 #define REALTIME_HISTORY_SURFACES_MOVED 0x2u //otherwise nothing wrote the displacement target, and all displacements are 0
+#define REALTIME_HISTORY_PIXEL_SURFACES 0x4u //the previous frame's texture of RealtimeSurfaceStage can be used
 
 //per instance, 0: it did not change since the previous frame and has no pose slot
 #define MOTION_RECORD_MASK 0x3FFFFFFFu //index of the object's record + 1
