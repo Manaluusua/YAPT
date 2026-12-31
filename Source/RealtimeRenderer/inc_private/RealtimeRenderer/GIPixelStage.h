@@ -5,7 +5,7 @@
 namespace YAPT
 {
 	//The indirect light of every pixel. Realtime.GI.Mode CACHE: the light of the cell of the world cache it lies in. PROBES: a mix of the screen
-	//probes around it
+	//probes around it, averaged with the light that the same surface had in the last frames. Two textures swap roles every time the pass runs
 	class GIPixelStage final : public RenderStage
 	{
 	public:
@@ -19,6 +19,9 @@ namespace YAPT
 			GIPIXEL_STAGE_CONNECTION_PROBES, //input, SCREENPROBE_STAGE_CONNECTION_*
 			GIPIXEL_STAGE_CONNECTION_PROBE_LIGHT, //input
 			GIPIXEL_STAGE_CONNECTION_PROBE_LISTS, //input
+			GIPIXEL_STAGE_CONNECTION_DEPTH, //input
+			GIPIXEL_STAGE_CONNECTION_PREVIOUS_SURFACES, //input, REALTIMESURFACE_STAGE_CONNECTION_PREVIOUS
+			GIPIXEL_STAGE_CONNECTION_DISPLACEMENT, //input
 			GIPIXEL_STAGE_CONNECTION_CACHE, //input, + WorldCacheStage::CacheBuffer
 			GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE = GIPIXEL_STAGE_CONNECTION_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT //output, + WorldCacheStage::CacheBuffer
 		};
@@ -34,13 +37,14 @@ namespace YAPT
 		virtual void onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data) override;
 		virtual JobHandle prepare(const PrepareData& data) override;
 		virtual JobHandle update(const UpdateData& data) override;
-		virtual void beforeExecute(const ExecuteData& data) override {};
+		virtual void beforeExecute(const ExecuteData& data) override;
 
 		virtual RenderStageConnection getOutputConnection(size_t id) override;
 		virtual void setInputConnection(size_t id, const RenderStageConnection& connection) override;
 
 	private:
 
+		void bindTextures();
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
@@ -48,7 +52,15 @@ namespace YAPT
 		PostProcessComputePassUtility m_cellsPass;
 		PostProcessComputePassUtility m_probesPass;
 		ComputeNode* m_node;
+		TextureHandle m_lightTextures[2];
+		uint32_t m_currentLight; //index in m_lightTextures
 		bool m_hasFullTextures;
+		//the light of the last frame is that of the last image
+		bool m_isLightValid;
+		//this frame
+		bool m_runs;
+		bool m_hasHistory;
+		uint32_t m_lastMode;
 		uint32_t m_renderWidth;
 		uint32_t m_renderHeight;
 	};

@@ -510,6 +510,11 @@ namespace YAPT
 		YAPT_LOG_DEBUG("Realtime GI: %u cells, in the last %u frames %u new, %u removed, at most %u requests and %u updates per frame, light up to %u frames old, %u without room, %u duplicates",
 			cells, frames, sums[GI_CACHE_STATE_CREATED], sums[GI_CACHE_STATE_FREED], maxima[GI_CACHE_STATE_REQUESTED], maxima[GI_CACHE_STATE_UPDATED], maxima[GI_CACHE_STATE_OLDEST_LIGHT],
 			sums[GI_CACHE_STATE_NO_ROOM], sums[GI_CACHE_STATE_DUPLICATES]);
+		if (m_giData->usesProbes())
+		{
+			YAPT_LOG_DEBUG("Realtime GI: in the last %u frames %u new probes, at most %u new ones and %u updates per frame", frames, sums[GI_CACHE_STATE_NEW_PROBES],
+				maxima[GI_CACHE_STATE_NEW_PROBES], maxima[GI_CACHE_STATE_UPDATED_PROBES]);
+		}
 	}
 
 	RenderStageConnection WorldCacheStage::getOutputConnection(size_t id)

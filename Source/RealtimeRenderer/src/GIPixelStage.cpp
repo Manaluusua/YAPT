@@ -23,7 +23,17 @@ namespace YAPT
 			SLOT_SURFACES,
 			SLOT_PROBES,
 			SLOT_PROBE_LIGHT,
-			SLOT_PROBE_LISTS
+			SLOT_PROBE_LISTS,
+			SLOT_DEPTH,
+			SLOT_PREVIOUS_SURFACES,
+			SLOT_DISPLACEMENT,
+			SLOT_PREVIOUS_LIGHT
+		};
+
+		//keep in sync with realtime/gi/giPixels.comp
+		struct GIPixelPushConstants
+		{
+			uint32_t hasHistory;
 		};
 	}
 
@@ -31,7 +41,13 @@ namespace YAPT
 		:m_sceneResources(sceneResources),
 		m_giData(giData),
 		m_node(nullptr),
+		m_lightTextures{},
+		m_currentLight(0),
 		m_hasFullTextures(false),
+		m_isLightValid(false),
+		m_runs(false),
+		m_hasHistory(false),
+		m_lastMode(GI_MODE_OFF),
 		m_renderWidth(0),
 		m_renderHeight(0)
 	{
@@ -76,7 +92,9 @@ namespace YAPT
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_UINT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			sampledTexture, sampledTexture,
-			readBuffer, readBuffer, readBuffer
+			readBuffer, readBuffer, readBuffer,
+			sampledTexture, sampledTexture, sampledTexture,
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
 		};
 		m_node = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -105,14 +123,26 @@ namespace YAPT
 		m_renderWidth = data.newRenderResolutionWidth;
 		m_renderHeight = data.newRenderResolutionHeight;
 
-		const char* const names[] = { "GI Pixel Light", "GI Pixel Direction" };
-		for (size_t i = 0; i < (size_t)countOf(names); ++i)
+		const uint32_t width = m_hasFullTextures ? m_renderWidth : 1;
+		const uint32_t height = m_hasFullTextures ? m_renderHeight : 1;
+		//written and sampled in turns
+		const ResourceUsage usage = RESOURCE_USAGE_STORAGE_TEXTURE | RESOURCE_USAGE_SAMPLED_TEXTURE;
+		const char* const names[] = { "GI Pixel Light 0", "GI Pixel Light 1" };
+		for (size_t i = 0; i < (size_t)countOf(m_lightTextures); ++i)
 		{
-			RenderGraphResourceId resId = m_node->getRenderGraphResourceIdForSlot(SLOT_LIGHT + i);
-			const RenderGraphResourceDescription& desc = getGraph()->getRenderGraphResourceDescription(resId);
-			TextureDesc textureDesc(desc.resourceDimensions, desc.resourceFormat, desc.resourceUsage, m_hasFullTextures ? m_renderWidth : 1, m_hasFullTextures ? m_renderHeight : 1, 1, 1);
-			getGraph()->setRenderGraphResourceTexture(resId, data.resolutionDependantResourcesPool->requestTexture(textureDesc, names[i]));
+			const TextureHandle previous = m_lightTextures[i];
+			m_lightTextures[i] = data.resolutionDependantResourcesPool->requestTexture(TextureDesc(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, usage, width, height, 1, 1), names[i]);
+			m_isLightValid = m_isLightValid && m_lightTextures[i] == previous;
 		}
+		bindTextures();
+		getGraph()->setRenderGraphResourceTexture(m_node->getRenderGraphResourceIdForSlot(SLOT_DIRECTION),
+			data.resolutionDependantResourcesPool->requestTexture(TextureDesc(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_UINT, usage, width, height, 1, 1), "GI Pixel Direction"));
+	}
+
+	void GIPixelStage::bindTextures()
+	{
+		getGraph()->setRenderGraphResourceTexture(m_node->getRenderGraphResourceIdForSlot(SLOT_LIGHT), m_lightTextures[m_currentLight]);
+		getGraph()->setRenderGraphResourceTexture(m_node->getRenderGraphResourceIdForSlot(SLOT_PREVIOUS_LIGHT), m_lightTextures[1 - m_currentLight]);
 	}
 
 	JobHandle GIPixelStage::prepare(const PrepareData& data)
@@ -122,13 +152,27 @@ namespace YAPT
 
 	JobHandle GIPixelStage::update(const UpdateData& data)
 	{
+		if (m_hasFullTextures && m_giData->isRunning())
+		{
+			m_currentLight = 1 - m_currentLight;
+			bindTextures();
+		}
 		return {};
+	}
+
+	void GIPixelStage::beforeExecute(const ExecuteData& data)
+	{
+		//without a scene the cache doesn't run either
+		m_runs = m_hasFullTextures && m_giData->isRunning() && getRenderer()->getSceneGpuData()->getTopLevelAccelerationStructure() != YAPT_NULL_HANDLE;
+		m_hasHistory = m_isLightValid && m_giData->hasHistory() && m_giData->getMode() == m_lastMode;
+		m_lastMode = m_giData->getMode();
+		//when nothing changed, the last light is still right
+		m_isLightValid = m_runs || (m_isLightValid && !m_giData->hasChanged());
 	}
 
 	void GIPixelStage::execute(const RenderGraphNodeExecutionContext& execContext)
 	{
-		//without a scene the cache doesn't run either
-		if (!m_hasFullTextures || !m_giData->isRunning() || getRenderer()->getSceneGpuData()->getTopLevelAccelerationStructure() == YAPT_NULL_HANDLE)
+		if (!m_runs)
 		{
 			return;
 		}
@@ -144,6 +188,10 @@ namespace YAPT
 		TextureViewHandle direction = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_DIRECTION);
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_VISIBILITY);
 		TextureViewHandle surfaces = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_SURFACES);
+		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_DEPTH);
+		TextureViewHandle previousSurfaces = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_PREVIOUS_SURFACES);
+		TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_DISPLACEMENT);
+		TextureViewHandle previousLight = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_PREVIOUS_LIGHT);
 		BufferViewHandle probes = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_PROBES, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBES));
 		BufferViewHandle probeLight = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_PIXEL_LIGHT, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBE_LIGHT));
 		BufferViewHandle probeLists = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_LISTS, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBE_LISTS));
@@ -159,6 +207,7 @@ namespace YAPT
 			{3, 0, 1, DescriptorPtr(&transforms)},
 			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{10, 0, 1, DescriptorPtr(&depth)},
 			{71, 0, 1, DescriptorPtr(&giConstants)},
 			{74, 0, 1, DescriptorPtr(&light)},
 			{75, 0, 1, DescriptorPtr(&direction)},
@@ -170,13 +219,24 @@ namespace YAPT
 			{94, 0, 1, DescriptorPtr(&probes)},
 			{97, 0, 1, DescriptorPtr(&probeLight)},
 			{98, 0, 1, DescriptorPtr(&probeLists)},
-			{99, 0, 1, DescriptorPtr(&surfaces)}
+			{99, 0, 1, DescriptorPtr(&surfaces)},
+			{105, 0, 1, DescriptorPtr(&displacement)},
+			{106, 0, 1, DescriptorPtr(&previousLight)},
+			{107, 0, 1, DescriptorPtr(&previousSurfaces)}
 		};
-		PostProcessComputePassUtility& pass = m_giData->usesProbes() ? m_probesPass : m_cellsPass;
+		const bool fromProbes = m_giData->usesProbes();
+		PostProcessComputePassUtility& pass = fromProbes ? m_probesPass : m_cellsPass;
 		pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
 		pass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
-		pass.dispatch(execContext.cmdBuffer, (m_renderWidth + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, (m_renderHeight + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, 1);
+		pass.bindForDispatch(execContext.cmdBuffer);
+		if (fromProbes)
+		{
+			GIPixelPushConstants constants;
+			constants.hasHistory = m_hasHistory ? 1 : 0;
+			pass.pushConstants(execContext.cmdBuffer, &constants, sizeof(constants));
+		}
+		Gfx::dispatch(gfx, execContext.cmdBuffer, (m_renderWidth + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, (m_renderHeight + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, 1);
 	}
 
 	RenderStageConnection GIPixelStage::getOutputConnection(size_t id)
@@ -191,7 +251,7 @@ namespace YAPT
 
 	void GIPixelStage::setInputConnection(size_t id, const RenderStageConnection& connection)
 	{
-		if (id >= GIPIXEL_STAGE_CONNECTION_VISIBILITY && id <= GIPIXEL_STAGE_CONNECTION_PROBE_LISTS)
+		if (id >= GIPIXEL_STAGE_CONNECTION_VISIBILITY && id <= GIPIXEL_STAGE_CONNECTION_DISPLACEMENT)
 		{
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBILITY + id - GIPIXEL_STAGE_CONNECTION_VISIBILITY);
 		}

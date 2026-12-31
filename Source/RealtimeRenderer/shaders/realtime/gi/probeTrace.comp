@@ -1,46 +1,17 @@
 #include "realtime/gi/worldCache.hlsl"
 #include "realtime/gi/giLights.hlsl"
 #include "realtime/gi/screenProbes.hlsl"
-#include "realtime/visibilitySurface.hlsl"
 
-//Sends the rays of the probes that are updated in this frame, a group per probe and a thread per ray. Places the probes of tiles that don't have
-//one. The light in the cells that the rays hit is read by probeResolve.comp, after the cells were updated
+//Sends the rays of the probes that are updated in this frame, a group per probe and a thread per ray. The light in the cells that the rays hit is
+//read by probeResolve.comp, after the cells were updated
 
-struct ProbeTracePushConstants
-{
-	uint resets; //1: all probes start again
-};
-PUSH_CONSTANTS_DECLARE(ProbeTracePushConstants, g_trace);
-
-Texture2D<uint4> g_visibility : register(t2, space0);
-RWStructuredBuffer<ScreenProbe> g_probes : register(u94, space0);
+StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
 RWStructuredBuffer<uint4> g_probeRecords : register(u96, space0);
+ByteAddressBuffer g_probeUpdates : register(t100, space0);
 
-static const uint NO_PIXEL = 0xFFFFFFFFu;
 //Rays that are wider than this many cells where they end ask for cells of twice the size, which the rays of cells use too. Without this, the
 //probes in a street need twice as many cells
 static const float MAX_CELLS_PER_RAY = 2.f;
-
-groupshared ScreenProbe s_probe;
-groupshared uint s_nearestPixel; //squared distance to the middle of the tile << 16 | index of the pixel
-
-ScreenProbe placeProbe(uint2 pixel)
-{
-	uint4 visibility = g_visibility.Load(int3(pixel, 0));
-	uint instanceIndex = getVisibilityInstanceIndex(visibility);
-	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
-	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
-	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, transform, viewRayDirection(pixel + 0.5f));
-
-	ScreenProbe probe;
-	probe.positionWS = calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz);
-	probe.normal = packNormal(fetchVisibilityNormal(surface, meshEntry, transform));
-	probe.triangleNormal = packNormal(surface.normalWS);
-	probe.pixel = pixel.x | (pixel.y << 16);
-	probe.updates = 0;
-	probe.variance = 0.f;
-	return probe;
-}
 
 uint4 traceRecord(float3 positionWS, float3 triangleNormalWS, float3 directionWS)
 {
@@ -64,75 +35,29 @@ uint4 traceRecord(float3 positionWS, float3 triangleNormalWS, float3 directionWS
 [numthreads(GI_PROBE_RAYS, 1, 1)]
 void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 {
-	uint2 tile = getUpdatedTile(groupId.xy);
-	uint2 tileCount = getProbeTileCount();
-	bool hasTile = all(tile < tileCount);
-	uint probeIndex = getProbeIndex(tile);
-	if (thread == 0)
-	{
-		if (g_trace.resets != 0)
-		{
-			for (uint i = 0; i < GI_PROBE_TILES_PER_BLOCK; ++i)
-			{
-				uint2 resetTile = groupId.xy * GI_PROBE_BLOCK_SIZE + uint2(i % GI_PROBE_BLOCK_SIZE, i / GI_PROBE_BLOCK_SIZE);
-				if (all(resetTile < tileCount) && any(resetTile != tile))
-				{
-					g_probes[getProbeIndex(resetTile)] = (ScreenProbe)0;
-				}
-			}
-		}
-		s_probe = (ScreenProbe)0;
-		if (hasTile && g_trace.resets == 0)
-		{
-			s_probe = g_probes[probeIndex];
-		}
-		s_nearestPixel = NO_PIXEL;
-	}
-	GroupMemoryBarrierWithGroupSync();
-
-	bool isPlaced = hasTile && s_probe.updates == 0;
-	uint pixelsPerSide = min(g_gi.probeSpacing, GI_PROBE_RAY_GRID_SIZE);
-	uint pixelStep = g_gi.probeSpacing / pixelsPerSide;
-	if (isPlaced && thread < pixelsPerSide * pixelsPerSide)
-	{
-		uint2 offset = uint2(thread % pixelsPerSide, thread / pixelsPerSide) * pixelStep;
-		uint2 pixel = tile * g_gi.probeSpacing + offset;
-		if (all(pixel < (uint2)g_realtimeView.renderResolution.xy) && g_visibility.Load(int3(pixel, 0)).x != 0)
-		{
-			int2 toMiddle = (int2)offset - (int)(g_gi.probeSpacing / 2);
-			InterlockedMin(s_nearestPixel, ((uint)dot(toMiddle, toMiddle) << 16) | thread);
-		}
-	}
-	GroupMemoryBarrierWithGroupSync();
-
-	if (thread == 0 && isPlaced)
-	{
-		if (s_nearestPixel == NO_PIXEL)
-		{
-			s_probe.updates = GI_PROBE_SKY;
-		}
-		else
-		{
-			uint nearest = s_nearestPixel & 0xFFFF;
-			s_probe = placeProbe(tile * g_gi.probeSpacing + uint2(nearest % pixelsPerSide, nearest / pixelsPerSide) * pixelStep);
-		}
-		g_probes[probeIndex] = s_probe;
-	}
-	GroupMemoryBarrierWithGroupSync();
-
-	if (!hasTile || s_probe.updates == GI_PROBE_SKY)
+	uint entry = groupId.y * GI_PROBE_GROUPS_PER_ROW + groupId.x;
+	uint count = g_probeUpdates.Load(GI_PROBE_UPDATES_COUNT * 4);
+	if (entry >= count)
 	{
 		return;
 	}
-	float3 normalWS = unpackNormal(s_probe.normal);
-	float3 triangleNormalWS = unpackNormal(s_probe.triangleNormal);
-	uint firstRecord = getFirstProbeRecord(groupId.xy);
-	g_probeRecords[firstRecord + thread] = traceRecord(s_probe.positionWS, triangleNormalWS, getProbeRayDirection(probeIndex, thread, normalWS, triangleNormalWS));
+	if (entry == 0 && thread == 0)
+	{
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_UPDATED_PROBES), count);
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_NEW_PROBES), g_probeUpdates.Load(GI_PROBE_UPDATES_NEW * 4));
+	}
+
+	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(entry));
+	ScreenProbe probe = g_probes[probeIndex];
+	float3 normalWS = unpackNormal(probe.normal);
+	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
+	uint firstRecord = entry * GI_PROBE_RECORDS;
+	g_probeRecords[firstRecord + thread] = traceRecord(probe.positionWS, triangleNormalWS, getProbeRayDirection(probeIndex, thread, normalWS, triangleNormalWS));
 	if (thread < GI_PROBE_EMITTER_SAMPLES)
 	{
 		GIRandom random = makeGIRandom(probeIndex * GI_PROBE_EMITTER_SAMPLES + thread, g_gi.randomSeed);
 		float3 toEmitterWS;
-		float3 light = sampleGIEmitters(makeGISurface(s_probe.positionWS, normalWS, triangleNormalWS), GI_EMITTER_LIMIT_PROBE, random, toEmitterWS);
+		float3 light = sampleGIEmitters(makeGISurface(probe.positionWS, normalWS, triangleNormalWS), GI_EMITTER_LIMIT_PROBE, random, toEmitterWS);
 		g_probeRecords[firstRecord + GI_PROBE_RAYS + thread] = uint4(asuint(light), packNormal(toEmitterWS));
 	}
 }

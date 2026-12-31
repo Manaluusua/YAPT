@@ -416,6 +416,35 @@
 				}
 			]
 		},
+		"realtimeGIProbeReproject": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeReproject.comp"
+				}
+			]
+		},
+		"realtimeGIProbeRequest": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "requestProbes"
+				}
+			]
+		},
+		"realtimeGIProbeCount": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "countProbes"
+				}
+			]
+		},
 		"realtimeGIProbeTrace": {
 			"stages":
 			[

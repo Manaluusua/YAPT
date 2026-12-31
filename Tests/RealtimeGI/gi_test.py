@@ -11,8 +11,11 @@
   - cache: the world cache (CACHE) shows the light of REFERENCE after many frames, and every pixel has a cell
   - probes: the same for the screen probes (PROBES), with every type of light, below an environment map and after few frames
   - probe_spacing: every tile has a probe at every Realtime.GI.Probes.Spacing, which doesn't change the light
+  - walk: with PROBES the light stays while the camera walks through the door: frames in between are like settled ones, and few probes are new.
+    Nothing of the old light is left when GI was off while the camera jumped
+  - moving_objects: the same for objects that turn, move and bend in every frame
   - turn: the light is still there when the camera turns away for a second and back, without new cells
-  - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds
+  - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds, with PROBES within five
   - cache_budget: no frame updates more cells than Realtime.GI.Cache.UpdateBudget, and with a small one every cell gets its turn
 
     python Tests/RealtimeGI/gi_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -30,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "turn", "leak", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "walk", "moving_objects", "turn", "leak", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -81,18 +84,33 @@ MAX_PROBES_MEAN_DIFFERENCE = 0.01
 PROBES_FRAMES = (1, 4, 16, 64, 1000)
 PROBES_CASES = CACHE_CASES + (("OUTDOORS", ""),)
 PROBE_SPACINGS = (4, 8, 16, 32)
+#at 60 frames per second it moves 1.5 units per second, and turns by up to 108 degrees
+WALK_FRAMES = 140
+WALK_STEP = 0.025
+WALK_TURN = 0.7
+#every so many frames are compared
+WALK_INTERVAL = 20
+#average error of blocks divided by the average brightness: the limit, and what it was when all probes started again in every frame
+WALK_ERRORS = (0.025, 0.0506)
+MOVING_OBJECTS_ERRORS = (0.04, 0.0806)
+MOVING_OBJECTS_FRAMES = (60, 75, 90)
+#of the tiles, per frame
+MAX_NEW_PROBES_SHARE = 0.1
+#compared with a first frame without any history
+MAX_GAP_ERROR_RATIO = 1.2
 #less than GI_CACHE_RETENTION_FRAMES
 TURN_FRAMES = 60
 MAX_TURN_MEAN_DIFFERENCE = 0.03
 MAX_NEW_CELLS_SHARE = 0.01
 #of the light in the bright room, after the door was closed for FADE_FRAMES
 MAX_LEAK = 0.005
-FADE_FRAMES = 120
+FADE_FRAMES = {"CACHE": 120, "PROBES": 300}
 #so that the smallest value of the view is far below MAX_LEAK
 LEAK_LIGHT_SCALE = 20.0
 #budget and Realtime.GI.Cache.CellScale. The last ones need more updates than the budget has
 CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
 CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
+PROBE_STATS = re.compile(r"Realtime GI: in the last (\d+) frames (\d+) new probes, at most (\d+) new ones and (\d+) updates per frame")
 CACHE_STATS_NAMES = ("cells", "frames", "new", "removed", "requests", "updates", "age", "no_room", "duplicates")
 
 
@@ -399,6 +417,86 @@ def main():
                          f"spacing {spacing}: {probes} probes in {tiles} tiles, {100 * missing:.2f} % without one, blocks {100 * difference:.2f} %", f"spacing {spacing}")
         set_defaults()
 
+    def place_camera(frame):
+        from py_yapt import vec3
+        x, yaw = -2.0 + WALK_STEP * frame, WALK_TURN * math.sin(2.0 * math.pi * frame / WALK_FRAMES)
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([x, 1.6, 0.1]), vec3([x + math.cos(yaw), 1.45, 0.1 + math.sin(yaw)]), vec3([0.0, 1.0, 0.0]))
+
+    def record_indirect(actions):
+        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        harness.set_option("Realtime.DebugView", "GIIndirect")
+        frames = record(harness, actions)
+        harness.set_option("Realtime.DebugView", "Lit")
+        return frames
+
+    def to_light(view):
+        view = to_linear(view)
+        return view / np.maximum(1.0 - view, 0.005)
+
+    def check_walk():
+        load_interior()
+        place_camera(0)
+        start_mode("PROBES", REFERENCE_FRAMES)
+        shown = range(WALK_INTERVAL - 1, WALK_FRAMES, WALK_INTERVAL)
+        settled = {}
+        for frame in (*shown, 0):
+            place_camera(frame)
+            settled[frame] = capture_indirect(f"walk_{frame}_settled")
+
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        log = DebugLog(output_dir / "walk_log.txt")
+        try:
+            harness.process_events(1.0)
+            first_line = log.count_lines()
+            frames = record_indirect([lambda frame=frame: place_camera(frame) for frame in range(WALK_FRAMES)])
+            harness.process_events(1.0)
+            matches = [PROBE_STATS.search(line) for line in log.get_lines(first_line)]
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+        for frame in shown:
+            checks.save(f"walk_{frame}", REALTIME, frames[frame])
+        errors = [get_block_difference(to_light(frames[frame]), settled[frame]) for frame in shown]
+        limit, before = WALK_ERRORS
+        checks.check(np.mean(errors) < limit, f"walk: blocks {100 * np.mean(errors):.2f} % ({100 * before:.2f} % without history), {', '.join(f'{100 * error:.2f}' for error in errors)}", "walk")
+        stats = [tuple(map(int, match.groups())) for match in matches if match]
+        if stats:
+            tiles = math.prod(size // 8 for size in WINDOW_SIZE)
+            new, most = sum(line[1] for line in stats), max(line[2] for line in stats)
+            checks.check(0 < new < MAX_NEW_PROBES_SHARE * tiles * WALK_FRAMES, f"walk: {new / WALK_FRAMES:.0f} new probes per frame, at most {most}, for {tiles} tiles", "new probes during the walk")
+        else:
+            print("  SKIPPED new probes: no log lines, is another debug output listener or a debugger running?", flush=True)
+
+        #GI is off in the frame of a jump
+        last = shown[-1]
+        errors = []
+        for name, first in (("gap", 0), ("fresh", last)):
+            place_camera(first)
+            harness.set_option("Realtime.GI.Mode", "PROBES")
+            capture_indirect(f"walk_{name}_before")
+            actions = [lambda: harness.set_option("Realtime.GI.Mode", "OFF"), lambda: place_camera(last), None, lambda: harness.set_option("Realtime.GI.Mode", "PROBES")]
+            frame = record_indirect(actions)[-1]
+            checks.save(f"walk_{name}", REALTIME, frame)
+            errors.append(get_block_difference(to_light(frame), settled[last]))
+        checks.check(errors[0] < MAX_GAP_ERROR_RATIO * errors[1], f"the first frame after GI was off: blocks {100 * errors[0]:.2f} % after a jump, {100 * errors[1]:.2f} % without one", "jump while GI is off")
+        set_defaults()
+
+    def check_moving_objects():
+        clear_scene()
+        motion = harness.load_scene(SCRIPTS_DIR / "examples" / "load_motion_test_scene.py", {"SPEED = 1": "SPEED = 0"})["motion_scene"]
+        start_mode("PROBES", REFERENCE_FRAMES)
+        capture_indirect("moving_objects_start")
+        frames = record_indirect([lambda frame=frame: motion.place(frame) for frame in range(MOVING_OBJECTS_FRAMES[-1] + 1)])
+        errors = []
+        for frame in MOVING_OBJECTS_FRAMES:
+            checks.save(f"moving_objects_{frame}", REALTIME, frames[frame])
+            motion.place(frame)
+            errors.append(get_block_difference(to_light(frames[frame]), capture_indirect(f"moving_objects_{frame}_settled")))
+        limit, before = MOVING_OBJECTS_ERRORS
+        checks.check(np.mean(errors) < limit, f"moving objects: blocks {100 * np.mean(errors):.2f} % ({100 * before:.2f} % without history), {', '.join(f'{100 * error:.2f}' for error in errors)}", "moving objects")
+        harness._app.remove_tick_listener(motion.tick)
+        set_defaults()
+
     def check_turn():
         load_interior()
         start_mode("CACHE")
@@ -452,11 +550,11 @@ def main():
             checks.check(sealed == 0.0, f"{mode} behind a closed door: at most {sealed:.5f}, in the bright room {bright:.4f}", f"leak, {mode}")
             load("DARK", 1.0)
             open_door = capture_indirect(f"{name}_open").mean()
-            harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES)
+            harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES[mode])
             state["interior"].set_door(0.0)
             faded = capture_indirect(f"{name}_faded").mean()
             checks.check(open_door > 5.0 * MAX_LEAK * bright and faded < MAX_LEAK * bright,
-                         f"{mode} in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES} frames", f"fading light, {mode}")
+                         f"{mode} in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES[mode]} frames", f"fading light, {mode}")
             set_defaults()
         return action
 
@@ -503,7 +601,7 @@ def main():
     if "leak" in cases:
         steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
     steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle),
-                                                    ("probe_spacing", check_probe_spacing), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
+                                                    ("probe_spacing", check_probe_spacing), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

@@ -9,11 +9,13 @@
 RWStructuredBuffer<ScreenProbe> g_probes : register(u94, space0);
 RWStructuredBuffer<ProbeLight> g_probeLight : register(u95, space0);
 StructuredBuffer<uint4> g_probeRecords : register(t96, space0);
+ByteAddressBuffer g_probeUpdates : register(t100, space0);
 #else
 StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
 StructuredBuffer<ProbeLight> g_probeLight : register(t95, space0);
 RWStructuredBuffer<ProbePixelLight> g_probePixelLight : register(u97, space0);
 RWByteAddressBuffer g_probeLists : register(u98, space0);
+ByteAddressBuffer g_probeUpdates : register(t100, space0);
 #endif
 
 //light value for a surface with this normal
@@ -28,7 +30,8 @@ float3 calculateProbeLightValue(ProbeLight light, float3 normalWS)
 	return result;
 }
 
-//The first updates lack light that needs several bounces, so newer ones count more. 1 would be the plain average
+//The first updates lack light that needs several bounces, so newer ones count more. 1 would be the plain average. The weight of the newest of n
+//updates is NEW_UPDATE_WEIGHT / (n + NEW_UPDATE_WEIGHT - 1)
 static const float NEW_UPDATE_WEIGHT = 4.f;
 
 #if defined(GI_PROBE_RESOLVE)
@@ -74,24 +77,18 @@ struct ProbeSum
 	}
 };
 
-[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+[numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
 void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 {
-	uint2 tile = getUpdatedTile(dispatchId.xy);
-	if (any(tile >= getProbeTileCount()))
+	if (dispatchId.x >= g_probeUpdates.Load(GI_PROBE_UPDATES_COUNT * 4))
 	{
 		return;
 	}
-	uint probeIndex = getProbeIndex(tile);
+	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(dispatchId.x));
 	ScreenProbe probe = g_probes[probeIndex];
-	if (probe.updates == GI_PROBE_SKY)
-	{
-		return;
-	}
-
 	float3 normalWS = unpackNormal(probe.normal);
 	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
-	uint firstRecord = getFirstProbeRecord(dispatchId.xy);
+	uint firstRecord = dispatchId.x * GI_PROBE_RECORDS;
 	uint i;
 	//Rays that end where no light is known yet are left out. The ones with known cells count for them, but not those that reach the sky, it would
 	//get too much weight
@@ -137,7 +134,7 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	}
 	sum.correct(normalWS);
 
-	uint updates = probe.updates + 1;
+	uint updates = min(probe.updates + 1, max(GI_PROBE_KEPT_UPDATES, g_gi.unchangedFrames / GI_PROBE_TILES_PER_BLOCK));
 	float weight = NEW_UPDATE_WEIGHT / (updates + NEW_UPDATE_WEIGHT - 1.f);
 	ProbeLight difference = (ProbeLight)0;
 	ProbeLight average = (ProbeLight)0;
@@ -175,16 +172,16 @@ float calculateProbeNoise(ScreenProbe probe)
 	return probe.variance / effectiveUpdates;
 }
 
-[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+[numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
 void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
 {
-	uint2 tile = getUpdatedTile(dispatchId.xy);
-	uint2 tileCount = getProbeTileCount();
-	if (any(tile >= tileCount))
+	if (dispatchId.x >= g_probeUpdates.Load(GI_PROBE_UPDATES_COUNT * 4))
 	{
 		return;
 	}
-	uint probeIndex = getProbeIndex(tile);
+	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(dispatchId.x));
+	uint2 tileCount = getProbeTileCount();
+	uint2 tile = uint2(probeIndex % tileCount.x, probeIndex / tileCount.x);
 	ScreenProbe probe = g_probes[probeIndex];
 	if (!isProbe(probe))
 	{
@@ -282,7 +279,13 @@ void listProbes(uint3 dispatchId : SV_DispatchThreadID)
 		{
 			continue;
 		}
-		uint updates = g_probes[getProbeIndex(tile)].updates;
+		uint probeIndex = getProbeIndex(tile);
+		uint updates = g_probes[probeIndex].updates;
+		if (updates == GI_PROBE_BORROWED)
+		{
+			probeIndex = g_probes[probeIndex].pixel;
+			updates = g_probes[probeIndex].updates;
+		}
 		if (updates == 0)
 		{
 			result = result == GI_NO_PROBE_ONLY_SKY ? GI_NO_PROBE : result;
@@ -294,7 +297,7 @@ void listProbes(uint3 dispatchId : SV_DispatchThreadID)
 			if (score > bestScore)
 			{
 				bestScore = score;
-				result = getProbeIndex(tile);
+				result = probeIndex;
 			}
 		}
 	}

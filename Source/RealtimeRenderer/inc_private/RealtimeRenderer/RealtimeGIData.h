@@ -59,6 +59,8 @@ namespace YAPT
 		bool isRunning() const { return m_running; }
 		//after update: something changed, so averages of earlier frames are wrong
 		bool hasChanged() const { return m_changed; }
+		//after update: pixels may show other surfaces than in the previous frame, or the same ones at another place
+		bool haveVisibleSurfacesChanged() const { return m_visibleSurfacesChanged; }
 
 		BufferViewHandle getConstantsView() { return m_constants.getView(); }
 		//only up to date in modes other than GI_MODE_OFF
@@ -114,6 +116,7 @@ namespace YAPT
 		bool m_warnedUnsupported;
 		bool m_running;
 		bool m_changed;
+		bool m_visibleSurfacesChanged;
 		uint32_t m_averagedFrames;
 		//only counts frames in which the passes run, so nothing gets older while they don't
 		uint32_t m_frame;

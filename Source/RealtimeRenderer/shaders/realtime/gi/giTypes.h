@@ -81,7 +81,9 @@
 #define GI_CACHE_STATE_NO_ROOM 6 //requests that found a full bucket
 #define GI_CACHE_STATE_DUPLICATES 7 //cells that exist twice, which must never happen
 #define GI_CACHE_STATE_OLDEST_LIGHT 8 //most frames since the last update of a requested cell
-#define GI_CACHE_STATE_COUNTERS 9
+#define GI_CACHE_STATE_UPDATED_PROBES 9 //written by giTraceProbes, only for the log
+#define GI_CACHE_STATE_NEW_PROBES 10
+#define GI_CACHE_STATE_COUNTERS 11
 #define GI_CACHE_STATE_BUCKET_SUMS GI_CACHE_STATE_COUNTERS
 #define GI_CACHE_STATE_BUCKET_SUMS_COUNT (GI_CACHE_PRIORITIES + 1)
 #define GI_CACHE_STATE_BUCKET_CURSORS (GI_CACHE_STATE_BUCKET_SUMS + GI_CACHE_STATE_BUCKET_SUMS_COUNT)
@@ -92,8 +94,8 @@
 
 #define GI_CACHE_GROUP_SIZE 64
 
-//Screen probes (realtime/gi/screenProbes.hlsl): the screen is divided into tiles, and each one has a probe. One tile of every block of 2x2 tiles
-//is updated per frame
+//Screen probes (realtime/gi/screenProbes.hlsl): the screen is divided into tiles, and each one has a probe or borrows one. One tile of every block
+//of 2x2 tiles is updated per frame, and all new probes
 #define GI_PROBE_BLOCK_SIZE 2
 #define GI_PROBE_TILES_PER_BLOCK (GI_PROBE_BLOCK_SIZE * GI_PROBE_BLOCK_SIZE)
 //rays of an update, one through each field of a grid over the hemisphere
@@ -109,11 +111,32 @@
 #define GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES 56
 //in place of the number of updates
 #define GI_PROBE_SKY 0xFFFFFFFFu
+#define GI_PROBE_BORROWED 0xFFFFFFFEu
+
+//How many updates a probe can have while something changes, so that its average follows with a weight of 1/16, and on a surface that moves with 1/4.
+//See NEW_UPDATE_WEIGHT in probeResolve.comp
+#define GI_PROBE_KEPT_UPDATES 61
+#define GI_PROBE_KEPT_UPDATES_MOVING 13
+
+//probes that are updated in a frame, uints: two counters while the list is made, the same for this frame when it is complete, then a uint per probe
+#define GI_PROBE_UPDATES_NEXT_COUNT 0
+#define GI_PROBE_UPDATES_NEXT_NEW 1
+#define GI_PROBE_UPDATES_COUNT 2
+#define GI_PROBE_UPDATES_NEW 3
+#define GI_PROBE_UPDATES_HEADER 4
+//arguments: a group per probe in rows of GI_PROBE_GROUPS_PER_ROW, then a thread per probe in groups of GI_PROBE_LIST_GROUP_SIZE
+#define GI_PROBE_GROUPS_PER_ROW 32768
+#define GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES 12
+#define GI_PROBE_ARGUMENTS_SIZE_IN_BYTES 24
 
 //lists of the probes for blocks of 1x1, 2x2, 4x4 and 8x8 tiles. In place of a probe's index:
 #define GI_PROBE_LEVELS 4
 #define GI_NO_PROBE 0xFFFFFFFFu
 #define GI_NO_PROBE_ONLY_SKY 0xFFFFFFFEu
 #define GI_PROBE_LIST_GROUP_SIZE 64
+
+//giPixels: frames that the average of a pixel keeps while something changes, afterwards a share of all frames since then
+#define GI_PIXEL_KEPT_FRAMES 8
+#define GI_PIXEL_KEPT_SHARE_DIVISOR 4
 
 #endif

@@ -4,15 +4,16 @@
 #include "realtime/gi/giResources.hlsl"
 
 //Screen probes: points on visible surfaces that know how much light arrives from which direction, as spherical harmonics (SH) in world space.
-//The screen is divided into tiles of GIConstants::probeSpacing pixels. A tile has one probe, or shows only sky. See ScreenProbeStage
+//The screen is divided into tiles of GIConstants::probeSpacing pixels. A tile has one probe, borrows the one of a neighbour, or shows only sky.
+//Probes stay on their surface when the camera or the surface moves, and get into other tiles this way. See ScreenProbeStage
 
 struct ScreenProbe
 {
 	float3 positionWS;
 	uint normal; //interpolated, packNormal
 	uint triangleNormal; //packNormal
-	uint pixel; //x | y << 16
-	uint updates; //0: the tile has no probe yet, GI_PROBE_SKY: it doesn't need one
+	uint pixel; //x | y << 16. GI_PROBE_BORROWED: index of the other probe
+	uint updates; //0: the tile has no probe yet, GI_PROBE_SKY: it doesn't need one, GI_PROBE_BORROWED: it uses the one of another tile
 	float variance; //of the light value for the normal in one update, squared distance in RGB
 };
 
@@ -86,22 +87,30 @@ uint getProbeBlockIndex(uint2 block, uint level)
 
 bool isProbe(ScreenProbe probe)
 {
-	return probe.updates != 0 && probe.updates != GI_PROBE_SKY;
+	return probe.updates != 0 && probe.updates < GI_PROBE_BORROWED;
+}
+
+uint2 getProbePixel(ScreenProbe probe)
+{
+	return uint2(probe.pixel & 0xFFFF, probe.pixel >> 16);
 }
 
 //The tile of a block of 2x2 tiles that is updated in this frame. It can be outside of the screen. The first two are on a diagonal
 uint2 getUpdatedTile(uint2 block)
 {
-	uint turn = g_gi.unchangedFrames % GI_PROBE_TILES_PER_BLOCK;
+	uint turn = g_gi.randomSeed % GI_PROBE_TILES_PER_BLOCK;
 	uint first = hash(block.x | (block.y << 16));
 	return block * GI_PROBE_BLOCK_SIZE + (uint2(turn, turn ^ (turn >> 1)) & 1 ^ uint2(first, first >> 1) & 1);
 }
 
-//first record of the tile that is updated
-uint getFirstProbeRecord(uint2 block)
+//Address of an entry in the list of probes that are updated in this frame. The entries are indices of probes
+uint getProbeUpdateAddress(uint entry)
 {
-	return (block.y * getProbeBlockCount(1).x + block.x) * GI_PROBE_RECORDS;
+	return (GI_PROBE_UPDATES_HEADER + entry) * 4;
 }
+
+//cosine of 25 degrees. Surfaces whose normals differ more are not the same
+static const float MIN_SAME_SURFACE_COSINE = 0.906f;
 
 static const float GI_MAX_HALF = 65504.f;
 static const uint PROBE_RAY_NEEDS_CELL = 1u << 30;

@@ -250,6 +250,12 @@ namespace YAPT
 		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PROBE_LIGHT, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_PIXEL_LIGHT));
 		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PROBE_LISTS, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_LISTS));
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PREVIOUS_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_PREVIOUS));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_CURRENT));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_UPDATED_CELLS, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + WorldCacheStage::CACHE_BUFFER_CELLS));
 		//the cache: prepared, probes ask for cells, updated, read by the probes, read by pixels that ask for the next frame's cells, finished

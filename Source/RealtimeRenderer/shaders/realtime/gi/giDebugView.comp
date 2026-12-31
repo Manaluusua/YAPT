@@ -30,7 +30,8 @@ float3 getCellColor(uint2 pixel)
 	return 0.2f + 0.8f * float3(color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF) / 255.f;
 }
 
-//The updates of the probe of the tile, from dark blue over green to white for a thousand, and a dot where it is. Red without a probe
+//The updates of the probe of the tile, from dark blue over green to white for a thousand, and a dot where it is. Darker if the probe is borrowed.
+//Red without a probe
 float3 getProbeColor(uint2 pixel)
 {
 	uint2 tile = pixel / g_gi.probeSpacing;
@@ -39,17 +40,22 @@ float3 getProbeColor(uint2 pixel)
 	{
 		probe = g_probes[getProbeIndex(tile)];
 	}
+	bool isBorrowed = probe.updates == GI_PROBE_BORROWED;
+	if (isBorrowed)
+	{
+		probe = g_probes[probe.pixel];
+	}
 	if (!isProbe(probe))
 	{
 		return probe.updates == GI_PROBE_SKY ? (float3)0.05f : float3(1.f, 0.f, 0.f);
 	}
-	uint2 probePixel = uint2(probe.pixel & 0xFFFF, probe.pixel >> 16);
-	if (all(pixel == probePixel))
+	if (!isBorrowed && all(pixel == getProbePixel(probe)))
 	{
 		return float3(1.f, 0.5f, 0.f);
 	}
 	float amount = saturate(log2((float)probe.updates) / 10.f);
-	return amount < 0.5f ? lerp(float3(0.f, 0.f, 0.2f), float3(0.f, 0.6f, 0.3f), amount * 2.f) : lerp(float3(0.f, 0.6f, 0.3f), 1.f, amount * 2.f - 1.f);
+	float3 color = amount < 0.5f ? lerp(float3(0.f, 0.f, 0.2f), float3(0.f, 0.6f, 0.3f), amount * 2.f) : lerp(float3(0.f, 0.6f, 0.3f), 1.f, amount * 2.f - 1.f);
+	return isBorrowed ? 0.6f * color : color;
 }
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]

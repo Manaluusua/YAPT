@@ -1,0 +1,125 @@
+#include "realtime/gi/probePlacement.hlsl"
+#include "realtime/reprojection.hlsl"
+
+//Decides which probes are updated in a frame: those whose turn it is, and new ones for all tiles that are left without a probe. See ScreenProbeStage
+
+RWStructuredBuffer<ScreenProbe> g_probes : register(u94, space0);
+Texture2D<uint2> g_surfaces : register(t99, space0);
+RWByteAddressBuffer g_probeUpdates : register(u100, space0);
+RWByteAddressBuffer g_probeArguments : register(u101, space0);
+
+//A tile that has no probe uses the one of a neighbour if it is at most this many tiles away. When the camera moves, the probes no longer fit the
+//tiles exactly. Without this, single tiles would get new ones all the time, which are thrown away soon after
+static const float MAX_BORROW_DISTANCE = 0.8f;
+//see getProbePlaneWeight
+static const float MIN_BORROW_PLANE_WEIGHT = 0.5f;
+static const uint MAX_PIXELS_PER_SIDE = 8;
+
+//the pixel next to the middle of the tile that shows a surface
+bool findSurfacePixel(uint2 tile, out uint2 pixel)
+{
+	uint pixelsPerSide = min(g_gi.probeSpacing, MAX_PIXELS_PER_SIDE);
+	uint pixelStep = g_gi.probeSpacing / pixelsPerSide;
+	int nearest = 0x7FFFFFFF;
+	pixel = tile * g_gi.probeSpacing + g_gi.probeSpacing / 2;
+	if (all(pixel < (uint2)g_realtimeView.renderResolution.xy) && loadViewDistance(g_surfaces, pixel) > 0.f)
+	{
+		return true;
+	}
+	for (uint i = 0; i < pixelsPerSide * pixelsPerSide; ++i)
+	{
+		uint2 offset = uint2(i % pixelsPerSide, i / pixelsPerSide) * pixelStep;
+		uint2 candidate = tile * g_gi.probeSpacing + offset;
+		int2 toMiddle = (int2)offset - (int)(g_gi.probeSpacing / 2);
+		int distanceSquared = dot(toMiddle, toMiddle);
+		if (distanceSquared < nearest && all(candidate < (uint2)g_realtimeView.renderResolution.xy) && loadViewDistance(g_surfaces, candidate) > 0.f)
+		{
+			nearest = distanceSquared;
+			pixel = candidate;
+		}
+	}
+	return nearest != 0x7FFFFFFF;
+}
+
+//The nearest probe on the surface of this pixel, GI_NO_PROBE without one. Only finds probes with light, which nobody changes in this pass
+uint findProbeToBorrow(uint2 tile, uint2 pixel)
+{
+	PixelSurface surface = loadPixelSurface(g_surfaces, pixel);
+	float3 positionWS = g_realtimeView.cameraPositionWS.xyz + viewRay(pixel + 0.5f) * surface.viewDistance;
+	float tolerance = getProbeTileSize(surface.viewDistance);
+	float nearest = MAX_BORROW_DISTANCE * g_gi.probeSpacing;
+	uint result = GI_NO_PROBE;
+	int2 first = max((int2)tile - 1, 0);
+	int2 last = min((int2)tile + 1, (int2)getProbeTileCount() - 1);
+	for (int y = first.y; y <= last.y; ++y)
+	{
+		for (int x = first.x; x <= last.x; ++x)
+		{
+			uint probeIndex = getProbeIndex(uint2(x, y));
+			ScreenProbe probe = g_probes[probeIndex];
+			float probeDistance = distance((float2)getProbePixel(probe), (float2)pixel);
+			if (isProbe(probe) && probeDistance < nearest
+				&& dot(unpackNormal(probe.normal), surface.normalWS) > MIN_SAME_SURFACE_COSINE
+				&& getProbePlaneWeight(probe, positionWS, surface.normalWS, tolerance) > MIN_BORROW_PLANE_WEIGHT)
+			{
+				nearest = probeDistance;
+				result = probeIndex;
+			}
+		}
+	}
+	return result;
+}
+
+void requestUpdate(uint probeIndex)
+{
+	uint entry;
+	g_probeUpdates.InterlockedAdd(GI_PROBE_UPDATES_NEXT_COUNT * 4, 1, entry);
+	g_probeUpdates.Store(getProbeUpdateAddress(entry), probeIndex);
+}
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void requestProbes(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 tile = dispatchId.xy;
+	if (any(tile >= getProbeTileCount()))
+	{
+		return;
+	}
+	uint probeIndex = getProbeIndex(tile);
+	ScreenProbe probe = g_probes[probeIndex];
+	if (probe.updates != 0)
+	{
+		if (isProbe(probe) && all(getUpdatedTile(tile / GI_PROBE_BLOCK_SIZE) == tile))
+		{
+			requestUpdate(probeIndex);
+		}
+		return;
+	}
+
+	uint2 pixel;
+	if (!findSurfacePixel(tile, pixel))
+	{
+		g_probes[probeIndex].updates = GI_PROBE_SKY;
+		return;
+	}
+	uint borrowed = findProbeToBorrow(tile, pixel);
+	if (borrowed != GI_NO_PROBE)
+	{
+		g_probes[probeIndex].pixel = borrowed;
+		g_probes[probeIndex].updates = GI_PROBE_BORROWED;
+		return;
+	}
+	g_probes[probeIndex] = placeProbe(pixel);
+	requestUpdate(probeIndex);
+	g_probeUpdates.InterlockedAdd(GI_PROBE_UPDATES_NEXT_NEW * 4, 1);
+}
+
+//the list is complete
+[numthreads(1, 1, 1)]
+void countProbes()
+{
+	uint2 counts = g_probeUpdates.Load2(GI_PROBE_UPDATES_NEXT_COUNT * 4);
+	g_probeUpdates.Store4(0, uint4(0, 0, counts));
+	g_probeArguments.Store3(0, uint3(min(counts.x, GI_PROBE_GROUPS_PER_ROW), (counts.x + GI_PROBE_GROUPS_PER_ROW - 1) / GI_PROBE_GROUPS_PER_ROW, 1));
+	g_probeArguments.Store3(GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES, uint3((counts.x + GI_PROBE_LIST_GROUP_SIZE - 1) / GI_PROBE_LIST_GROUP_SIZE, 1, 1));
+}

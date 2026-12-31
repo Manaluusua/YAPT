@@ -17,21 +17,50 @@ namespace YAPT
 {
 	namespace
 	{
-		enum TraceSlots { TRACE_SLOT_CACHE, TRACE_SLOT_PROBES = TRACE_SLOT_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT, TRACE_SLOT_RECORDS, TRACE_SLOT_VISIBILITY, TRACE_SLOT_ENVIRONMENT };
-		enum ResolveSlots { RESOLVE_SLOT_CELLS, RESOLVE_SLOT_PROBES, RESOLVE_SLOT_LIGHT, RESOLVE_SLOT_RECORDS };
-		enum FilterSlots { FILTER_SLOT_PROBES, FILTER_SLOT_LIGHT, FILTER_SLOT_PIXEL_LIGHT };
+		enum ReprojectSlots
+		{
+			REPROJECT_SLOT_SET,
+			REPROJECT_SLOT_PREVIOUS_SET = REPROJECT_SLOT_SET + ScreenProbeStage::PROBE_BUFFERS_PER_SET,
+			REPROJECT_SLOT_UPDATES = REPROJECT_SLOT_PREVIOUS_SET + ScreenProbeStage::PROBE_BUFFERS_PER_SET,
+			REPROJECT_SLOT_VISIBILITY,
+			REPROJECT_SLOT_DEPTH,
+			REPROJECT_SLOT_SURFACES,
+			REPROJECT_SLOT_DISPLACEMENT
+		};
+		enum RequestSlots { REQUEST_SLOT_PROBES, REQUEST_SLOT_UPDATES, REQUEST_SLOT_VISIBILITY, REQUEST_SLOT_SURFACES };
+		enum CountSlots { COUNT_SLOT_UPDATES, COUNT_SLOT_ARGUMENTS };
+		enum TraceSlots
+		{
+			TRACE_SLOT_CACHE,
+			TRACE_SLOT_PROBES = TRACE_SLOT_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT,
+			TRACE_SLOT_RECORDS,
+			TRACE_SLOT_UPDATES,
+			TRACE_SLOT_ARGUMENTS,
+			TRACE_SLOT_ENVIRONMENT
+		};
+		enum ResolveSlots { RESOLVE_SLOT_CELLS, RESOLVE_SLOT_PROBES, RESOLVE_SLOT_LIGHT, RESOLVE_SLOT_RECORDS, RESOLVE_SLOT_UPDATES, RESOLVE_SLOT_ARGUMENTS };
+		enum FilterSlots { FILTER_SLOT_PROBES, FILTER_SLOT_LIGHT, FILTER_SLOT_PIXEL_LIGHT, FILTER_SLOT_UPDATES, FILTER_SLOT_ARGUMENTS };
 		enum ListSlots { LIST_SLOT_PROBES, LIST_SLOT_LISTS };
 
 		//0: raw
-		const size_t BUFFER_STRIDES[] = { GI_PROBE_SIZE_IN_BYTES, GI_PROBE_LIGHT_SIZE_IN_BYTES, GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES, 0, GI_PROBE_RECORD_SIZE_IN_BYTES };
-		const char* const BUFFER_NAMES[] = { "GI Probes", "GI Probe Light", "GI Probe Pixel Light", "GI Probe Lists", "GI Probe Records" };
-		static_assert(countOf(BUFFER_STRIDES) == ScreenProbeStage::PROBE_BUFFER_COUNT && countOf(BUFFER_NAMES) == ScreenProbeStage::PROBE_BUFFER_COUNT, "every buffer needs a stride and a name");
-
-		//keep in sync with realtime/gi/probeTrace.comp
-		struct ProbeTracePushConstants
+		const size_t BUFFER_STRIDES[] = { GI_PROBE_SIZE_IN_BYTES, GI_PROBE_LIGHT_SIZE_IN_BYTES, GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES, 0, GI_PROBE_RECORD_SIZE_IN_BYTES, 0, 0 };
+		const char* const SET_BUFFER_NAMES[2][ScreenProbeStage::PROBE_BUFFERS_PER_SET] =
 		{
-			uint32_t resets;
+			{ "GI Probes 0", "GI Probe Light 0", "GI Probe Pixel Light 0" },
+			{ "GI Probes 1", "GI Probe Light 1", "GI Probe Pixel Light 1" }
 		};
+		const char* const BUFFER_NAMES[] = { nullptr, nullptr, nullptr, "GI Probe Lists", "GI Probe Records", "GI Probe Updates", "GI Probe Update Args" };
+		static_assert(countOf(BUFFER_STRIDES) == ScreenProbeStage::PROBE_BUFFER_COUNT && countOf(BUFFER_NAMES) == ScreenProbeStage::PROBE_BUFFER_COUNT, "every buffer needs a stride and a name");
+		static_assert(GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES == sizeof(DispatchIndirectArguments) && GI_PROBE_ARGUMENTS_SIZE_IN_BYTES == 2 * sizeof(DispatchIndirectArguments), "the shader writes two of them");
+
+		//keep in sync with realtime/gi/probeReproject.comp
+		struct ProbeReprojectPushConstants
+		{
+			uint32_t startsAgain;
+		};
+
+		const RenderGraphBufferSlotDefinition INDIRECT_ARGUMENTS(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE);
+		const RenderGraphTextureSlotDefinition SAMPLED_TEXTURE(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1);
 
 		RenderGraphBufferSlotDefinition storage(AccessFlags access)
 		{
@@ -48,16 +77,23 @@ namespace YAPT
 		:m_sceneResources(sceneResources),
 		m_lightData(lightData),
 		m_giData(giData),
+		m_reprojectNode(nullptr),
+		m_requestNode(nullptr),
+		m_countNode(nullptr),
 		m_traceNode(nullptr),
 		m_resolveNode(nullptr),
 		m_filterNode(nullptr),
 		m_listNode(nullptr),
+		m_sets{},
+		m_currentSet(0),
 		m_spacing(0),
-		m_blocksX(0),
-		m_blocksY(0),
+		m_tilesX(0),
+		m_tilesY(0),
 		m_listEntryCount(0),
 		m_startsAgain(true),
-		m_runs(false)
+		m_runs(false),
+		m_reprojects(false),
+		m_clears(false)
 	{
 		for (BufferHandle& buffer : m_buffers)
 		{
@@ -104,9 +140,13 @@ namespace YAPT
 		};
 		m_tracePass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIProbeTrace"), samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
 		m_tracePass.createPipelineState();
+		m_reprojectPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIProbeReproject"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_reprojectPass.createPipelineState();
+		m_requestPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIProbeRequest"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_requestPass.createPipelineState();
 
-		PostProcessComputePassUtility* passes[] = { &m_resolvePass, &m_filterPass, &m_listPass };
-		const char* const pipelines[] = { "realtimeGIProbeResolve", "realtimeGIProbeFilter", "realtimeGIProbeList" };
+		PostProcessComputePassUtility* passes[] = { &m_countPass, &m_resolvePass, &m_filterPass, &m_listPass };
+		const char* const pipelines[] = { "realtimeGIProbeCount", "realtimeGIProbeResolve", "realtimeGIProbeFilter", "realtimeGIProbeList" };
 		for (size_t i = 0; i < (size_t)countOf(passes); ++i)
 		{
 			passes[i]->init(getRenderer(), shaders->getShaderPipeline(pipelines[i]));
@@ -116,42 +156,114 @@ namespace YAPT
 
 	void ScreenProbeStage::createNodes()
 	{
-		RenderGraph* graph = getGraph();
 		m_spacing = m_giData->usesProbes() ? m_giData->getProbeSpacing() : 0;
+		createNodesForPlacement();
+		createNodesForLight();
 
-		const RenderGraphNodeSlotDefinition cache = { WorldCacheStage::getBufferSlotDefinition() };
-		const RenderGraphNodeSlotDefinition sampledTexture = { RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1) };
+		RenderGraph* graph = getGraph();
+		graph->createEdge(m_reprojectNode, REPROJECT_SLOT_SET + PROBE_BUFFER_PROBES, m_requestNode, REQUEST_SLOT_PROBES);
+		graph->createEdge(m_requestNode, REQUEST_SLOT_PROBES, m_traceNode, TRACE_SLOT_PROBES);
+		graph->createEdge(m_traceNode, TRACE_SLOT_PROBES, m_resolveNode, RESOLVE_SLOT_PROBES);
+		graph->createEdge(m_resolveNode, RESOLVE_SLOT_PROBES, m_filterNode, FILTER_SLOT_PROBES);
+		graph->createEdge(m_resolveNode, RESOLVE_SLOT_PROBES, m_listNode, LIST_SLOT_PROBES);
+		graph->createEdge(m_reprojectNode, REPROJECT_SLOT_SET + PROBE_BUFFER_LIGHT, m_resolveNode, RESOLVE_SLOT_LIGHT);
+		graph->createEdge(m_resolveNode, RESOLVE_SLOT_LIGHT, m_filterNode, FILTER_SLOT_LIGHT);
+		graph->createEdge(m_reprojectNode, REPROJECT_SLOT_SET + PROBE_BUFFER_PIXEL_LIGHT, m_filterNode, FILTER_SLOT_PIXEL_LIGHT);
+		graph->createEdge(m_traceNode, TRACE_SLOT_RECORDS, m_resolveNode, RESOLVE_SLOT_RECORDS);
+		graph->createEdge(m_reprojectNode, REPROJECT_SLOT_UPDATES, m_requestNode, REQUEST_SLOT_UPDATES);
+		graph->createEdge(m_requestNode, REQUEST_SLOT_UPDATES, m_countNode, COUNT_SLOT_UPDATES);
+		graph->createEdge(m_countNode, COUNT_SLOT_UPDATES, m_traceNode, TRACE_SLOT_UPDATES);
+		graph->createEdge(m_countNode, COUNT_SLOT_UPDATES, m_resolveNode, RESOLVE_SLOT_UPDATES);
+		graph->createEdge(m_countNode, COUNT_SLOT_UPDATES, m_filterNode, FILTER_SLOT_UPDATES);
+		graph->createEdge(m_countNode, COUNT_SLOT_ARGUMENTS, m_traceNode, TRACE_SLOT_ARGUMENTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_ARGUMENTS, m_resolveNode, RESOLVE_SLOT_ARGUMENTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_ARGUMENTS, m_filterNode, FILTER_SLOT_ARGUMENTS);
+		//carry over to the next frame, or to frames in which nothing runs
+		graph->markSlotUsedAfterGraph(m_resolveNode, RESOLVE_SLOT_PROBES);
+		graph->markSlotUsedAfterGraph(m_resolveNode, RESOLVE_SLOT_LIGHT);
+		graph->markSlotUsedAfterGraph(m_filterNode, FILTER_SLOT_PIXEL_LIGHT);
+		graph->markSlotUsedAfterGraph(m_listNode, LIST_SLOT_LISTS);
+		graph->markSlotUsedAfterGraph(m_countNode, COUNT_SLOT_UPDATES);
+	}
+
+	void ScreenProbeStage::createNodesForPlacement()
+	{
+		RenderGraph* graph = getGraph();
+		const RenderGraphNodeSlotDefinition reads = { storage(ACCESS_FLAGS_READ) };
+		const RenderGraphNodeSlotDefinition readsAndWrites = { storage(ACCESS_FLAGS_READ_WRITE) };
+		const RenderGraphNodeSlotDefinition texture = { SAMPLED_TEXTURE };
 		{
-			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache, storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_WRITE), sampledTexture, sampledTexture };
+			RenderGraphNodeSlotDefinition slotdefs[] = { readsAndWrites, readsAndWrites, readsAndWrites, reads, reads, reads, readsAndWrites, texture, texture, texture, texture };
+			m_reprojectNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					static_cast<ScreenProbeStage*>(usrData)->reproject(execContext);
+				}, this, "giReprojectProbes");
+		}
+		{
+			RenderGraphNodeSlotDefinition slotdefs[] = { readsAndWrites, readsAndWrites, texture, texture };
+			m_requestNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
+					if (stage->m_runs)
+					{
+						stage->m_requestPass.dispatch(execContext.cmdBuffer, divideRoundingUp(stage->m_tilesX, GI_GROUP_SIZE), divideRoundingUp(stage->m_tilesY, GI_GROUP_SIZE), 1);
+					}
+				}, this, "giRequestProbes");
+		}
+		{
+			RenderGraphNodeSlotDefinition slotdefs[] = { readsAndWrites, storage(ACCESS_FLAGS_WRITE) };
+			m_countNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
+					if (stage->m_runs)
+					{
+						stage->m_countPass.dispatch(execContext.cmdBuffer, 1, 1, 1);
+					}
+				}, this, "giCountProbes");
+		}
+	}
+
+	void ScreenProbeStage::createNodesForLight()
+	{
+		RenderGraph* graph = getGraph();
+		const RenderGraphNodeSlotDefinition cache = { WorldCacheStage::getBufferSlotDefinition() };
+		const RenderGraphNodeSlotDefinition reads = { storage(ACCESS_FLAGS_READ) };
+		const RenderGraphNodeSlotDefinition readsAndWrites = { storage(ACCESS_FLAGS_READ_WRITE) };
+		{
+			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache, reads, storage(ACCESS_FLAGS_WRITE), reads, INDIRECT_ARGUMENTS, SAMPLED_TEXTURE };
 			m_traceNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
-					static_cast<ScreenProbeStage*>(usrData)->trace(execContext);
+					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
+					if (stage->m_runs)
+					{
+						stage->m_tracePass.dispatchIndirect(execContext.cmdBuffer, stage->m_buffers[PROBE_BUFFER_ARGUMENTS], 0);
+					}
 				}, this, "giTraceProbes");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ_WRITE), storage(ACCESS_FLAGS_READ) };
+			RenderGraphNodeSlotDefinition slotdefs[] = { reads, readsAndWrites, readsAndWrites, reads, reads, INDIRECT_ARGUMENTS };
 			m_resolveNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
 					if (stage->m_runs)
 					{
-						stage->m_resolvePass.dispatch(execContext.cmdBuffer, divideRoundingUp(stage->m_blocksX, GI_GROUP_SIZE), divideRoundingUp(stage->m_blocksY, GI_GROUP_SIZE), 1);
+						stage->m_resolvePass.dispatchIndirect(execContext.cmdBuffer, stage->m_buffers[PROBE_BUFFER_ARGUMENTS], GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES);
 					}
 				}, this, "giResolveProbes");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[] = { reads, reads, readsAndWrites, reads, INDIRECT_ARGUMENTS };
 			m_filterNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
 					if (stage->m_runs)
 					{
-						stage->m_filterPass.dispatch(execContext.cmdBuffer, divideRoundingUp(stage->m_blocksX, GI_GROUP_SIZE), divideRoundingUp(stage->m_blocksY, GI_GROUP_SIZE), 1);
+						stage->m_filterPass.dispatchIndirect(execContext.cmdBuffer, stage->m_buffers[PROBE_BUFFER_ARGUMENTS], GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES);
 					}
 				}, this, "giFilterProbes");
 		}
 		{
-			RenderGraphNodeSlotDefinition slotdefs[] = { storage(ACCESS_FLAGS_READ), storage(ACCESS_FLAGS_READ_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[] = { reads, readsAndWrites };
 			m_listNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					ScreenProbeStage* stage = static_cast<ScreenProbeStage*>(usrData);
@@ -161,17 +273,6 @@ namespace YAPT
 					}
 				}, this, "giProbePyramid");
 		}
-
-		graph->createEdge(m_traceNode, TRACE_SLOT_PROBES, m_resolveNode, RESOLVE_SLOT_PROBES);
-		graph->createEdge(m_traceNode, TRACE_SLOT_RECORDS, m_resolveNode, RESOLVE_SLOT_RECORDS);
-		graph->createEdge(m_resolveNode, RESOLVE_SLOT_PROBES, m_filterNode, FILTER_SLOT_PROBES);
-		graph->createEdge(m_resolveNode, RESOLVE_SLOT_LIGHT, m_filterNode, FILTER_SLOT_LIGHT);
-		graph->createEdge(m_resolveNode, RESOLVE_SLOT_PROBES, m_listNode, LIST_SLOT_PROBES);
-		//carry over to the next frame, or to frames in which nothing runs
-		graph->markSlotUsedAfterGraph(m_resolveNode, RESOLVE_SLOT_PROBES);
-		graph->markSlotUsedAfterGraph(m_resolveNode, RESOLVE_SLOT_LIGHT);
-		graph->markSlotUsedAfterGraph(m_filterNode, FILTER_SLOT_PIXEL_LIGHT);
-		graph->markSlotUsedAfterGraph(m_listNode, LIST_SLOT_LISTS);
 	}
 
 	bool ScreenProbeStage::needsRecompile()
@@ -183,7 +284,7 @@ namespace YAPT
 	{
 		if (m_giData->isSupported())
 		{
-			for (PostProcessComputePassUtility* pass : { &m_tracePass, &m_resolvePass, &m_filterPass, &m_listPass })
+			for (PostProcessComputePassUtility* pass : { &m_reprojectPass, &m_requestPass, &m_countPass, &m_tracePass, &m_resolvePass, &m_filterPass, &m_listPass })
 			{
 				pass->deinit();
 			}
@@ -194,39 +295,63 @@ namespace YAPT
 	{
 		//a single tile without probes
 		const uint32_t spacing = m_spacing > 0 ? m_spacing : glm::max(data.newRenderResolutionWidth, data.newRenderResolutionHeight);
-		const uint32_t tilesX = divideRoundingUp(data.newRenderResolutionWidth, spacing);
-		const uint32_t tilesY = divideRoundingUp(data.newRenderResolutionHeight, spacing);
-		m_blocksX = divideRoundingUp(tilesX, GI_PROBE_BLOCK_SIZE);
-		m_blocksY = divideRoundingUp(tilesY, GI_PROBE_BLOCK_SIZE);
+		m_tilesX = divideRoundingUp(data.newRenderResolutionWidth, spacing);
+		m_tilesY = divideRoundingUp(data.newRenderResolutionHeight, spacing);
 		//getProbeBlockIndex
 		m_listEntryCount = 0;
 		for (uint32_t level = 0; level < GI_PROBE_LEVELS; ++level)
 		{
-			m_listEntryCount += divideRoundingUp(tilesX, 1u << level) * divideRoundingUp(tilesY, 1u << level);
+			m_listEntryCount += divideRoundingUp(m_tilesX, 1u << level) * divideRoundingUp(m_tilesY, 1u << level);
 		}
 
-		const size_t tileCount = size_t(tilesX) * tilesY;
+		const size_t tileCount = size_t(m_tilesX) * m_tilesY;
 		size_t sizes[PROBE_BUFFER_COUNT];
 		sizes[PROBE_BUFFER_PROBES] = tileCount * GI_PROBE_SIZE_IN_BYTES;
 		sizes[PROBE_BUFFER_LIGHT] = tileCount * GI_PROBE_LIGHT_SIZE_IN_BYTES;
 		sizes[PROBE_BUFFER_PIXEL_LIGHT] = tileCount * GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES;
 		sizes[PROBE_BUFFER_LISTS] = m_listEntryCount * sizeof(uint32_t);
-		sizes[PROBE_BUFFER_RECORDS] = size_t(m_blocksX) * m_blocksY * GI_PROBE_RECORDS * GI_PROBE_RECORD_SIZE_IN_BYTES;
+		//all tiles can get a new probe in the same frame
+		sizes[PROBE_BUFFER_RECORDS] = tileCount * GI_PROBE_RECORDS * GI_PROBE_RECORD_SIZE_IN_BYTES;
+		sizes[PROBE_BUFFER_UPDATES] = (GI_PROBE_UPDATES_HEADER + tileCount) * sizeof(uint32_t);
+		sizes[PROBE_BUFFER_ARGUMENTS] = GI_PROBE_ARGUMENTS_SIZE_IN_BYTES;
 
+		RenderGraph* graph = getGraph();
 		const RenderGraphResourceId ids[] =
 		{
-			m_traceNode->getRenderGraphResourceIdForSlot(TRACE_SLOT_PROBES),
-			m_resolveNode->getRenderGraphResourceIdForSlot(RESOLVE_SLOT_LIGHT),
-			m_filterNode->getRenderGraphResourceIdForSlot(FILTER_SLOT_PIXEL_LIGHT),
+			m_reprojectNode->getRenderGraphResourceIdForSlot(REPROJECT_SLOT_SET + PROBE_BUFFER_PROBES),
+			m_reprojectNode->getRenderGraphResourceIdForSlot(REPROJECT_SLOT_SET + PROBE_BUFFER_LIGHT),
+			m_reprojectNode->getRenderGraphResourceIdForSlot(REPROJECT_SLOT_SET + PROBE_BUFFER_PIXEL_LIGHT),
 			m_listNode->getRenderGraphResourceIdForSlot(LIST_SLOT_LISTS),
-			m_traceNode->getRenderGraphResourceIdForSlot(TRACE_SLOT_RECORDS)
+			m_traceNode->getRenderGraphResourceIdForSlot(TRACE_SLOT_RECORDS),
+			m_countNode->getRenderGraphResourceIdForSlot(COUNT_SLOT_UPDATES),
+			m_countNode->getRenderGraphResourceIdForSlot(COUNT_SLOT_ARGUMENTS)
 		};
-		for (size_t i = 0; i < PROBE_BUFFER_COUNT; ++i)
+		static_assert(countOf(ids) == PROBE_BUFFER_COUNT, "every buffer needs a slot");
+		auto request = [&](size_t type, const char* name, BufferHandle& buffer)
+			{
+				const BufferHandle previous = buffer;
+				buffer = data.resolutionDependantResourcesPool->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(ids[type]).resourceUsage, sizes[type]), name);
+				m_startsAgain = m_startsAgain || buffer != previous;
+			};
+		for (size_t i = 0; i < PROBE_BUFFERS_PER_SET; ++i)
 		{
-			const BufferHandle previous = m_buffers[i];
-			m_buffers[i] = data.resolutionDependantResourcesPool->requestBuffer(BufferDesc(getGraph()->getRenderGraphResourceDescription(ids[i]).resourceUsage, sizes[i]), BUFFER_NAMES[i]);
-			m_startsAgain = m_startsAgain || m_buffers[i] != previous;
-			getGraph()->setRenderGraphResourceBuffer(ids[i], m_buffers[i]);
+			request(i, SET_BUFFER_NAMES[0][i], m_sets[0][i]);
+			request(i, SET_BUFFER_NAMES[1][i], m_sets[1][i]);
+		}
+		for (size_t i = PROBE_BUFFERS_PER_SET; i < PROBE_BUFFER_COUNT; ++i)
+		{
+			request(i, BUFFER_NAMES[i], m_buffers[i]);
+			graph->setRenderGraphResourceBuffer(ids[i], m_buffers[i]);
+		}
+		bindSets();
+	}
+
+	void ScreenProbeStage::bindSets()
+	{
+		for (size_t i = 0; i < PROBE_BUFFERS_PER_SET; ++i)
+		{
+			getGraph()->setRenderGraphResourceBuffer(m_reprojectNode->getRenderGraphResourceIdForSlot(REPROJECT_SLOT_SET + i), m_sets[m_currentSet][i]);
+			getGraph()->setRenderGraphResourceBuffer(m_reprojectNode->getRenderGraphResourceIdForSlot(REPROJECT_SLOT_PREVIOUS_SET + i), m_sets[1 - m_currentSet][i]);
 		}
 	}
 
@@ -237,7 +362,13 @@ namespace YAPT
 
 	JobHandle ScreenProbeStage::update(const UpdateData& data)
 	{
-		m_startsAgain = m_startsAgain || m_giData->hasChanged();
+		m_startsAgain = m_startsAgain || !m_giData->hasHistory();
+		m_reprojects = m_spacing > 0 && m_giData->isRunning() && (m_startsAgain || m_giData->haveVisibleSurfacesChanged());
+		if (m_reprojects)
+		{
+			m_currentSet = 1 - m_currentSet;
+			bindSets();
+		}
 		return {};
 	}
 
@@ -246,9 +377,16 @@ namespace YAPT
 		//only known once the pipelines are recorded
 		const TopLevelAccelerationStructureHandle scene = getRenderer()->getSceneGpuData()->getTopLevelAccelerationStructure();
 		m_runs = m_spacing > 0 && m_giData->isRunning() && scene != YAPT_NULL_HANDLE;
+		m_clears = m_startsAgain;
 		if (m_runs)
 		{
+			m_startsAgain = false;
 			updateDescriptors(scene);
+		}
+		else if (m_giData->hasChanged())
+		{
+			//the probes are where the surfaces were before this change
+			m_startsAgain = true;
 		}
 	}
 
@@ -256,9 +394,14 @@ namespace YAPT
 	{
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		BufferViewHandle probeBuffers[PROBE_BUFFER_COUNT];
+		BufferViewHandle previousSet[PROBE_BUFFERS_PER_SET];
 		for (size_t i = 0; i < PROBE_BUFFER_COUNT; ++i)
 		{
-			probeBuffers[i] = getBufferView(gfx, (ProbeBuffer)i, m_buffers[i]);
+			probeBuffers[i] = getBufferView(gfx, (ProbeBuffer)i, i < PROBE_BUFFERS_PER_SET ? m_sets[m_currentSet][i] : m_buffers[i]);
+		}
+		for (size_t i = 0; i < PROBE_BUFFERS_PER_SET; ++i)
+		{
+			previousSet[i] = getBufferView(gfx, (ProbeBuffer)i, m_sets[1 - m_currentSet][i]);
 		}
 		BufferViewHandle cache[WorldCacheStage::CACHE_BUFFER_COUNT];
 		const size_t traceIndex = m_traceNode->getSortedIndex();
@@ -266,7 +409,11 @@ namespace YAPT
 		{
 			cache[i] = WorldCacheStage::getBufferView(gfx, (WorldCacheStage::CacheBuffer)i, getGraph()->getBufferFromNodeSlot(traceIndex, TRACE_SLOT_CACHE + i));
 		}
-		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(traceIndex, TRACE_SLOT_VISIBILITY);
+		const size_t reprojectIndex = m_reprojectNode->getSortedIndex();
+		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(reprojectIndex, REPROJECT_SLOT_VISIBILITY);
+		TextureViewHandle depth = getGraph()->getTextureViewFromNodeSlot(reprojectIndex, REPROJECT_SLOT_DEPTH);
+		TextureViewHandle surfaces = getGraph()->getTextureViewFromNodeSlot(reprojectIndex, REPROJECT_SLOT_SURFACES);
+		TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(reprojectIndex, REPROJECT_SLOT_DISPLACEMENT);
 		TextureViewHandle environment = getGraph()->getTextureViewFromNodeSlot(traceIndex, TRACE_SLOT_ENVIRONMENT);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
@@ -286,6 +433,7 @@ namespace YAPT
 			{5, 0, 1, DescriptorPtr(&lights)},
 			{6, 0, 1, DescriptorPtr(&materialEntries)},
 			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{10, 0, 1, DescriptorPtr(&depth)},
 			{71, 0, 1, DescriptorPtr(&giConstants)},
 			{78, 0, 1, DescriptorPtr(&scene)},
 			{81, 0, 1, DescriptorPtr(&lightNodes)},
@@ -300,28 +448,37 @@ namespace YAPT
 			{95, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_LIGHT])},
 			{96, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_RECORDS])},
 			{97, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_PIXEL_LIGHT])},
-			{98, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_LISTS])}
+			{98, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_LISTS])},
+			{99, 0, 1, DescriptorPtr(&surfaces)},
+			{100, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_UPDATES])},
+			{101, 0, 1, DescriptorPtr(&probeBuffers[PROBE_BUFFER_ARGUMENTS])},
+			{102, 0, 1, DescriptorPtr(&previousSet[PROBE_BUFFER_PROBES])},
+			{103, 0, 1, DescriptorPtr(&previousSet[PROBE_BUFFER_LIGHT])},
+			{104, 0, 1, DescriptorPtr(&previousSet[PROBE_BUFFER_PIXEL_LIGHT])},
+			{105, 0, 1, DescriptorPtr(&displacement)}
 		};
-		for (PostProcessComputePassUtility* pass : { &m_tracePass, &m_resolvePass, &m_filterPass, &m_listPass })
+		for (PostProcessComputePassUtility* pass : { &m_reprojectPass, &m_requestPass, &m_countPass, &m_tracePass, &m_resolvePass, &m_filterPass, &m_listPass })
 		{
 			pass->reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		}
-		m_tracePass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
-		m_tracePass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
+		for (PostProcessComputePassUtility* pass : { &m_reprojectPass, &m_requestPass, &m_tracePass })
+		{
+			pass->setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+			pass->setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
+		}
 	}
 
-	void ScreenProbeStage::trace(const RenderGraphNodeExecutionContext& execContext)
+	void ScreenProbeStage::reproject(const RenderGraphNodeExecutionContext& execContext)
 	{
-		if (!m_runs)
+		if (!m_runs || !m_reprojects)
 		{
 			return;
 		}
-		ProbeTracePushConstants constants;
-		constants.resets = m_startsAgain ? 1 : 0;
-		m_startsAgain = false;
-		m_tracePass.bindForDispatch(execContext.cmdBuffer);
-		m_tracePass.pushConstants(execContext.cmdBuffer, &constants, sizeof(constants));
-		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, m_blocksX, m_blocksY, 1);
+		ProbeReprojectPushConstants constants;
+		constants.startsAgain = m_clears ? 1 : 0;
+		m_reprojectPass.bindForDispatch(execContext.cmdBuffer);
+		m_reprojectPass.pushConstants(execContext.cmdBuffer, &constants, sizeof(constants));
+		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, divideRoundingUp(m_tilesX, GI_PROBE_BLOCK_SIZE), divideRoundingUp(m_tilesY, GI_PROBE_BLOCK_SIZE), 1);
 	}
 
 	RenderStageConnection ScreenProbeStage::getOutputConnection(size_t id)
@@ -356,7 +513,18 @@ namespace YAPT
 		switch (id)
 		{
 		case SCREENPROBE_STAGE_CONNECTION_VISIBILITY:
-			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_VISIBILITY);
+			getGraph()->createEdge(connection.node, connection.slot, m_reprojectNode, REPROJECT_SLOT_VISIBILITY);
+			getGraph()->createEdge(connection.node, connection.slot, m_requestNode, REQUEST_SLOT_VISIBILITY);
+			break;
+		case SCREENPROBE_STAGE_CONNECTION_DEPTH:
+			getGraph()->createEdge(connection.node, connection.slot, m_reprojectNode, REPROJECT_SLOT_DEPTH);
+			break;
+		case SCREENPROBE_STAGE_CONNECTION_SURFACES:
+			getGraph()->createEdge(connection.node, connection.slot, m_reprojectNode, REPROJECT_SLOT_SURFACES);
+			getGraph()->createEdge(connection.node, connection.slot, m_requestNode, REQUEST_SLOT_SURFACES);
+			break;
+		case SCREENPROBE_STAGE_CONNECTION_DISPLACEMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_reprojectNode, REPROJECT_SLOT_DISPLACEMENT);
 			break;
 		case SCREENPROBE_STAGE_CONNECTION_ENVIRONMENT:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_ENVIRONMENT);

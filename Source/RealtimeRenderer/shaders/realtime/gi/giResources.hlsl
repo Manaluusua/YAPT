@@ -26,6 +26,11 @@
 //u93: arguments for the pass over the granted requests (cacheRequests.comp)
 //u94 to u98: probes, their light, records of the rays, light for pixels and the lists of probes (screenProbes.hlsl). Read only shaders use t
 //t99: distance and normal of every pixel, from RealtimeSurfaceStage
+//u100, u101: probes that are updated in this frame, and arguments for the passes over them (probeRequests.comp). Read only shaders use t
+//t102 to t104: probes of the previous frame, their light and their light for pixels (probeReproject.comp)
+//t105: displacement of every pixel, from RealtimeMotionStage
+//t106: giLight of the previous frame
+//t107: distance and normal of the previous frame's pixels
 
 //keep in sync with RealtimeGIData
 struct GIConstants

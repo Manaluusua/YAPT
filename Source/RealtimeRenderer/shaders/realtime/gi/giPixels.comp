@@ -3,7 +3,7 @@
 #include "realtime/visibilitySurface.hlsl"
 
 //The indirect light of every pixel. GI_MODE_CACHE: plainly the light of its cell. With GI_PIXELS_FROM_PROBES (GI_MODE_PROBES): the light of the
-//four probes around it, and of its cell only where they show other surfaces
+//four probes around it, and of its cell only where they show other surfaces, averaged with the light of the last frames
 
 Texture2D<uint4> g_visibility : register(t2, space0);
 [[vk::image_format("rgba16f")]]
@@ -15,8 +15,9 @@ RWTexture2D<uint> g_giDirectionTarget : register(u75, space0);
 //same corner of the cell. A cell that nobody asks for by chance waits a frame
 static const float REQUESTS_PER_CELL = 2.f;
 
-//only for pixels that show an instance. Asks for updates of the cell
-CacheLight fetchCellLight(uint2 pixel, uint4 visibility)
+//Only for pixels that show an instance. Asks for updates of the cell. offset: moves the pixel by up to half a cell to each side (-0.5 to 0.5), so
+//that the average of several frames doesn't show the edges of the cells
+CacheLight fetchCellLight(uint2 pixel, uint4 visibility, float2 offset, inout GIRandom random)
 {
 	uint instanceIndex = getVisibilityInstanceIndex(visibility);
 	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
@@ -25,12 +26,21 @@ CacheLight fetchCellLight(uint2 pixel, uint4 visibility)
 	float3 positionWS = calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz);
 
 	int level = calculateCacheLevel(positionWS);
-	uint cell = findCacheCell(makeCacheKey(positionWS, surface.normalWS, level));
-	CacheLight light = loadCacheLight(cell);
+	CacheLight light = (CacheLight)0;
+	if (any(offset != 0.f))
+	{
+		float3 tangent;
+		float3 bitangent;
+		constructVectorBase(surface.normalWS, tangent, bitangent);
+		light = loadCacheLight(findCacheCell(makeCacheKey(positionWS + (tangent * offset.x + bitangent * offset.y) * calculateCacheCellSize(level), surface.normalWS, level)));
+	}
+	if (light.updates == 0)
+	{
+		light = loadCacheLight(findCacheCell(makeCacheKey(positionWS, surface.normalWS, level)));
+	}
 
 	float2 pixelsPerUnit = getPixelsPerUnit(distance(positionWS, g_realtimeView.cameraPositionWS.xyz)) * calculateCacheCellSize(level);
 	float pixelsPerCell = pixelsPerUnit.x * pixelsPerUnit.y * abs(dot(surface.normalWS, viewDir));
-	GIRandom random = makeGIRandom(pixel, g_gi.randomSeed);
 	if (light.updates == 0 || random.next() * pixelsPerCell < REQUESTS_PER_CELL)
 	{
 		requestCacheCell(positionWS, surface.normalWS, 0, GI_CACHE_REQUEST_BY_PIXEL, g_gi.frame + 1);
@@ -47,15 +57,31 @@ CacheLight fetchCellLight(uint2 pixel, uint4 visibility)
 #include "realtime/gi/screenProbes.hlsl"
 #include "realtime/reprojection.hlsl"
 
+struct GIPixelPushConstants
+{
+	uint hasHistory; //0: g_previousLight is not the light of the previous frame
+};
+PUSH_CONSTANTS_DECLARE(GIPixelPushConstants, g_pixels);
+
+Texture2D<float> g_depth : register(t10, space0);
 StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
 StructuredBuffer<ProbePixelLight> g_probePixelLight : register(t97, space0);
 ByteAddressBuffer g_probeLists : register(t98, space0);
 Texture2D<uint2> g_surfaces : register(t99, space0);
+Texture2D<float4> g_displacement : register(t105, space0);
+Texture2D<float4> g_previousLight : register(t106, space0);
+Texture2D<uint2> g_previousSurfaces : register(t107, space0);
 
 //with less, the probes around a pixel say nothing about it
 static const float MIN_PROBE_WEIGHT = 0.01f;
 //of the four blocks around a pixel, the other ones have no probe yet
 static const uint MIN_KNOWN_BLOCKS = 3;
+//In tiles. Pixels take probes from around a random position close to them, so that no borders between tiles and between levels show. The average of
+//several frames removes the noise
+static const float POSITION_JITTER = 0.5f;
+static const float MIN_HISTORY_WEIGHT = 0.01f;
+//Of a surface that turns, within the frames of its average. Their light belongs to other normals
+static const float MAX_HISTORY_TURN_DEGREES = 3.f;
 
 struct ProbeMix
 {
@@ -88,8 +114,9 @@ struct ProbeMix
 	}
 };
 
-//Mix of the probes around the pixel, a weight of 0 if none of them shows its surface. takesAll: also probes on other surfaces
-ProbeMix mixProbes(uint2 pixel, PixelSurface surface, bool takesAll)
+//Mix of the probes around a position on the screen, a weight of 0 if none of them shows the surface of the pixel. takesAll: also probes on other
+//surfaces
+ProbeMix mixProbes(uint2 pixel, float2 screenPosition, PixelSurface surface, bool takesAll)
 {
 	float3 positionWS = g_realtimeView.cameraPositionWS.xyz + viewRay(pixel + 0.5f) * surface.viewDistance;
 	ShBasis basis = getShBasis(surface.normalWS);
@@ -99,7 +126,7 @@ ProbeMix mixProbes(uint2 pixel, PixelSurface surface, bool takesAll)
 	{
 		mix = (ProbeMix)0;
 		int2 blockCount = getProbeBlockCount(level);
-		float2 position = (pixel + 0.5f) / (g_gi.probeSpacing << level) - 0.5f;
+		float2 position = screenPosition / (g_gi.probeSpacing << level) - 0.5f;
 		int2 first = (int2)floor(position);
 		float2 fraction = position - first;
 		uint probes[4];
@@ -139,6 +166,54 @@ ProbeMix mixProbes(uint2 pixel, PixelSurface surface, bool takesAll)
 	return mix;
 }
 
+//The light that this surface had in the last frames, and in a the number of frames in its average. 0 without one
+float4 loadHistory(uint2 pixel, PixelSurface surface)
+{
+	if (g_pixels.hasHistory == 0)
+	{
+		return 0.f;
+	}
+	float4 displacement = loadDisplacement(g_displacement, pixel);
+	Reprojection previous = reprojectPixel(pixel + 0.5f, g_depth.Load(int3(pixel, 0)), displacement);
+	HistoryTexels texels = findHistory(g_previousSurfaces, previous, surface.normalWS);
+	float4 sum = 0.f;
+	float3 previousNormalWS = 0.f;
+	float weightSum = 0.f;
+	for (uint i = 0; i < 4; ++i)
+	{
+		int2 texel = texels.first + int2(i & 1, i >> 1);
+		float3 normalWS = loadPixelSurface(g_previousSurfaces, texel).normalWS;
+		if (texels.weights[i] > 0.f && dot(normalWS, surface.normalWS) > MIN_SAME_SURFACE_COSINE)
+		{
+			float4 light = g_previousLight.Load(int3(texel, 0));
+			if (light.a > 0.f)
+			{
+				sum += texels.weights[i] * light;
+				previousNormalWS += texels.weights[i] * normalWS;
+				weightSum += texels.weights[i];
+			}
+		}
+	}
+	if (weightSum <= MIN_HISTORY_WEIGHT)
+	{
+		return 0.f;
+	}
+	float4 history = sum / weightSum;
+	if (any(displacement.xyz != 0.f))
+	{
+		float turn = degrees(acos(min(dot(normalize(previousNormalWS), surface.normalWS), 1.f)));
+		history.a = min(history.a, MAX_HISTORY_TURN_DEGREES / max(turn, 0.01f));
+	}
+	return history;
+}
+
+//A half float next to the value, by chance such that it is right on average. Otherwise small changes would get lost, and an average would never
+//arrive at its value
+float3 roundToHalf(float3 value, float random)
+{
+	return asfloat((asuint(value) + (uint)(random * 0x2000)) & ~0x1FFFu);
+}
+
 #endif
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
@@ -151,19 +226,25 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	}
 	uint4 visibility = g_visibility.Load(int3(pixel, 0));
 	float3 light = 0.f;
+	float averagedFrames = 0.f;
 	uint direction = 0; //a cell doesn't know where its light comes from
 	if (visibility.x != 0)
 	{
+		GIRandom random = makeGIRandom(pixel, g_gi.randomSeed);
 #ifdef GI_PIXELS_FROM_PROBES
 		PixelSurface surface = loadPixelSurface(g_surfaces, pixel);
-		ProbeMix mix = mixProbes(pixel, surface, false);
-		if (mix.weight < MIN_PROBE_WEIGHT)
+		float2 position = pixel + 0.5f + (random.next2() - 0.5f) * (POSITION_JITTER * g_gi.probeSpacing);
+		ProbeMix mix = mixProbes(pixel, position, surface, false);
+		bool isKnown = mix.weight >= MIN_PROBE_WEIGHT;
+		if (!isKnown)
 		{
-			CacheLight cellLight = fetchCellLight(pixel, visibility);
+			CacheLight cellLight = fetchCellLight(pixel, visibility, random.next2() - 0.5f, random);
 			light = cellLight.indirectLight;
-			if (cellLight.updates == 0)
+			isKnown = cellLight.updates > 0;
+			if (!isKnown)
 			{
-				mix = mixProbes(pixel, surface, true);
+				mix = mixProbes(pixel, position, surface, true);
+				isKnown = mix.weight >= MIN_PROBE_WEIGHT;
 			}
 		}
 		if (mix.weight >= MIN_PROBE_WEIGHT)
@@ -171,10 +252,19 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			light = mix.light / mix.weight;
 			direction = packGIDirection(mix.direction.xyz / max(mix.direction.w, 1e-20f));
 		}
+
+		float4 history = loadHistory(pixel, surface);
+		averagedFrames = history.a;
+		if (isKnown)
+		{
+			averagedFrames = min(history.a + 1.f, max(GI_PIXEL_KEPT_FRAMES, g_gi.unchangedFrames / GI_PIXEL_KEPT_SHARE_DIVISOR));
+		}
+		light = isKnown ? lerp(history.rgb, light, 1.f / averagedFrames) : history.rgb;
+		light = roundToHalf(min(light, GI_MAX_HALF), random.next());
 #else
-		light = fetchCellLight(pixel, visibility).indirectLight;
+		light = fetchCellLight(pixel, visibility, 0.f, random).indirectLight;
 #endif
 	}
-	g_giLightTarget[pixel] = float4(light, 1.f);
+	g_giLightTarget[pixel] = float4(light, averagedFrames);
 	g_giDirectionTarget[pixel] = direction;
 }

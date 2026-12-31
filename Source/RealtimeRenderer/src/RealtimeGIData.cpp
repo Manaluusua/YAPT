@@ -36,6 +36,7 @@ namespace YAPT
 		m_warnedUnsupported(false),
 		m_running(false),
 		m_changed(true),
+		m_visibleSurfacesChanged(true),
 		m_averagedFrames(0),
 		m_frame(1),
 		m_lastInputs{}
@@ -122,7 +123,9 @@ namespace YAPT
 
 		const Inputs inputs = gatherInputs();
 		const RealtimeFrameHistory& history = m_sceneResources->getFrameHistory();
-		m_changed = !history.isValid() || history.haveSurfacesMoved() || !(inputs == m_lastInputs);
+		m_visibleSurfacesChanged = !history.isValid() || history.haveSurfacesMoved() || inputs.viewVersion != m_lastInputs.viewVersion
+			|| inputs.meshVersion != m_lastInputs.meshVersion || inputs.renderObjectVersion != m_lastInputs.renderObjectVersion;
+		m_changed = m_visibleSurfacesChanged || !(inputs == m_lastInputs);
 		if (m_changed)
 		{
 			m_averagedFrames = 0;

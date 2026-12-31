@@ -9,23 +9,32 @@ namespace YAPT
 	class RealtimeGIData;
 
 	//The probes of Realtime.GI.Mode PROBES, see realtime/gi/screenProbes.hlsl. The screen is divided into tiles of Realtime.GI.Probes.Spacing
-	//pixels, and the probe of a tile lies on the surface in its middle. A quarter of them is updated per frame:
+	//pixels, and every tile has a probe on a surface that it shows:
+	//reproject: takes the probes of the previous frame along to the tiles where their surfaces are now. Only in frames in which that changed. It
+	//copies them into a second set of buffers, and the sets swap.
+	//request: gives a new probe to tiles without one, if there is none to borrow next to them. Makes a list of these and of a quarter of all others,
+	//which are updated in this frame.
 	//trace: sends the rays, and asks for the cells of the world cache that they hit. The cache updates them before the next pass.
 	//resolve: adds the light of the rays to the averages of the probes.
 	//filter: mixes neighbours while the probes have few updates.
-	//list: chooses a probe per tile and for blocks of up to 8x8 tiles, for pixels.
-	//All probes start again whenever something changes
+	//list: chooses a probe per tile and for blocks of up to 8x8 tiles, for pixels
 	class ScreenProbeStage final : public RenderStage
 	{
 	public:
 
 		enum ProbeBuffer
 		{
+			//there are two of these, see m_sets
 			PROBE_BUFFER_PROBES,
 			PROBE_BUFFER_LIGHT, //averages, only for this stage
 			PROBE_BUFFER_PIXEL_LIGHT,
-			PROBE_BUFFER_LISTS,
-			PROBE_BUFFER_RECORDS, //only for this stage
+			PROBE_BUFFERS_PER_SET,
+
+			PROBE_BUFFER_LISTS = PROBE_BUFFERS_PER_SET,
+			//only for this stage
+			PROBE_BUFFER_RECORDS,
+			PROBE_BUFFER_UPDATES,
+			PROBE_BUFFER_ARGUMENTS,
 			PROBE_BUFFER_COUNT
 		};
 
@@ -35,6 +44,9 @@ namespace YAPT
 			SCREENPROBE_STAGE_CONNECTION_PIXEL_LIGHT, //output
 			SCREENPROBE_STAGE_CONNECTION_LISTS, //output
 			SCREENPROBE_STAGE_CONNECTION_VISIBILITY, //input
+			SCREENPROBE_STAGE_CONNECTION_DEPTH, //input
+			SCREENPROBE_STAGE_CONNECTION_SURFACES, //input, REALTIMESURFACE_STAGE_CONNECTION_CURRENT
+			SCREENPROBE_STAGE_CONNECTION_DISPLACEMENT, //input
 			SCREENPROBE_STAGE_CONNECTION_ENVIRONMENT, //input, see GIEnvironmentStage
 			SCREENPROBE_STAGE_CONNECTION_UPDATED_CELLS, //input, WorldCacheStage::CACHE_BUFFER_CELLS after the update
 			SCREENPROBE_STAGE_CONNECTION_READ_CELLS, //output, the same behind the resolve
@@ -62,31 +74,45 @@ namespace YAPT
 
 	private:
 
+		void createNodesForPlacement();
+		void createNodesForLight();
+		void bindSets();
 		void updateDescriptors(TopLevelAccelerationStructureHandle scene);
-		void trace(const RenderGraphNodeExecutionContext& execContext);
+		void reproject(const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeLightData* m_lightData;
 		RealtimeGIData* m_giData;
 
+		PostProcessComputePassUtility m_reprojectPass;
+		PostProcessComputePassUtility m_requestPass;
+		PostProcessComputePassUtility m_countPass;
 		PostProcessComputePassUtility m_tracePass;
 		PostProcessComputePassUtility m_resolvePass;
 		PostProcessComputePassUtility m_filterPass;
 		PostProcessComputePassUtility m_listPass;
+		ComputeNode* m_reprojectNode;
+		ComputeNode* m_requestNode;
+		ComputeNode* m_countNode;
 		ComputeNode* m_traceNode;
 		ComputeNode* m_resolveNode;
 		ComputeNode* m_filterNode;
 		ComputeNode* m_listNode;
 
-		BufferHandle m_buffers[PROBE_BUFFER_COUNT];
+		//probes, their light and their light for pixels, of this frame and of the one before the last reprojection
+		BufferHandle m_sets[2][PROBE_BUFFERS_PER_SET];
+		uint32_t m_currentSet;
+		BufferHandle m_buffers[PROBE_BUFFER_COUNT]; //those of the sets are not used
 		//0 without probes
 		uint32_t m_spacing;
-		//of 2x2 tiles, one of them is updated per frame
-		uint32_t m_blocksX;
-		uint32_t m_blocksY;
+		uint32_t m_tilesX;
+		uint32_t m_tilesY;
 		uint32_t m_listEntryCount;
+		//there are no probes that could be taken along
 		bool m_startsAgain;
 		//this frame
 		bool m_runs;
+		bool m_reprojects;
+		bool m_clears;
 	};
 }
