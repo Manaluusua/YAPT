@@ -19,7 +19,11 @@ namespace YAPT
 			SLOT_CACHE,
 			SLOT_LIGHT = SLOT_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT,
 			SLOT_DIRECTION,
-			SLOT_VISIBILITY
+			SLOT_VISIBILITY,
+			SLOT_SURFACES,
+			SLOT_PROBES,
+			SLOT_PROBE_LIGHT,
+			SLOT_PROBE_LISTS
 		};
 	}
 
@@ -52,8 +56,11 @@ namespace YAPT
 			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
 			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
 		};
-		m_pass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeGIPixels"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
-		m_pass.createPipelineState();
+		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
+		m_cellsPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIPixels"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_cellsPass.createPipelineState();
+		m_probesPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIPixelsFromProbes"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_probesPass.createPipelineState();
 	}
 
 	void GIPixelStage::createNodes()
@@ -61,12 +68,15 @@ namespace YAPT
 		m_hasFullTextures = m_giData->usesWorldCache();
 
 		const RenderGraphNodeSlotDefinition cache = { WorldCacheStage::getBufferSlotDefinition() };
+		const RenderGraphNodeSlotDefinition sampledTexture = { RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1) };
+		const RenderGraphNodeSlotDefinition readBuffer = { RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE) };
 		RenderGraphNodeSlotDefinition slotdefs[] =
 		{
 			cache, cache, cache, cache, cache,
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_UINT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
-			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
+			sampledTexture, sampledTexture,
+			readBuffer, readBuffer, readBuffer
 		};
 		m_node = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -85,7 +95,8 @@ namespace YAPT
 	{
 		if (m_giData->isSupported())
 		{
-			m_pass.deinit();
+			m_cellsPass.deinit();
+			m_probesPass.deinit();
 		}
 	}
 
@@ -132,11 +143,16 @@ namespace YAPT
 		TextureViewHandle light = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_LIGHT);
 		TextureViewHandle direction = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_DIRECTION);
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_VISIBILITY);
+		TextureViewHandle surfaces = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_SURFACES);
+		BufferViewHandle probes = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_PROBES, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBES));
+		BufferViewHandle probeLight = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_PIXEL_LIGHT, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBE_LIGHT));
+		BufferViewHandle probeLists = ScreenProbeStage::getBufferView(gfx, ScreenProbeStage::PROBE_BUFFER_LISTS, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBE_LISTS));
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
 		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
 		BufferViewHandle giConstants = m_giData->getConstantsView();
+		//a pass ignores what its shader doesn't use
 		DescriptorSetUpdate updates[] = {
 			{0, 0, 1, DescriptorPtr(&viewConstants)},
 			{2, 0, 1, DescriptorPtr(&visibility)},
@@ -150,12 +166,17 @@ namespace YAPT
 			{87, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_REQUEST_FRAMES])},
 			{88, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_CELLS])},
 			{89, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_STATE])},
-			{90, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_REQUESTS])}
+			{90, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_REQUESTS])},
+			{94, 0, 1, DescriptorPtr(&probes)},
+			{97, 0, 1, DescriptorPtr(&probeLight)},
+			{98, 0, 1, DescriptorPtr(&probeLists)},
+			{99, 0, 1, DescriptorPtr(&surfaces)}
 		};
-		m_pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
-		m_pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
-		m_pass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
-		m_pass.dispatch(execContext.cmdBuffer, (m_renderWidth + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, (m_renderHeight + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, 1);
+		PostProcessComputePassUtility& pass = m_giData->usesProbes() ? m_probesPass : m_cellsPass;
+		pass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		pass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+		pass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
+		pass.dispatch(execContext.cmdBuffer, (m_renderWidth + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, (m_renderHeight + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, 1);
 	}
 
 	RenderStageConnection GIPixelStage::getOutputConnection(size_t id)
@@ -170,9 +191,9 @@ namespace YAPT
 
 	void GIPixelStage::setInputConnection(size_t id, const RenderStageConnection& connection)
 	{
-		if (id == GIPIXEL_STAGE_CONNECTION_VISIBILITY)
+		if (id >= GIPIXEL_STAGE_CONNECTION_VISIBILITY && id <= GIPIXEL_STAGE_CONNECTION_PROBE_LISTS)
 		{
-			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBILITY);
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_VISIBILITY + id - GIPIXEL_STAGE_CONNECTION_VISIBILITY);
 		}
 		else if (id >= GIPIXEL_STAGE_CONNECTION_CACHE && id < GIPIXEL_STAGE_CONNECTION_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT)
 		{

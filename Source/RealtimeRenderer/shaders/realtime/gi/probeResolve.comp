@@ -1,0 +1,304 @@
+#define GI_CACHE_READ_ONLY
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/screenProbes.hlsl"
+
+//The passes behind probeTrace.comp: resolveProbes turns the records of the rays into light and adds it to the averages of the probes,
+//filterProbes mixes them with their neighbours for the pixels, and listProbes chooses a probe per block of tiles
+
+#if defined(GI_PROBE_RESOLVE)
+RWStructuredBuffer<ScreenProbe> g_probes : register(u94, space0);
+RWStructuredBuffer<ProbeLight> g_probeLight : register(u95, space0);
+StructuredBuffer<uint4> g_probeRecords : register(t96, space0);
+#else
+StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
+StructuredBuffer<ProbeLight> g_probeLight : register(t95, space0);
+RWStructuredBuffer<ProbePixelLight> g_probePixelLight : register(u97, space0);
+RWByteAddressBuffer g_probeLists : register(u98, space0);
+#endif
+
+//light value for a surface with this normal
+float3 calculateProbeLightValue(ProbeLight light, float3 normalWS)
+{
+	ShBasis basis = getShBasis(normalWS);
+	float3 result = 0.f;
+	for (uint i = 0; i < SH_COUNT; ++i)
+	{
+		result += float3(light.coefficients[3 * i], light.coefficients[3 * i + 1], light.coefficients[3 * i + 2]) * (basis.values[i] * SH_COSINE_LOBE[i]);
+	}
+	return result;
+}
+
+//The first updates lack light that needs several bounces, so newer ones count more. 1 would be the plain average
+static const float NEW_UPDATE_WEIGHT = 4.f;
+
+#if defined(GI_PROBE_RESOLVE)
+
+//light along the surface stands for a large solid angle
+static const float MIN_RECEIVED_COSINE = 0.05f;
+
+struct ProbeSum
+{
+	float3 coefficients[SH_COUNT];
+	//Three bands are off by a few percent. This is what the light value for the normal of the probe lacks
+	float3 missingLight;
+
+	//light: radiance * solid angle
+	void add(float3 directionWS, float3 normalWS, float3 light)
+	{
+		ShBasis basis = getShBasis(directionWS);
+		for (uint i = 0; i < SH_COUNT; ++i)
+		{
+			coefficients[i] += light * basis.values[i];
+		}
+		float cosine = dot(directionWS, normalWS);
+		missingLight += light * ((max(cosine, 0.f) - 0.25f * (0.375f + cosine * (2.f + 1.875f * cosine))) * INVPI);
+	}
+
+	void add(ProbeSum other, float factor)
+	{
+		for (uint i = 0; i < SH_COUNT; ++i)
+		{
+			coefficients[i] += other.coefficients[i] * factor;
+		}
+		missingLight += other.missingLight * factor;
+	}
+
+	//Adds the missing light to the third band. The direction that pixels take from the first two stays as it is
+	void correct(float3 normalWS)
+	{
+		ShBasis basis = getShBasis(normalWS);
+		for (uint i = 4; i < SH_COUNT; ++i)
+		{
+			coefficients[i] += missingLight * (basis.values[i] * 4.f * PI / (5.f * SH_COSINE_LOBE[i]));
+		}
+	}
+};
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 tile = getUpdatedTile(dispatchId.xy);
+	if (any(tile >= getProbeTileCount()))
+	{
+		return;
+	}
+	uint probeIndex = getProbeIndex(tile);
+	ScreenProbe probe = g_probes[probeIndex];
+	if (probe.updates == GI_PROBE_SKY)
+	{
+		return;
+	}
+
+	float3 normalWS = unpackNormal(probe.normal);
+	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
+	uint firstRecord = getFirstProbeRecord(dispatchId.xy);
+	uint i;
+	//Rays that end where no light is known yet are left out. The ones with known cells count for them, but not those that reach the sky, it would
+	//get too much weight
+	ProbeSum sum = (ProbeSum)0;
+	ProbeSum cellSum = (ProbeSum)0;
+	uint cellRays = 0;
+	uint knownCellRays = 0;
+	for (i = 0; i < GI_PROBE_RAYS; ++i)
+	{
+		uint4 record = g_probeRecords[firstRecord + i];
+		float3 directionWS = getProbeRayDirection(probeIndex, i, normalWS, triangleNormalWS);
+		float3 light = getProbeRayLight(record) * (2.f * PI / GI_PROBE_RAYS);
+		if ((record.y & PROBE_RAY_NEEDS_CELL) == 0)
+		{
+			sum.add(directionWS, normalWS, light);
+			continue;
+		}
+		++cellRays;
+		CacheLight arriving = loadCacheLight(record.x);
+		if (arriving.updates > 0)
+		{
+			++knownCellRays;
+			cellSum.add(directionWS, normalWS, light + getProbeRayAlbedo(record) * (arriving.directLight + arriving.indirectLight) * (2.f * PI / GI_PROBE_RAYS));
+		}
+	}
+	if (knownCellRays > 0)
+	{
+		sum.add(cellSum, (float)cellRays / knownCellRays);
+	}
+	else if (cellRays == GI_PROBE_RAYS)
+	{
+		return;
+	}
+	for (i = 0; i < GI_PROBE_EMITTER_SAMPLES; ++i)
+	{
+		uint4 record = g_probeRecords[firstRecord + GI_PROBE_RAYS + i];
+		float3 light = asfloat(record.xyz);
+		if (any(light > 0.f))
+		{
+			float3 toEmitterWS = unpackNormal(record.w);
+			sum.add(toEmitterWS, normalWS, light * (PI / (GI_PROBE_EMITTER_SAMPLES * max(dot(toEmitterWS, normalWS), MIN_RECEIVED_COSINE))));
+		}
+	}
+	sum.correct(normalWS);
+
+	uint updates = probe.updates + 1;
+	float weight = NEW_UPDATE_WEIGHT / (updates + NEW_UPDATE_WEIGHT - 1.f);
+	ProbeLight difference = (ProbeLight)0;
+	ProbeLight average = (ProbeLight)0;
+	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+	{
+		float previous = updates == 1 ? 0.f : g_probeLight[probeIndex].coefficients[i];
+		difference.coefficients[i] = sum.coefficients[i / 3][i % 3] - previous;
+		average.coefficients[i] = previous + weight * difference.coefficients[i];
+	}
+	g_probeLight[probeIndex] = average;
+	g_probes[probeIndex].updates = updates;
+	if (updates > 1)
+	{
+		float3 lightDifference = calculateProbeLightValue(difference, normalWS);
+		g_probes[probeIndex].variance = (1.f - weight) * (probe.variance + weight * dot(lightDifference, lightDifference));
+	}
+}
+
+#elif defined(GI_PROBE_FILTER)
+
+//in tiles
+static const int FILTER_RADIUS = 3;
+static const float FILTER_RANGE_SQUARED = 16.f;
+//With fewer updates the variance is not reliable yet, and neighbours count although their light is different
+static const float MIN_VARIANCE_UPDATES = 16.f;
+//Neighbours count less the more their light differs from what noise explains, and not at all from this many times the squared difference on. This
+//way the filter fades out by itself, and doesn't blur edges
+static const float MAX_FILTER_DIFFERENCE = 9.f;
+static const float MIN_FILTER_COSINE = 0.9f;
+
+//expected squared difference between the average of a probe and the true light
+float calculateProbeNoise(ScreenProbe probe)
+{
+	float effectiveUpdates = max(probe.updates * ((2.f * NEW_UPDATE_WEIGHT - 1.f) / (NEW_UPDATE_WEIGHT * NEW_UPDATE_WEIGHT)), 1.f);
+	return probe.variance / effectiveUpdates;
+}
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 tile = getUpdatedTile(dispatchId.xy);
+	uint2 tileCount = getProbeTileCount();
+	if (any(tile >= tileCount))
+	{
+		return;
+	}
+	uint probeIndex = getProbeIndex(tile);
+	ScreenProbe probe = g_probes[probeIndex];
+	if (!isProbe(probe))
+	{
+		return;
+	}
+
+	ProbeLight light = g_probeLight[probeIndex];
+	uint i;
+	float ignoredDifference = saturate(1.f - probe.updates / MIN_VARIANCE_UPDATES);
+	float3 normalWS = unpackNormal(probe.normal);
+	float tolerance = getProbeTileSize(-mul(g_realtimeView.worldToView, float4(probe.positionWS, 1.f)).z);
+	float weightSum = probe.updates;
+	float3 lightValue = calculateProbeLightValue(light, normalWS);
+	float noise = calculateProbeNoise(probe);
+	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+	{
+		light.coefficients[i] *= weightSum;
+	}
+	int2 first = max((int2)tile - FILTER_RADIUS, 0);
+	int2 last = min((int2)tile + FILTER_RADIUS, (int2)tileCount - 1);
+	for (int y = first.y; y <= last.y; ++y)
+	{
+		for (int x = first.x; x <= last.x; ++x)
+		{
+			uint otherIndex = getProbeIndex(uint2(x, y));
+			ScreenProbe other = g_probes[otherIndex];
+			if (otherIndex == probeIndex || !isProbe(other))
+			{
+				continue;
+			}
+			float cosine = dot(unpackNormal(other.normal), normalWS);
+			int2 offset = int2(x, y) - (int2)tile;
+			float weight = other.updates * saturate((cosine - MIN_FILTER_COSINE) / (1.f - MIN_FILTER_COSINE))
+				* getProbePlaneWeight(other, probe.positionWS, normalWS, tolerance) * saturate(1.f - dot(offset, offset) / FILTER_RANGE_SQUARED);
+			if (weight > 0.f)
+			{
+				ProbeLight otherLight = g_probeLight[otherIndex];
+				float3 difference = calculateProbeLightValue(otherLight, normalWS) - lightValue;
+				float similarity = saturate(1.f - dot(difference, difference) / max(MAX_FILTER_DIFFERENCE * (noise + calculateProbeNoise(other)), 1e-20f));
+				weight *= max(similarity, ignoredDifference);
+				for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+				{
+					light.coefficients[i] += weight * otherLight.coefficients[i];
+				}
+				weightSum += weight;
+			}
+		}
+	}
+	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+	{
+		light.coefficients[i] /= weightSum;
+	}
+
+	ProbePixelLight pixelLight = (ProbePixelLight)0;
+	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+	{
+		float value = clamp(light.coefficients[i] * SH_COSINE_LOBE[i / 3], -GI_MAX_HALF, GI_MAX_HALF);
+		pixelLight.coefficients[i / 2] |= f32tof16(value) << (16 * (i % 2));
+	}
+	g_probePixelLight[probeIndex] = pixelLight;
+}
+
+#else
+
+//probes with more updates are equally good
+static const uint MANY_UPDATES = 32;
+
+//the best probe of every block, and among equally good ones the one next to its middle
+[numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
+void listProbes(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint level = 0;
+	uint indexInLevel = dispatchId.x;
+	uint2 blockCount = getProbeBlockCount(0);
+	while (indexInLevel >= blockCount.x * blockCount.y)
+	{
+		indexInLevel -= blockCount.x * blockCount.y;
+		if (++level == GI_PROBE_LEVELS)
+		{
+			return;
+		}
+		blockCount = getProbeBlockCount(level);
+	}
+
+	uint size = 1u << level;
+	uint2 block = uint2(indexInLevel % blockCount.x, indexInLevel / blockCount.x);
+	uint2 tileCount = getProbeTileCount();
+	uint result = GI_NO_PROBE_ONLY_SKY;
+	uint bestScore = 0;
+	for (uint i = 0; i < size * size; ++i)
+	{
+		uint2 offset = uint2(i % size, i / size);
+		uint2 tile = block * size + offset;
+		if (any(tile >= tileCount))
+		{
+			continue;
+		}
+		uint updates = g_probes[getProbeIndex(tile)].updates;
+		if (updates == 0)
+		{
+			result = result == GI_NO_PROBE_ONLY_SKY ? GI_NO_PROBE : result;
+		}
+		else if (updates != GI_PROBE_SKY)
+		{
+			int2 toMiddle = 2 * (int2)offset + 1 - (int)size;
+			uint score = (min(updates, MANY_UPDATES) << 8) - dot(toMiddle, toMiddle);
+			if (score > bestScore)
+			{
+				bestScore = score;
+				result = getProbeIndex(tile);
+			}
+		}
+	}
+	g_probeLists.Store(dispatchId.x * 4, result);
+}
+
+#endif

@@ -1,12 +1,13 @@
 #ifndef GI_TYPES_H
 #define GI_TYPES_H
 
-//shared by C++ and HLSL, see RealtimeGIData, GIReferenceStage, WorldCacheStage and realtime/gi/giResources.hlsl
+//shared by C++ and HLSL, see RealtimeGIData, GIReferenceStage, WorldCacheStage, ScreenProbeStage and realtime/gi/giResources.hlsl
 
 //Realtime.GI.Mode
 #define GI_MODE_OFF 0
 #define GI_MODE_REFERENCE 1
 #define GI_MODE_CACHE 2
+#define GI_MODE_PROBES 3
 
 //the numbers of getSkyBoxColor
 #define GI_ENVIRONMENT_NONE 0
@@ -28,6 +29,7 @@
 //see isSampledEmitter
 #define GI_EMITTER_LIMIT_REFERENCE 1.f
 #define GI_EMITTER_LIMIT_CACHE 1.f
+#define GI_EMITTER_LIMIT_PROBE 0.25f
 
 //The world cache (realtime/gi/worldCache.hlsl): a table of cells, which are looked up in buckets
 #define GI_CACHE_BUCKET_SIZE 16
@@ -39,7 +41,7 @@
 #define GI_CACHE_MIN_DISTANCE 10.f
 
 //who asks for a cell
-#define GI_CACHE_REQUEST_BY_CELL 0 //the ray of another cell, which gets a cell of twice the size
+#define GI_CACHE_REQUEST_BY_CELL 0 //the ray of another cell
 #define GI_CACHE_REQUEST_BY_PIXEL 1 //a pixel, or a ray that starts at a visible surface
 
 #define GI_CACHE_RAYS_PER_UPDATE 4
@@ -89,5 +91,29 @@
 #define GI_CACHE_STATE_UINTS (GI_CACHE_STATE_STATS + GI_CACHE_STATS_FRAMES * GI_CACHE_STATS_FRAME_UINTS)
 
 #define GI_CACHE_GROUP_SIZE 64
+
+//Screen probes (realtime/gi/screenProbes.hlsl): the screen is divided into tiles, and each one has a probe. One tile of every block of 2x2 tiles
+//is updated per frame
+#define GI_PROBE_BLOCK_SIZE 2
+#define GI_PROBE_TILES_PER_BLOCK (GI_PROBE_BLOCK_SIZE * GI_PROBE_BLOCK_SIZE)
+//rays of an update, one through each field of a grid over the hemisphere
+#define GI_PROBE_RAY_GRID_SIZE 8
+#define GI_PROBE_RAYS (GI_PROBE_RAY_GRID_SIZE * GI_PROBE_RAY_GRID_SIZE)
+#define GI_PROBE_EMITTER_SAMPLES 4
+//what the resolve needs to know about an update: a record per ray, then one per sampled emitter
+#define GI_PROBE_RECORDS (GI_PROBE_RAYS + GI_PROBE_EMITTER_SAMPLES)
+#define GI_PROBE_RECORD_SIZE_IN_BYTES 16
+#define GI_PROBE_SIZE_IN_BYTES 32
+#define GI_PROBE_COEFFICIENTS 27 //three bands of spherical harmonics, RGB
+#define GI_PROBE_LIGHT_SIZE_IN_BYTES 112
+#define GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES 56
+//in place of the number of updates
+#define GI_PROBE_SKY 0xFFFFFFFFu
+
+//lists of the probes for blocks of 1x1, 2x2, 4x4 and 8x8 tiles. In place of a probe's index:
+#define GI_PROBE_LEVELS 4
+#define GI_NO_PROBE 0xFFFFFFFFu
+#define GI_NO_PROBE_ONLY_SKY 0xFFFFFFFEu
+#define GI_PROBE_LIST_GROUP_SIZE 64
 
 #endif

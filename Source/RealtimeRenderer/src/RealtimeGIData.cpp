@@ -22,6 +22,7 @@ namespace YAPT
 			&& ambient == o.ambient
 			&& lightCutoff == o.lightCutoff
 			&& cacheCellScale == o.cacheCellScale
+			&& probeSpacing == o.probeSpacing
 			&& mode == o.mode
 			&& referencePaths == o.referencePaths
 			&& referenceEnvironment == o.referenceEnvironment;
@@ -34,6 +35,7 @@ namespace YAPT
 		m_supported(false),
 		m_warnedUnsupported(false),
 		m_running(false),
+		m_changed(true),
 		m_averagedFrames(0),
 		m_frame(1),
 		m_lastInputs{}
@@ -61,6 +63,7 @@ namespace YAPT
 		m_lightCutoffVar = config.getFloatVariable(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF);
 		m_cacheCellScaleVar = config.getFloatVariable(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE);
 		m_cacheUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET);
+		m_probeSpacingVar = config.getOptionsVariable(RVARNAME_REALTIME_GI_PROBES_SPACING);
 	}
 
 	void RealtimeGIData::shutdown()
@@ -102,6 +105,7 @@ namespace YAPT
 		inputs.ambient = m_ambientVar.get();
 		inputs.lightCutoff = m_lightCutoffVar.get();
 		inputs.cacheCellScale = m_cacheCellScaleVar.get();
+		inputs.probeSpacing = getProbeSpacing();
 		inputs.mode = getMode();
 		inputs.referencePaths = (uint32_t)m_referencePathsVar.get();
 		inputs.referenceEnvironment = m_referenceEnvironmentVar.get();
@@ -118,7 +122,8 @@ namespace YAPT
 
 		const Inputs inputs = gatherInputs();
 		const RealtimeFrameHistory& history = m_sceneResources->getFrameHistory();
-		if (!history.isValid() || history.haveSurfacesMoved() || !(inputs == m_lastInputs))
+		m_changed = !history.isValid() || history.haveSurfacesMoved() || !(inputs == m_lastInputs);
+		if (m_changed)
 		{
 			m_averagedFrames = 0;
 		}
@@ -158,6 +163,7 @@ namespace YAPT
 		constants->randomSeed = m_averagedFrames > 0 ? m_averagedFrames : m_frame;
 		constants->cacheCellScale = inputs.cacheCellScale;
 		constants->cacheUpdateBudget = m_cacheUpdateBudgetVar.get() > 0 ? (uint32_t)m_cacheUpdateBudgetVar.get() : ~0u;
+		constants->probeSpacing = inputs.probeSpacing;
 		if (inputs.environment != nullptr)
 		{
 			constants->environmentType = inputs.environment->getDesc().dimension == ResourceDimension::TEXTURE_CUBEMAP ? GI_ENVIRONMENT_CUBE : GI_ENVIRONMENT_LONGLAT;

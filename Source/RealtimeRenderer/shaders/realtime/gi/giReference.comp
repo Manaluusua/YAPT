@@ -25,7 +25,7 @@ float3 followPath(GISurface start, float3 directionWS, inout GIRandom random)
 	float3 throughput = 1.f;
 	for (uint i = 0; i < GI_REFERENCE_MAX_HITS; ++i)
 	{
-		GIRayResult ray = traceGIRay(spawnRayOrigin(start.positionWS, start.triangleNormalWS, directionWS), directionWS);
+		GIRayResult ray = traceGIRay(spawnGIRayOrigin(start.positionWS, start.triangleNormalWS, directionWS), directionWS);
 		if (!ray.isHit)
 		{
 			return light + throughput * (g_gi.referenceUsesAveragedEnvironment != 0 ? giAveragedEnvironment(directionWS) : giEnvironment(directionWS));

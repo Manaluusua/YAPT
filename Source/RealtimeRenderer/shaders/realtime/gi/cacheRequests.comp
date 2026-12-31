@@ -31,7 +31,6 @@ void clearCache(uint3 dispatchId : SV_DispatchThreadID)
 	if (dispatchId.x == 0)
 	{
 		g_cacheRequests.Store(0, 0);
-		g_requestArguments.Store3(0, uint3(1, 1, 1));
 	}
 }
 
@@ -51,7 +50,12 @@ void prepareRequests()
 	{
 		g_cacheState.Store(cacheStateAddress(i), 0);
 	}
+}
 
+//after the last pass that asks for cells of this frame
+[numthreads(1, 1, 1)]
+void countRequests()
+{
 	uint count = g_cacheRequests.Load(0);
 	g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_REQUESTED), count);
 	//one group at least, it resets the list and the arguments of the update

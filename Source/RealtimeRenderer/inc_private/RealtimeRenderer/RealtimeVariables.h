@@ -17,6 +17,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_REPROJECTION 16
 #define REALTIME_DEBUG_VIEW_OPTION_GI_INDIRECT 17
 #define REALTIME_DEBUG_VIEW_OPTION_GI_CELLS 18
+#define REALTIME_DEBUG_VIEW_OPTION_GI_PROBES 19
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -68,6 +69,8 @@
 #define RVARNAME_REALTIME_GI_CACHE_CELL_SCALE "Realtime.GI.Cache.CellScale"
 //most cells of the world cache updated per frame, 0: no limit. New cells go first, then the ones that waited longest
 #define RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET "Realtime.GI.Cache.UpdateBudget"
+//pixels between two screen probes, along each axis
+#define RVARNAME_REALTIME_GI_PROBES_SPACING "Realtime.GI.Probes.Spacing"
 //logs what the world cache did, every 30 frames
 #define RVARNAME_REALTIME_DEBUG_GI_LOG_STATS "_DEBUG.GI.LogStats"
 //paths per pixel and frame in the mode REFERENCE

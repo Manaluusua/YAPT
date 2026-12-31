@@ -174,11 +174,11 @@ void initializeCacheCell(uint cell, float3 positionWS, float3 normalWS, int leve
 	}
 }
 
-//Finds or creates the cell of a surface and asks for an update. GI_NO_CELL if its bucket is full. requestType: GI_CACHE_REQUEST_*.
-//frame: the one that handles the request. What is asked for after giGrantCells belongs to the next one
-uint requestCacheCell(float3 positionWS, float3 normalWS, uint requestType, uint frame)
+//Finds or creates the cell of a surface and asks for an update. GI_NO_CELL if its bucket is full. levelsCoarser: 1 for a cell of twice the size,
+//and so on. requestType: GI_CACHE_REQUEST_*. frame: the one that handles the request. What is asked for after giGrantCells belongs to the next one
+uint requestCacheCell(float3 positionWS, float3 normalWS, uint levelsCoarser, uint requestType, uint frame)
 {
-	int level = calculateCacheLevel(positionWS) + (requestType == GI_CACHE_REQUEST_BY_CELL ? 1 : 0);
+	int level = calculateCacheLevel(positionWS) + (int)levelsCoarser;
 	CacheKey key = makeCacheKey(positionWS, normalWS, level);
 	uint firstCell = getFirstCellOfBucket(key);
 	uint keyHash = calculateKeyHash(key);

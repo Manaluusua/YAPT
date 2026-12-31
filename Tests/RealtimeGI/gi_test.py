@@ -5,9 +5,12 @@
   - environment_average: the small averaged environment map lights the floor like the full one, apart from what its size explains
   - few_rays: how far REFERENCE is off after 16 frames with one path, with a small emissive sphere and with 600 lights
   - normals: the floor is as bright as in BPT_WITH_NEE with normal maps that tilt it to four sides, which needs the direction of the light
+  - large_floor: a floor of a kilometer below an even sky gets the same light everywhere, so no ray hits the triangle that it starts from
   - view: the debug view GIIndirect shows the light that the image is made of
   - settle: the image stops changing after Realtime.GI.SettleFrames, starts again when something changes, and is the same again after OFF
   - cache: the world cache (CACHE) shows the light of REFERENCE after many frames, and every pixel has a cell
+  - probes: the same for the screen probes (PROBES), with every type of light, below an environment map and after few frames
+  - probe_spacing: every tile has a probe at every Realtime.GI.Probes.Spacing, which doesn't change the light
   - turn: the light is still there when the camera turns away for a second and back, without new cells
   - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds
   - cache_budget: no frame updates more cells than Realtime.GI.Cache.UpdateBudget, and with a small one every cell gets its turn
@@ -27,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "view", "settle", "cache", "turn", "leak", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "turn", "leak", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -62,12 +65,22 @@ FEW_RAYS_ERRORS = {"emissive": (0.3, 1.92), "many_lights": (0.85, 1.56)}
 #the lights of the scene are too weak for the view
 MANY_LIGHTS_SCALE = 200.0
 
+#a kilometer, and the height where the offset of spawnRayOrigin is the smallest
+LARGE_FLOOR_SCALE = 500.0
+MAX_LARGE_FLOOR_DIFFERENCE = 0.01
+
 WHITE_ALBEDO = 0.7
 
 CACHE_FRAMES = 1000
 MAX_CACHE_BLOCK_DIFFERENCE = 0.05
 MAX_CACHE_MEAN_DIFFERENCE = 0.02
 CACHE_CASES = (("POINT", "BRIGHT"), ("POINT", "DARK"), ("SPOT", "BRIGHT"), ("SUN", "BRIGHT"), ("EMISSIVE", "BRIGHT"), ("ENVIRONMENT", "BRIGHT"))
+#only on the image, the printed errors after fewer frames have no limit
+MAX_PROBES_BLOCK_DIFFERENCE = 0.02
+MAX_PROBES_MEAN_DIFFERENCE = 0.01
+PROBES_FRAMES = (1, 4, 16, 64, 1000)
+PROBES_CASES = CACHE_CASES + (("OUTDOORS", ""),)
+PROBE_SPACINGS = (4, 8, 16, 32)
 #less than GI_CACHE_RETENTION_FRAMES
 TURN_FRAMES = 60
 MAX_TURN_MEAN_DIFFERENCE = 0.03
@@ -114,19 +127,22 @@ def main():
         replacements = {f"{name} = {defaults[name]!r}".replace("'", '"'): f"{name} = {value!r}" for name, value in constants.items()}
         state["interior"] = harness.load_scene(SCRIPTS_DIR / "examples" / "load_interior_gi_scene.py", replacements)["interior"]
 
-    def load_normal_map(tilts):
+    def load_color(color):
         from PySide6.QtCore import QBuffer, QIODevice
         from PySide6.QtGui import QColor, QImage
         image = QImage(8, 8, QImage.Format.Format_RGBA8888)
-        x, y = (math.sin(math.radians(tilt)) for tilt in tilts)
-        image.fill(QColor(*(round(127.5 + 127.5 * v) for v in (x, y, math.sqrt(1.0 - x * x - y * y)))))
+        image.fill(QColor(*(round(255.0 * v) for v in color)))
         buffer = QBuffer()
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buffer, "PNG")
         resources = harness._app.get_resources()
         return resources.load_texture_2D(resources.store_embedded_image(bytes(buffer.data())), "R8G8B8A8_UNORM")
 
-    def load_environment():
+    def load_normal_map(tilts):
+        x, y = (math.sin(math.radians(tilt)) for tilt in tilts)
+        return load_color(0.5 + 0.5 * v for v in (x, y, math.sqrt(1.0 - x * x - y * y)))
+
+    def load_environment(sky_color=None, floor_scale=20.0):
         clear_scene()
         from py_yapt import Material, vec3
         renderer, scene, resources = harness.renderer, harness._app.get_scene(), harness._app.get_resources()
@@ -136,13 +152,15 @@ def main():
         material.setSpecularAmount(0.0)
         material.setRoughness(1.0)
         state["material"] = material
-        for name, path, position, scale in (("floor", "models/plane.glb", (0, 0, 0), 20.0), ("sphere", "models/Sphere.glb", (0, 1, 0), 1.0)):
+        for name, path, position, scale in (("floor", "models/plane.glb", (0, 0, 0), floor_scale), ("sphere", "models/Sphere.glb", (0, 1, 0), 1.0)):
+            if name == "sphere" and sky_color:
+                continue
             obj = scene.create_render_object(f"gi_test_{name}")
             obj.setMesh(resources.load_meshes_from_path(path)[0][0][0])
             obj.setMaterial(material, 0)
             obj.getTransform().setTranslation(vec3([float(v) for v in position]))
             obj.getTransform().setScale(vec3(scale))
-        renderer.getRendererVariable("World.Skycube").setTexture(resources.load_texture_2D("textures/envmaps/photo_studio_loft_hall_4k.exr", "R16G16B16A16_SFLOAT"))
+        renderer.getRendererVariable("World.Skycube").setTexture(resources.load_texture_2D("textures/envmaps/photo_studio_loft_hall_4k.exr", "R16G16B16A16_SFLOAT") if sky_color is None else load_color(sky_color))
         harness.set_float("World.EnvIntensityScale", 0.5)
         scene.get_main_camera().getTransform().lookAt(vec3([0.0, 2.0, 5.0]), vec3([0.0, 1.0, 0.0]), vec3([0.0, 1.0, 0.0]))
         harness.wait_for_meshlet_builds()
@@ -170,6 +188,7 @@ def main():
         harness.set_option("_DEBUG.GI.ReferenceEnvironment", "FULL")
         harness.set_float("Realtime.GI.Cache.CellScale", 0.04)
         harness.set_int("Realtime.GI.Cache.UpdateBudget", 16384)
+        harness.set_option("Realtime.GI.Probes.Spacing", "8")
 
     def get_block_difference(image, expected):
         return float(np.abs(average_blocks(image) - average_blocks(expected)).mean() / expected.mean())
@@ -237,11 +256,26 @@ def main():
         brightness = []
         for i, tilts in enumerate(NORMAL_TILTS):
             state["material"].setNormalTexture(load_normal_map(tilts), vec2([1.0, 1.0]))
-            brightness.append([to_linear(capture(f"normals_{i}", pipeline)).mean() for pipeline in (PATH_TRACER, REALTIME)])
-        expected, image = np.array(brightness).T
-        difference = float(np.abs(image - expected).max() / expected.mean())
-        checks.check(difference < MAX_NORMALS_DIFFERENCE, f"normals: brightness {np.round(expected, 3)} / {np.round(image, 3)}, {100 * difference:.1f} % off", "normals")
+            images = [capture(f"normals_{i}", PATH_TRACER)]
+            for mode in ("REFERENCE", "PROBES"):
+                harness.set_option("Realtime.GI.Mode", mode)
+                images.append(capture(f"normals_{i}_{mode.lower()}", REALTIME))
+            brightness.append([to_linear(image).mean() for image in images])
+        expected, *images = np.array(brightness).T
+        for mode, image in zip(("REFERENCE", "PROBES"), images):
+            difference = float(np.abs(image - expected).max() / expected.mean())
+            checks.check(difference < MAX_NORMALS_DIFFERENCE, f"normals, {mode}: brightness {np.round(expected, 3)} / {np.round(image, 3)}, {100 * difference:.1f} % off", f"normals, {mode}")
         set_defaults()
+
+    def check_large_floor():
+        from py_yapt import vec3
+        load_environment(sky_color=(0.5, 0.5, 0.5), floor_scale=LARGE_FLOOR_SCALE)
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([3.0, 2.0, 5.0]), vec3([0.0, 0.0, 0.0]), vec3([0.0, 1.0, 0.0]))
+        for mode in ("REFERENCE", "CACHE", "PROBES"):
+            harness.set_option("Realtime.GI.Mode", mode)
+            view = capture_indirect(f"large_floor_{mode.lower()}")[-WINDOW_SIZE[1] // 3:]
+            difference = float(np.abs(view / view.mean(axis=(0, 1)) - 1.0).max())
+            checks.check(view.mean() > 0.01 and difference < MAX_LARGE_FLOOR_DIFFERENCE, f"large floor, {mode}: brightness {view.mean():.4f}, pixels at most {100 * difference:.2f} % off", f"large floor, {mode}")
 
     def check_view():
         #only white walls without direct light, apart from what is behind the door
@@ -281,20 +315,21 @@ def main():
 
         harness.set_option("Realtime.GI.Mode", "OFF")
         checks.check(np.array_equal(off, capture("settle_off_again", REALTIME)), "OFF shows the same image as before", "OFF after REFERENCE")
-        start_cache(REFERENCE_FRAMES)
-        settled = capture("settle_cache", REALTIME)
-        harness.process_events(1.0)
-        checks.check(np.array_equal(settled, harness.grab_frame()), f"with CACHE the image stays the same after {REFERENCE_FRAMES} frames", "settling of CACHE")
-        harness.set_option("Realtime.GI.Mode", "OFF")
-        checks.check(np.array_equal(off, capture("settle_off_after_cache", REALTIME)), "OFF shows the same image as before CACHE", "OFF after CACHE")
+        for mode in ("CACHE", "PROBES"):
+            start_mode(mode, REFERENCE_FRAMES)
+            settled = capture(f"settle_{mode.lower()}", REALTIME)
+            harness.process_events(1.0)
+            checks.check(np.array_equal(settled, harness.grab_frame()), f"with {mode} the image stays the same after {REFERENCE_FRAMES} frames", f"settling of {mode}")
+            harness.set_option("Realtime.GI.Mode", "OFF")
+            checks.check(np.array_equal(off, capture(f"settle_off_after_{mode.lower()}", REALTIME)), f"OFF shows the same image as before {mode}", f"OFF after {mode}")
         set_defaults()
 
-    def start_cache(settle_frames=CACHE_FRAMES):
+    def start_mode(mode, settle_frames=CACHE_FRAMES):
         """With an empty cache."""
         harness.set_option("Realtime.GI.Mode", "OFF")
         record(harness, [None] * 2)
         harness.set_int("Realtime.GI.SettleFrames", settle_frames)
-        harness.set_option("Realtime.GI.Mode", "CACHE")
+        harness.set_option("Realtime.GI.Mode", mode)
 
     def read_cache_stats(log, first_line):
         matches = [CACHE_STATS.search(line) for line in log.get_lines(first_line)]
@@ -305,7 +340,7 @@ def main():
 
     def compare_cache_with_reference(name):
         expected = to_linear(capture(f"{name}_reference", REALTIME))
-        start_cache()
+        start_mode("CACHE")
         image = to_linear(capture(name, REALTIME))
         mean, difference = image.mean() / expected.mean() - 1.0, get_block_difference(image, expected)
         checks.check(abs(mean) < MAX_CACHE_MEAN_DIFFERENCE and difference < MAX_CACHE_BLOCK_DIFFERENCE,
@@ -325,9 +360,48 @@ def main():
             set_defaults()
         return action
 
+    def check_probes(light, camera):
+        def action():
+            if light == "OUTDOORS":
+                load_environment()
+            else:
+                load_interior(LIGHT=light, CAMERA=camera)
+            harness.set_option("_DEBUG.GI.ReferenceEnvironment", "AVERAGED")
+            name = "_".join(filter(None, ("probes", light.lower(), camera.lower())))
+            expected = to_linear(capture(f"{name}_reference", REALTIME))
+            start_mode("PROBES", PROBES_FRAMES[0])
+            errors = []
+            for frames in PROBES_FRAMES:
+                #the averages go on
+                harness.set_int("Realtime.GI.SettleFrames", frames)
+                image = to_linear(capture(f"{name}_{frames}", REALTIME))
+                errors.append((image.mean() / expected.mean() - 1.0, get_block_difference(image, expected)))
+            mean, difference = errors[-1]
+            text = ", ".join(f"{100 * m:+.2f} % / {100 * d:.2f} %" for m, d in errors)
+            checks.check(abs(mean) < MAX_PROBES_MEAN_DIFFERENCE and difference < MAX_PROBES_BLOCK_DIFFERENCE, f"{name}: mean / blocks after {', '.join(map(str, PROBES_FRAMES))} frames: {text}", name)
+            set_defaults()
+        return action
+
+    def check_probe_spacing():
+        load_interior()
+        expected = to_linear(capture("spacing_reference", REALTIME))
+        for spacing in PROBE_SPACINGS:
+            harness.set_option("Realtime.GI.Probes.Spacing", str(spacing))
+            start_mode("PROBES", REFERENCE_FRAMES)
+            difference = get_block_difference(to_linear(capture(f"spacing_{spacing}", REALTIME)), expected)
+            harness.set_option("Realtime.DebugView", "GIProbes")
+            view = capture(f"spacing_{spacing}_probes", REALTIME)
+            harness.set_option("Realtime.DebugView", "Lit")
+            red, green, blue = (view[..., i] for i in range(3))
+            missing = float(((red == 255) & (green == 0) & (blue == 0)).mean())
+            probes, tiles = int(((red == 255) & (green > 0) & (blue == 0)).sum()), math.prod(-(-size // spacing) for size in view.shape[:2])
+            checks.check(missing == 0.0 and probes == tiles and difference < MAX_PROBES_BLOCK_DIFFERENCE,
+                         f"spacing {spacing}: {probes} probes in {tiles} tiles, {100 * missing:.2f} % without one, blocks {100 * difference:.2f} %", f"spacing {spacing}")
+        set_defaults()
+
     def check_turn():
         load_interior()
-        start_cache()
+        start_mode("CACHE")
         before = to_linear(capture("turn_before", REALTIME))
         transform = harness._app.get_scene().get_main_camera().getTransform()
         orientation = transform.getOrientation()
@@ -362,26 +436,29 @@ def main():
             print("  SKIPPED new cells: no log lines, is another debug output listener or a debugger running?", flush=True)
         set_defaults()
 
-    def check_leak():
+    def check_leak(mode):
         def load(camera, door):
             load_interior(CAMERA=camera, DOOR_OPENING=door)
             light = state["interior"].light
             light.setIntensity(light.getIntensity() * LEAK_LIGHT_SCALE)
-            start_cache(REFERENCE_FRAMES)
+            start_mode(mode, REFERENCE_FRAMES)
 
-        load("BRIGHT", 1.0)
-        bright = capture_indirect("leak_bright").mean()
-        load("DARK", 0.0)
-        sealed = capture_indirect("leak_sealed").max()
-        checks.check(sealed == 0.0, f"behind a closed door: at most {sealed:.5f}, in the bright room {bright:.4f}", "leak")
-        load("DARK", 1.0)
-        open_door = capture_indirect("leak_open").mean()
-        harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES)
-        state["interior"].set_door(0.0)
-        faded = capture_indirect("leak_faded").mean()
-        checks.check(open_door > 5.0 * MAX_LEAK * bright and faded < MAX_LEAK * bright,
-                     f"in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES} frames", "fading light")
-        set_defaults()
+        def action():
+            name = f"leak_{mode.lower()}"
+            load("BRIGHT", 1.0)
+            bright = capture_indirect(f"{name}_bright").mean()
+            load("DARK", 0.0)
+            sealed = capture_indirect(f"{name}_sealed").max()
+            checks.check(sealed == 0.0, f"{mode} behind a closed door: at most {sealed:.5f}, in the bright room {bright:.4f}", f"leak, {mode}")
+            load("DARK", 1.0)
+            open_door = capture_indirect(f"{name}_open").mean()
+            harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES)
+            state["interior"].set_door(0.0)
+            faded = capture_indirect(f"{name}_faded").mean()
+            checks.check(open_door > 5.0 * MAX_LEAK * bright and faded < MAX_LEAK * bright,
+                         f"{mode} in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES} frames", f"fading light, {mode}")
+            set_defaults()
+        return action
 
     def check_cache_budget():
         load_interior()
@@ -396,7 +473,7 @@ def main():
                 harness.set_int("Realtime.GI.Cache.UpdateBudget", budget)
                 harness.process_events(0.5)
                 first_line = log.count_lines()
-                start_cache()
+                start_mode("CACHE")
                 image = to_linear(capture(f"budget_{budget}", REALTIME))
                 harness.process_events(0.5)
                 stats = read_cache_stats(log, first_line)
@@ -421,8 +498,12 @@ def main():
         steps += [(check_few_rays(name), 0.0) for name in FEW_RAYS_ERRORS]
     if "cache" in cases:
         steps += [(check_cache(light, camera), 0.0) for light, camera in CACHE_CASES]
-    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("view", check_view), ("settle", check_settle),
-                                                    ("turn", check_turn), ("leak", check_leak), ("cache_budget", check_cache_budget)) if case in cases]
+    if "probes" in cases:
+        steps += [(check_probes(light, camera), 0.0) for light, camera in PROBES_CASES]
+    if "leak" in cases:
+        steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
+    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle),
+                                                    ("probe_spacing", check_probe_spacing), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

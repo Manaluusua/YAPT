@@ -17,6 +17,7 @@
 #include <RealtimeRenderer/GIEnvironmentStage.h>
 #include <RealtimeRenderer/GIReferenceStage.h>
 #include <RealtimeRenderer/WorldCacheStage.h>
+#include <RealtimeRenderer/ScreenProbeStage.h>
 #include <RealtimeRenderer/GIPixelStage.h>
 #include <RealtimeRenderer/GIDebugViewStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
@@ -57,6 +58,7 @@ namespace YAPT
 		m_giEnvironmentStage(nullptr),
 		m_giReferenceStage(nullptr),
 		m_worldCacheStage(nullptr),
+		m_screenProbeStage(nullptr),
 		m_giPixelStage(nullptr),
 		m_giDebugViewStage(nullptr),
 		m_resolveStage(nullptr)
@@ -151,6 +153,7 @@ namespace YAPT
 		m_giEnvironmentStage = new GIEnvironmentStage(m_giData);
 		m_giReferenceStage = new GIReferenceStage(m_sceneResources, m_lightData, m_giData);
 		m_worldCacheStage = new WorldCacheStage(m_sceneResources, m_lightData, m_giData);
+		m_screenProbeStage = new ScreenProbeStage(m_sceneResources, m_lightData, m_giData);
 		m_giPixelStage = new GIPixelStage(m_sceneResources, m_giData);
 		m_giDebugViewStage = new GIDebugViewStage(m_sceneResources, m_giData);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage, m_motionStage);
@@ -165,6 +168,7 @@ namespace YAPT
 		addRenderStage(m_giEnvironmentStage);
 		addRenderStage(m_giReferenceStage);
 		addRenderStage(m_worldCacheStage);
+		addRenderStage(m_screenProbeStage);
 		addRenderStage(m_giPixelStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
@@ -241,9 +245,21 @@ namespace YAPT
 		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
 		m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
 		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_CURRENT));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PROBES, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_PROBES));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PROBE_LIGHT, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_PIXEL_LIGHT));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_PROBE_LISTS, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_LISTS));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
+		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_UPDATED_CELLS, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + WorldCacheStage::CACHE_BUFFER_CELLS));
+		//the cache: prepared, probes ask for cells, updated, read by the probes, read by pixels that ask for the next frame's cells, finished
 		for (uint32_t i = 0; i < WorldCacheStage::CACHE_BUFFER_COUNT; ++i)
 		{
-			m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_CACHE + i, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + i));
+			m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_CACHE + i, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_PREPARED + i));
+			m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED + i, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_REQUESTED_CACHE + i));
+			m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_CACHE + i, i == WorldCacheStage::CACHE_BUFFER_CELLS
+				? m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_READ_CELLS)
+				: m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + i));
 			m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_REQUESTED + i, m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE + i));
 		}
 		//the graph is compiled again when the mode changes
@@ -255,6 +271,7 @@ namespace YAPT
 		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, giLight);
 		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_CACHE_KEYS, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_FINISHED + WorldCacheStage::CACHE_BUFFER_KEYS));
+		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_PROBES, m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_PROBES));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_GI_DEBUG_COLOR, m_giDebugViewStage->getOutputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_COLOR));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));

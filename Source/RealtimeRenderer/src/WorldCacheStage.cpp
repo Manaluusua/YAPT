@@ -20,7 +20,7 @@ namespace YAPT
 	namespace
 	{
 		//every node has the buffers of the cache in the first slots
-		enum PrepareSlots { PREPARE_SLOT_REQUEST_ARGUMENTS = WorldCacheStage::CACHE_BUFFER_COUNT };
+		enum CountSlots { COUNT_SLOT_REQUEST_ARGUMENTS = WorldCacheStage::CACHE_BUFFER_COUNT };
 		enum RequestSlots { REQUEST_SLOT_REQUEST_ARGUMENTS = WorldCacheStage::CACHE_BUFFER_COUNT };
 		enum GrantSlots { GRANT_SLOT_REQUEST_ARGUMENTS = WorldCacheStage::CACHE_BUFFER_COUNT, GRANT_SLOT_GRANTED_REQUESTS, GRANT_SLOT_UPDATE_ARGUMENTS };
 		enum UpdateSlots { UPDATE_SLOT_GRANTED_REQUESTS = WorldCacheStage::CACHE_BUFFER_COUNT, UPDATE_SLOT_UPDATE_ARGUMENTS, UPDATE_SLOT_ENVIRONMENT };
@@ -64,6 +64,7 @@ namespace YAPT
 		m_lightData(lightData),
 		m_giData(giData),
 		m_prepareNode(nullptr),
+		m_countNode(nullptr),
 		m_requestNode(nullptr),
 		m_grantNode(nullptr),
 		m_updateNode(nullptr),
@@ -122,8 +123,8 @@ namespace YAPT
 		}
 
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
-		PostProcessComputePassUtility* passes[] = { &m_clearPass, &m_preparePass, &m_requestPass, &m_grantPass, &m_freePass };
-		const char* const pipelines[] = { "realtimeGICacheClear", "realtimeGICachePrepare", "realtimeGICacheRequest", "realtimeGICacheGrant", "realtimeGICacheFree" };
+		PostProcessComputePassUtility* passes[] = { &m_clearPass, &m_preparePass, &m_countPass, &m_requestPass, &m_grantPass, &m_freePass };
+		const char* const pipelines[] = { "realtimeGICacheClear", "realtimeGICachePrepare", "realtimeGICacheCount", "realtimeGICacheRequest", "realtimeGICacheGrant", "realtimeGICacheFree" };
 		for (size_t i = 0; i < (size_t)countOf(passes); ++i)
 		{
 			passes[i]->init(getRenderer(), shaders->getShaderPipeline(pipelines[i]));
@@ -152,7 +153,7 @@ namespace YAPT
 
 		const RenderGraphNodeSlotDefinition cache = { getBufferSlotDefinition() };
 		{
-			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache, storage(ACCESS_FLAGS_WRITE) };
+			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache };
 			m_prepareNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 				{
 					WorldCacheStage* stage = static_cast<WorldCacheStage*>(usrData);
@@ -165,6 +166,17 @@ namespace YAPT
 						stage->m_preparePass.dispatch(execContext.cmdBuffer, 1, 1, 1);
 					}
 				}, this, "giPrepareCells");
+		}
+		{
+			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache, storage(ACCESS_FLAGS_WRITE) };
+			m_countNode = graph->createComputeNode(countOf(slotdefs), slotdefs, [](RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					WorldCacheStage* stage = static_cast<WorldCacheStage*>(usrData);
+					if (stage->m_runs)
+					{
+						stage->m_countPass.dispatch(execContext.cmdBuffer, 1, 1, 1);
+					}
+				}, this, "giCountCells");
 		}
 		{
 			RenderGraphNodeSlotDefinition slotdefs[] = { cache, cache, cache, cache, cache, INDIRECT_ARGUMENTS };
@@ -217,7 +229,7 @@ namespace YAPT
 		const RenderStageConnection sumsOut = m_bucketSums.getOutput(PrefixSumUtility::CONNECTION_SUMS);
 		for (size_t i = 0; i < CACHE_BUFFER_COUNT; ++i)
 		{
-			graph->createEdge(m_prepareNode, i, m_requestNode, i);
+			graph->createEdge(m_countNode, i, m_requestNode, i);
 			if (i == CACHE_BUFFER_STATE)
 			{
 				graph->createEdge(m_requestNode, i, sumsIn.node, sumsIn.slot);
@@ -231,8 +243,8 @@ namespace YAPT
 			//carries over to the next frame, the state is also read back
 			graph->markSlotUsedAfterGraph(m_freeNode, i);
 		}
-		graph->createEdge(m_prepareNode, PREPARE_SLOT_REQUEST_ARGUMENTS, m_requestNode, REQUEST_SLOT_REQUEST_ARGUMENTS);
-		graph->createEdge(m_prepareNode, PREPARE_SLOT_REQUEST_ARGUMENTS, m_grantNode, GRANT_SLOT_REQUEST_ARGUMENTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_REQUEST_ARGUMENTS, m_requestNode, REQUEST_SLOT_REQUEST_ARGUMENTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_REQUEST_ARGUMENTS, m_grantNode, GRANT_SLOT_REQUEST_ARGUMENTS);
 		graph->createEdge(m_grantNode, GRANT_SLOT_GRANTED_REQUESTS, m_updateNode, UPDATE_SLOT_GRANTED_REQUESTS);
 		graph->createEdge(m_grantNode, GRANT_SLOT_UPDATE_ARGUMENTS, m_updateNode, UPDATE_SLOT_UPDATE_ARGUMENTS);
 	}
@@ -291,7 +303,7 @@ namespace YAPT
 		};
 		const FrameBuffer frameBuffers[] =
 		{
-			{ &m_requestArguments, m_prepareNode->getRenderGraphResourceIdForSlot(PREPARE_SLOT_REQUEST_ARGUMENTS), sizeof(DispatchIndirectArguments), "GI Cache Request Args" },
+			{ &m_requestArguments, m_countNode->getRenderGraphResourceIdForSlot(COUNT_SLOT_REQUEST_ARGUMENTS), sizeof(DispatchIndirectArguments), "GI Cache Request Args" },
 			{ &m_grantedRequests, m_grantNode->getRenderGraphResourceIdForSlot(GRANT_SLOT_GRANTED_REQUESTS), m_hasCells ? LIST_SIZE_IN_BYTES : unusedSize, "GI Cache Granted Requests" },
 			{ &m_updateArguments, m_grantNode->getRenderGraphResourceIdForSlot(GRANT_SLOT_UPDATE_ARGUMENTS), sizeof(DispatchIndirectArguments), "GI Cache Update Args" }
 		};
@@ -309,7 +321,7 @@ namespace YAPT
 		m_bucketSums.shutdown();
 		if (m_giData->isSupported())
 		{
-			for (PostProcessComputePassUtility* pass : { &m_clearPass, &m_preparePass, &m_requestPass, &m_grantPass, &m_updatePass, &m_freePass })
+			for (PostProcessComputePassUtility* pass : { &m_clearPass, &m_preparePass, &m_countPass, &m_requestPass, &m_grantPass, &m_updatePass, &m_freePass })
 			{
 				pass->deinit();
 			}
@@ -377,7 +389,7 @@ namespace YAPT
 				{92, 0, 1, DescriptorPtr(&grantedRequests)},
 				{93, 0, 1, DescriptorPtr(&updateArguments)}
 			};
-			for (PostProcessComputePassUtility* pass : { &m_clearPass, &m_preparePass, &m_requestPass, &m_grantPass, &m_freePass })
+			for (PostProcessComputePassUtility* pass : { &m_clearPass, &m_preparePass, &m_countPass, &m_requestPass, &m_grantPass, &m_freePass })
 			{
 				pass->reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 			}
@@ -502,6 +514,10 @@ namespace YAPT
 
 	RenderStageConnection WorldCacheStage::getOutputConnection(size_t id)
 	{
+		if (id >= WORLDCACHE_STAGE_CONNECTION_PREPARED && id < WORLDCACHE_STAGE_CONNECTION_PREPARED + CACHE_BUFFER_COUNT)
+		{
+			return { m_prepareNode, id - WORLDCACHE_STAGE_CONNECTION_PREPARED };
+		}
 		if (id >= WORLDCACHE_STAGE_CONNECTION_UPDATED && id < WORLDCACHE_STAGE_CONNECTION_UPDATED + CACHE_BUFFER_COUNT)
 		{
 			return { m_updateNode, id - WORLDCACHE_STAGE_CONNECTION_UPDATED };
@@ -519,6 +535,10 @@ namespace YAPT
 		if (id == WORLDCACHE_STAGE_CONNECTION_ENVIRONMENT)
 		{
 			getGraph()->createEdge(connection.node, connection.slot, m_updateNode, UPDATE_SLOT_ENVIRONMENT);
+		}
+		else if (id >= WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED && id < WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED + CACHE_BUFFER_COUNT)
+		{
+			getGraph()->createEdge(connection.node, connection.slot, m_countNode, id - WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED);
 		}
 		else if (id >= WORLDCACHE_STAGE_CONNECTION_REQUESTED && id < WORLDCACHE_STAGE_CONNECTION_REQUESTED + CACHE_BUFFER_COUNT)
 		{

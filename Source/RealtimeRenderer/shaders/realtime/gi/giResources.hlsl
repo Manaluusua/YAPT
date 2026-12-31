@@ -24,6 +24,8 @@
 //u91: arguments for the passes over the requests (cacheRequests.comp)
 //u92: granted requests
 //u93: arguments for the pass over the granted requests (cacheRequests.comp)
+//u94 to u98: probes, their light, records of the rays, light for pixels and the lists of probes (screenProbes.hlsl). Read only shaders use t
+//t99: distance and normal of every pixel, from RealtimeSurfaceStage
 
 //keep in sync with RealtimeGIData
 struct GIConstants
@@ -43,7 +45,7 @@ struct GIConstants
 	uint randomSeed; //of the frame, for everything that averages less than all unchanged frames
 	float cacheCellScale; //Realtime.GI.Cache.CellScale
 	uint cacheUpdateBudget; //0xFFFFFFFF: no limit
-	uint pad;
+	uint probeSpacing; //pixels per side of a tile
 };
 ConstantBuffer<GIConstants> g_gi : register(b71, space0);
 Texture2D<float4> g_giAveragedEnvironment : register(t83, space0);

@@ -1,10 +1,11 @@
 #pragma once
 
-#include <RealtimeRenderer/WorldCacheStage.h>
+#include <RealtimeRenderer/ScreenProbeStage.h>
 
 namespace YAPT
 {
-	//the indirect light of every pixel in Realtime.GI.Mode CACHE: the light of the cell of the world cache it lies in
+	//The indirect light of every pixel. Realtime.GI.Mode CACHE: the light of the cell of the world cache it lies in. PROBES: a mix of the screen
+	//probes around it
 	class GIPixelStage final : public RenderStage
 	{
 	public:
@@ -14,6 +15,10 @@ namespace YAPT
 			GIPIXEL_STAGE_CONNECTION_LIGHT, //output, light value per pixel. A single pixel in other modes, like the direction
 			GIPIXEL_STAGE_CONNECTION_DIRECTION, //output, see packGIDirection
 			GIPIXEL_STAGE_CONNECTION_VISIBILITY, //input
+			GIPIXEL_STAGE_CONNECTION_SURFACES, //input, REALTIMESURFACE_STAGE_CONNECTION_CURRENT
+			GIPIXEL_STAGE_CONNECTION_PROBES, //input, SCREENPROBE_STAGE_CONNECTION_*
+			GIPIXEL_STAGE_CONNECTION_PROBE_LIGHT, //input
+			GIPIXEL_STAGE_CONNECTION_PROBE_LISTS, //input
 			GIPIXEL_STAGE_CONNECTION_CACHE, //input, + WorldCacheStage::CacheBuffer
 			GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE = GIPIXEL_STAGE_CONNECTION_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT //output, + WorldCacheStage::CacheBuffer
 		};
@@ -40,7 +45,8 @@ namespace YAPT
 
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeGIData* m_giData;
-		PostProcessComputePassUtility m_pass;
+		PostProcessComputePassUtility m_cellsPass;
+		PostProcessComputePassUtility m_probesPass;
 		ComputeNode* m_node;
 		bool m_hasFullTextures;
 		uint32_t m_renderWidth;

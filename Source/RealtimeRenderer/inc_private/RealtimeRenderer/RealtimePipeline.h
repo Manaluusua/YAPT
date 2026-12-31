@@ -23,6 +23,7 @@ namespace YAPT
 	class GIEnvironmentStage;
 	class GIReferenceStage;
 	class WorldCacheStage;
+	class ScreenProbeStage;
 	class GIPixelStage;
 	class GIDebugViewStage;
 	class RealtimeLightCullEntriesStage;
@@ -80,6 +81,7 @@ namespace YAPT
 		GIEnvironmentStage* m_giEnvironmentStage;
 		GIReferenceStage* m_giReferenceStage;
 		WorldCacheStage* m_worldCacheStage;
+		ScreenProbeStage* m_screenProbeStage;
 		GIPixelStage* m_giPixelStage;
 		GIDebugViewStage* m_giDebugViewStage;
 		VisibilityDebugResolveStage* m_resolveStage;

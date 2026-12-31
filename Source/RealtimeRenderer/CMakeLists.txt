@@ -17,6 +17,7 @@ set(HEADERS
 	inc_private/RealtimeRenderer/GIEnvironmentStage.h
 	inc_private/RealtimeRenderer/GIReferenceStage.h
 	inc_private/RealtimeRenderer/WorldCacheStage.h
+	inc_private/RealtimeRenderer/ScreenProbeStage.h
 	inc_private/RealtimeRenderer/GIPixelStage.h
 	inc_private/RealtimeRenderer/GIDebugViewStage.h
 	inc_private/RealtimeRenderer/RealtimeVariables.h
@@ -48,6 +49,7 @@ set(SOURCE
 	src/GIEnvironmentStage.cpp
 	src/GIReferenceStage.cpp
 	src/WorldCacheStage.cpp
+	src/ScreenProbeStage.cpp
 	src/GIPixelStage.cpp
 	src/GIDebugViewStage.cpp
 	src/RealtimeVariables.cpp

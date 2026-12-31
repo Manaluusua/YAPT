@@ -2,7 +2,7 @@
 #include <RealtimeRenderer/RealtimeGIData.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
-#include <RealtimeRenderer/WorldCacheStage.h>
+#include <RealtimeRenderer/ScreenProbeStage.h>
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/BindlessBufferManager.h>
@@ -20,7 +20,8 @@ namespace YAPT
 			SLOT_COLOR,
 			SLOT_LIGHT,
 			SLOT_VISIBILITY,
-			SLOT_CACHE_KEYS
+			SLOT_CACHE_KEYS,
+			SLOT_PROBES
 		};
 	}
 
@@ -42,7 +43,8 @@ namespace YAPT
 
 	bool GIDebugViewStage::isSelected() const
 	{
-		return m_debugViewVar.get() == REALTIME_DEBUG_VIEW_OPTION_GI_INDIRECT || m_debugViewVar.get() == REALTIME_DEBUG_VIEW_OPTION_GI_CELLS;
+		const int32_t view = m_debugViewVar.get();
+		return view == REALTIME_DEBUG_VIEW_OPTION_GI_INDIRECT || view == REALTIME_DEBUG_VIEW_OPTION_GI_CELLS || view == REALTIME_DEBUG_VIEW_OPTION_GI_PROBES;
 	}
 
 	void GIDebugViewStage::initialize(const InitializeData& data)
@@ -50,6 +52,8 @@ namespace YAPT
 		ShaderLibrary* shaders = getRenderer()->getShaderLibrary();
 		m_lightPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIDebugView"));
 		m_lightPass.createPipelineState();
+		m_probesPass.init(getRenderer(), shaders->getShaderPipeline("realtimeGIDebugProbes"));
+		m_probesPass.createPipelineState();
 		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
 		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
 		ExplicitDescriptorSetDefinition explicitDescSetDefs[] =
@@ -71,6 +75,7 @@ namespace YAPT
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
 			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)}
 		};
 		m_node = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
@@ -90,6 +95,7 @@ namespace YAPT
 	{
 		m_lightPass.deinit();
 		m_cellsPass.deinit();
+		m_probesPass.deinit();
 	}
 
 	void GIDebugViewStage::onRenderResolutionChanged(const RenderResolutionDependantResourcesData& data)
@@ -115,6 +121,7 @@ namespace YAPT
 		TextureViewHandle light = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_LIGHT);
 		TextureViewHandle visibility = getGraph()->getTextureViewFromNodeSlot(nodeIndex, SLOT_VISIBILITY);
 		BufferViewHandle cacheKeys = WorldCacheStage::getBufferView(getRenderer()->getGfxHandle(), WorldCacheStage::CACHE_BUFFER_KEYS, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_CACHE_KEYS));
+		BufferViewHandle probes = ScreenProbeStage::getBufferView(getRenderer()->getGfxHandle(), ScreenProbeStage::PROBE_BUFFER_PROBES, getGraph()->getBufferFromNodeSlot(nodeIndex, SLOT_PROBES));
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
@@ -130,10 +137,12 @@ namespace YAPT
 			{71, 0, 1, DescriptorPtr(&giConstants)},
 			{72, 0, 1, DescriptorPtr(&light)},
 			{79, 0, 1, DescriptorPtr(&color)},
-			{86, 0, 1, DescriptorPtr(&cacheKeys)}
+			{86, 0, 1, DescriptorPtr(&cacheKeys)},
+			{94, 0, 1, DescriptorPtr(&probes)}
 		};
 		m_lightPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_cellsPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		m_probesPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_cellsPass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
 		m_cellsPass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
 		return {};
@@ -143,7 +152,8 @@ namespace YAPT
 	{
 		if (m_hasFullTexture)
 		{
-			PostProcessComputePassUtility& pass = m_debugViewVar.get() == REALTIME_DEBUG_VIEW_OPTION_GI_CELLS ? m_cellsPass : m_lightPass;
+			const int32_t view = m_debugViewVar.get();
+			PostProcessComputePassUtility& pass = view == REALTIME_DEBUG_VIEW_OPTION_GI_CELLS ? m_cellsPass : view == REALTIME_DEBUG_VIEW_OPTION_GI_PROBES ? m_probesPass : m_lightPass;
 			pass.dispatch(execContext.cmdBuffer, (m_renderWidth + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, (m_renderHeight + GI_GROUP_SIZE - 1) / GI_GROUP_SIZE, 1);
 		}
 	}
@@ -174,6 +184,9 @@ namespace YAPT
 			break;
 		case GIDEBUGVIEW_STAGE_CONNECTION_CACHE_KEYS:
 			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_CACHE_KEYS);
+			break;
+		case GIDEBUGVIEW_STAGE_CONNECTION_PROBES:
+			getGraph()->createEdge(connection.node, connection.slot, m_node, SLOT_PROBES);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

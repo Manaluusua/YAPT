@@ -87,7 +87,7 @@ float3 testGIPunctualLight(GILightPick pick, uint lightIndex, GISurface surface)
 	{
 		float3 toLightWS = evaluateRealtimeLight(light, surface.positionWS).toLightWS;
 		float rayLength = light.type == LIGHT_TYPE_DIRECTIONAL ? GI_MAX_RAY_LENGTH : distance(light.positionRange.xyz, surface.positionWS);
-		if (!isGIRayFree(spawnRayOrigin(surface.positionWS, surface.triangleNormalWS, toLightWS), toLightWS, rayLength))
+		if (!isGIRayFree(spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, toLightWS), toLightWS, rayLength))
 		{
 			return 0.f;
 		}
@@ -214,7 +214,7 @@ float3 sampleGIEmitters(GISurface surface, float emitterLimit, inout GIRandom ra
 		if (pick.add(light, random))
 		{
 			toEmitterWS = toPointWS;
-			targetWS = spawnRayOrigin(hit.positionWS, hit.triangleNormalWS, -toPointWS);
+			targetWS = spawnGIRayOrigin(hit.positionWS, hit.triangleNormalWS, -toPointWS);
 		}
 	}
 	if (pick.brightness <= 0.f)
@@ -222,7 +222,7 @@ float3 sampleGIEmitters(GISurface surface, float emitterLimit, inout GIRandom ra
 		return 0.f;
 	}
 
-	float3 originWS = spawnRayOrigin(surface.positionWS, surface.triangleNormalWS, toEmitterWS);
+	float3 originWS = spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, toEmitterWS);
 	float3 toTarget = targetWS - originWS;
 	float rayLength = length(toTarget);
 	return isGIRayFree(originWS, toTarget / rayLength, rayLength) ? pick.getLight() : 0.f;

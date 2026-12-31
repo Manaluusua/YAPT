@@ -12,12 +12,12 @@ namespace YAPT
 	class RealtimeLightData;
 	class RealtimeGIData;
 
-	//The world cache of global illumination, see realtime/gi/worldCache.hlsl. Shaders ask for the cells they need while a frame is rendered,
-	//and the next frame updates them:
+	//The world cache of global illumination, see realtime/gi/worldCache.hlsl. Shaders ask for the cells they need, and these are updated:
+	//prepare: starts the frame. Then follow the passes of other stages that ask for cells of this frame.
 	//request: sorts the cells that were asked for into buckets by priority.
 	//grant: takes the first Realtime.GI.Cache.UpdateBudget of them.
 	//update: traces a few rays per granted cell.
-	//Then follow the passes of other stages that read the cache and ask for cells.
+	//Then follow the passes of other stages that read the cache. What they ask for is updated in the next frame.
 	//free: removes cells that nobody asked for in a while.
 	//The buffers only exist in modes that use the cache
 	class WorldCacheStage final : public RenderStage
@@ -37,8 +37,10 @@ namespace YAPT
 		enum WorldCacheStageConnection
 		{
 			WORLDCACHE_STAGE_CONNECTION_ENVIRONMENT, //input, see GIEnvironmentStage
-			//+ CacheBuffer. The updated cache goes through every pass that asks for cells, and comes back from the last one
-			WORLDCACHE_STAGE_CONNECTION_UPDATED,
+			//+ CacheBuffer. The cache goes through every pass that asks for cells, and comes back from the last one, before and after its update
+			WORLDCACHE_STAGE_CONNECTION_PREPARED,
+			WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED = WORLDCACHE_STAGE_CONNECTION_PREPARED + CACHE_BUFFER_COUNT, //input
+			WORLDCACHE_STAGE_CONNECTION_UPDATED = WORLDCACHE_STAGE_CONNECTION_UPDATE_REQUESTED + CACHE_BUFFER_COUNT,
 			WORLDCACHE_STAGE_CONNECTION_REQUESTED = WORLDCACHE_STAGE_CONNECTION_UPDATED + CACHE_BUFFER_COUNT, //input
 			WORLDCACHE_STAGE_CONNECTION_FINISHED = WORLDCACHE_STAGE_CONNECTION_REQUESTED + CACHE_BUFFER_COUNT
 		};
@@ -75,12 +77,14 @@ namespace YAPT
 
 		PostProcessComputePassUtility m_clearPass;
 		PostProcessComputePassUtility m_preparePass;
+		PostProcessComputePassUtility m_countPass;
 		PostProcessComputePassUtility m_requestPass;
 		PrefixSumUtility m_bucketSums;
 		PostProcessComputePassUtility m_grantPass;
 		PostProcessComputePassUtility m_updatePass;
 		PostProcessComputePassUtility m_freePass;
 		ComputeNode* m_prepareNode;
+		ComputeNode* m_countNode;
 		ComputeNode* m_requestNode;
 		ComputeNode* m_grantNode;
 		ComputeNode* m_updateNode;

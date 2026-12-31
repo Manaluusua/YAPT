@@ -14,17 +14,16 @@ float3 averageCacheLight(float3 average, float3 light, bool isUnchanged, inout u
 	return lerp(average, light, 1.f / kept);
 }
 
-//False if there is no light known yet where the ray ends. surfaceLight: what arrives at the start of the ray
-bool fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 directionWS, bool createsCells, out float3 light)
+//surfaceLight: what arrives at the start of the ray
+float3 fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 directionWS, bool createsCells)
 {
-	GIRayResult ray = traceGIRay(spawnRayOrigin(surface.positionWS, surface.triangleNormalWS, directionWS), directionWS);
+	GIRayResult ray = traceGIRay(spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, directionWS), directionWS);
 	if (!ray.isHit)
 	{
-		light = giAveragedEnvironment(directionWS);
-		return true;
+		return giAveragedEnvironment(directionWS);
 	}
 
-	light = 0.f;
+	float3 light = 0.f;
 	float rayWidth = ray.rayLength * sqrt(PI / GI_CACHE_RAYS_PER_UPDATE);
 	RayHit hit = fetchRayHit(ray.instanceIndex, ray.primitiveIndex, ray.barycentrics, directionWS, rayWidth);
 	if (any(hit.albedo > 0.f))
@@ -32,7 +31,7 @@ bool fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 direction
 		CacheLight arriving;
 		if (createsCells)
 		{
-			arriving = loadCacheLight(requestCacheCell(hit.positionWS, hit.triangleNormalWS, GI_CACHE_REQUEST_BY_CELL, g_gi.frame + 1));
+			arriving = loadCacheLight(requestCacheCell(hit.positionWS, hit.triangleNormalWS, 1, GI_CACHE_REQUEST_BY_CELL, g_gi.frame + 1));
 		}
 		else
 		{
@@ -40,11 +39,7 @@ bool fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 direction
 		}
 		if (arriving.updates == 0)
 		{
-			if (createsCells)
-			{
-				return false;
-			}
-			//Without a cell that will never change. Leaving these rays out would give too much weight to those that reach the sky
+			//Leaving these rays out would give too much weight to those that reach the sky
 			arriving.indirectLight = surfaceLight;
 		}
 		light = min(hit.albedo, GI_CACHE_MAX_ALBEDO) * (arriving.directLight + arriving.indirectLight);
@@ -53,7 +48,7 @@ bool fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 direction
 	{
 		light += hit.emission;
 	}
-	return true;
+	return light;
 }
 
 [numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
@@ -77,24 +72,15 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		bool createsCells = (request & GI_CACHE_LIST_BY_PIXEL) != 0;
 		float3 surfaceLight = cell.directLight + cell.indirectLight;
 		float3 raySum = 0.f;
-		uint rayCount = 0;
 		for (uint i = 0; i < GI_CACHE_RAYS_PER_UPDATE; ++i)
 		{
 			//one ray per quarter of the directions
 			float2 position = (float2(i & 1, i >> 1) + random.next2()) * 0.5f;
-			float3 rayLight;
-			if (fetchCacheRayLight(surface, surfaceLight, sampleGIDirection(normalWS, position), createsCells, rayLight))
-			{
-				raySum += rayLight;
-				++rayCount;
-			}
+			raySum += fetchCacheRayLight(surface, surfaceLight, sampleGIDirection(normalWS, position), createsCells);
 		}
-		if (rayCount > 0)
-		{
-			float3 toEmitterWS;
-			float3 indirectLight = raySum / rayCount + sampleGIEmitters(surface, GI_EMITTER_LIMIT_CACHE, random, toEmitterWS);
-			cell.indirectLight = averageCacheLight(cell.indirectLight, indirectLight, isUnchanged, cell.indirectUpdates);
-		}
+		float3 toEmitterWS;
+		float3 indirectLight = raySum / GI_CACHE_RAYS_PER_UPDATE + sampleGIEmitters(surface, GI_EMITTER_LIMIT_CACHE, random, toEmitterWS);
+		cell.indirectLight = averageCacheLight(cell.indirectLight, indirectLight, isUnchanged, cell.indirectUpdates);
 
 		//the position may already be the one for the next frame
 		g_cacheCells[index].directLight = cell.directLight;

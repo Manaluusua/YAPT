@@ -63,6 +63,18 @@ struct GIRayResult
 	float rayLength;
 };
 
+//Moves the start of a ray away from its surface. The offset of spawnRayOrigin is too small on large triangles in planes like y = 0, rays would hit
+//them again. A TMin like in the path tracer would let light through thin walls at their edges, because it also skips what is next to the start
+float3 spawnGIRayOrigin(float3 positionWS, float3 triangleNormalWS, float3 directionWS)
+{
+	//the first is enough for triangles of a kilometer, the second for the precision of positions far from the origin
+	const float MIN_OFFSET = 1.f / 4096.f;
+	const float RELATIVE_OFFSET = 1.f / 65536.f;
+	float3 size = abs(positionWS);
+	float offset = max(MIN_OFFSET, RELATIVE_OFFSET * max(size.x, max(size.y, size.z)));
+	return positionWS + triangleNormalWS * (dot(directionWS, triangleNormalWS) < 0.f ? -offset : offset);
+}
+
 RayDesc makeGIRay(float3 origin, float3 direction, float rayLength)
 {
 	RayDesc ray;
@@ -73,7 +85,7 @@ RayDesc makeGIRay(float3 origin, float3 direction, float rayLength)
 	return ray;
 }
 
-//origin: from spawnRayOrigin
+//origin: from spawnGIRayOrigin
 GIRayResult traceGIRay(float3 origin, float3 direction)
 {
 	RayQuery<RAY_FLAG_NONE> query;

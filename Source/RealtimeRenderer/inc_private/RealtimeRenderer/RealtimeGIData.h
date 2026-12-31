@@ -32,7 +32,7 @@ namespace YAPT
 		uint32_t randomSeed;
 		float cacheCellScale;
 		uint32_t cacheUpdateBudget;
-		uint32_t pad;
+		uint32_t probeSpacing;
 	};
 
 	//what the stages of global illumination share: the mode, the environment, the light trees, and for how many frames nothing has changed.
@@ -51,9 +51,14 @@ namespace YAPT
 		bool isSupported() const { return m_supported; }
 		//GI_MODE_*
 		uint32_t getMode() const;
-		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE; }
+		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE || usesProbes(); }
+		bool usesProbes() const { return getMode() == GI_MODE_PROBES; }
+		//pixels per side of a tile with one probe
+		uint32_t getProbeSpacing() const { return 4u << m_probeSpacingVar.get(); }
 		//after update: whether the passes have to run in this frame. Otherwise their results stay as they are
 		bool isRunning() const { return m_running; }
+		//after update: something changed, so averages of earlier frames are wrong
+		bool hasChanged() const { return m_changed; }
 
 		BufferViewHandle getConstantsView() { return m_constants.getView(); }
 		//only up to date in modes other than GI_MODE_OFF
@@ -78,6 +83,7 @@ namespace YAPT
 			float ambient;
 			float lightCutoff;
 			float cacheCellScale;
+			uint32_t probeSpacing;
 			uint32_t mode;
 			uint32_t referencePaths;
 			uint32_t referenceEnvironment;
@@ -103,9 +109,11 @@ namespace YAPT
 		FloatVarHandle m_lightCutoffVar;
 		FloatVarHandle m_cacheCellScaleVar;
 		IntVarHandle m_cacheUpdateBudgetVar;
+		OptionsVarHandle m_probeSpacingVar;
 		bool m_supported;
 		bool m_warnedUnsupported;
 		bool m_running;
+		bool m_changed;
 		uint32_t m_averagedFrames;
 		//only counts frames in which the passes run, so nothing gets older while they don't
 		uint32_t m_frame;
