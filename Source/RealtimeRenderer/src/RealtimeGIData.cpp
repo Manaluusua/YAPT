@@ -7,7 +7,6 @@
 #include <Renderer/Shared/RendererVariables.h>
 #include <Renderer/Shared/TextureImpl.h>
 #include <Common/Logger.h>
-#include <realtime/gi/giTypes.h>
 
 namespace YAPT
 {
@@ -22,6 +21,7 @@ namespace YAPT
 			&& environmentIntensity == o.environmentIntensity
 			&& ambient == o.ambient
 			&& lightCutoff == o.lightCutoff
+			&& cacheCellScale == o.cacheCellScale
 			&& mode == o.mode
 			&& referencePaths == o.referencePaths
 			&& referenceEnvironment == o.referenceEnvironment;
@@ -35,6 +35,7 @@ namespace YAPT
 		m_warnedUnsupported(false),
 		m_running(false),
 		m_averagedFrames(0),
+		m_frame(1),
 		m_lastInputs{}
 	{
 
@@ -58,6 +59,8 @@ namespace YAPT
 		m_environmentIntensityVar = config.getFloatVariable(RVARNAME_ENV_INTENSITY_SCALE);
 		m_ambientVar = config.getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
 		m_lightCutoffVar = config.getFloatVariable(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF);
+		m_cacheCellScaleVar = config.getFloatVariable(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE);
+		m_cacheUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET);
 	}
 
 	void RealtimeGIData::shutdown()
@@ -98,6 +101,7 @@ namespace YAPT
 		inputs.environmentIntensity = m_environmentIntensityVar.get();
 		inputs.ambient = m_ambientVar.get();
 		inputs.lightCutoff = m_lightCutoffVar.get();
+		inputs.cacheCellScale = m_cacheCellScaleVar.get();
 		inputs.mode = getMode();
 		inputs.referencePaths = (uint32_t)m_referencePathsVar.get();
 		inputs.referenceEnvironment = m_referenceEnvironmentVar.get();
@@ -130,6 +134,7 @@ namespace YAPT
 		if (m_running)
 		{
 			++m_averagedFrames;
+			++m_frame;
 		}
 		return lightTreeJobs;
 	}
@@ -148,6 +153,11 @@ namespace YAPT
 		constants->environmentTexture = 0;
 		constants->environmentIntensity = inputs.environmentIntensity;
 		constants->ambient = inputs.ambient;
+		constants->frame = m_frame;
+		//two runs that end with the same scene settle to nearly the same image. While something changes the count stays at 0
+		constants->randomSeed = m_averagedFrames > 0 ? m_averagedFrames : m_frame;
+		constants->cacheCellScale = inputs.cacheCellScale;
+		constants->cacheUpdateBudget = m_cacheUpdateBudgetVar.get() > 0 ? (uint32_t)m_cacheUpdateBudgetVar.get() : ~0u;
 		if (inputs.environment != nullptr)
 		{
 			constants->environmentType = inputs.environment->getDesc().dimension == ResourceDimension::TEXTURE_CUBEMAP ? GI_ENVIRONMENT_CUBE : GI_ENVIRONMENT_LONGLAT;

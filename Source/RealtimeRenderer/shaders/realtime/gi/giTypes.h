@@ -1,11 +1,12 @@
 #ifndef GI_TYPES_H
 #define GI_TYPES_H
 
-//shared by C++ and HLSL, see RealtimeGIData, GIReferenceStage and realtime/gi/giResources.hlsl
+//shared by C++ and HLSL, see RealtimeGIData, GIReferenceStage, WorldCacheStage and realtime/gi/giResources.hlsl
 
 //Realtime.GI.Mode
 #define GI_MODE_OFF 0
 #define GI_MODE_REFERENCE 1
+#define GI_MODE_CACHE 2
 
 //the numbers of getSkyBoxColor
 #define GI_ENVIRONMENT_NONE 0
@@ -26,5 +27,67 @@
 
 //see isSampledEmitter
 #define GI_EMITTER_LIMIT_REFERENCE 1.f
+#define GI_EMITTER_LIMIT_CACHE 1.f
+
+//The world cache (realtime/gi/worldCache.hlsl): a table of cells, which are looked up in buckets
+#define GI_CACHE_BUCKET_SIZE 16
+#define GI_CACHE_BUCKET_COUNT 16384
+#define GI_CACHE_CELL_COUNT (GI_CACHE_BUCKET_COUNT * GI_CACHE_BUCKET_SIZE)
+#define GI_CACHE_CELL_SIZE_IN_BYTES 64
+#define GI_NO_CELL 0xFFFFFFFFu
+//cells closer than this many near planes are as large as cells at that distance
+#define GI_CACHE_MIN_DISTANCE 10.f
+
+//who asks for a cell
+#define GI_CACHE_REQUEST_BY_CELL 0 //the ray of another cell, which gets a cell of twice the size
+#define GI_CACHE_REQUEST_BY_PIXEL 1 //a pixel, or a ray that starts at a visible surface
+
+#define GI_CACHE_RAYS_PER_UPDATE 4
+#define GI_CACHE_MAX_ALBEDO 0.95f //more would let light bounce forever
+//updates that the average of a cell keeps while something changes. Afterwards it keeps a share of all updates since then. With a larger share
+//there is less noise, but light that is gone fades slower, because the cells give it to each other
+#define GI_CACHE_KEPT_UPDATES 4
+#define GI_CACHE_KEPT_SHARE_DIVISOR 8
+
+//frames without a request until a cell is removed, the short time is for a bucket that is nearly full, and for a table that is half full
+#define GI_CACHE_RETENTION_FRAMES 120
+#define GI_CACHE_SHORT_RETENTION_FRAMES 30
+#define GI_CACHE_MIN_FREE_IN_BUCKET 4
+#define GI_CACHE_FREE_PASSES 8 //frames until all cells were checked
+
+//list of the requests of a frame: uint count, 3 uints padding, then a uint per request: the cell, from giRequestCells on with its priority and
+//who asked for it. The list of granted requests has the same entries without the count
+#define GI_CACHE_LIST_HEADER_SIZE_IN_BYTES 16
+#define GI_CACHE_LIST_CELL_MASK 0xFFFFFFu
+#define GI_CACHE_LIST_PRIORITY_SHIFT 24
+#define GI_CACHE_LIST_PRIORITY_MASK 0x1Fu
+#define GI_CACHE_LIST_BY_PIXEL 0x80000000u
+
+//priorities, see priorityBuckets.hlsl: cells without light that a pixel asked for, other cells without light and those with very old
+//light, then the rest by the time since their last update
+#define GI_CACHE_PRIORITIES 32
+#define GI_CACHE_OLD_LIGHT_IN_FRAMES 64
+
+//state, uints: cells in use, then the counters of the frame, then per priority the requests and how many of them were handled, then the counters
+//of the last frames, which are read back
+#define GI_CACHE_STATE_USED 0
+#define GI_CACHE_STATE_REQUESTED 1
+#define GI_CACHE_STATE_GRANTED 2
+#define GI_CACHE_STATE_UPDATED 3
+#define GI_CACHE_STATE_CREATED 4
+#define GI_CACHE_STATE_FREED 5
+#define GI_CACHE_STATE_NO_ROOM 6 //requests that found a full bucket
+#define GI_CACHE_STATE_DUPLICATES 7 //cells that exist twice, which must never happen
+#define GI_CACHE_STATE_OLDEST_LIGHT 8 //most frames since the last update of a requested cell
+#define GI_CACHE_STATE_COUNTERS 9
+#define GI_CACHE_STATE_BUCKET_SUMS GI_CACHE_STATE_COUNTERS
+#define GI_CACHE_STATE_BUCKET_SUMS_COUNT (GI_CACHE_PRIORITIES + 1)
+#define GI_CACHE_STATE_BUCKET_CURSORS (GI_CACHE_STATE_BUCKET_SUMS + GI_CACHE_STATE_BUCKET_SUMS_COUNT)
+#define GI_CACHE_STATE_STATS (GI_CACHE_STATE_BUCKET_CURSORS + GI_CACHE_PRIORITIES)
+#define GI_CACHE_STATS_FRAMES 64
+#define GI_CACHE_STATS_FRAME_UINTS (1 + GI_CACHE_STATE_COUNTERS) //frame, then the counters
+#define GI_CACHE_STATE_UINTS (GI_CACHE_STATE_STATS + GI_CACHE_STATS_FRAMES * GI_CACHE_STATS_FRAME_UINTS)
+
+#define GI_CACHE_GROUP_SIZE 64
 
 #endif

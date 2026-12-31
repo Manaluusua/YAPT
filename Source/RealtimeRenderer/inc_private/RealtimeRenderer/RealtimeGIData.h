@@ -5,6 +5,7 @@
 #include <RealtimeRenderer/RealtimeLightTree.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
+#include <realtime/gi/giTypes.h>
 
 namespace YAPT
 {
@@ -27,6 +28,10 @@ namespace YAPT
 		uint32_t environmentTexture;
 		float environmentIntensity;
 		float ambient;
+		uint32_t frame;
+		uint32_t randomSeed;
+		float cacheCellScale;
+		uint32_t cacheUpdateBudget;
 		uint32_t pad;
 	};
 
@@ -46,6 +51,7 @@ namespace YAPT
 		bool isSupported() const { return m_supported; }
 		//GI_MODE_*
 		uint32_t getMode() const;
+		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE; }
 		//after update: whether the passes have to run in this frame. Otherwise their results stay as they are
 		bool isRunning() const { return m_running; }
 
@@ -71,6 +77,7 @@ namespace YAPT
 			float environmentIntensity;
 			float ambient;
 			float lightCutoff;
+			float cacheCellScale;
 			uint32_t mode;
 			uint32_t referencePaths;
 			uint32_t referenceEnvironment;
@@ -94,10 +101,14 @@ namespace YAPT
 		FloatVarHandle m_environmentIntensityVar;
 		FloatVarHandle m_ambientVar;
 		FloatVarHandle m_lightCutoffVar;
+		FloatVarHandle m_cacheCellScaleVar;
+		IntVarHandle m_cacheUpdateBudgetVar;
 		bool m_supported;
 		bool m_warnedUnsupported;
 		bool m_running;
 		uint32_t m_averagedFrames;
+		//only counts frames in which the passes run, so nothing gets older while they don't
+		uint32_t m_frame;
 		Inputs m_lastInputs;
 	};
 }

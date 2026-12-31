@@ -7,12 +7,17 @@
   - normals: the floor is as bright as in BPT_WITH_NEE with normal maps that tilt it to four sides, which needs the direction of the light
   - view: the debug view GIIndirect shows the light that the image is made of
   - settle: the image stops changing after Realtime.GI.SettleFrames, starts again when something changes, and is the same again after OFF
+  - cache: the world cache (CACHE) shows the light of REFERENCE after many frames, and every pixel has a cell
+  - turn: the light is still there when the camera turns away for a second and back, without new cells
+  - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds
+  - cache_budget: no frame updates more cells than Realtime.GI.Cache.UpdateBudget, and with a small one every cell gets its turn
 
     python Tests/RealtimeGI/gi_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
 
 import gc
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -20,9 +25,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
-from image_checks import REALTIME, ImageChecks, parse_args
+from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "view", "settle")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "view", "settle", "cache", "turn", "leak", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -59,6 +64,24 @@ MANY_LIGHTS_SCALE = 200.0
 
 WHITE_ALBEDO = 0.7
 
+CACHE_FRAMES = 1000
+MAX_CACHE_BLOCK_DIFFERENCE = 0.05
+MAX_CACHE_MEAN_DIFFERENCE = 0.02
+CACHE_CASES = (("POINT", "BRIGHT"), ("POINT", "DARK"), ("SPOT", "BRIGHT"), ("SUN", "BRIGHT"), ("EMISSIVE", "BRIGHT"), ("ENVIRONMENT", "BRIGHT"))
+#less than GI_CACHE_RETENTION_FRAMES
+TURN_FRAMES = 60
+MAX_TURN_MEAN_DIFFERENCE = 0.03
+MAX_NEW_CELLS_SHARE = 0.01
+#of the light in the bright room, after the door was closed for FADE_FRAMES
+MAX_LEAK = 0.005
+FADE_FRAMES = 120
+#so that the smallest value of the view is far below MAX_LEAK
+LEAK_LIGHT_SCALE = 20.0
+#budget and Realtime.GI.Cache.CellScale. The last ones need more updates than the budget has
+CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
+CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
+CACHE_STATS_NAMES = ("cells", "frames", "new", "removed", "requests", "updates", "age", "no_room", "duplicates")
+
 
 def to_linear(image):
     values = image.astype(np.float64) / 255.0
@@ -87,7 +110,7 @@ def main():
 
     def load_interior(**constants):
         clear_scene()
-        defaults = {"LIGHT": "POINT", "CAMERA": "BRIGHT", "LIGHT_RADIUS": 0.1}
+        defaults = {"LIGHT": "POINT", "CAMERA": "BRIGHT", "LIGHT_RADIUS": 0.1, "DOOR_OPENING": 1.0}
         replacements = {f"{name} = {defaults[name]!r}".replace("'", '"'): f"{name} = {value!r}" for name, value in constants.items()}
         state["interior"] = harness.load_scene(SCRIPTS_DIR / "examples" / "load_interior_gi_scene.py", replacements)["interior"]
 
@@ -129,6 +152,12 @@ def main():
         checks.capture_held(name, pipeline)
         return checks.get_capture(name, pipeline)
 
+    def capture_indirect(name):
+        harness.set_option("Realtime.DebugView", "GIIndirect")
+        view = to_linear(capture(name, REALTIME))
+        harness.set_option("Realtime.DebugView", "Lit")
+        return view / np.maximum(1.0 - view, 0.005)
+
     def set_defaults():
         harness.set_int("_DEBUG.Accumulation.MaxFrames", PATH_TRACER_FRAMES)
         harness.set_int("Realtime.GI.SettleFrames", REFERENCE_FRAMES)
@@ -138,6 +167,9 @@ def main():
         harness.set_float("Firefly.FireflyClampScale", 0.0)
         harness.set_option("Realtime.GI.Mode", "REFERENCE")
         harness.set_option("Realtime.DebugView", "Lit")
+        harness.set_option("_DEBUG.GI.ReferenceEnvironment", "FULL")
+        harness.set_float("Realtime.GI.Cache.CellScale", 0.04)
+        harness.set_int("Realtime.GI.Cache.UpdateBudget", 16384)
 
     def get_block_difference(image, expected):
         return float(np.abs(average_blocks(image) - average_blocks(expected)).mean() / expected.mean())
@@ -183,13 +215,11 @@ def main():
                 harness.set_float("Realtime.Lights.LuminanceCutoff", 0.01 * MANY_LIGHTS_SCALE)
             else:
                 load_interior(LIGHT="EMISSIVE")
-            harness.set_option("Realtime.DebugView", "GIIndirect")
             images = []
             for run, frames, paths in (("few", FEW_FRAMES, 1), ("many", MANY_FRAMES, REFERENCE_PATHS)):
                 harness.set_int("Realtime.GI.SettleFrames", frames)
                 harness.set_int("_DEBUG.GI.ReferencePaths", paths)
-                view = to_linear(capture(f"{name}_{run}", REALTIME))
-                images.append(view / np.maximum(1.0 - view, 0.005))
+                images.append(capture_indirect(f"{name}_{run}"))
             few, many = images
             error = np.abs(few - many).mean() / many.mean()
             limit, before = FEW_RAYS_ERRORS[name]
@@ -251,14 +281,148 @@ def main():
 
         harness.set_option("Realtime.GI.Mode", "OFF")
         checks.check(np.array_equal(off, capture("settle_off_again", REALTIME)), "OFF shows the same image as before", "OFF after REFERENCE")
+        start_cache(REFERENCE_FRAMES)
+        settled = capture("settle_cache", REALTIME)
+        harness.process_events(1.0)
+        checks.check(np.array_equal(settled, harness.grab_frame()), f"with CACHE the image stays the same after {REFERENCE_FRAMES} frames", "settling of CACHE")
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        checks.check(np.array_equal(off, capture("settle_off_after_cache", REALTIME)), "OFF shows the same image as before CACHE", "OFF after CACHE")
         set_defaults()
+
+    def start_cache(settle_frames=CACHE_FRAMES):
+        """With an empty cache."""
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        record(harness, [None] * 2)
+        harness.set_int("Realtime.GI.SettleFrames", settle_frames)
+        harness.set_option("Realtime.GI.Mode", "CACHE")
+
+    def read_cache_stats(log, first_line):
+        matches = [CACHE_STATS.search(line) for line in log.get_lines(first_line)]
+        return [dict(zip(CACHE_STATS_NAMES, map(int, match.groups()))) for match in matches if match]
+
+    def check_no_cell_twice(name, stats):
+        checks.check(sum(line["duplicates"] for line in stats) == 0 and sum(line["no_room"] for line in stats) == 0, f"{name}: no cell exists twice, no bucket was full", f"{name}, table")
+
+    def compare_cache_with_reference(name):
+        expected = to_linear(capture(f"{name}_reference", REALTIME))
+        start_cache()
+        image = to_linear(capture(name, REALTIME))
+        mean, difference = image.mean() / expected.mean() - 1.0, get_block_difference(image, expected)
+        checks.check(abs(mean) < MAX_CACHE_MEAN_DIFFERENCE and difference < MAX_CACHE_BLOCK_DIFFERENCE,
+                     f"{name}: mean {expected.mean():.4f} / {image.mean():.4f}, {100 * mean:+.2f} %, blocks {100 * difference:.2f} %", name)
+
+    def check_cache(light, camera):
+        def action():
+            load_interior(LIGHT=light, CAMERA=camera)
+            #the cells only see the small map
+            harness.set_option("_DEBUG.GI.ReferenceEnvironment", "AVERAGED")
+            name = f"cache_{light.lower()}_{camera.lower()}"
+            compare_cache_with_reference(name)
+            harness.set_option("Realtime.DebugView", "GICells")
+            cells = capture(f"{name}_cells", REALTIME)
+            missing = float((cells == (255, 0, 0)).all(axis=2).mean())
+            checks.check(missing == 0.0 and len(np.unique(cells.reshape(-1, 3), axis=0)) > 1000, f"{name}: {100 * missing:.3f} % of the pixels have no cell", f"{name}, cells")
+            set_defaults()
+        return action
+
+    def check_turn():
+        load_interior()
+        start_cache()
+        before = to_linear(capture("turn_before", REALTIME))
+        transform = harness._app.get_scene().get_main_camera().getTransform()
+        orientation = transform.getOrientation()
+
+        def turn_away():
+            from py_yapt import vec3
+            transform.lookAt(vec3([-5.75, 1.75, 0.0]), vec3([-10.0, 1.75, 0.0]), vec3([0.0, 1.0, 0.0]))
+
+        #no stop while the camera is away
+        harness.set_int("Realtime.GI.SettleFrames", 100000)
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        log = DebugLog(output_dir / "turn_log.txt")
+        try:
+            frames = record(harness, [turn_away] + [None] * (TURN_FRAMES - 1) + [lambda: transform.setOrientation(orientation)])
+            first_line = log.count_lines()
+            harness.process_events(1.5)
+            stats = read_cache_stats(log, first_line)
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+        checks.save("turn_away", REALTIME, frames[-2])
+        checks.save("turn_after", REALTIME, frames[-1])
+        after = to_linear(frames[-1])
+        away, mean = (to_linear(frame).mean() / before.mean() - 1.0 for frame in frames[-2:])
+        checks.check(abs(mean) < MAX_TURN_MEAN_DIFFERENCE and get_block_difference(to_linear(frames[-2]), before) > 0.1,
+                     f"turning back after {TURN_FRAMES} frames: mean {before.mean():.4f} / {after.mean():.4f}, {100 * mean:+.2f} %, blocks {100 * get_block_difference(after, before):.2f} %", "turning back")
+        if stats:
+            new, cells = sum(line["new"] for line in stats), stats[-1]["cells"]
+            checks.check(new < MAX_NEW_CELLS_SHARE * cells, f"turning back: {new} new cells, {cells} in total", "new cells after turning back")
+            check_no_cell_twice("turning back", stats)
+        else:
+            print("  SKIPPED new cells: no log lines, is another debug output listener or a debugger running?", flush=True)
+        set_defaults()
+
+    def check_leak():
+        def load(camera, door):
+            load_interior(CAMERA=camera, DOOR_OPENING=door)
+            light = state["interior"].light
+            light.setIntensity(light.getIntensity() * LEAK_LIGHT_SCALE)
+            start_cache(REFERENCE_FRAMES)
+
+        load("BRIGHT", 1.0)
+        bright = capture_indirect("leak_bright").mean()
+        load("DARK", 0.0)
+        sealed = capture_indirect("leak_sealed").max()
+        checks.check(sealed == 0.0, f"behind a closed door: at most {sealed:.5f}, in the bright room {bright:.4f}", "leak")
+        load("DARK", 1.0)
+        open_door = capture_indirect("leak_open").mean()
+        harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES)
+        state["interior"].set_door(0.0)
+        faded = capture_indirect("leak_faded").mean()
+        checks.check(open_door > 5.0 * MAX_LEAK * bright and faded < MAX_LEAK * bright,
+                     f"in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES} frames", "fading light")
+        set_defaults()
+
+    def check_cache_budget():
+        load_interior()
+        expected = to_linear(capture("budget_reference", REALTIME))
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        log = DebugLog(output_dir / "budget_log.txt")
+        try:
+            for budget, cell_scale in CACHE_BUDGETS:
+                harness.set_option("Realtime.GI.Mode", "OFF")
+                load_interior()
+                harness.set_float("Realtime.GI.Cache.CellScale", cell_scale)
+                harness.set_int("Realtime.GI.Cache.UpdateBudget", budget)
+                harness.process_events(0.5)
+                first_line = log.count_lines()
+                start_cache()
+                image = to_linear(capture(f"budget_{budget}", REALTIME))
+                harness.process_events(0.5)
+                stats = read_cache_stats(log, first_line)
+                if not stats:
+                    print("  SKIPPED budget: no log lines, is another debug output listener or a debugger running?", flush=True)
+                    continue
+                updates, requests = (max(line[key] for line in stats) for key in ("updates", "requests"))
+                checks.check(updates == budget and requests > budget, f"budget {budget}: at most {updates} updates and {requests} requests in {sum(line['frames'] for line in stats)} frames", f"budget {budget}")
+                check_no_cell_twice(f"budget {budget}", stats)
+                if budget > 64:
+                    difference = get_block_difference(image, expected)
+                    checks.check(difference < MAX_CACHE_BLOCK_DIFFERENCE, f"budget {budget}: blocks {100 * difference:.2f} %", f"image with budget {budget}")
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+            set_defaults()
 
     steps = [(set_defaults, 0.0)]
     if "reference" in cases:
         steps += [(check_light(light), 0.0) for light in ("POINT", "SPOT", "SUN", "EMISSIVE")]
     if "few_rays" in cases:
         steps += [(check_few_rays(name), 0.0) for name in FEW_RAYS_ERRORS]
-    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("view", check_view), ("settle", check_settle)) if case in cases]
+    if "cache" in cases:
+        steps += [(check_cache(light, camera), 0.0) for light, camera in CACHE_CASES]
+    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("view", check_view), ("settle", check_settle),
+                                                    ("turn", check_turn), ("leak", check_leak), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

@@ -18,7 +18,9 @@ namespace YAPT
 		enum GIDebugViewStageConnection
 		{
 			GIDEBUGVIEW_STAGE_CONNECTION_COLOR, //output, a single pixel in other views
-			GIDEBUGVIEW_STAGE_CONNECTION_LIGHT //input
+			GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, //input
+			GIDEBUGVIEW_STAGE_CONNECTION_VISIBILITY, //input
+			GIDEBUGVIEW_STAGE_CONNECTION_CACHE_KEYS //input, WorldCacheStage::CACHE_BUFFER_KEYS
 		};
 
 		GIDebugViewStage(RealtimeSceneResources* sceneResources, RealtimeGIData* giData);
@@ -45,7 +47,8 @@ namespace YAPT
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeGIData* m_giData;
 		OptionsVarHandle m_debugViewVar;
-		PostProcessComputePassUtility m_pass;
+		PostProcessComputePassUtility m_lightPass;
+		PostProcessComputePassUtility m_cellsPass;
 		ComputeNode* m_node;
 		bool m_hasFullTexture;
 		uint32_t m_renderWidth;

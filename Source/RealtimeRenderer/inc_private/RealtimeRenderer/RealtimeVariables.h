@@ -16,6 +16,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_MOTION 15
 #define REALTIME_DEBUG_VIEW_OPTION_REPROJECTION 16
 #define REALTIME_DEBUG_VIEW_OPTION_GI_INDIRECT 17
+#define REALTIME_DEBUG_VIEW_OPTION_GI_CELLS 18
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -63,6 +64,12 @@
 #define RVARNAME_REALTIME_GI_MODE "Realtime.GI.Mode"
 //frames without a change until the indirect light is finished and costs nothing anymore
 #define RVARNAME_REALTIME_GI_SETTLE_FRAMES "Realtime.GI.SettleFrames"
+//size of the world cache's cells relative to their distance from the camera, it is rounded down to a power of two
+#define RVARNAME_REALTIME_GI_CACHE_CELL_SCALE "Realtime.GI.Cache.CellScale"
+//most cells of the world cache updated per frame, 0: no limit. New cells go first, then the ones that waited longest
+#define RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET "Realtime.GI.Cache.UpdateBudget"
+//logs what the world cache did, every 30 frames
+#define RVARNAME_REALTIME_DEBUG_GI_LOG_STATS "_DEBUG.GI.LogStats"
 //paths per pixel and frame in the mode REFERENCE
 #define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS "_DEBUG.GI.ReferencePaths"
 //what the rays of REFERENCE see where they hit nothing: the environment map, or the average that the faster modes use

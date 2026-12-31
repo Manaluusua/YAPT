@@ -1,8 +1,32 @@
-#include "realtime/gi/giResources.hlsl"
+#define GI_CACHE_READ_ONLY
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/visibilitySurface.hlsl"
 
+Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float4> g_giLight : register(t72, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> g_target : register(u79, space0);
+
+//a color per cell of the world cache, red without one
+float3 getCellColor(uint2 pixel)
+{
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	if (visibility.x == 0)
+	{
+		return 0.05f;
+	}
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), viewRayDirection(pixel + 0.5f));
+	float3 positionWS = mul(getTransformDataForInstance(instanceIndex).getObjToWorld(), float4(fetchMeshPosition(meshEntry.positionBuffer, surface.indices, surface.barycentrics), 1.f));
+	CacheKey key = makeCacheKey(positionWS, surface.normalWS, calculateCacheLevel(positionWS));
+	if (g_gi.mode != GI_MODE_CACHE || findCacheCell(key) == GI_NO_CELL)
+	{
+		return float3(1.f, 0.f, 0.f);
+	}
+	uint color = calculateKeyHash(key);
+	return 0.2f + 0.8f * float3(color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF) / 255.f;
+}
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
@@ -12,6 +36,11 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	{
 		return;
 	}
+#ifdef GI_DEBUG_CELLS
+	float3 color = getCellColor(pixel);
+#else
 	float3 light = g_gi.mode == GI_MODE_OFF ? 0.f : g_giLight.Load(int3(pixel, 0)).rgb;
-	g_target[pixel] = float4(light / (1.f + light), 1.f);
+	float3 color = light / (1.f + light);
+#endif
+	g_target[pixel] = float4(color, 1.f);
 }

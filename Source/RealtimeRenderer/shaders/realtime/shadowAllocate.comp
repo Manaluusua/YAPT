@@ -1,5 +1,6 @@
 #include "globalDefinitions.hlsl"
 #include "realtime/shadowCommon.hlsl"
+#include "realtime/priorityBuckets.hlsl"
 
 //keep in sync with ShadowAtlasStage::PushConstants
 struct ShadowAllocatePushConstants
@@ -35,11 +36,7 @@ uint stateAddress(uint index)
 //every lane of the wave calls it
 void addToCounter(uint counter, uint value)
 {
-	uint sum = WaveActiveSum(value);
-	if (WaveIsFirstLane() && sum != 0)
-	{
-		g_allocState.InterlockedAdd(stateAddress(counter), sum);
-	}
+	addToCounter(g_allocState, stateAddress(counter), value);
 }
 
 void pushFreePage(uint page)
@@ -126,10 +123,10 @@ bool isPastRankLimit(uint distanceBits, uint rankLimit)
 
 //dirty pages and pages of finer levels: a page that waited long enough ends up in the half's first bucket, ahead of everything
 //that only just became due
-uint agedBucket(uint distance, uint waitedFrames)
+uint agedPageBucket(uint distance, uint waitedFrames)
 {
 	uint bucket = SHADOW_PRIORITY_DISTANCE_BUCKETS + 1 + min(distance, SHADOW_PRIORITY_DISTANCE_BUCKETS - 2);
-	return max(bucket - min(waitedFrames / SHADOW_PRIORITY_AGE_STEP, bucket), SHADOW_PRIORITY_DISTANCE_BUCKETS);
+	return agedBucket(bucket, waitedFrames, SHADOW_PRIORITY_AGE_STEP, SHADOW_PRIORITY_DISTANCE_BUCKETS);
 }
 
 //frames a frame number stored in a tile header lies back, it can be the next frame's
@@ -387,7 +384,7 @@ void classifyPages(uint3 dispatchId : SV_DispatchThreadID)
 
 			uint nearest = distanceBucket(distance);
 			//while its light's new pose is rendered the previous one is sampled, so nothing is missing yet
-			buckets = uint4(frames.w != 0 ? agedBucket(nearest, framesSince(frames.w)) : nearest, agedBucket(nearest, framesSince(frames.z)), 0, 0);
+			buckets = uint4(frames.w != 0 ? agedPageBucket(nearest, framesSince(frames.w)) : nearest, agedPageBucket(nearest, framesSince(frames.z)), 0, 0);
 			redraw = dirty & uint4(touchedActive, target == SHADOW_PAGE_TABLE_PENDING ? touched : uint2(0, 0));
 			if (any(redraw != 0))
 			{
@@ -400,7 +397,7 @@ void classifyPages(uint3 dispatchId : SV_DispatchThreadID)
 				}
 				else
 				{
-					buckets.z = agedBucket(nearest, age - delay);
+					buckets.z = agedPageBucket(nearest, age - delay);
 				}
 			}
 		}

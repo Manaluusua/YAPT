@@ -69,7 +69,7 @@ float4 main(Input input) : SV_TARGET
 	{
 		return g_litColorHdr.Load(int3(input.pos.xy, 0));
 	}
-	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_INDIRECT)
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_INDIRECT || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_CELLS)
 	{
 		return g_giDebugColor.Load(int3(input.pos.xy, 0));
 	}

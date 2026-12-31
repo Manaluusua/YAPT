@@ -19,6 +19,10 @@
 //t83: averaged environment
 //u84: target of giEnvironment.comp
 //t85: its first result, where the second pass reads it
+//u86 to u90: keys, request frames, cells, state and requests of the world cache (worldCache.hlsl). Read only shaders use t
+//u91: arguments for the passes over the requests (cacheRequests.comp)
+//u92: granted requests
+//u93: arguments for the pass over the granted requests (cacheRequests.comp)
 
 //keep in sync with RealtimeGIData
 struct GIConstants
@@ -34,6 +38,10 @@ struct GIConstants
 	uint environmentTexture;
 	float environmentIntensity;
 	float ambient; //Realtime.Lighting.Ambient
+	uint frame; //only counts the frames in which global illumination runs
+	uint randomSeed; //of the frame, for everything that averages less than all unchanged frames
+	float cacheCellScale; //Realtime.GI.Cache.CellScale
+	uint cacheUpdateBudget; //0xFFFFFFFF: no limit
 	uint pad;
 };
 ConstantBuffer<GIConstants> g_gi : register(b71, space0);
@@ -60,6 +68,18 @@ float3 giAveragedEnvironment(float3 directionWS)
 	}
 	uint2 field = min((uint2)((encodeOctahedral(directionWS) * 0.5f + 0.5f) * GI_ENVIRONMENT_SIZE), GI_ENVIRONMENT_SIZE - 1);
 	return g_giAveragedEnvironment.Load(int3(field, 0)).rgb * g_gi.environmentIntensity;
+}
+
+//the axes are exact
+uint packGINormal(float3 normal)
+{
+	uint2 octahedral = (uint2)round(saturate(encodeOctahedral(normal) * 0.5f + 0.5f) * 65534.f);
+	return octahedral.x | (octahedral.y << 16);
+}
+
+float3 unpackGINormal(uint packed)
+{
+	return decodeOctahedral(float2(packed & 0xFFFF, packed >> 16) / 65534.f * 2.f - 1.f);
 }
 
 float giBrightness(float3 light)

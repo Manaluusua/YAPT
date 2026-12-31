@@ -15,6 +15,8 @@
 #include <RealtimeRenderer/RealtimeGIData.h>
 #include <RealtimeRenderer/GIEnvironmentStage.h>
 #include <RealtimeRenderer/GIReferenceStage.h>
+#include <RealtimeRenderer/WorldCacheStage.h>
+#include <RealtimeRenderer/GIPixelStage.h>
 #include <RealtimeRenderer/GIDebugViewStage.h>
 #include <RealtimeRenderer/RealtimeLightCullEntriesStage.h>
 #include <RealtimeRenderer/RealtimeLightGridStage.h>
@@ -52,6 +54,8 @@ namespace YAPT
 		m_motionStage(nullptr),
 		m_giEnvironmentStage(nullptr),
 		m_giReferenceStage(nullptr),
+		m_worldCacheStage(nullptr),
+		m_giPixelStage(nullptr),
 		m_giDebugViewStage(nullptr),
 		m_resolveStage(nullptr)
 	{
@@ -143,6 +147,8 @@ namespace YAPT
 		m_motionStage = new RealtimeMotionStage(m_sceneResources);
 		m_giEnvironmentStage = new GIEnvironmentStage(m_giData);
 		m_giReferenceStage = new GIReferenceStage(m_sceneResources, m_lightData, m_giData);
+		m_worldCacheStage = new WorldCacheStage(m_sceneResources, m_lightData, m_giData);
+		m_giPixelStage = new GIPixelStage(m_sceneResources, m_giData);
 		m_giDebugViewStage = new GIDebugViewStage(m_sceneResources, m_giData);
 		m_resolveStage = new VisibilityDebugResolveStage(m_sceneResources, m_meshletCullingStage, m_motionStage);
 
@@ -154,6 +160,8 @@ namespace YAPT
 		addRenderStage(m_motionStage);
 		addRenderStage(m_giEnvironmentStage);
 		addRenderStage(m_giReferenceStage);
+		addRenderStage(m_worldCacheStage);
+		addRenderStage(m_giPixelStage);
 		addRenderStage(m_lightCullEntriesStage);
 		addRenderStage(m_lightCullingStage);
 		addRenderStage(m_lightGridStage);
@@ -227,9 +235,22 @@ namespace YAPT
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_giReferenceStage->setInputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
-		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
-		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION));
-		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT));
+		m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
+		m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		for (uint32_t i = 0; i < WorldCacheStage::CACHE_BUFFER_COUNT; ++i)
+		{
+			m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_CACHE + i, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + i));
+			m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_REQUESTED + i, m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE + i));
+		}
+		//the graph is compiled again when the mode changes
+		const bool usesWorldCache = m_giData->usesWorldCache();
+		const RenderStageConnection giLight = usesWorldCache ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_LIGHT) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT);
+		const RenderStageConnection giDirection = usesWorldCache ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_DIRECTION) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION);
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT, giLight);
+		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION, giDirection);
+		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, giLight);
+		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_CACHE_KEYS, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_FINISHED + WorldCacheStage::CACHE_BUFFER_KEYS));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_GI_DEBUG_COLOR, m_giDebugViewStage->getOutputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_COLOR));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
 		m_subsurfaceStage->setInputConnection(SubsurfaceScatteringStage::SUBSURFACESCATTERING_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));

@@ -8,7 +8,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -21,9 +21,12 @@ namespace YAPT
 		config.registerFloat(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF, 0.01f, 1e-5f, 10.f);
 		config.registerFloat(RVARNAME_REALTIME_LIGHTING_AMBIENT, 0.05f, 0.f, 10.f);
 
-		const char* const giModes[] = { "OFF", "REFERENCE" };
+		const char* const giModes[] = { "OFF", "REFERENCE", "CACHE" };
 		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_OFF, giModes);
 		config.registerInt(RVARNAME_REALTIME_GI_SETTLE_FRAMES, 240, 1, 100000);
+		config.registerFloat(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE, 0.04f, 0.005f, 0.2f);
+		config.registerInt(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET, 16384, 0, GI_CACHE_CELL_COUNT);
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS, 0, offOn);
 		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
 		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);

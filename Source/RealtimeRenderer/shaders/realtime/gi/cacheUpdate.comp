@@ -1,0 +1,107 @@
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/giLights.hlsl"
+#include "realtime/priorityBuckets.hlsl"
+
+//New light for the granted cells of the world cache: from lights, and from a few rays that look up the light in the cells they hit. These contain
+//the light of others in turn, so every update adds a bounce
+
+RWByteAddressBuffer g_grantedRequests : register(u92, space0);
+
+float3 averageCacheLight(float3 average, float3 light, bool isUnchanged, inout uint updates)
+{
+	updates = (isUnchanged ? updates : min(updates, GI_CACHE_KEPT_UPDATES)) + 1;
+	uint kept = updates <= GI_CACHE_KEPT_UPDATES ? updates : max(updates / GI_CACHE_KEPT_SHARE_DIVISOR, GI_CACHE_KEPT_UPDATES);
+	return lerp(average, light, 1.f / kept);
+}
+
+//False if there is no light known yet where the ray ends. surfaceLight: what arrives at the start of the ray
+bool fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 directionWS, bool createsCells, out float3 light)
+{
+	GIRayResult ray = traceGIRay(spawnRayOrigin(surface.positionWS, surface.triangleNormalWS, directionWS), directionWS);
+	if (!ray.isHit)
+	{
+		light = giAveragedEnvironment(directionWS);
+		return true;
+	}
+
+	light = 0.f;
+	float rayWidth = ray.rayLength * sqrt(PI / GI_CACHE_RAYS_PER_UPDATE);
+	RayHit hit = fetchRayHit(ray.instanceIndex, ray.primitiveIndex, ray.barycentrics, directionWS, rayWidth);
+	if (any(hit.albedo > 0.f))
+	{
+		CacheLight arriving;
+		if (createsCells)
+		{
+			arriving = loadCacheLight(requestCacheCell(hit.positionWS, hit.triangleNormalWS, GI_CACHE_REQUEST_BY_CELL, g_gi.frame + 1));
+		}
+		else
+		{
+			arriving = sampleWorldCache(hit.positionWS, hit.triangleNormalWS);
+		}
+		if (arriving.updates == 0)
+		{
+			if (createsCells)
+			{
+				return false;
+			}
+			//Without a cell that will never change. Leaving these rays out would give too much weight to those that reach the sky
+			arriving.indirectLight = surfaceLight;
+		}
+		light = min(hit.albedo, GI_CACHE_MAX_ALBEDO) * (arriving.directLight + arriving.indirectLight);
+	}
+	if (any(hit.emission > 0.f) && !isSampledEmitter(ray.instanceIndex, surface.positionWS, GI_EMITTER_LIMIT_CACHE))
+	{
+		light += hit.emission;
+	}
+	return true;
+}
+
+[numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	bool isGranted = dispatchId.x < g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_GRANTED));
+	if (isGranted)
+	{
+		uint request = g_grantedRequests.Load(dispatchId.x * 4);
+		uint index = request & GI_CACHE_LIST_CELL_MASK;
+		CacheCell cell = g_cacheCells[index];
+		float3 normalWS = unpackGINormal(cell.normal);
+		GISurface surface = makeGISurface(cell.positionWS, normalWS, normalWS);
+		GIRandom random = makeGIRandom(g_cacheKeys.Load(index * 4), g_gi.randomSeed);
+		bool isUnchanged = g_gi.frame - cell.updateFrame <= g_gi.unchangedFrames;
+
+		float3 directLight = sampleGIPunctualLights(surface, random) + sampleGIDirectionalLights(surface, random);
+		cell.directLight = averageCacheLight(cell.directLight, directLight, isUnchanged, cell.directUpdates);
+
+		//only cells that pixels asked for create others, otherwise the cells of a room would keep each other after the camera has left it
+		bool createsCells = (request & GI_CACHE_LIST_BY_PIXEL) != 0;
+		float3 surfaceLight = cell.directLight + cell.indirectLight;
+		float3 raySum = 0.f;
+		uint rayCount = 0;
+		for (uint i = 0; i < GI_CACHE_RAYS_PER_UPDATE; ++i)
+		{
+			//one ray per quarter of the directions
+			float2 position = (float2(i & 1, i >> 1) + random.next2()) * 0.5f;
+			float3 rayLight;
+			if (fetchCacheRayLight(surface, surfaceLight, sampleGIDirection(normalWS, position), createsCells, rayLight))
+			{
+				raySum += rayLight;
+				++rayCount;
+			}
+		}
+		if (rayCount > 0)
+		{
+			float3 toEmitterWS;
+			float3 indirectLight = raySum / rayCount + sampleGIEmitters(surface, GI_EMITTER_LIMIT_CACHE, random, toEmitterWS);
+			cell.indirectLight = averageCacheLight(cell.indirectLight, indirectLight, isUnchanged, cell.indirectUpdates);
+		}
+
+		//the position may already be the one for the next frame
+		g_cacheCells[index].directLight = cell.directLight;
+		g_cacheCells[index].directUpdates = cell.directUpdates;
+		g_cacheCells[index].indirectLight = cell.indirectLight;
+		g_cacheCells[index].indirectUpdates = cell.indirectUpdates;
+		g_cacheCells[index].updateFrame = g_gi.frame;
+	}
+	addToCounter(g_cacheState, cacheStateAddress(GI_CACHE_STATE_UPDATED), isGranted ? 1 : 0);
+}

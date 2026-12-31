@@ -32,11 +32,16 @@ uint hashPixel(uint2 pixel)
 	return hash(pixel.x | (pixel.y << 16));
 }
 
-GIRandom makeGIRandom(uint2 pixel, uint sampleIndex)
+GIRandom makeGIRandom(uint seed, uint sampleIndex)
 {
 	GIRandom random;
-	random.state = hash(hashPixel(pixel) + sampleIndex);
+	random.state = hash(hash(seed) + sampleIndex);
 	return random;
+}
+
+GIRandom makeGIRandom(uint2 pixel, uint sampleIndex)
+{
+	return makeGIRandom(pixel.x | (pixel.y << 16), sampleIndex);
 }
 
 //cosine distribution around the normal
@@ -55,6 +60,7 @@ struct GIRayResult
 	uint instanceIndex;
 	uint primitiveIndex;
 	float2 barycentrics;
+	float rayLength;
 };
 
 RayDesc makeGIRay(float3 origin, float3 direction, float rayLength)
@@ -81,6 +87,7 @@ GIRayResult traceGIRay(float3 origin, float3 direction)
 		result.instanceIndex = query.CommittedInstanceID();
 		result.primitiveIndex = query.CommittedPrimitiveIndex();
 		result.barycentrics = query.CommittedTriangleBarycentrics();
+		result.rayLength = query.CommittedRayT();
 	}
 	return result;
 }

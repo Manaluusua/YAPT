@@ -1,0 +1,55 @@
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/giTracing.hlsl"
+#include "realtime/visibilitySurface.hlsl"
+
+//The indirect light of every pixel. GI_MODE_CACHE: plainly the light of its cell
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_giLightTarget : register(u74, space0);
+[[vk::image_format("r32ui")]]
+RWTexture2D<uint> g_giDirectionTarget : register(u75, space0);
+
+//How many pixels of a cell ask for it on average. With all of them the first one in the order of the dispatch would always win, and with it the
+//same corner of the cell. A cell that nobody asks for by chance waits a frame
+static const float REQUESTS_PER_CELL = 2.f;
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+	g_giDirectionTarget[pixel] = 0; //a cell doesn't know where its light comes from
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	if (visibility.x == 0)
+	{
+		g_giLightTarget[pixel] = 0.f;
+		return;
+	}
+
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	float3 viewDir = viewRayDirection(pixel + 0.5f);
+	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), viewDir);
+	float3 positionWS = calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz);
+
+	int level = calculateCacheLevel(positionWS);
+	uint cell = findCacheCell(makeCacheKey(positionWS, surface.normalWS, level));
+	CacheLight light = loadCacheLight(cell);
+
+	float2 pixelsPerUnit = getPixelsPerUnit(distance(positionWS, g_realtimeView.cameraPositionWS.xyz)) * calculateCacheCellSize(level);
+	float pixelsPerCell = pixelsPerUnit.x * pixelsPerUnit.y * abs(dot(surface.normalWS, viewDir));
+	GIRandom random = makeGIRandom(pixel, g_gi.randomSeed);
+	if (light.updates == 0 || random.next() * pixelsPerCell < REQUESTS_PER_CELL)
+	{
+		requestCacheCell(positionWS, surface.normalWS, GI_CACHE_REQUEST_BY_PIXEL, g_gi.frame + 1);
+	}
+	if (light.updates == 0)
+	{
+		light = sampleWorldCache(positionWS, surface.normalWS);
+	}
+	g_giLightTarget[pixel] = float4(light.indirectLight, 1.f);
+}

@@ -1,4 +1,4 @@
-"""What the image tests in this folder and Tests/Motion share: command line, captures of held frames, comparisons and the debug log.
+"""What the image tests in this folder, Tests/Motion and Tests/RealtimeGI share: command line, captures of held or consecutive frames, comparisons and the debug log.
 
 Call parse_args before importing yapt_harness or py_yapt, it selects the build and the backend."""
 
@@ -58,6 +58,9 @@ class DebugLog:
 
     def count_lines(self):
         return len(self._read())
+
+    def get_lines(self, first_line=0):
+        return self._read()[first_line:]
 
     def find_numbers(self, pattern, first_line, last_line=None):
         """The number in the first group of every line that matches."""
@@ -182,6 +185,40 @@ class ImageChecks:
             return 1
         print("\n  PASSED", flush=True)
         return 0
+
+
+def record(harness, actions):
+    """One frame per action, the first that shows it. The actions run in consecutive ticks, None changes nothing."""
+    from py_yapt import ReadbackTarget
+    from yapt_harness import readback_to_rgb
+    remaining, readbacks, errors = list(actions), [], []
+
+    def tick(_):
+        try:
+            action = remaining.pop(0)
+            if action is not None:
+                action()
+            readbacks.append(harness.renderer.readback(ReadbackTarget.FinalColor))
+        except Exception as error:
+            errors.append(error)
+            remaining.clear()
+        if not remaining:
+            harness._app.remove_tick_listener(tick)
+
+    harness._app.add_tick_listener(tick)
+    try:
+        while remaining:
+            harness.process_events(0.01)
+        if errors:
+            raise errors[0]
+        frames = []
+        for readback in readbacks:
+            harness._wait_for_readback(readback)
+            frames.append(readback_to_rgb(readback.getData()))
+        return frames
+    finally:
+        for readback in readbacks:
+            readback.release()
 
 
 def create_test_stage(app):

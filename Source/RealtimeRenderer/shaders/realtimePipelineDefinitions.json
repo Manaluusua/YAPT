@@ -329,6 +329,84 @@
 				}
 			]
 		},
+		"realtimeGICacheClear": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "clearCache"
+				}
+			]
+		},
+		"realtimeGICachePrepare": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "prepareRequests"
+				}
+			]
+		},
+		"realtimeGICacheRequest": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "requestCells"
+				}
+			]
+		},
+		"realtimeGICacheGrant": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "grantCells"
+				}
+			]
+		},
+		"realtimeGICacheFree": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "freeCells"
+				}
+			]
+		},
+		"realtimeGICacheUpdate": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheUpdate.comp"
+				}
+			]
+		},
+		"realtimeGIPixels": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giPixels.comp"
+				}
+			]
+		},
+		"realtimeGIDebugCells": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp",
+					"defines": ["GI_DEBUG_CELLS"]
+				}
+			]
+		},
 		"realtimeGIDebugView": {
 			"stages":
 			[
