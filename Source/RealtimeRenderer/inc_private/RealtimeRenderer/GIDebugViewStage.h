@@ -21,7 +21,8 @@ namespace YAPT
 			GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, //input
 			GIDEBUGVIEW_STAGE_CONNECTION_VISIBILITY, //input
 			GIDEBUGVIEW_STAGE_CONNECTION_CACHE_KEYS, //input, WorldCacheStage::CACHE_BUFFER_KEYS
-			GIDEBUGVIEW_STAGE_CONNECTION_PROBES //input, SCREENPROBE_STAGE_CONNECTION_PROBES
+			GIDEBUGVIEW_STAGE_CONNECTION_PROBES, //input, SCREENPROBE_STAGE_CONNECTION_PROBES
+			GIDEBUGVIEW_STAGE_CONNECTION_PROBE_REQUESTS //input, SCREENPROBE_STAGE_CONNECTION_REQUESTS
 		};
 
 		GIDebugViewStage(RealtimeSceneResources* sceneResources, RealtimeGIData* giData);
@@ -42,7 +43,8 @@ namespace YAPT
 
 	private:
 
-		bool isSelected() const;
+		//nullptr for other views
+		PostProcessComputePassUtility* getSelectedPass();
 		void execute(const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
@@ -51,6 +53,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_lightPass;
 		PostProcessComputePassUtility m_cellsPass;
 		PostProcessComputePassUtility m_probesPass;
+		PostProcessComputePassUtility m_updatesPass;
 		ComputeNode* m_node;
 		bool m_hasFullTexture;
 		uint32_t m_renderWidth;

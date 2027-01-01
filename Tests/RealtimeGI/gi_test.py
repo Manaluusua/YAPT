@@ -11,6 +11,10 @@
   - cache: the world cache (CACHE) shows the light of REFERENCE after many frames, and every pixel has a cell
   - probes: the same for the screen probes (PROBES), with every type of light, below an environment map and after few frames
   - probe_spacing: every tile has a probe at every Realtime.GI.Probes.Spacing, which doesn't change the light
+  - cut: after the camera jumped, every area has one probe in the first frame, four in the second, and then as many as the budget allows. The error
+    of the first frames is printed and falls
+  - probe_budget: no frame updates more probes than Realtime.GI.Probes.UpdateBudget, also when the camera jumps in every frame
+  - small_budget: with the smallest budgets for probes and cells, every pixel has light after ten seconds
   - walk: with PROBES the light stays while the camera walks through the door: frames in between are like settled ones, and few probes are new.
     Nothing of the old light is left when GI was off while the camera jumped
   - moving_objects: the same for objects that turn, move and bend in every frame
@@ -33,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "walk", "moving_objects", "turn", "leak", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -83,7 +87,22 @@ MAX_PROBES_BLOCK_DIFFERENCE = 0.02
 MAX_PROBES_MEAN_DIFFERENCE = 0.01
 PROBES_FRAMES = (1, 4, 16, 64, 1000)
 PROBES_CASES = CACHE_CASES + (("OUTDOORS", ""),)
-PROBE_SPACINGS = (4, 8, 16, 32)
+#options and pixels
+PROBE_SPACINGS = (("AUTO", 8), ("4", 4), ("8", 8), ("16", 16), ("32", 32))
+AREA_SIZE = 32
+#less than a third of the tiles
+CUT_BUDGET = 2048
+CUT_FRAMES = (1, 2, 4, 8, 16, 64)
+#difference from the expected number of probes, of the tiles: some borrow the probe of a neighbour
+MAX_CUT_PROBES_DIFFERENCE = 0.02
+#average error of blocks divided by the average brightness, after the first and the last of CUT_FRAMES
+MAX_CUT_ERRORS = (0.15, 0.03)
+#the error of a frame can be this much larger than the one before in CUT_FRAMES
+MAX_CUT_ERROR_RISE = 1.05
+PROBE_BUDGETS = (64, 1024, 8192)
+JUMP_FRAMES = 60
+SMALL_BUDGET = 64
+SMALL_BUDGET_SECONDS = 10.0
 #at 60 frames per second it moves 1.5 units per second, and turns by up to 108 degrees
 WALK_FRAMES = 140
 WALK_STEP = 0.025
@@ -110,7 +129,8 @@ LEAK_LIGHT_SCALE = 20.0
 #budget and Realtime.GI.Cache.CellScale. The last ones need more updates than the budget has
 CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
 CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
-PROBE_STATS = re.compile(r"Realtime GI: in the last (\d+) frames (\d+) new probes, at most (\d+) new ones and (\d+) updates per frame")
+PROBE_STATS = re.compile(r"Realtime GI: in the last (\d+) frames (\d+) new probes, at most (\d+) new ones, (\d+) requests and (\d+) updates per frame")
+PROBE_STATS_NAMES = ("frames", "new", "most_new", "requests", "updates")
 CACHE_STATS_NAMES = ("cells", "frames", "new", "removed", "requests", "updates", "age", "no_room", "duplicates")
 
 
@@ -207,6 +227,8 @@ def main():
         harness.set_float("Realtime.GI.Cache.CellScale", 0.04)
         harness.set_int("Realtime.GI.Cache.UpdateBudget", 16384)
         harness.set_option("Realtime.GI.Probes.Spacing", "8")
+        harness.set_int("Realtime.GI.Probes.AreaSize", AREA_SIZE)
+        harness.set_int("Realtime.GI.Probes.UpdateBudget", 8192)
 
     def get_block_difference(image, expected):
         return float(np.abs(average_blocks(image) - average_blocks(expected)).mean() / expected.mean())
@@ -337,7 +359,9 @@ def main():
             start_mode(mode, REFERENCE_FRAMES)
             settled = capture(f"settle_{mode.lower()}", REALTIME)
             harness.process_events(1.0)
-            checks.check(np.array_equal(settled, harness.grab_frame()), f"with {mode} the image stays the same after {REFERENCE_FRAMES} frames", f"settling of {mode}")
+            later = harness.grab_frame()
+            changes = np.abs(later.astype(int) - settled.astype(int)).max(axis=2)
+            checks.check(changes.max() == 0, f"with {mode} the image stays the same after {REFERENCE_FRAMES} frames: {np.count_nonzero(changes)} pixels changed, by at most {changes.max()}", f"settling of {mode}")
             harness.set_option("Realtime.GI.Mode", "OFF")
             checks.check(np.array_equal(off, capture(f"settle_off_after_{mode.lower()}", REALTIME)), f"OFF shows the same image as before {mode}", f"OFF after {mode}")
         set_defaults()
@@ -352,6 +376,10 @@ def main():
     def read_cache_stats(log, first_line):
         matches = [CACHE_STATS.search(line) for line in log.get_lines(first_line)]
         return [dict(zip(CACHE_STATS_NAMES, map(int, match.groups()))) for match in matches if match]
+
+    def read_probe_stats(log, first_line):
+        matches = [PROBE_STATS.search(line) for line in log.get_lines(first_line)]
+        return [dict(zip(PROBE_STATS_NAMES, map(int, match.groups()))) for match in matches if match]
 
     def check_no_cell_twice(name, stats):
         checks.check(sum(line["duplicates"] for line in stats) == 0 and sum(line["no_room"] for line in stats) == 0, f"{name}: no cell exists twice, no bucket was full", f"{name}, table")
@@ -403,18 +431,110 @@ def main():
     def check_probe_spacing():
         load_interior()
         expected = to_linear(capture("spacing_reference", REALTIME))
-        for spacing in PROBE_SPACINGS:
-            harness.set_option("Realtime.GI.Probes.Spacing", str(spacing))
+        for option, spacing in PROBE_SPACINGS:
+            harness.set_option("Realtime.GI.Probes.Spacing", option)
             start_mode("PROBES", REFERENCE_FRAMES)
-            difference = get_block_difference(to_linear(capture(f"spacing_{spacing}", REALTIME)), expected)
+            difference = get_block_difference(to_linear(capture(f"spacing_{option}", REALTIME)), expected)
             harness.set_option("Realtime.DebugView", "GIProbes")
-            view = capture(f"spacing_{spacing}_probes", REALTIME)
+            view = capture(f"spacing_{option}_probes", REALTIME)
             harness.set_option("Realtime.DebugView", "Lit")
             red, green, blue = (view[..., i] for i in range(3))
             missing = float(((red == 255) & (green == 0) & (blue == 0)).mean())
-            probes, tiles = int(((red == 255) & (green > 0) & (blue == 0)).sum()), math.prod(-(-size // spacing) for size in view.shape[:2])
+            probes, tiles = int(find_probes(view).sum()), math.prod(-(-size // spacing) for size in view.shape[:2])
             checks.check(missing == 0.0 and probes == tiles and difference < MAX_PROBES_BLOCK_DIFFERENCE,
-                         f"spacing {spacing}: {probes} probes in {tiles} tiles, {100 * missing:.2f} % without one, blocks {100 * difference:.2f} %", f"spacing {spacing}")
+                         f"spacing {option}: {probes} probes in {tiles} tiles, {100 * missing:.2f} % without one, blocks {100 * difference:.2f} %", f"spacing {option}")
+        set_defaults()
+
+    def find_probes(view):
+        """The pixels of the probes in the GIProbes view."""
+        return (view[..., 0] == 255) & (view[..., 1] > 0) & (view[..., 2] == 0)
+
+    def count_probes(view, size):
+        """Per block of size x size pixels, those at the right and bottom edge can be smaller."""
+        probes = find_probes(view)
+        padded = np.pad(probes, [(0, -length % size) for length in probes.shape])
+        return padded.reshape(padded.shape[0] // size, size, padded.shape[1] // size, size).sum(axis=(1, 3))
+
+    def place_camera_in(room):
+        from py_yapt import vec3
+        position, target = {"BRIGHT": ((-5.75, 1.75, 0.0), (0.0, 1.0, 0.0)), "DARK": ((5.5, 1.75, 1.75), (0.0, 1.0, -0.5))}[room]
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3(list(position)), vec3(list(target)), vec3([0.0, 1.0, 0.0]))
+
+    def check_cut():
+        #with a closed door the cameras see no common surfaces, whose probes would stay
+        load_interior(DOOR_OPENING=0.0)
+        jump = [lambda: place_camera_in("DARK")] + [None] * (CUT_FRAMES[-1] - 1)
+        harness.set_int("Realtime.GI.Probes.UpdateBudget", CUT_BUDGET)
+        start_mode("PROBES", REFERENCE_FRAMES)
+        capture("cut_before", REALTIME)
+        harness.set_option("Realtime.DebugView", "GIProbes")
+        views = record(harness, jump[:CUT_FRAMES[3]])
+        areas, quarters, tiles = (count_probes(views[0], size).size for size in (AREA_SIZE, AREA_SIZE // 2, 8))
+        tolerance = MAX_CUT_PROBES_DIFFERENCE * tiles
+        expected = areas
+        for i, view in enumerate(views):
+            checks.save(f"cut_probes_{i + 1}", REALTIME, view)
+            probes = int(find_probes(view).sum())
+            #smallest number of probes in the areas, in their quarters from the second frame on
+            fewest = int(count_probes(view, AREA_SIZE if i == 0 else AREA_SIZE // 2).min())
+            checks.check(fewest >= 1 and expected - tolerance <= probes <= expected + tolerance, f"cut, frame {i + 1}: {probes} probes, expected {expected}, at least {fewest} per {'area' if i == 0 else 'quarter of an area'}", f"probes in frame {i + 1} after a cut")
+            expected = quarters if i == 0 else min(expected + CUT_BUDGET, tiles)
+
+        set_defaults()
+        state["interior"].set_door(1.0)
+        place_camera_in("BRIGHT")
+        start_mode("PROBES", REFERENCE_FRAMES)
+        capture_indirect("cut_before_errors")
+        frames = record_indirect(jump)
+        settled = capture_indirect("cut_settled")
+        errors = []
+        for frame in CUT_FRAMES:
+            checks.save(f"cut_{frame}", REALTIME, frames[frame - 1])
+            errors.append(get_block_difference(to_light(frames[frame - 1]), settled))
+        falls = all(after < MAX_CUT_ERROR_RISE * before for before, after in zip(errors, errors[1:]))
+        checks.check(falls and errors[0] < MAX_CUT_ERRORS[0] and errors[-1] < MAX_CUT_ERRORS[1],
+                     f"cut: blocks after {', '.join(map(str, CUT_FRAMES))} frames: {', '.join(f'{100 * error:.2f}' for error in errors)} %", "error after a cut")
+        set_defaults()
+
+    def check_probe_budget():
+        load_interior()
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        log = DebugLog(output_dir / "probe_budget_log.txt")
+        rooms = [lambda room=room: place_camera_in(room) for room in ("DARK", "BRIGHT")]
+        try:
+            for budget in PROBE_BUDGETS:
+                harness.set_int("Realtime.GI.Probes.UpdateBudget", budget)
+                #the requests of a still image are more than the largest budget
+                start_mode("PROBES", 100000)
+                harness.process_events(1.0)
+                first_line = log.count_lines()
+                record(harness, rooms * (JUMP_FRAMES // 2))
+                harness.process_events(1.0)
+                stats = read_probe_stats(log, first_line)
+                if not stats:
+                    print("  SKIPPED probe budget: no log lines, is another debug output listener or a debugger running?", flush=True)
+                    continue
+                updates, requests = (max(line[key] for line in stats) for key in ("updates", "requests"))
+                checks.check(updates == budget and requests > budget, f"probe budget {budget}: at most {updates} updates and {requests} requests in {sum(line['frames'] for line in stats)} frames", f"probe budget {budget}")
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+            set_defaults()
+
+    def check_small_budget():
+        load_interior()
+        harness.set_int("Realtime.GI.Probes.UpdateBudget", SMALL_BUDGET)
+        harness.set_int("Realtime.GI.Cache.UpdateBudget", SMALL_BUDGET)
+        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("Realtime.DebugView", "GIIndirect")
+        start_mode("PROBES", 100000)
+        harness.process_events(SMALL_BUDGET_SECONDS)
+        view = harness.grab_frame()
+        checks.save("small_budget", REALTIME, view)
+        black = float((view == 0).all(axis=2).mean())
+        checks.check(black == 0.0, f"budgets of {SMALL_BUDGET}: {100 * black:.3f} % of the pixels are black after {SMALL_BUDGET_SECONDS:g} seconds", "smallest budgets")
         set_defaults()
 
     def place_camera(frame):
@@ -450,7 +570,7 @@ def main():
             first_line = log.count_lines()
             frames = record_indirect([lambda frame=frame: place_camera(frame) for frame in range(WALK_FRAMES)])
             harness.process_events(1.0)
-            matches = [PROBE_STATS.search(line) for line in log.get_lines(first_line)]
+            stats = read_probe_stats(log, first_line)
         finally:
             log.close()
             harness.set_option("_DEBUG.GI.LogStats", "OFF")
@@ -459,10 +579,9 @@ def main():
         errors = [get_block_difference(to_light(frames[frame]), settled[frame]) for frame in shown]
         limit, before = WALK_ERRORS
         checks.check(np.mean(errors) < limit, f"walk: blocks {100 * np.mean(errors):.2f} % ({100 * before:.2f} % without history), {', '.join(f'{100 * error:.2f}' for error in errors)}", "walk")
-        stats = [tuple(map(int, match.groups())) for match in matches if match]
         if stats:
-            tiles = math.prod(size // 8 for size in WINDOW_SIZE)
-            new, most = sum(line[1] for line in stats), max(line[2] for line in stats)
+            tiles = math.prod(-(-size // 8) for size in harness.render_size())
+            new, most = sum(line["new"] for line in stats), max(line["most_new"] for line in stats)
             checks.check(0 < new < MAX_NEW_PROBES_SHARE * tiles * WALK_FRAMES, f"walk: {new / WALK_FRAMES:.0f} new probes per frame, at most {most}, for {tiles} tiles", "new probes during the walk")
         else:
             print("  SKIPPED new probes: no log lines, is another debug output listener or a debugger running?", flush=True)
@@ -601,7 +720,7 @@ def main():
     if "leak" in cases:
         steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
     steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle),
-                                                    ("probe_spacing", check_probe_spacing), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
+                                                    ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

@@ -10,6 +10,12 @@
 
 namespace YAPT
 {
+	namespace
+	{
+		//Realtime.GI.Probes.Spacing AUTO: larger from this many rows on, which looks about the same from the same distance
+		const int32_t LARGE_SPACING_ROWS = 1400;
+	}
+
 	bool RealtimeGIData::Inputs::operator==(const Inputs& o) const
 	{
 		return viewVersion == o.viewVersion
@@ -64,7 +70,10 @@ namespace YAPT
 		m_lightCutoffVar = config.getFloatVariable(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF);
 		m_cacheCellScaleVar = config.getFloatVariable(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE);
 		m_cacheUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET);
+		m_renderResolutionVar = config.getIntVariable(RVARNAME_RENDER_RESOLUTION);
 		m_probeSpacingVar = config.getOptionsVariable(RVARNAME_REALTIME_GI_PROBES_SPACING);
+		m_probeAreaSizeVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE);
+		m_probeUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET);
 	}
 
 	void RealtimeGIData::shutdown()
@@ -75,6 +84,32 @@ namespace YAPT
 	uint32_t RealtimeGIData::getMode() const
 	{
 		return m_supported ? m_modeVar.get() : GI_MODE_OFF;
+	}
+
+	uint32_t RealtimeGIData::getProbeSpacing() const
+	{
+		const int32_t option = m_probeSpacingVar.get();
+		if (option == 0)
+		{
+			return m_renderResolutionVar.getVec<ivec2p>().y < LARGE_SPACING_ROWS ? 8 : 16;
+		}
+		return 2u << option;
+	}
+
+	uint32_t RealtimeGIData::getProbeAreaTiles() const
+	{
+		uint32_t tiles = GI_PROBE_MAX_AREA_TILES;
+		while (tiles > 1 && tiles * getProbeSpacing() > (uint32_t)m_probeAreaSizeVar.get())
+		{
+			tiles /= 2;
+		}
+		return tiles;
+	}
+
+	uint32_t RealtimeGIData::getProbeUpdateBudget() const
+	{
+		const uint32_t budget = (uint32_t)m_probeUpdateBudgetVar.get();
+		return budget > 0 ? glm::max(budget, (uint32_t)GI_PROBE_MIN_UPDATE_BUDGET) : 0;
 	}
 
 	const Texture* RealtimeGIData::getEnvironment() const
@@ -167,6 +202,7 @@ namespace YAPT
 		constants->cacheCellScale = inputs.cacheCellScale;
 		constants->cacheUpdateBudget = m_cacheUpdateBudgetVar.get() > 0 ? (uint32_t)m_cacheUpdateBudgetVar.get() : ~0u;
 		constants->probeSpacing = inputs.probeSpacing;
+		constants->probeAreaTiles = getProbeAreaTiles();
 		if (inputs.environment != nullptr)
 		{
 			constants->environmentType = inputs.environment->getDesc().dimension == ResourceDimension::TEXTURE_CUBEMAP ? GI_ENVIRONMENT_CUBE : GI_ENVIRONMENT_LONGLAT;

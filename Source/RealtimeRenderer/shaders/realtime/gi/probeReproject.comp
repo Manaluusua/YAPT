@@ -3,7 +3,7 @@
 #include "realtime/reprojection.hlsl"
 
 //Takes the probes of the previous frame along when the camera or a surface moved: every tile looks for the ones that lie on what it shows now, and
-//keeps the one with the most updates. A group works on 2x2 tiles, with 4x4 threads for each
+//keeps the one with the most updates. A group works on several tiles, with 4x4 threads for each
 
 struct ProbeReprojectPushConstants
 {
@@ -36,14 +36,33 @@ struct Candidate
 	float3 displacement; //of the surface, previous minus current position
 };
 
-groupshared uint s_bestScores[GI_PROBE_TILES_PER_BLOCK];
+groupshared uint s_bestScores[GI_PROBE_REPROJECT_GROUP_TILES * GI_PROBE_REPROJECT_GROUP_TILES];
 
-bool projectToPixel(float3 positionWS, out uint2 pixel)
+//in pixels
+bool projectToScreen(float3 positionWS, out float2 position)
 {
 	float4 clip = mul(g_realtimeView.worldToClip, float4(positionWS, 1.f));
-	float2 position = platformNdcToUV(clip.xy / clip.w) * g_realtimeView.renderResolution.xy;
-	pixel = (uint2)max(position, 0.f);
+	position = max(platformNdcToUV(clip.xy / clip.w) * g_realtimeView.renderResolution.xy, 0.f);
 	return clip.w > 0.f && isOnScreen(position);
+}
+
+//Whether one of the four pixels around a probe shows its surface. The floor on the other side of a thin wall is only a few pixels away and lies in
+//the same plane, but a probe there is hidden by the wall
+bool isVisible(ScreenProbe probe, float3 positionWS, float2 position)
+{
+	int2 first = (int2)floor(position - 0.5f);
+	for (uint i = 0; i < 4; ++i)
+	{
+		int2 pixel = clamp(first + int2(i & 1, i >> 1), 0, (int2)g_realtimeView.renderResolution.xy - 1);
+		PixelSurface surface = loadPixelSurface(g_surfaces, pixel);
+		float3 pixelPositionWS = g_realtimeView.cameraPositionWS.xyz + viewRay(pixel + 0.5f) * surface.viewDistance;
+		if (surface.viewDistance > 0.f && dot(unpackNormal(probe.normal), surface.normalWS) > MIN_SAME_SURFACE_COSINE
+			&& abs(dot(pixelPositionWS - positionWS, surface.normalWS)) < MOTION_PLANE_TOLERANCE * surface.viewDistance / g_realtimeView.nearFar.w)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 //Probes of the previous frame that lie on the surface of a pixel, close to it, and are in this tile now
@@ -81,14 +100,15 @@ void findCandidates(uint2 pixel, uint2 tile, uint thread, inout Candidate best)
 			{
 				continue;
 			}
-			uint2 probePixel;
-			if (!projectToPixel(probe.positionWS - displacement.xyz, probePixel) || any(probePixel / g_gi.probeSpacing != tile))
+			float3 positionWS = probe.positionWS - displacement.xyz;
+			float2 position;
+			if (!projectToScreen(positionWS, position) || any((uint2)position / g_gi.probeSpacing != tile))
 			{
 				continue;
 			}
 			uint closeness = 63 - (uint)(probeDistance * (63.f / MAX_PROBE_DISTANCE));
 			uint score = (min(probe.updates, 1023) << 22) | (closeness << 16) | thread;
-			if (score > best.score)
+			if (score > best.score && isVisible(probe, positionWS, position))
 			{
 				best.score = score;
 				best.probeIndex = probeIndex;
@@ -104,8 +124,9 @@ ScreenProbe moveProbe(Candidate candidate)
 {
 	ScreenProbe probe = g_previousProbes[candidate.probeIndex];
 	float3 positionWS = probe.positionWS - candidate.displacement;
-	uint2 pixel;
-	projectToPixel(positionWS, pixel);
+	float2 position;
+	projectToScreen(positionWS, position);
+	uint2 pixel = (uint2)position;
 	if (all(candidate.displacement == 0.f))
 	{
 		//otherwise it would slowly drift away
@@ -136,17 +157,17 @@ ScreenProbe moveProbe(Candidate candidate)
 	float turn = degrees(acos(min(dot(unpackNormal(probe.normal), unpackNormal(moved.normal)), 1.f)));
 	uint forgotten = (uint)(turn / DEGREES_PER_UPDATE + random.next());
 	moved.updates = max((int)min(probe.updates, GI_PROBE_KEPT_UPDATES_MOVING) - (int)forgotten, 1);
-	moved.variance = probe.variance;
+	moved.lastUpdate = probe.lastUpdate;
 	return moved;
 }
 
-[numthreads(THREADS_PER_TILE_SIDE * GI_PROBE_BLOCK_SIZE, THREADS_PER_TILE_SIDE * GI_PROBE_BLOCK_SIZE, 1)]
+[numthreads(THREADS_PER_TILE_SIDE * GI_PROBE_REPROJECT_GROUP_TILES, THREADS_PER_TILE_SIDE * GI_PROBE_REPROJECT_GROUP_TILES, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_GroupThreadID, uint thread : SV_GroupIndex)
 {
 	uint2 tile = dispatchId.xy / THREADS_PER_TILE_SIDE;
 	uint2 threadInTile = dispatchId.xy % THREADS_PER_TILE_SIDE;
-	uint2 tileInBlock = groupThreadId.xy / THREADS_PER_TILE_SIDE;
-	uint indexInBlock = tileInBlock.y * GI_PROBE_BLOCK_SIZE + tileInBlock.x;
+	uint2 tileInGroup = groupThreadId.xy / THREADS_PER_TILE_SIDE;
+	uint indexInGroup = tileInGroup.y * GI_PROBE_REPROJECT_GROUP_TILES + tileInGroup.x;
 	bool hasTile = all(tile < getProbeTileCount());
 	uint probeIndex = getProbeIndex(tile);
 	bool isFirstThread = all(threadInTile == 0);
@@ -156,16 +177,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_Group
 		{
 			g_probes[probeIndex] = (ScreenProbe)0;
 		}
-		if (all(dispatchId.xy == 0))
+		for (uint i = 0; i < GI_PROBE_UPDATES_HEADER && all(dispatchId.xy == 0); ++i)
 		{
-			g_probeUpdates.Store2(GI_PROBE_UPDATES_NEXT_COUNT * 4, 0);
+			g_probeUpdates.Store(i * 4, 0);
 		}
 		return;
 	}
 
 	if (isFirstThread)
 	{
-		s_bestScores[indexInBlock] = 0;
+		s_bestScores[indexInGroup] = 0;
 	}
 	GroupMemoryBarrierWithGroupSync();
 
@@ -182,10 +203,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_Group
 			}
 		}
 	}
-	InterlockedMax(s_bestScores[indexInBlock], best.score);
+	InterlockedMax(s_bestScores[indexInGroup], best.score);
 	GroupMemoryBarrierWithGroupSync();
 
-	uint bestScore = s_bestScores[indexInBlock];
+	uint bestScore = s_bestScores[indexInGroup];
 	if (bestScore == 0)
 	{
 		if (hasTile && isFirstThread)

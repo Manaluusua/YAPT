@@ -1,12 +1,26 @@
 #include "realtime/gi/probePlacement.hlsl"
+#include "realtime/priorityBuckets.hlsl"
 #include "realtime/reprojection.hlsl"
 
-//Decides which probes are updated in a frame: those whose turn it is, and new ones for all tiles that are left without a probe. See ScreenProbeStage
+//Decides which probes are updated in a frame: requestProbes collects the requests of all tiles and their priorities, countProbes finds the place of
+//each priority in the list of updates, and grantProbes takes as many requests as the budget allows, and creates the new probes among them. See
+//ScreenProbeStage
+
+struct ProbeRequestPushConstants
+{
+	uint updateBudget; //at most the number of tiles
+	uint framesPerPriority; //of probes that have enough updates
+	//see getScatteredTile
+	uint grantGroups;
+	uint grantGroupFactor;
+};
+PUSH_CONSTANTS_DECLARE(ProbeRequestPushConstants, g_request);
 
 RWStructuredBuffer<ScreenProbe> g_probes : register(u94, space0);
 Texture2D<uint2> g_surfaces : register(t99, space0);
 RWByteAddressBuffer g_probeUpdates : register(u100, space0);
 RWByteAddressBuffer g_probeArguments : register(u101, space0);
+RWByteAddressBuffer g_probeRequests : register(u108, space0);
 
 //A tile that has no probe uses the one of a neighbour if it is at most this many tiles away. When the camera moves, the probes no longer fit the
 //tiles exactly. Without this, single tiles would get new ones all the time, which are thrown away soon after
@@ -41,7 +55,7 @@ bool findSurfacePixel(uint2 tile, out uint2 pixel)
 	return nearest != 0x7FFFFFFF;
 }
 
-//The nearest probe on the surface of this pixel, GI_NO_PROBE without one. Only finds probes with light, which nobody changes in this pass
+//The nearest probe on the surface of this pixel, GI_NO_PROBE without one. Only finds probes with light, which nobody changes in requestProbes
 uint findProbeToBorrow(uint2 tile, uint2 pixel)
 {
 	PixelSurface surface = loadPixelSurface(g_surfaces, pixel);
@@ -70,56 +84,200 @@ uint findProbeToBorrow(uint2 tile, uint2 pixel)
 	return result;
 }
 
-void requestUpdate(uint probeIndex)
+//The tiles of a group, a bit for each: those that have a probe, their own or a borrowed one, and those that need one. The others show only sky or are
+//outside of the screen
+groupshared uint s_withProbe[2];
+groupshared uint s_withoutProbe[2];
+
+uint2 getTileMask(uint2 firstTile, uint size)
 {
-	uint entry;
-	g_probeUpdates.InterlockedAdd(GI_PROBE_UPDATES_NEXT_COUNT * 4, 1, entry);
-	g_probeUpdates.Store(getProbeUpdateAddress(entry), probeIndex);
+	uint mask = ((1u << size) - 1) * (0x01010101u >> (8 * (4 - min(size, 4)))) << (8 * (firstTile.y % 4) + firstTile.x);
+	return size == GI_GROUP_SIZE ? mask : firstTile.y < 4 ? uint2(mask, 0) : uint2(0, mask);
+}
+
+bool isBlockWithoutProbe(uint2 firstTile, uint size)
+{
+	uint2 mask = getTileMask(firstTile, size);
+	return all((uint2(s_withProbe[0], s_withProbe[1]) & mask) == 0) && any((uint2(s_withoutProbe[0], s_withoutProbe[1]) & mask) != 0);
+}
+
+//The one that asks for the whole block. On all levels these tiles have even numbers, so that their probes are evenly spread
+bool isNextToMiddle(uint2 tile, uint2 firstTile, uint size)
+{
+	uint best = 0xFFFFFFFF;
+	uint2 bestTile = 0;
+	int middle = size / 2 & ~1u;
+	for (uint i = 0; i < size * size; ++i)
+	{
+		uint2 offset = uint2(i % size, i / size);
+		int2 toMiddle = (int2)offset - middle;
+		uint distanceSquared = dot(toMiddle, toMiddle);
+		uint2 candidate = firstTile + offset;
+		if (distanceSquared < best && any((uint2(s_withoutProbe[0], s_withoutProbe[1]) & getTileMask(candidate, 1)) != 0))
+		{
+			best = distanceSquared;
+			bestTile = candidate;
+		}
+	}
+	return all(bestTile == tile);
+}
+
+//Priority of the request for a new probe, for a tile that needs one. Only the coarsest level of the area that has blocks without a probe asks, one
+//tile per block
+uint getNewProbePriority(uint2 tileInGroup)
+{
+	uint2 area = tileInGroup / g_gi.probeAreaTiles * g_gi.probeAreaTiles;
+	uint priority = GI_PROBE_PRIORITY_AREA;
+	for (uint size = g_gi.probeAreaTiles; size > 0; size /= 2)
+	{
+		uint blocks = g_gi.probeAreaTiles / size;
+		bool isIncomplete = false;
+		for (uint i = 0; i < blocks * blocks; ++i)
+		{
+			isIncomplete = isIncomplete || isBlockWithoutProbe(area + uint2(i % blocks, i / blocks) * size, size);
+		}
+		if (isIncomplete)
+		{
+			uint2 firstTile = tileInGroup / size * size;
+			return isBlockWithoutProbe(firstTile, size) && isNextToMiddle(tileInGroup, firstTile, size) ? priority : GI_PROBE_NO_REQUEST;
+		}
+		priority = min(priority + 1, GI_PROBE_PRIORITY_FINER_LEVELS);
+	}
+	return GI_PROBE_NO_REQUEST;
+}
+
+//Priority for the next update of a probe
+uint getUpdatePriority(ScreenProbe probe)
+{
+	bool hasFewUpdates = probe.updates < GI_PROBE_FEW_UPDATES;
+	return agedBucket(hasFewUpdates ? GI_PROBE_PRIORITY_FEW_UPDATES : GI_PROBE_PRIORITIES - 1, getFramesSinceUpdate(probe),
+		hasFewUpdates ? GI_PROBE_FRAMES_PER_PRIORITY : g_request.framesPerPriority, GI_PROBE_PRIORITY_FINER_LEVELS);
 }
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
-void requestProbes(uint3 dispatchId : SV_DispatchThreadID)
+void requestProbes(uint3 dispatchId : SV_DispatchThreadID, uint3 groupThreadId : SV_GroupThreadID, uint thread : SV_GroupIndex)
 {
-	uint2 tile = dispatchId.xy;
-	if (any(tile >= getProbeTileCount()))
+	if (thread < 2)
 	{
-		return;
+		s_withProbe[thread] = 0;
+		s_withoutProbe[thread] = 0;
 	}
-	uint probeIndex = getProbeIndex(tile);
-	ScreenProbe probe = g_probes[probeIndex];
-	if (probe.updates != 0)
-	{
-		if (isProbe(probe) && all(getUpdatedTile(tile / GI_PROBE_BLOCK_SIZE) == tile))
-		{
-			requestUpdate(probeIndex);
-		}
-		return;
-	}
+	GroupMemoryBarrierWithGroupSync();
 
-	uint2 pixel;
-	if (!findSurfacePixel(tile, pixel))
+	uint2 tile = dispatchId.xy;
+	bool hasTile = all(tile < getProbeTileCount());
+	uint probeIndex = getProbeIndex(tile);
+	ScreenProbe probe = (ScreenProbe)0;
+	uint2 pixel = 0;
+	if (hasTile)
 	{
-		g_probes[probeIndex].updates = GI_PROBE_SKY;
+		probe = g_probes[probeIndex];
+		if (probe.updates == 0)
+		{
+			if (findSurfacePixel(tile, pixel))
+			{
+				uint borrowed = findProbeToBorrow(tile, pixel);
+				probe.pixel = borrowed != GI_NO_PROBE ? borrowed : pixel.x | (pixel.y << 16);
+				probe.updates = borrowed != GI_NO_PROBE ? GI_PROBE_BORROWED : 0;
+			}
+			else
+			{
+				probe.updates = GI_PROBE_SKY;
+			}
+			g_probes[probeIndex].pixel = probe.pixel;
+			g_probes[probeIndex].updates = probe.updates;
+		}
+		uint bit = 1u << (thread % 32);
+		if (probe.updates == 0)
+		{
+			InterlockedOr(s_withoutProbe[thread / 32], bit);
+		}
+		else if (probe.updates != GI_PROBE_SKY)
+		{
+			InterlockedOr(s_withProbe[thread / 32], bit);
+		}
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (!hasTile)
+	{
 		return;
 	}
-	uint borrowed = findProbeToBorrow(tile, pixel);
-	if (borrowed != GI_NO_PROBE)
+	uint priority = GI_PROBE_NO_REQUEST;
+	if (isProbe(probe))
 	{
-		g_probes[probeIndex].pixel = borrowed;
-		g_probes[probeIndex].updates = GI_PROBE_BORROWED;
-		return;
+		priority = getUpdatePriority(probe);
 	}
-	g_probes[probeIndex] = placeProbe(pixel);
-	requestUpdate(probeIndex);
-	g_probeUpdates.InterlockedAdd(GI_PROBE_UPDATES_NEXT_NEW * 4, 1);
+	else if (probe.updates == 0)
+	{
+		priority = getNewProbePriority(groupThreadId.xy);
+	}
+	g_probeRequests.Store(probeIndex * 4, priority);
+	if (priority != GI_PROBE_NO_REQUEST)
+	{
+		g_probeUpdates.InterlockedAdd((GI_PROBE_UPDATES_PRIORITY_COUNTS + priority) * 4, 1);
+	}
 }
 
-//the list is complete
 [numthreads(1, 1, 1)]
 void countProbes()
 {
-	uint2 counts = g_probeUpdates.Load2(GI_PROBE_UPDATES_NEXT_COUNT * 4);
-	g_probeUpdates.Store4(0, uint4(0, 0, counts));
-	g_probeArguments.Store3(0, uint3(min(counts.x, GI_PROBE_GROUPS_PER_ROW), (counts.x + GI_PROBE_GROUPS_PER_ROW - 1) / GI_PROBE_GROUPS_PER_ROW, 1));
-	g_probeArguments.Store3(GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES, uint3((counts.x + GI_PROBE_LIST_GROUP_SIZE - 1) / GI_PROBE_LIST_GROUP_SIZE, 1, 1));
+	uint requested = 0;
+	for (uint i = 0; i < GI_PROBE_PRIORITIES; ++i)
+	{
+		uint count = g_probeUpdates.Load((GI_PROBE_UPDATES_PRIORITY_COUNTS + i) * 4);
+		g_probeUpdates.Store((GI_PROBE_UPDATES_PRIORITY_PLACES + i) * 4, requested);
+		g_probeUpdates.Store((GI_PROBE_UPDATES_PRIORITY_COUNTS + i) * 4, 0);
+		requested += count;
+	}
+	uint granted = min(requested, g_request.updateBudget);
+	float rounds = g_gi.unchangedFrames == 0 ? 0.f : asfloat(g_probeUpdates.Load(GI_PROBE_UPDATES_ROUNDS * 4)) + granted / max((float)requested, 1.f);
+	g_probeUpdates.Store(GI_PROBE_UPDATES_COUNT * 4, granted);
+	g_probeUpdates.Store(GI_PROBE_UPDATES_NEW * 4, 0);
+	g_probeUpdates.Store(GI_PROBE_UPDATES_REQUESTED * 4, requested);
+	g_probeUpdates.Store(GI_PROBE_UPDATES_ROUNDS * 4, asuint(rounds));
+	g_probeArguments.Store3(0, uint3(min(granted, GI_PROBE_GROUPS_PER_ROW), (granted + GI_PROBE_GROUPS_PER_ROW - 1) / GI_PROBE_GROUPS_PER_ROW, 1));
+	g_probeArguments.Store3(GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES, uint3((granted + GI_PROBE_LIST_GROUP_SIZE - 1) / GI_PROBE_LIST_GROUP_SIZE, 1, 1));
+}
+
+//Every tile once, but in an order that is spread over the whole screen: a small budget would otherwise only reach its top. grantGroups and
+//grantGroupFactor have no common factor. Every frame begins with another group, and every group with another part of the screen
+uint getScatteredTile(uint group, uint thread)
+{
+	uint part = (thread + hash(group + g_gi.randomSeed)) % GI_PROBE_LIST_GROUP_SIZE;
+	uint first = hash(g_gi.randomSeed) % g_request.grantGroups;
+	return part * g_request.grantGroups + (group * g_request.grantGroupFactor % g_request.grantGroups + first) % g_request.grantGroups;
+}
+
+[numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
+void grantProbes(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
+{
+	uint2 tileCount = getProbeTileCount();
+	uint probeIndex = getScatteredTile(groupId.x, thread);
+	bool isNew = false;
+	if (probeIndex < tileCount.x * tileCount.y)
+	{
+		uint priority = g_probeRequests.Load(probeIndex * 4);
+		uint place = 0xFFFFFFFF;
+		if (priority != GI_PROBE_NO_REQUEST)
+		{
+			g_probeUpdates.InterlockedAdd((GI_PROBE_UPDATES_PRIORITY_PLACES + priority) * 4, 1, place);
+		}
+		if (place < g_request.updateBudget)
+		{
+			ScreenProbe probe = g_probes[probeIndex];
+			uint updateNumber = (probe.lastUpdate >> 16) + 1;
+			isNew = probe.updates == 0;
+			if (isNew)
+			{
+				probe = placeProbe(getProbePixel(probe));
+				updateNumber = g_gi.randomSeed;
+			}
+			probe.lastUpdate = packLastUpdate(updateNumber);
+			g_probes[probeIndex] = probe;
+			g_probeUpdates.Store((GI_PROBE_UPDATES_HEADER + place) * 4, probeIndex);
+			g_probeRequests.Store(probeIndex * 4, priority | (g_gi.frame << GI_PROBE_REQUEST_FRAME_SHIFT));
+		}
+	}
+	addToCounter(g_probeUpdates, GI_PROBE_UPDATES_NEW * 4, isNew ? 1 : 0);
 }

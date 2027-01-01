@@ -31,6 +31,7 @@
 //t105: displacement of every pixel, from RealtimeMotionStage
 //t106: giLight of the previous frame
 //t107: distance and normal of the previous frame's pixels
+//u108: requests of the tiles for updates of their probes (probeRequests.comp). Read only shaders use t
 
 //keep in sync with RealtimeGIData
 struct GIConstants
@@ -51,6 +52,7 @@ struct GIConstants
 	float cacheCellScale; //Realtime.GI.Cache.CellScale
 	uint cacheUpdateBudget; //0xFFFFFFFF: no limit
 	uint probeSpacing; //pixels per side of a tile
+	uint probeAreaTiles; //tiles per side of an area, 1, 2, 4 or 8
 };
 ConstantBuffer<GIConstants> g_gi : register(b71, space0);
 Texture2D<float4> g_giAveragedEnvironment : register(t83, space0);

@@ -83,7 +83,8 @@
 #define GI_CACHE_STATE_OLDEST_LIGHT 8 //most frames since the last update of a requested cell
 #define GI_CACHE_STATE_UPDATED_PROBES 9 //written by giTraceProbes, only for the log
 #define GI_CACHE_STATE_NEW_PROBES 10
-#define GI_CACHE_STATE_COUNTERS 11
+#define GI_CACHE_STATE_PROBE_REQUESTS 11
+#define GI_CACHE_STATE_COUNTERS 12
 #define GI_CACHE_STATE_BUCKET_SUMS GI_CACHE_STATE_COUNTERS
 #define GI_CACHE_STATE_BUCKET_SUMS_COUNT (GI_CACHE_PRIORITIES + 1)
 #define GI_CACHE_STATE_BUCKET_CURSORS (GI_CACHE_STATE_BUCKET_SUMS + GI_CACHE_STATE_BUCKET_SUMS_COUNT)
@@ -94,10 +95,7 @@
 
 #define GI_CACHE_GROUP_SIZE 64
 
-//Screen probes (realtime/gi/screenProbes.hlsl): the screen is divided into tiles, and each one has a probe or borrows one. One tile of every block
-//of 2x2 tiles is updated per frame, and all new probes
-#define GI_PROBE_BLOCK_SIZE 2
-#define GI_PROBE_TILES_PER_BLOCK (GI_PROBE_BLOCK_SIZE * GI_PROBE_BLOCK_SIZE)
+//Screen probes (realtime/gi/screenProbes.hlsl): the screen is divided into tiles, and each one has a probe or borrows one
 //rays of an update, one through each field of a grid over the hemisphere
 #define GI_PROBE_RAY_GRID_SIZE 8
 #define GI_PROBE_RAYS (GI_PROBE_RAY_GRID_SIZE * GI_PROBE_RAY_GRID_SIZE)
@@ -113,30 +111,55 @@
 #define GI_PROBE_SKY 0xFFFFFFFFu
 #define GI_PROBE_BORROWED 0xFFFFFFFEu
 
+#define GI_PROBE_REPROJECT_GROUP_TILES 2 //per side, that a group of probeReproject.comp works on
+
 //How many updates a probe can have while something changes, so that its average follows with a weight of 1/16, and on a surface that moves with 1/4.
 //See NEW_UPDATE_WEIGHT in probeResolve.comp
 #define GI_PROBE_KEPT_UPDATES 61
 #define GI_PROBE_KEPT_UPDATES_MOVING 13
 
-//probes that are updated in a frame, uints: two counters while the list is made, the same for this frame when it is complete, then a uint per probe
-#define GI_PROBE_UPDATES_NEXT_COUNT 0
-#define GI_PROBE_UPDATES_NEXT_NEW 1
-#define GI_PROBE_UPDATES_COUNT 2
-#define GI_PROBE_UPDATES_NEW 3
-#define GI_PROBE_UPDATES_HEADER 4
+//Every tile can ask for an update. A new probe is only asked for at the coarsest level of its area that is not complete: the area, then its quarters,
+//and so on down to its tiles
+#define GI_PROBE_MAX_AREA_TILES 8 //per side
+//priorities, see priorityBuckets.hlsl: the three for new probes, then probes with few updates, then all others by the time since their last update.
+//The ones that wait too long move ahead, up to GI_PROBE_PRIORITY_FINER_LEVELS
+#define GI_PROBE_PRIORITIES 32
+#define GI_PROBE_PRIORITY_AREA 0
+#define GI_PROBE_PRIORITY_SECOND_LEVEL 1
+#define GI_PROBE_PRIORITY_FINER_LEVELS 2
+#define GI_PROBE_PRIORITY_FEW_UPDATES 3
+#define GI_PROBE_FEW_UPDATES 4
+#define GI_PROBE_FRAMES_PER_PRIORITY 8 //of probes with few updates
+#define GI_PROBE_MIN_UPDATE_BUDGET 64
+
+//uint per tile: priority of its request, or GI_PROBE_NO_REQUEST. After the grant, GIConstants::frame << GI_PROBE_REQUEST_FRAME_SHIFT is added if
+//the tile gets its update in this frame
+#define GI_PROBE_NO_REQUEST 0xFF
+#define GI_PROBE_REQUEST_FRAME_SHIFT 8
+
+//probes that are updated in a frame, uints: how many, how many of them are new, how many requests there were, and the rounds (float, the average
+//number of updates per probe) since the last change. Then the requests per priority, the place of the next one in the list, and the list of tiles
+#define GI_PROBE_UPDATES_COUNT 0
+#define GI_PROBE_UPDATES_NEW 1
+#define GI_PROBE_UPDATES_REQUESTED 2
+#define GI_PROBE_UPDATES_ROUNDS 3
+#define GI_PROBE_UPDATES_PRIORITY_COUNTS 4
+#define GI_PROBE_UPDATES_PRIORITY_PLACES (GI_PROBE_UPDATES_PRIORITY_COUNTS + GI_PROBE_PRIORITIES)
+#define GI_PROBE_UPDATES_HEADER (GI_PROBE_UPDATES_PRIORITY_PLACES + GI_PROBE_PRIORITIES)
 //arguments: a group per probe in rows of GI_PROBE_GROUPS_PER_ROW, then a thread per probe in groups of GI_PROBE_LIST_GROUP_SIZE
 #define GI_PROBE_GROUPS_PER_ROW 32768
 #define GI_PROBE_ARGUMENTS_PER_THREAD_IN_BYTES 12
 #define GI_PROBE_ARGUMENTS_SIZE_IN_BYTES 24
 
-//lists of the probes for blocks of 1x1, 2x2, 4x4 and 8x8 tiles. In place of a probe's index:
+//lists of the probes for blocks of 1x1, 2x2, 4x4 and 8x8 tiles, up to the size of an area. In place of a probe's index:
 #define GI_PROBE_LEVELS 4
 #define GI_NO_PROBE 0xFFFFFFFFu
 #define GI_NO_PROBE_ONLY_SKY 0xFFFFFFFEu
 #define GI_PROBE_LIST_GROUP_SIZE 64
 
-//giPixels: frames that the average of a pixel keeps while something changes, afterwards a share of all frames since then
-#define GI_PIXEL_KEPT_FRAMES 8
-#define GI_PIXEL_KEPT_SHARE_DIVISOR 4
+//giPixels: frames that the average of a pixel keeps while something changes, so that its light follows with a weight of 1/8, afterwards a share of all
+//frames since then. See NEW_FRAME_WEIGHT in giPixels.comp
+#define GI_PIXEL_KEPT_FRAMES 22
+#define GI_PIXEL_KEPT_SHARE_DIVISOR 2
 
 #endif

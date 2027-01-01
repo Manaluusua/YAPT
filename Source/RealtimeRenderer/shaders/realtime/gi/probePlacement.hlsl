@@ -22,7 +22,7 @@ ScreenProbe placeProbe(uint2 pixel)
 	probe.triangleNormal = packNormal(surface.normalWS);
 	probe.pixel = pixel.x | (pixel.y << 16);
 	probe.updates = 0;
-	probe.variance = 0.f;
+	probe.lastUpdate = 0;
 	return probe;
 }
 

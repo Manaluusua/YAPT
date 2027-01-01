@@ -512,8 +512,8 @@ namespace YAPT
 			sums[GI_CACHE_STATE_NO_ROOM], sums[GI_CACHE_STATE_DUPLICATES]);
 		if (m_giData->usesProbes())
 		{
-			YAPT_LOG_DEBUG("Realtime GI: in the last %u frames %u new probes, at most %u new ones and %u updates per frame", frames, sums[GI_CACHE_STATE_NEW_PROBES],
-				maxima[GI_CACHE_STATE_NEW_PROBES], maxima[GI_CACHE_STATE_UPDATED_PROBES]);
+			YAPT_LOG_DEBUG("Realtime GI: in the last %u frames %u new probes, at most %u new ones, %u requests and %u updates per frame", frames, sums[GI_CACHE_STATE_NEW_PROBES],
+				maxima[GI_CACHE_STATE_NEW_PROBES], maxima[GI_CACHE_STATE_PROBE_REQUESTS], maxima[GI_CACHE_STATE_UPDATED_PROBES]);
 		}
 	}
 

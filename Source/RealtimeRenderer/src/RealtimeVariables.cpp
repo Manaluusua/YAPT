@@ -8,7 +8,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells", "GIProbes" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells", "GIProbes", "GIUpdates" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -27,8 +27,10 @@ namespace YAPT
 		config.registerFloat(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE, 0.04f, 0.005f, 0.2f);
 		config.registerInt(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET, 16384, 0, GI_CACHE_CELL_COUNT);
 		//RealtimeGIData::getProbeSpacing
-		const char* const giProbeSpacings[] = { "4", "8", "16", "32" };
-		config.registerOptions(RVARNAME_REALTIME_GI_PROBES_SPACING, 1, giProbeSpacings);
+		const char* const giProbeSpacings[] = { "AUTO", "4", "8", "16", "32" };
+		config.registerOptions(RVARNAME_REALTIME_GI_PROBES_SPACING, 0, giProbeSpacings);
+		config.registerInt(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE, 32, 4, 256);
+		config.registerInt(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET, 8192, 0, 262144);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS, 0, offOn);
 		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
 		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };

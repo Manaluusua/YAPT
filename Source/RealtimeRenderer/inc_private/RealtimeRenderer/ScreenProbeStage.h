@@ -12,8 +12,9 @@ namespace YAPT
 	//pixels, and every tile has a probe on a surface that it shows:
 	//reproject: takes the probes of the previous frame along to the tiles where their surfaces are now. Only in frames in which that changed. It
 	//copies them into a second set of buffers, and the sets swap.
-	//request: gives a new probe to tiles without one, if there is none to borrow next to them. Makes a list of these and of a quarter of all others,
-	//which are updated in this frame.
+	//request: tiles without a probe borrow the one of a neighbour, or ask for a new one. All others ask for an update.
+	//count: finds out how many requests of each priority there are.
+	//grant: takes the first Realtime.GI.Probes.UpdateBudget of them, and creates the new probes.
 	//trace: sends the rays, and asks for the cells of the world cache that they hit. The cache updates them before the next pass.
 	//resolve: adds the light of the rays to the averages of the probes.
 	//filter: mixes neighbours while the probes have few updates.
@@ -35,6 +36,7 @@ namespace YAPT
 			PROBE_BUFFER_RECORDS,
 			PROBE_BUFFER_UPDATES,
 			PROBE_BUFFER_ARGUMENTS,
+			PROBE_BUFFER_REQUESTS,
 			PROBE_BUFFER_COUNT
 		};
 
@@ -43,6 +45,7 @@ namespace YAPT
 			SCREENPROBE_STAGE_CONNECTION_PROBES, //output
 			SCREENPROBE_STAGE_CONNECTION_PIXEL_LIGHT, //output
 			SCREENPROBE_STAGE_CONNECTION_LISTS, //output
+			SCREENPROBE_STAGE_CONNECTION_REQUESTS, //output, for a debug view
 			SCREENPROBE_STAGE_CONNECTION_VISIBILITY, //input
 			SCREENPROBE_STAGE_CONNECTION_DEPTH, //input
 			SCREENPROBE_STAGE_CONNECTION_SURFACES, //input, REALTIMESURFACE_STAGE_CONNECTION_CURRENT
@@ -76,9 +79,16 @@ namespace YAPT
 
 		void createNodesForPlacement();
 		void createNodesForLight();
+		void connectNodes();
 		void bindSets();
+		//probes that can be updated in a frame
+		uint32_t getUpdateCapacity() const;
+		//of the lists with blocks of up to this many tiles per side
+		uint32_t countListEntries(uint32_t maxBlockTiles) const;
 		void updateDescriptors(TopLevelAccelerationStructureHandle scene);
 		void reproject(const RenderGraphNodeExecutionContext& execContext);
+		//for the passes of probeRequests.comp
+		void dispatchForRequests(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext, uint32_t groupsX, uint32_t groupsY);
 
 		RealtimeSceneResources* m_sceneResources;
 		RealtimeLightData* m_lightData;
@@ -87,6 +97,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_reprojectPass;
 		PostProcessComputePassUtility m_requestPass;
 		PostProcessComputePassUtility m_countPass;
+		PostProcessComputePassUtility m_grantPass;
 		PostProcessComputePassUtility m_tracePass;
 		PostProcessComputePassUtility m_resolvePass;
 		PostProcessComputePassUtility m_filterPass;
@@ -94,6 +105,7 @@ namespace YAPT
 		ComputeNode* m_reprojectNode;
 		ComputeNode* m_requestNode;
 		ComputeNode* m_countNode;
+		ComputeNode* m_grantNode;
 		ComputeNode* m_traceNode;
 		ComputeNode* m_resolveNode;
 		ComputeNode* m_filterNode;
@@ -105,9 +117,13 @@ namespace YAPT
 		BufferHandle m_buffers[PROBE_BUFFER_COUNT]; //those of the sets are not used
 		//0 without probes
 		uint32_t m_spacing;
+		//0: no limit
+		uint32_t m_updateBudget;
 		uint32_t m_tilesX;
 		uint32_t m_tilesY;
-		uint32_t m_listEntryCount;
+		//the grant works on the tiles in a scattered order, see getScatteredTile in probeRequests.comp
+		uint32_t m_grantGroups;
+		uint32_t m_grantGroupFactor;
 		//there are no probes that could be taken along
 		bool m_startsAgain;
 		//this frame

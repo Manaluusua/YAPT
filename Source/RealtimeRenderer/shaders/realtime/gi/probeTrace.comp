@@ -45,6 +45,7 @@ void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 	{
 		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_UPDATED_PROBES), count);
 		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_NEW_PROBES), g_probeUpdates.Load(GI_PROBE_UPDATES_NEW * 4));
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_PROBE_REQUESTS), g_probeUpdates.Load(GI_PROBE_UPDATES_REQUESTED * 4));
 	}
 
 	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(entry));
@@ -52,7 +53,7 @@ void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 	float3 normalWS = unpackNormal(probe.normal);
 	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
 	uint firstRecord = entry * GI_PROBE_RECORDS;
-	g_probeRecords[firstRecord + thread] = traceRecord(probe.positionWS, triangleNormalWS, getProbeRayDirection(probeIndex, thread, normalWS, triangleNormalWS));
+	g_probeRecords[firstRecord + thread] = traceRecord(probe.positionWS, triangleNormalWS, getProbeRayDirection(probeIndex, probe, thread));
 	if (thread < GI_PROBE_EMITTER_SAMPLES)
 	{
 		GIRandom random = makeGIRandom(probeIndex * GI_PROBE_EMITTER_SAMPLES + thread, g_gi.randomSeed);

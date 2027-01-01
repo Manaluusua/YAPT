@@ -14,14 +14,14 @@ struct ScreenProbe
 	uint triangleNormal; //packNormal
 	uint pixel; //x | y << 16. GI_PROBE_BORROWED: index of the other probe
 	uint updates; //0: the tile has no probe yet, GI_PROBE_SKY: it doesn't need one, GI_PROBE_BORROWED: it uses the one of another tile
-	float variance; //of the light value for the normal in one update, squared distance in RGB
+	uint lastUpdate; //lower 16 bits of its GIConstants::frame | number of the update << 16
 };
 
 //radiance. The order of the coefficients is the one of getShBasis, 3 colors each
 struct ProbeLight
 {
 	float coefficients[GI_PROBE_COEFFICIENTS];
-	float pad;
+	float variance; //of the light value for the probe's normal in one update, squared distance in RGB
 };
 
 //The light of the probe and its neighbours, for pixels: half floats, multiplied with the cosine lobe. The sum over the coefficients times the
@@ -95,12 +95,14 @@ uint2 getProbePixel(ScreenProbe probe)
 	return uint2(probe.pixel & 0xFFFF, probe.pixel >> 16);
 }
 
-//The tile of a block of 2x2 tiles that is updated in this frame. It can be outside of the screen. The first two are on a diagonal
-uint2 getUpdatedTile(uint2 block)
+uint packLastUpdate(uint updateNumber)
 {
-	uint turn = g_gi.randomSeed % GI_PROBE_TILES_PER_BLOCK;
-	uint first = hash(block.x | (block.y << 16));
-	return block * GI_PROBE_BLOCK_SIZE + (uint2(turn, turn ^ (turn >> 1)) & 1 ^ uint2(first, first >> 1) & 1);
+	return (g_gi.frame & 0xFFFF) | (updateNumber << 16);
+}
+
+uint getFramesSinceUpdate(ScreenProbe probe)
+{
+	return (g_gi.frame - probe.lastUpdate) & 0xFFFF;
 }
 
 //Address of an entry in the list of probes that are updated in this frame. The entries are indices of probes
@@ -136,12 +138,13 @@ float3 getProbeRayLight(uint4 record)
 }
 
 //Direction of a ray of this frame's update, always above the triangle. The records don't contain it, so the trace and the resolve both call this
-float3 getProbeRayDirection(uint probeIndex, uint ray, float3 normalWS, float3 triangleNormalWS)
+float3 getProbeRayDirection(uint probeIndex, ScreenProbe probe, uint ray)
 {
+	float3 normalWS = unpackNormal(probe.normal);
+	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
 	//evenly spread over the updates of a probe (R2 sequence)
-	uint update = g_gi.randomSeed / GI_PROBE_TILES_PER_BLOCK + hash(g_gi.randomSeed % GI_PROBE_TILES_PER_BLOCK);
 	uint seed = hash(probeIndex * GI_PROBE_RAYS + ray);
-	float2 inField = uintToFloat01(uint2(seed, hash(seed)) + update * uint2(3242174889u, 2447445414u));
+	float2 inField = uintToFloat01(uint2(seed, hash(seed)) + (probe.lastUpdate >> 16) * uint2(3242174889u, 2447445414u));
 	float2 square = (uint2(ray % GI_PROBE_RAY_GRID_SIZE, ray / GI_PROBE_RAY_GRID_SIZE) + inField) * (2.f / GI_PROBE_RAY_GRID_SIZE) - 1.f;
 
 	//from the square to the disk (Shirley and Chiu), and up to the hemisphere. Both keep the ratio of areas

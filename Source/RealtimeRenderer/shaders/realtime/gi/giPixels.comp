@@ -81,7 +81,9 @@ static const uint MIN_KNOWN_BLOCKS = 3;
 static const float POSITION_JITTER = 0.5f;
 static const float MIN_HISTORY_WEIGHT = 0.01f;
 //Of a surface that turns, within the frames of its average. Their light belongs to other normals
-static const float MAX_HISTORY_TURN_DEGREES = 3.f;
+static const float MAX_HISTORY_TURN_DEGREES = 8.f;
+//The first frames after a camera cut only have rough light, so newer ones count more. See NEW_UPDATE_WEIGHT in probeResolve.comp
+static const float NEW_FRAME_WEIGHT = 3.f;
 
 struct ProbeMix
 {
@@ -122,7 +124,7 @@ ProbeMix mixProbes(uint2 pixel, float2 screenPosition, PixelSurface surface, boo
 	ShBasis basis = getShBasis(surface.normalWS);
 	float tileSize = getProbeTileSize(surface.viewDistance);
 	ProbeMix mix = (ProbeMix)0;
-	for (uint level = 0; level < GI_PROBE_LEVELS && mix.weight < MIN_PROBE_WEIGHT; ++level)
+	for (uint level = 0; (1u << level) <= g_gi.probeAreaTiles && mix.weight < MIN_PROBE_WEIGHT; ++level)
 	{
 		mix = (ProbeMix)0;
 		int2 blockCount = getProbeBlockCount(level);
@@ -259,7 +261,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		{
 			averagedFrames = min(history.a + 1.f, max(GI_PIXEL_KEPT_FRAMES, g_gi.unchangedFrames / GI_PIXEL_KEPT_SHARE_DIVISOR));
 		}
-		light = isKnown ? lerp(history.rgb, light, 1.f / averagedFrames) : history.rgb;
+		light = isKnown ? lerp(history.rgb, light, NEW_FRAME_WEIGHT / (averagedFrames + NEW_FRAME_WEIGHT - 1.f)) : history.rgb;
 		light = roundToHalf(min(light, GI_MAX_HALF), random.next());
 #else
 		light = fetchCellLight(pixel, visibility, 0.f, random).indirectLight;

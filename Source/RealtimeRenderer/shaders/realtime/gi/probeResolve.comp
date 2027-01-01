@@ -87,7 +87,6 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(dispatchId.x));
 	ScreenProbe probe = g_probes[probeIndex];
 	float3 normalWS = unpackNormal(probe.normal);
-	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
 	uint firstRecord = dispatchId.x * GI_PROBE_RECORDS;
 	uint i;
 	//Rays that end where no light is known yet are left out. The ones with known cells count for them, but not those that reach the sky, it would
@@ -99,7 +98,7 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	for (i = 0; i < GI_PROBE_RAYS; ++i)
 	{
 		uint4 record = g_probeRecords[firstRecord + i];
-		float3 directionWS = getProbeRayDirection(probeIndex, i, normalWS, triangleNormalWS);
+		float3 directionWS = getProbeRayDirection(probeIndex, probe, i);
 		float3 light = getProbeRayLight(record) * (2.f * PI / GI_PROBE_RAYS);
 		if ((record.y & PROBE_RAY_NEEDS_CELL) == 0)
 		{
@@ -134,23 +133,25 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	}
 	sum.correct(normalWS);
 
-	uint updates = min(probe.updates + 1, max(GI_PROBE_KEPT_UPDATES, g_gi.unchangedFrames / GI_PROBE_TILES_PER_BLOCK));
+	uint unchangedRounds = (uint)asfloat(g_probeUpdates.Load(GI_PROBE_UPDATES_ROUNDS * 4));
+	uint updates = min(probe.updates + 1, max(GI_PROBE_KEPT_UPDATES, unchangedRounds));
 	float weight = NEW_UPDATE_WEIGHT / (updates + NEW_UPDATE_WEIGHT - 1.f);
+	ProbeLight previous = (ProbeLight)0;
+	if (updates > 1)
+	{
+		previous = g_probeLight[probeIndex];
+	}
 	ProbeLight difference = (ProbeLight)0;
 	ProbeLight average = (ProbeLight)0;
 	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
 	{
-		float previous = updates == 1 ? 0.f : g_probeLight[probeIndex].coefficients[i];
-		difference.coefficients[i] = sum.coefficients[i / 3][i % 3] - previous;
-		average.coefficients[i] = previous + weight * difference.coefficients[i];
+		difference.coefficients[i] = sum.coefficients[i / 3][i % 3] - previous.coefficients[i];
+		average.coefficients[i] = previous.coefficients[i] + weight * difference.coefficients[i];
 	}
+	float3 lightDifference = calculateProbeLightValue(difference, normalWS);
+	average.variance = (1.f - weight) * (previous.variance + weight * dot(lightDifference, lightDifference));
 	g_probeLight[probeIndex] = average;
 	g_probes[probeIndex].updates = updates;
-	if (updates > 1)
-	{
-		float3 lightDifference = calculateProbeLightValue(difference, normalWS);
-		g_probes[probeIndex].variance = (1.f - weight) * (probe.variance + weight * dot(lightDifference, lightDifference));
-	}
 }
 
 #elif defined(GI_PROBE_FILTER)
@@ -166,10 +167,10 @@ static const float MAX_FILTER_DIFFERENCE = 9.f;
 static const float MIN_FILTER_COSINE = 0.9f;
 
 //expected squared difference between the average of a probe and the true light
-float calculateProbeNoise(ScreenProbe probe)
+float calculateProbeNoise(ScreenProbe probe, ProbeLight light)
 {
 	float effectiveUpdates = max(probe.updates * ((2.f * NEW_UPDATE_WEIGHT - 1.f) / (NEW_UPDATE_WEIGHT * NEW_UPDATE_WEIGHT)), 1.f);
-	return probe.variance / effectiveUpdates;
+	return light.variance / effectiveUpdates;
 }
 
 [numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
@@ -195,7 +196,7 @@ void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
 	float tolerance = getProbeTileSize(-mul(g_realtimeView.worldToView, float4(probe.positionWS, 1.f)).z);
 	float weightSum = probe.updates;
 	float3 lightValue = calculateProbeLightValue(light, normalWS);
-	float noise = calculateProbeNoise(probe);
+	float noise = calculateProbeNoise(probe, light);
 	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
 	{
 		light.coefficients[i] *= weightSum;
@@ -220,7 +221,7 @@ void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
 			{
 				ProbeLight otherLight = g_probeLight[otherIndex];
 				float3 difference = calculateProbeLightValue(otherLight, normalWS) - lightValue;
-				float similarity = saturate(1.f - dot(difference, difference) / max(MAX_FILTER_DIFFERENCE * (noise + calculateProbeNoise(other)), 1e-20f));
+				float similarity = saturate(1.f - dot(difference, difference) / max(MAX_FILTER_DIFFERENCE * (noise + calculateProbeNoise(other, otherLight)), 1e-20f));
 				weight *= max(similarity, ignoredDifference);
 				for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
 				{

@@ -6,6 +6,7 @@
 Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float4> g_giLight : register(t72, space0);
 StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
+ByteAddressBuffer g_probeRequests : register(t108, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> g_target : register(u79, space0);
 
@@ -58,6 +59,34 @@ float3 getProbeColor(uint2 pixel)
 	return isBorrowed ? 0.6f * color : color;
 }
 
+//The tiles whose probe is updated in this frame, by the priority of their request: red, orange and yellow for new probes at the three levels, green for
+//few updates, then from light blue for the oldest to dark blue
+float3 getUpdateColor(uint2 pixel)
+{
+	uint request = GI_PROBE_NO_REQUEST;
+	if (g_gi.mode == GI_MODE_PROBES)
+	{
+		request = g_probeRequests.Load(getProbeIndex(pixel / g_gi.probeSpacing) * 4);
+	}
+	if (((request ^ (g_gi.frame << GI_PROBE_REQUEST_FRAME_SHIFT)) & ~GI_PROBE_NO_REQUEST) != 0)
+	{
+		return 0.05f;
+	}
+	uint priority = request & GI_PROBE_NO_REQUEST;
+	switch (priority)
+	{
+	case GI_PROBE_PRIORITY_AREA:
+		return float3(1.f, 0.f, 0.f);
+	case GI_PROBE_PRIORITY_SECOND_LEVEL:
+		return float3(1.f, 0.4f, 0.f);
+	case GI_PROBE_PRIORITY_FINER_LEVELS:
+		return float3(1.f, 1.f, 0.f);
+	case GI_PROBE_PRIORITY_FEW_UPDATES:
+		return float3(0.f, 0.8f, 0.f);
+	}
+	return lerp(float3(0.4f, 0.8f, 1.f), float3(0.f, 0.f, 0.3f), (priority - GI_PROBE_PRIORITY_FEW_UPDATES) / float(GI_PROBE_PRIORITIES - 1 - GI_PROBE_PRIORITY_FEW_UPDATES));
+}
+
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
 {
@@ -70,6 +99,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	float3 color = getCellColor(pixel);
 #elif defined(GI_DEBUG_PROBES)
 	float3 color = getProbeColor(pixel);
+#elif defined(GI_DEBUG_UPDATES)
+	float3 color = getUpdateColor(pixel);
 #else
 	float3 light = g_gi.mode == GI_MODE_OFF ? 0.f : g_giLight.Load(int3(pixel, 0)).rgb;
 	float3 color = light / (1.f + light);

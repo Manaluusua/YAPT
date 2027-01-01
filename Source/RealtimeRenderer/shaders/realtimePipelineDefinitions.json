@@ -445,6 +445,16 @@
 				}
 			]
 		},
+		"realtimeGIProbeGrant": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "grantProbes"
+				}
+			]
+		},
 		"realtimeGIProbeTrace": {
 			"stages":
 			[
@@ -493,6 +503,16 @@
 					"type": "compute",
 					"sourceFile": "realtime/gi/giDebugView.comp",
 					"defines": ["GI_DEBUG_PROBES"]
+				}
+			]
+		},
+		"realtimeGIDebugUpdates": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp",
+					"defines": ["GI_DEBUG_UPDATES"]
 				}
 			]
 		},
