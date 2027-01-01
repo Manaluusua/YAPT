@@ -1,0 +1,109 @@
+#define GI_CACHE_READ_ONLY
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/screenProbes.hlsl"
+#include "realtime/visibilitySurface.hlsl"
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+Texture2D<float4> g_giLight : register(t72, space0);
+StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
+ByteAddressBuffer g_probeRequests : register(t108, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_target : register(u79, space0);
+
+//a color per cell of the world cache, red without one
+float3 getCellColor(uint2 pixel)
+{
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	if (visibility.x == 0)
+	{
+		return 0.05f;
+	}
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), viewRayDirection(pixel + 0.5f));
+	float3 positionWS = mul(getTransformDataForInstance(instanceIndex).getObjToWorld(), float4(fetchMeshPosition(meshEntry.positionBuffer, surface.indices, surface.barycentrics), 1.f));
+	CacheKey key = makeCacheKey(positionWS, surface.normalWS, calculateCacheLevel(positionWS));
+	if (g_gi.mode < GI_MODE_CACHE || findCacheCell(key) == GI_NO_CELL)
+	{
+		return float3(1.f, 0.f, 0.f);
+	}
+	uint color = calculateKeyHash(key);
+	return 0.2f + 0.8f * float3(color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF) / 255.f;
+}
+
+//The updates of the probe of the tile, from dark blue over green to white for a thousand, and a dot where it is. Darker if the probe is borrowed.
+//Red without a probe
+float3 getProbeColor(uint2 pixel)
+{
+	uint2 tile = pixel / g_gi.probeSpacing;
+	ScreenProbe probe = (ScreenProbe)0;
+	if (g_gi.mode == GI_MODE_PROBES)
+	{
+		probe = g_probes[getProbeIndex(tile)];
+	}
+	bool isBorrowed = probe.updates == GI_PROBE_BORROWED;
+	if (isBorrowed)
+	{
+		probe = g_probes[probe.pixel];
+	}
+	if (!isProbe(probe))
+	{
+		return probe.updates == GI_PROBE_SKY ? (float3)0.05f : float3(1.f, 0.f, 0.f);
+	}
+	if (!isBorrowed && all(pixel == getProbePixel(probe)))
+	{
+		return float3(1.f, 0.5f, 0.f);
+	}
+	float amount = saturate(log2((float)probe.updates) / 10.f);
+	float3 color = amount < 0.5f ? lerp(float3(0.f, 0.f, 0.2f), float3(0.f, 0.6f, 0.3f), amount * 2.f) : lerp(float3(0.f, 0.6f, 0.3f), 1.f, amount * 2.f - 1.f);
+	return isBorrowed ? 0.6f * color : color;
+}
+
+//The tiles whose probe is updated in this frame, by the priority of their request: red, orange and yellow for new probes at the three levels, green for
+//few updates, then from light blue for the oldest to dark blue
+float3 getUpdateColor(uint2 pixel)
+{
+	uint request = GI_PROBE_NO_REQUEST;
+	if (g_gi.mode == GI_MODE_PROBES)
+	{
+		request = g_probeRequests.Load(getProbeIndex(pixel / g_gi.probeSpacing) * 4);
+	}
+	if (((request ^ (g_gi.frame << GI_PROBE_REQUEST_FRAME_SHIFT)) & ~GI_PROBE_NO_REQUEST) != 0)
+	{
+		return 0.05f;
+	}
+	uint priority = request & GI_PROBE_NO_REQUEST;
+	switch (priority)
+	{
+	case GI_PROBE_PRIORITY_AREA:
+		return float3(1.f, 0.f, 0.f);
+	case GI_PROBE_PRIORITY_SECOND_LEVEL:
+		return float3(1.f, 0.4f, 0.f);
+	case GI_PROBE_PRIORITY_FINER_LEVELS:
+		return float3(1.f, 1.f, 0.f);
+	case GI_PROBE_PRIORITY_FEW_UPDATES:
+		return float3(0.f, 0.8f, 0.f);
+	}
+	return lerp(float3(0.4f, 0.8f, 1.f), float3(0.f, 0.f, 0.3f), (priority - GI_PROBE_PRIORITY_FEW_UPDATES) / float(GI_PROBE_PRIORITIES - 1 - GI_PROBE_PRIORITY_FEW_UPDATES));
+}
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+#if defined(GI_DEBUG_CELLS)
+	float3 color = getCellColor(pixel);
+#elif defined(GI_DEBUG_PROBES)
+	float3 color = getProbeColor(pixel);
+#elif defined(GI_DEBUG_UPDATES)
+	float3 color = getUpdateColor(pixel);
+#else
+	float3 light = g_gi.mode == GI_MODE_OFF ? 0.f : g_giLight.Load(int3(pixel, 0)).rgb;
+	float3 color = light / (1.f + light);
+#endif
+	g_target[pixel] = float4(color, 1.f);
+}

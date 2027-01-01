@@ -90,6 +90,12 @@ namespace YAPT
 			return GfxApiConventions{ true };
 		}
 
+		//devices without the rayQuery feature are never picked
+		bool isInlineRaytracingSupported(GfxApiHandle h)
+		{
+			return true;
+		}
+
 		//Resources
 
 		TextureHandle createTexture(GfxApiHandle h, const TextureDesc& desc, const ResourceStateDescription& initialState, const char* name)

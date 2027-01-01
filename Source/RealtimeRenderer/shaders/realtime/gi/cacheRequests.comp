@@ -1,0 +1,142 @@
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/priorityBuckets.hlsl"
+
+//Decides which cells of the world cache are updated in a frame, and removes the ones that nobody needs. See WorldCacheStage
+
+RWByteAddressBuffer g_requestArguments : register(u91, space0);
+RWByteAddressBuffer g_grantedRequests : register(u92, space0); //GI_CACHE_LIST_*, without the header
+RWByteAddressBuffer g_updateArguments : register(u93, space0);
+
+uint countGroups(uint threads)
+{
+	return (threads + GI_CACHE_GROUP_SIZE - 1) / GI_CACHE_GROUP_SIZE;
+}
+
+void clearCell(uint cell)
+{
+	g_cacheCells[cell] = (CacheCell)0;
+	g_cacheRequestFrames.Store(cell * 4, 0);
+	g_cacheKeys.Store(cell * 4, 0);
+}
+
+//in the first frame, in place of prepareRequests
+[numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
+void clearCache(uint3 dispatchId : SV_DispatchThreadID)
+{
+	clearCell(dispatchId.x);
+	if (dispatchId.x < GI_CACHE_STATE_UINTS)
+	{
+		g_cacheState.Store(cacheStateAddress(dispatchId.x), 0);
+	}
+	if (dispatchId.x == 0)
+	{
+		g_cacheRequests.Store(0, 0);
+	}
+}
+
+//the counters start again for this frame, and the ones of the last frame are stored for the log
+[numthreads(1, 1, 1)]
+void prepareRequests()
+{
+	uint lastFrame = g_gi.frame - 1;
+	uint stats = GI_CACHE_STATE_STATS + (lastFrame % GI_CACHE_STATS_FRAMES) * GI_CACHE_STATS_FRAME_UINTS;
+	g_cacheState.Store(cacheStateAddress(stats), lastFrame);
+	uint i;
+	for (i = 0; i < GI_CACHE_STATE_COUNTERS; ++i)
+	{
+		g_cacheState.Store(cacheStateAddress(stats + 1 + i), g_cacheState.Load(cacheStateAddress(i)));
+	}
+	for (i = GI_CACHE_STATE_USED + 1; i < GI_CACHE_STATE_STATS; ++i)
+	{
+		g_cacheState.Store(cacheStateAddress(i), 0);
+	}
+}
+
+//after the last pass that asks for cells of this frame
+[numthreads(1, 1, 1)]
+void countRequests()
+{
+	uint count = g_cacheRequests.Load(0);
+	g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_REQUESTED), count);
+	//one group at least, it resets the list and the arguments of the update
+	g_requestArguments.Store3(0, uint3(max(countGroups(count), 1), 1, 1));
+}
+
+//counts every request into the bucket of its priority
+[numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
+void requestCells(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint lightAge = 0;
+	if (dispatchId.x < g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_REQUESTED)))
+	{
+		uint address = GI_CACHE_LIST_HEADER_SIZE_IN_BYTES + dispatchId.x * 4;
+		uint cell = g_cacheRequests.Load(address);
+		bool byPixel = (g_cacheRequestFrames.Load(cell * 4) & 1) == GI_CACHE_REQUEST_BY_PIXEL;
+		uint priority = byPixel ? 0 : 1;
+		if (g_cacheCells[cell].directUpdates > 0)
+		{
+			lightAge = g_gi.frame - g_cacheCells[cell].updateFrame;
+			priority = agedBucket(GI_CACHE_PRIORITIES - 1, lightAge, 1, lightAge < GI_CACHE_OLD_LIGHT_IN_FRAMES ? 2 : 1);
+		}
+		g_cacheRequests.Store(address, cell | (priority << GI_CACHE_LIST_PRIORITY_SHIFT) | (byPixel ? GI_CACHE_LIST_BY_PIXEL : 0));
+		g_cacheState.InterlockedAdd(cacheStateAddress(GI_CACHE_STATE_BUCKET_SUMS + priority), 1);
+	}
+
+	uint oldestLight = WaveActiveMax(lightAge);
+	if (WaveIsFirstLane())
+	{
+		g_cacheState.InterlockedMax(cacheStateAddress(GI_CACHE_STATE_OLDEST_LIGHT), oldestLight);
+	}
+}
+
+//the requests within the budget, in the order of their priority
+[numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
+void grantCells(uint3 dispatchId : SV_DispatchThreadID)
+{
+	if (dispatchId.x < g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_REQUESTED)))
+	{
+		uint request = g_cacheRequests.Load(GI_CACHE_LIST_HEADER_SIZE_IN_BYTES + dispatchId.x * 4);
+		uint priority = (request >> GI_CACHE_LIST_PRIORITY_SHIFT) & GI_CACHE_LIST_PRIORITY_MASK;
+		uint place;
+		g_cacheState.InterlockedAdd(cacheStateAddress(GI_CACHE_STATE_BUCKET_CURSORS + priority), 1, place);
+		place += g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_BUCKET_SUMS + priority));
+		if (place < g_gi.cacheUpdateBudget)
+		{
+			g_grantedRequests.Store(place * 4, request);
+		}
+	}
+	if (dispatchId.x == 0)
+	{
+		uint granted = min(g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_BUCKET_SUMS + GI_CACHE_PRIORITIES)), g_gi.cacheUpdateBudget);
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_GRANTED), granted);
+		g_updateArguments.Store3(0, uint3(countGroups(granted), 1, 1));
+		//from here on the list is for the next frame
+		g_cacheRequests.Store(0, 0);
+	}
+}
+
+//cells have to be cleared, because a new one is found by others before its creator can write to it
+[numthreads(GI_CACHE_GROUP_SIZE, 1, 1)]
+void freeCells(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint cell = (g_gi.frame % GI_CACHE_FREE_PASSES) * (GI_CACHE_CELL_COUNT / GI_CACHE_FREE_PASSES) + dispatchId.x;
+	uint keyHash = g_cacheKeys.Load(cell * 4);
+	bool isFreed = false;
+	bool isDuplicate = false;
+	if (keyHash != 0)
+	{
+		uint indexInBucket = cell % GI_CACHE_BUCKET_SIZE;
+		uint freeCells;
+		isDuplicate = (findInBucket(cell - indexInBucket, keyHash, freeCells) & ((1u << indexInBucket) - 1)) != 0;
+		bool needsRoom = g_cacheState.Load(cacheStateAddress(GI_CACHE_STATE_USED)) > GI_CACHE_CELL_COUNT / 2 || countbits(freeCells) < GI_CACHE_MIN_FREE_IN_BUCKET;
+		uint retention = needsRoom ? GI_CACHE_SHORT_RETENTION_FRAMES : GI_CACHE_RETENTION_FRAMES;
+		isFreed = g_cacheRequestFrames.Load(cell * 4) / 2 + retention < g_gi.frame;
+		if (isFreed)
+		{
+			clearCell(cell);
+		}
+	}
+	addToCounter(g_cacheState, cacheStateAddress(GI_CACHE_STATE_FREED), isFreed ? 1 : 0);
+	addToCounter(g_cacheState, cacheStateAddress(GI_CACHE_STATE_USED), isFreed ? ~0u : 0);
+	addToCounter(g_cacheState, cacheStateAddress(GI_CACHE_STATE_DUPLICATES), isDuplicate ? 1 : 0);
+}

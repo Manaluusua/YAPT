@@ -382,6 +382,8 @@ namespace YAPT
 			return false;
 		}
 
+		YAPT_LOG_DEBUG("Ray queries in compute and fragment shaders are %s", Gfx::isInlineRaytracingSupported(m_gfxHandle) ? "supported" : "not supported");
+
 		m_gpuProfiler = new GpuProfiler(m_gfxHandle, config.graphicsBackend);
 		m_rendererCache = new RendererCache(config.cache);
 		m_meshletBuildService = new MeshletBuildService(*m_rendererCache);

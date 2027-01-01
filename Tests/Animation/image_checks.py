@@ -1,4 +1,4 @@
-"""What the image tests in this folder and Tests/Motion share: command line, captures of held frames, comparisons and the debug log.
+"""What the image tests in this folder, Tests/Motion and Tests/RealtimeGI share: command line, captures of held or consecutive frames, comparisons and the debug log.
 
 Call parse_args before importing yapt_harness or py_yapt, it selects the build and the backend."""
 
@@ -28,16 +28,19 @@ MAX_FRAMES = 64
 PIXEL_TOLERANCE = 3
 
 
-def parse_args(doc):
-    """Returns the folder for captures."""
+def parse_args(doc, cases=None):
+    """Returns the folder for captures. With cases, the names of parts of the test, also those that --cases selects (all by default)."""
     parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin-dir", required=True, help="Bin/<Config> folder of the build to test")
     parser.add_argument("--backend", default="DirectX12", choices=["DirectX12", "Vulkan"])
     parser.add_argument("--out", default=str(Path(sys.argv[0]).resolve().parent / "results"), help="captures are written to a folder per backend in here")
+    if cases:
+        parser.add_argument("--cases", nargs="+", default=list(cases), choices=list(cases))
     args = parser.parse_args()
     os.environ["YAPT_BIN_DIR"] = str(Path(args.bin_dir).resolve())
     os.environ["YAPT_GRAPHICS_BACKEND"] = args.backend
-    return Path(args.out).resolve() / args.backend
+    out = Path(args.out).resolve() / args.backend
+    return (out, args.cases) if cases else out
 
 
 def get_materials(asset):
@@ -55,6 +58,9 @@ class DebugLog:
 
     def count_lines(self):
         return len(self._read())
+
+    def get_lines(self, first_line=0):
+        return self._read()[first_line:]
 
     def find_numbers(self, pattern, first_line, last_line=None):
         """The number in the first group of every line that matches."""
@@ -89,6 +95,8 @@ class DebugLog:
 class ImageChecks:
     def __init__(self, harness):
         self._harness = harness
+        #it has a test of its own, builds acceleration structures in realtime and takes seconds to settle
+        harness.set_option("Realtime.GI.Mode", "OFF")
         self._captures = {}
         self.failures = []
 
@@ -179,6 +187,41 @@ class ImageChecks:
             return 1
         print("\n  PASSED", flush=True)
         return 0
+
+
+def record(harness, actions, shown=None):
+    """One frame per action, the first that shows it. The actions run in consecutive ticks, None changes nothing. shown: indices of the frames to return"""
+    from py_yapt import ReadbackTarget
+    from yapt_harness import readback_to_rgb
+    remaining, readbacks, errors = list(actions), [], []
+
+    def tick(_):
+        try:
+            action = remaining.pop(0)
+            if action is not None:
+                action()
+            if shown is None or len(actions) - len(remaining) - 1 in shown:
+                readbacks.append(harness.renderer.readback(ReadbackTarget.FinalColor))
+        except Exception as error:
+            errors.append(error)
+            remaining.clear()
+        if not remaining:
+            harness._app.remove_tick_listener(tick)
+
+    harness._app.add_tick_listener(tick)
+    try:
+        while remaining:
+            harness.process_events(0.01)
+        if errors:
+            raise errors[0]
+        frames = []
+        for readback in readbacks:
+            harness._wait_for_readback(readback)
+            frames.append(readback_to_rgb(readback.getData()))
+        return frames
+    finally:
+        for readback in readbacks:
+            readback.release()
 
 
 def create_test_stage(app):

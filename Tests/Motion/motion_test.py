@@ -37,7 +37,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
-from image_checks import REALTIME, ImageChecks, parse_args
+from image_checks import REALTIME, ImageChecks, parse_args, record
 
 WINDOW_SIZE = (640, 480)
 RESIZED = (720, 420)
@@ -111,40 +111,6 @@ MIN_SEPARATE_CHANGES = 4
 #in pixels. An object with the motion of another one, or of another frame, has a larger error everywhere
 GRID_TOLERANCE = 0.1
 MAX_WRONG_GRID_SHARE = 0.0002
-
-
-def record(harness, actions):
-    """One frame per action, the first that shows it. The actions run in consecutive ticks, None changes nothing."""
-    from py_yapt import ReadbackTarget
-    from yapt_harness import readback_to_rgb
-    remaining, readbacks, errors = list(actions), [], []
-
-    def tick(_):
-        try:
-            action = remaining.pop(0)
-            if action is not None:
-                action()
-            readbacks.append(harness.renderer.readback(ReadbackTarget.FinalColor))
-        except Exception as error:
-            errors.append(error)
-            remaining.clear()
-        if not remaining:
-            harness._app.remove_tick_listener(tick)
-
-    harness._app.add_tick_listener(tick)
-    try:
-        while remaining:
-            harness.process_events(0.01)
-        if errors:
-            raise errors[0]
-        frames = []
-        for readback in readbacks:
-            harness._wait_for_readback(readback)
-            frames.append(readback_to_rgb(readback.getData()))
-        return frames
-    finally:
-        for readback in readbacks:
-            readback.release()
 
 
 def share_of(frame, value):

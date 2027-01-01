@@ -1,4 +1,5 @@
 #include <Renderer/Shared/TextureImpl.h>
+#include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SyncPointCheck.h>
 namespace YAPT
@@ -38,6 +39,7 @@ namespace YAPT
 	{
 		YAPT_RENDERER_CALL();
 		Gfx::uploadTexture(m_renderer->getGfxHandle(), m_texHandle, arrayOffset, arrayCount, mipOffset, mipCount, textureDataDefinitions, GpuUploadStage::BEFORE_RENDER);
+		m_renderer->getTextureManager()->textureUploaded();
 	}
 
 	uint32_t TextureImpl::getBindlessResourceArrayIndex() const

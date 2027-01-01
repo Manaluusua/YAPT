@@ -1,5 +1,6 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
+#include <realtime/gi/giTypes.h>
 #include <realtime/shadowTypes.h>
 #include <realtime/subsurfaceTypes.h>
 
@@ -7,7 +8,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells", "GIProbes", "GIUpdates" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -19,6 +20,21 @@ namespace YAPT
 		config.registerOptions(RVARNAME_REALTIME_LIGHTS_FROXEL_CULLING, 1, offOn);
 		config.registerFloat(RVARNAME_REALTIME_LIGHTS_LUMINANCE_CUTOFF, 0.01f, 1e-5f, 10.f);
 		config.registerFloat(RVARNAME_REALTIME_LIGHTING_AMBIENT, 0.05f, 0.f, 10.f);
+
+		const char* const giModes[] = { "OFF", "REFERENCE", "CACHE", "PROBES" };
+		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_PROBES, giModes);
+		config.registerInt(RVARNAME_REALTIME_GI_SETTLE_FRAMES, 240, 1, 100000);
+		config.registerFloat(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE, 0.04f, 0.005f, 0.2f);
+		config.registerInt(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET, 32768, 0, GI_CACHE_CELL_COUNT);
+		//RealtimeGIData::getProbeSpacing
+		const char* const giProbeSpacings[] = { "AUTO", "4", "8", "16", "32" };
+		config.registerOptions(RVARNAME_REALTIME_GI_PROBES_SPACING, 0, giProbeSpacings);
+		config.registerInt(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE, 32, 4, 256);
+		config.registerInt(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET, 16384, 0, 262144);
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS, 0, offOn);
+		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
+		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);
 
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);

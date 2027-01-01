@@ -282,12 +282,12 @@
 				}
 			]
 		},
-		"realtimeCopyDepthHistory": {
+		"realtimeSurfaceHistory": {
 			"stages":
 			[
 				{
 					"type": "compute",
-					"sourceFile": "realtime/copyHistory.comp"
+					"sourceFile": "realtime/surfaceHistory.comp"
 				}
 			]
 		},
@@ -296,8 +296,242 @@
 			[
 				{
 					"type": "compute",
-					"sourceFile": "realtime/copyHistory.comp",
-					"defines": ["COPY_VISIBILITY"]
+					"sourceFile": "realtime/copyHistory.comp"
+				}
+			]
+		},
+		"realtimeGIEnvironment": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giEnvironment.comp"
+				}
+			]
+		},
+		"realtimeGIEnvironmentAverage": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giEnvironment.comp",
+					"defines": ["GI_ENVIRONMENT_AVERAGE"]
+				}
+			]
+		},
+		"realtimeGIReference": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giReference.comp"
+				}
+			]
+		},
+		"realtimeGICacheClear": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "clearCache"
+				}
+			]
+		},
+		"realtimeGICachePrepare": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "prepareRequests"
+				}
+			]
+		},
+		"realtimeGICacheCount": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "countRequests"
+				}
+			]
+		},
+		"realtimeGICacheRequest": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "requestCells"
+				}
+			]
+		},
+		"realtimeGICacheGrant": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "grantCells"
+				}
+			]
+		},
+		"realtimeGICacheFree": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheRequests.comp",
+					"entryPoint": "freeCells"
+				}
+			]
+		},
+		"realtimeGICacheUpdate": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/cacheUpdate.comp"
+				}
+			]
+		},
+		"realtimeGIPixels": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giPixels.comp"
+				}
+			]
+		},
+		"realtimeGIPixelsFromProbes": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giPixels.comp",
+					"defines": ["GI_PIXELS_FROM_PROBES"]
+				}
+			]
+		},
+		"realtimeGIProbeReproject": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeReproject.comp"
+				}
+			]
+		},
+		"realtimeGIProbeRequest": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "requestProbes"
+				}
+			]
+		},
+		"realtimeGIProbeCount": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "countProbes"
+				}
+			]
+		},
+		"realtimeGIProbeGrant": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeRequests.comp",
+					"entryPoint": "grantProbes"
+				}
+			]
+		},
+		"realtimeGIProbeTrace": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeTrace.comp"
+				}
+			]
+		},
+		"realtimeGIProbeResolve": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeResolve.comp",
+					"entryPoint": "resolveProbes",
+					"defines": ["GI_PROBE_RESOLVE"]
+				}
+			]
+		},
+		"realtimeGIProbeFilter": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeResolve.comp",
+					"entryPoint": "filterProbes",
+					"defines": ["GI_PROBE_FILTER"]
+				}
+			]
+		},
+		"realtimeGIProbeList": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/probeResolve.comp",
+					"entryPoint": "listProbes"
+				}
+			]
+		},
+		"realtimeGIDebugProbes": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp",
+					"defines": ["GI_DEBUG_PROBES"]
+				}
+			]
+		},
+		"realtimeGIDebugUpdates": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp",
+					"defines": ["GI_DEBUG_UPDATES"]
+				}
+			]
+		},
+		"realtimeGIDebugCells": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp",
+					"defines": ["GI_DEBUG_CELLS"]
+				}
+			]
+		},
+		"realtimeGIDebugView": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/gi/giDebugView.comp"
 				}
 			]
 		},

@@ -1,17 +1,11 @@
 #include "globalDefinitions.hlsl"
 #include "realtime/motionTypes.h"
 
-//keeps a target for the next frame: the depth, or the visibility with COPY_VISIBILITY
+//keeps the visibility target for the next frame
 
-#ifdef COPY_VISIBILITY
 Texture2D<uint4> g_source : register(t2, space0);
 [[vk::image_format("rgba32ui")]]
 RWTexture2D<uint4> g_history : register(u70, space0);
-#else
-Texture2D<float> g_source : register(t10, space0);
-[[vk::image_format("r32f")]]
-RWTexture2D<float> g_history : register(u70, space0);
-#endif
 
 [numthreads(MOTION_GROUP_SIZE, MOTION_GROUP_SIZE, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)

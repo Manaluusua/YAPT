@@ -80,4 +80,12 @@ VisibilitySurface fetchVisibilitySurface(uint4 visibility, MeshEntryGPU meshEntr
 	return surface;
 }
 
+//interpolated from the vertices, in world space on the camera's side of the triangle
+float3 fetchVisibilityNormal(VisibilitySurface surface, MeshEntryGPU meshEntry, RenderObjectTransformDataGPU transform)
+{
+	float3 normalOS = isValidPackedBufferInfo(meshEntry.normalBuffer) ? fetchMeshNormal(meshEntry.normalBuffer, surface.indices, surface.barycentrics) : surface.normalOS;
+	float3 normalWS = normalize(mul(normalOS, (float3x3)transform.getWorldToObj()));
+	return dot(normalWS, surface.normalWS) < 0.f ? -normalWS : normalWS;
+}
+
 #endif

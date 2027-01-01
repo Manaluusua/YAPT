@@ -1,0 +1,42 @@
+#include "realtime/gi/giResources.hlsl"
+
+//Averages the environment map in two passes. The first one looks up GI_ENVIRONMENT_SAMPLES^2 directions for every texel of the fine map.
+//With GI_ENVIRONMENT_AVERAGE, the second one combines texels of the fine map
+
+RWTexture2D<float4> g_target : register(u84, space0); //w: solid angle, only the ratio between texels has a meaning
+#ifdef GI_ENVIRONMENT_AVERAGE
+Texture2D<float4> g_fineMap : register(t85, space0);
+#endif
+
+#define GI_ENVIRONMENT_SAMPLES 16
+
+float3 lookUpEnvironment(float2 octahedral, out float solidAngle)
+{
+	float3 directionWS = decodeOctahedral(octahedral * 2.f - 1.f);
+	float distanceToOctahedron = 1.f / dot(abs(directionWS), 1.f);
+	solidAngle = 1.f / (distanceToOctahedron * distanceToOctahedron * distanceToOctahedron);
+	return getSkyBoxColor(directionWS, g_gi.environmentType, g_gi.environmentTexture).rgb;
+}
+
+[numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+#ifdef GI_ENVIRONMENT_AVERAGE
+	const uint sampleCount = GI_ENVIRONMENT_FINE_SIZE / GI_ENVIRONMENT_SIZE;
+#else
+	const uint sampleCount = GI_ENVIRONMENT_SAMPLES;
+#endif
+	float4 sum = 0.f;
+	for (uint i = 0; i < sampleCount * sampleCount; ++i)
+	{
+		uint2 samplePosition = dispatchId.xy * sampleCount + uint2(i % sampleCount, i / sampleCount);
+#ifdef GI_ENVIRONMENT_AVERAGE
+		float4 color = g_fineMap.Load(int3(samplePosition, 0));
+#else
+		float4 color;
+		color.rgb = lookUpEnvironment((samplePosition + 0.5f) / (GI_ENVIRONMENT_FINE_SIZE * sampleCount), color.w);
+#endif
+		sum += float4(color.rgb * color.w, color.w);
+	}
+	g_target[dispatchId.xy] = float4(sum.rgb / sum.w, sum.w);
+}

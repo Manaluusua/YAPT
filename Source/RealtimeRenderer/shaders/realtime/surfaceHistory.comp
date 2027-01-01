@@ -1,0 +1,32 @@
+#include "realtime/reprojection.hlsl"
+#include "realtime/visibilitySurface.hlsl"
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+Texture2D<float> g_depth : register(t10, space0);
+[[vk::image_format("rg32ui")]]
+RWTexture2D<uint2> g_surfaces : register(u70, space0); //see realtime/surfaceHistory.hlsl
+
+[numthreads(MOTION_GROUP_SIZE, MOTION_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	if (visibility.x == 0)
+	{
+		g_surfaces[pixel] = 0;
+		return;
+	}
+
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	RenderObjectTransformDataGPU transform = getTransformDataForInstance(instanceIndex);
+	PixelSurface surface;
+	surface.viewDistance = depthToViewDistance(g_depth.Load(int3(pixel, 0)), g_realtimeView.nearFar.xy);
+	surface.normalWS = fetchVisibilityNormal(fetchVisibilitySurface(visibility, meshEntry, transform, normalize(viewRay(pixel + 0.5f))), meshEntry, transform);
+	g_surfaces[pixel] = packPixelSurface(surface);
+}

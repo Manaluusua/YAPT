@@ -64,6 +64,7 @@ namespace YAPT
 		void endGpuTimer(CommandBufferHandleDx12* buff, GpuTimerId timer);
 		bool getCompletedGpuTimers(GpuTimerFrameResults& results) const { return m_gpuTimers.getResults(results); }
 		bool getGpuClockCalibration(GpuClockCalibration& calibration);
+		bool isInlineRaytracingSupported() const { return m_inlineRaytracingSupported; }
 	private:
 
 		bool createGpuTimerResources();
@@ -112,6 +113,7 @@ namespace YAPT
 
 		SubmissionThreadDx12::SubmissionId m_lastSubmitId;
 		GfxApiInitConfig m_config;
+		bool m_inlineRaytracingSupported;
 
 	};
 

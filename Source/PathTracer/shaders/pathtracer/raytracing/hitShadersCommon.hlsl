@@ -2,13 +2,10 @@
 #define HITSHADERSCOMMON_HLSL_INCL
 
 #include "materials/materialsCommon.hlsl"
+#include "common/rayHits.hlsl"
 #include "raytraceCommonResources.hlsl"
 #include "materials/materialEvaluation.hlsl"
 #include "pathtracer/postprocess/materialParameterTextures.hlsl"
-
-#define MaterialMask_TwoSided (1 << 0)
-#define MaterialMask_Dispersion (1 << 1)
-#define TEX_UNBOUND_INDEX (~0)
 
 SurfaceDefinition convertSurfaceDefinitionFromRGB(SurfaceDefinitionRGB rgb)
 {
@@ -104,57 +101,6 @@ SpectralSamples calculateTransmittance(float distance, SpectralSamples absorptio
     s.fromFloat4(ab);
 	return s;
 }
-
-// "A Fast and Robust Method for Avoiding Self-Intersection", Ray Tracing Gems, chapter 6.
-float3 spawnRayOrigin(float3 position, float3 geometryNormal, float3 rayDir)
-{
-    const float originThreshold = 1.0f / 32.0f;
-    const float floatScale = 1.0f / 65536.0f;
-    const float intScale = 256.0f;
-
-    float3 n = dot(rayDir, geometryNormal) < 0.f ? -geometryNormal : geometryNormal;
-    int3 offsetInt = int3(intScale * n);
-    int3 signedOffset = int3(position.x < 0 ? -offsetInt.x : offsetInt.x, position.y < 0 ? -offsetInt.y : offsetInt.y, position.z < 0 ? -offsetInt.z : offsetInt.z);
-    float3 offsetPosition = asfloat(asint(position) + signedOffset);
-    return float3(abs(position.x) < originThreshold ? position.x + floatScale * n.x : offsetPosition.x,
-                  abs(position.y) < originThreshold ? position.y + floatScale * n.y : offsetPosition.y,
-                  abs(position.z) < originThreshold ? position.z + floatScale * n.z : offsetPosition.z);
-}
-
-//spawnRayOrigin assumes this precision, origin + dir * t loses too much on long rays
-float3 calculateHitPositionWS(uint instanceIndex, uint primitiveIndex, float2 barycentrics)
-{
-    uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
-    MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
-    uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
-    float3 posOS = fetchMeshPosition(meshEntry.positionBuffer, indices, float3(1.f - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y));
-    return mul(getTransformDataForInstance(instanceIndex).getObjToWorld(), float4(posOS, 1.f));
-}
-
-bool alphaTestPasses(uint instanceIndex, uint primitiveIndex, float2 barycentrics2)
-{
-    uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
-    MaterialEntryGPU matEntry = getMaterialEntry(matMeshIndices.x);
-    if (matEntry.alphaCutoff <= 0.f || matEntry.albedoTexIndexAndScale.x == TEX_UNBOUND_INDEX)
-    {
-        return true;
-    }
-
-    MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
-    if (!meshHasValidUVs(meshEntry.uvBuffer))
-    {
-        return true;
-    }
-
-    float3 barycentrics = float3(1 - barycentrics2.x - barycentrics2.y, barycentrics2.x, barycentrics2.y);
-    uint3 indices = fetchIndices(meshEntry.indexBuffer, primitiveIndex);
-    float2 uv = fetchMeshUV(meshEntry.uvBuffer, indices, barycentrics);
-    float2 uvScale = unpackTextureTransformScale(matEntry.albedoTexIndexAndScale.y);
-    float alpha = g_textures2D[NonUniformResourceIndex(matEntry.albedoTexIndexAndScale.x)].SampleLevel(g_colorSampler, uv * uvScale, 0).a;
-    return alpha >= matEntry.alphaCutoff;
-}
-
-#define PROCEED_ALPHA_TESTED(q)     while (q.Proceed())     {         if (q.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE && alphaTestPasses(q.CandidateInstanceID(), q.CandidatePrimitiveIndex(), q.CandidateTriangleBarycentrics()))         {             q.CommitNonOpaqueTriangleHit();         }     }
 
 void fillSurfaceDefRGB(in uint instanceIndex, in uint primitiveIndex, in float2 barycentrics2, out SurfaceDefinitionRGB surfaceDefOut)
 {

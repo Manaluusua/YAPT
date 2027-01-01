@@ -26,7 +26,7 @@ int2 findNeighbour(Texture2D<uint4> visibilityHistory, int2 texel, int2 axis, ui
 }
 
 //where the previous frame showed the pixel's uv. texel: showed the same triangle
-bool findPreviousPosition(Texture2D<float> depthHistory, Texture2D<uint4> visibilityHistory, int2 texel, uint4 visibility, out float2 position)
+bool findPreviousPosition(Texture2D<uint2> previousSurfaces, Texture2D<uint4> visibilityHistory, int2 texel, uint4 visibility, out float2 position)
 {
 	position = 0.f;
 	int2 stepX = findNeighbour(visibilityHistory, texel, int2(1, 0), visibility);
@@ -43,7 +43,7 @@ bool findPreviousPosition(Texture2D<float> depthHistory, Texture2D<uint4> visibi
 	for (uint i = 0; i < 3; ++i)
 	{
 		uvs[i] = asfloat(visibilityHistory.Load(int3(texels[i], 0)).zw);
-		distances[i] = depthToViewDistance(depthHistory.Load(int3(texels[i], 0)), g_realtimeView.prevNearFar.xy);
+		distances[i] = loadViewDistance(previousSurfaces, texels[i]);
 	}
 
 	//the precision of the uvs has to be enough for a hundredth of a pixel
@@ -66,7 +66,7 @@ bool findPreviousPosition(Texture2D<float> depthHistory, Texture2D<uint4> visibi
 
 //judged at the texel closest to the calculated position. displacement: see loadDisplacement.
 //visibilityIsComparable: the previous frame's instances and triangles have the same numbers
-float3 checkReprojection(float2 pixel, float depth, float4 displacement, uint4 visibility, Texture2D<float> depthHistory, Texture2D<uint4> visibilityHistory, bool visibilityIsComparable)
+float3 checkReprojection(float2 pixel, float depth, float4 displacement, uint4 visibility, Texture2D<uint2> previousSurfaces, Texture2D<uint4> visibilityHistory, bool visibilityIsComparable)
 {
 	Reprojection previous = reprojectPixel(pixel, depth, displacement);
 	if (!previous.valid)
@@ -81,7 +81,7 @@ float3 checkReprojection(float2 pixel, float depth, float4 displacement, uint4 v
 	uint instanceIndex = getVisibilityInstanceIndex(visibility);
 	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
 	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), viewRayDirection(pixel));
-	HistoryTexels history = findHistory(depthHistory, previous, surface.normalWS);
+	HistoryTexels history = findHistory(previousSurfaces, previous, surface.normalWS);
 	int2 texel = (int2)previous.pixel;
 	int2 offset = texel - history.first;
 	bool accepted = history.weights[offset.y * 2 + offset.x] > 0.f;
@@ -100,7 +100,7 @@ float3 checkReprojection(float2 pixel, float depth, float4 displacement, uint4 v
 		return REPROJECTION_CHECK_WRONGLY_REJECTED;
 	}
 	float2 position;
-	if (!findPreviousPosition(depthHistory, visibilityHistory, texel, visibility, position))
+	if (!findPreviousPosition(previousSurfaces, visibilityHistory, texel, visibility, position))
 	{
 		return REPROJECTION_CHECK_NOT_COMPARABLE;
 	}

@@ -10,8 +10,8 @@ namespace YAPT
 	class RealtimeSceneResources;
 
 	//writes the displacement of every pixel since the previous frame, right after the raster and only in frames in which a surface moved.
-	//At the end of the frame it keeps the depth for the next one, and the visibility target for the Reprojection debug view. These copies
-	//overwrite what the previous frame left there, so everything that reads that has to be connected in front of them
+	//At the end of the frame it keeps the visibility target for the Reprojection debug view. The copy overwrites what the previous frame left
+	//there, so everything that reads that has to be connected in front of it
 	class RealtimeMotionStage final : public RenderStage
 	{
 	public:
@@ -21,7 +21,6 @@ namespace YAPT
 			REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT, //output, only for loadDisplacement in realtime/reprojection.hlsl
 			REALTIMEMOTION_STAGE_CONNECTION_DEPTH, //input
 			REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY, //input
-			REALTIMEMOTION_STAGE_CONNECTION_DEPTH_HISTORY, //input, from the last reader of the previous frame's depth
 			REALTIMEMOTION_STAGE_CONNECTION_VISIBILITY_HISTORY //input, from the last reader of the previous frame's visibility
 		};
 
@@ -46,8 +45,6 @@ namespace YAPT
 
 	private:
 
-		static constexpr uint32_t CopyCount = 2; //depth, visibility
-
 		//what the numbers in a visibility target depend on
 		struct VisibilityVersions
 		{
@@ -59,18 +56,17 @@ namespace YAPT
 
 		bool isReprojectionView() const;
 		void createMotionNode();
-		void createCopyNodes();
+		void createCopyNode();
 		void updateVisibilityHistory();
 		void executeMotion(const RenderGraphNodeExecutionContext& execContext);
-		void executeCopy(uint32_t copyIndex, const RenderGraphNodeExecutionContext& execContext);
+		void executeCopy(const RenderGraphNodeExecutionContext& execContext);
 		void dispatchForAllPixels(PostProcessComputePassUtility& pass, const RenderGraphNodeExecutionContext& execContext);
 
 		RealtimeSceneResources* m_sceneResources;
 		PostProcessComputePassUtility m_motionPass;
 		ComputeNode* m_motionNode;
-		PostProcessComputePassUtility m_copyPasses[CopyCount];
-		ComputeNode* m_copyNodes[CopyCount];
-		TextureHandle m_histories[CopyCount];
+		PostProcessComputePassUtility m_copyPass;
+		ComputeNode* m_copyNode;
 		OptionsVarHandle m_debugViewVar;
 		uint32_t m_renderWidth;
 		uint32_t m_renderHeight;

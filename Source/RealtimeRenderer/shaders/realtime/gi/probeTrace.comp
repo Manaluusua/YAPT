@@ -1,0 +1,65 @@
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/giLights.hlsl"
+#include "realtime/gi/screenProbes.hlsl"
+
+//Sends the rays of the probes that are updated in this frame, a group per probe and a thread per ray. The light in the cells that the rays hit is
+//read by probeResolve.comp, after the cells were updated
+
+StructuredBuffer<ScreenProbe> g_probes : register(t94, space0);
+RWStructuredBuffer<uint4> g_probeRecords : register(u96, space0);
+ByteAddressBuffer g_probeUpdates : register(t100, space0);
+
+//Rays that are wider than this many cells where they end ask for cells of twice the size, which the rays of cells use too. Without this, the
+//probes in a street need twice as many cells
+static const float MAX_CELLS_PER_RAY = 2.f;
+
+uint4 traceRecord(float3 positionWS, float3 triangleNormalWS, float3 directionWS)
+{
+	GIRayResult ray = traceGIRay(spawnGIRayOrigin(positionWS, triangleNormalWS, directionWS), directionWS);
+	if (!ray.isHit)
+	{
+		return packProbeRayRecord(GI_NO_CELL, 0.f, giAveragedEnvironment(directionWS), false);
+	}
+	float rayWidth = ray.rayLength * sqrt(2.f * PI / GI_PROBE_RAYS);
+	RayHit hit = fetchRayHit(ray.instanceIndex, ray.primitiveIndex, ray.barycentrics, directionWS, rayWidth);
+	uint cell = GI_NO_CELL;
+	if (any(hit.albedo > 0.f))
+	{
+		uint levelsCoarser = rayWidth > MAX_CELLS_PER_RAY * calculateCacheCellSize(calculateCacheLevel(hit.positionWS)) ? 1 : 0;
+		cell = requestCacheCell(hit.positionWS, hit.triangleNormalWS, levelsCoarser, GI_CACHE_REQUEST_BY_PIXEL, g_gi.frame);
+	}
+	bool isSampled = any(hit.emission > 0.f) && isSampledEmitter(ray.instanceIndex, positionWS, GI_EMITTER_LIMIT_PROBE);
+	return packProbeRayRecord(cell, hit.albedo, isSampled ? 0.f : hit.emission, isInstanceMoving(ray.instanceIndex));
+}
+
+[numthreads(GI_PROBE_RAYS, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
+{
+	uint entry = groupId.y * GI_PROBE_GROUPS_PER_ROW + groupId.x;
+	uint count = g_probeUpdates.Load(GI_PROBE_UPDATES_COUNT * 4);
+	if (entry >= count)
+	{
+		return;
+	}
+	if (entry == 0 && thread == 0)
+	{
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_UPDATED_PROBES), count);
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_NEW_PROBES), g_probeUpdates.Load(GI_PROBE_UPDATES_NEW * 4));
+		g_cacheState.Store(cacheStateAddress(GI_CACHE_STATE_PROBE_REQUESTS), g_probeUpdates.Load(GI_PROBE_UPDATES_REQUESTED * 4));
+	}
+
+	uint probeIndex = g_probeUpdates.Load(getProbeUpdateAddress(entry));
+	ScreenProbe probe = g_probes[probeIndex];
+	float3 normalWS = unpackNormal(probe.normal);
+	float3 triangleNormalWS = unpackNormal(probe.triangleNormal);
+	uint firstRecord = entry * GI_PROBE_RECORDS;
+	g_probeRecords[firstRecord + thread] = traceRecord(probe.positionWS, triangleNormalWS, getProbeRayDirection(probeIndex, probe, thread));
+	if (thread < GI_PROBE_EMITTER_SAMPLES)
+	{
+		GIRandom random = makeGIRandom(probeIndex * GI_PROBE_EMITTER_SAMPLES + thread, g_gi.randomSeed);
+		float3 toEmitterWS;
+		GIMovingHits movingHits = (GIMovingHits)0;
+		float3 light = sampleGIEmitters(makeGISurface(probe.positionWS, normalWS, triangleNormalWS), GI_EMITTER_LIMIT_PROBE, random, movingHits, toEmitterWS);
+		g_probeRecords[firstRecord + GI_PROBE_RAYS + thread] = packProbeEmitterRecord(light, toEmitterWS, movingHits.hits > 0);
+	}
+}

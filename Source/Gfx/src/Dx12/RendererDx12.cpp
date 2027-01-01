@@ -19,7 +19,8 @@ namespace YAPT
 {
 	RendererDx12::RendererDx12(const GfxApiInitConfig& config)
 		:m_mappedTimestamps(nullptr),
-		m_config(config)
+		m_config(config),
+		m_inlineRaytracingSupported(false)
 	{
 
 	}
@@ -79,7 +80,9 @@ namespace YAPT
 
 		m_adapter = adapter.Get();
 
-		
+		D3D12_FEATURE_DATA_D3D12_OPTIONS5 options = {};
+		m_inlineRaytracingSupported = SUCCEEDED(m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options))) &&
+			options.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
 
 		return true;
 

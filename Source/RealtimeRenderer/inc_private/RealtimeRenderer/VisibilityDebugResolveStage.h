@@ -25,8 +25,9 @@ namespace YAPT
 			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, //input, tonemapped
 			VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, //input, before tonemapping
 			VISIBILITYRESOLVE_STAGE_CONNECTION_DISPLACEMENT, //input
-			VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH_HISTORY, //output: where the previous frame's depth was read, for the next node that uses the texture
-			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY //output, likewise
+			VISIBILITYRESOLVE_STAGE_CONNECTION_GI_DEBUG_COLOR, //input, GIDebugViewStage
+			VISIBILITYRESOLVE_STAGE_CONNECTION_PREVIOUS_SURFACES, //input, RealtimeSurfaceStage
+			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY //output: where the previous frame's visibility was read, for the next node that uses the texture
 		};
 
 		//depthPyramidSource gives the mip count of the DEPTH_PYRAMID input

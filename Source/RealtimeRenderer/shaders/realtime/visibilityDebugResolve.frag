@@ -19,8 +19,9 @@ Texture2D<uint4> g_visibility : register(t2, space0);
 Texture2D<float> g_depth : register(t10, space0);
 Texture2D<float> g_depthPyramid : register(t11, space0); //farthest (reversed-Z) depth, mip 0 the largest power of two at most the render resolution
 Texture2D<float4> g_displacement : register(t67, space0);
-Texture2D<float> g_previousDepth : register(t68, space0);
+Texture2D<uint2> g_previousSurfaces : register(t68, space0);
 Texture2D<uint4> g_previousVisibility : register(t69, space0);
+Texture2D<float4> g_giDebugColor : register(t80, space0); //a single pixel in all other views
 
 struct Input
 {
@@ -68,6 +69,10 @@ float4 main(Input input) : SV_TARGET
 	{
 		return g_litColorHdr.Load(int3(input.pos.xy, 0));
 	}
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_INDIRECT || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_CELLS || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_PROBES || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_UPDATES)
+	{
+		return g_giDebugColor.Load(int3(input.pos.xy, 0));
+	}
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_DEPTH)
 	{
 		return depthToDebugColor(g_depth.Load(int3(input.pos.xy, 0)));
@@ -96,7 +101,7 @@ float4 main(Input input) : SV_TARGET
 	{
 		float depth = g_depth.Load(int3(input.pos.xy, 0));
 		float4 displacement = loadDisplacement(g_displacement, (int2)input.pos.xy);
-		return float4(checkReprojection(input.pos.xy, depth, displacement, visibility, g_previousDepth, g_previousVisibility, g_resolve.visibilityHistoryIsValid != 0), 1.f);
+		return float4(checkReprojection(input.pos.xy, depth, displacement, visibility, g_previousSurfaces, g_previousVisibility, g_resolve.visibilityHistoryIsValid != 0), 1.f);
 	}
 	if (visibility.x == 0)
 	{
