@@ -3,6 +3,7 @@
 
 #include "realtime/gi/giResources.hlsl"
 #include "common/rayHits.hlsl"
+#include "realtime/motion.hlsl"
 
 RaytracingAccelerationStructure g_giScene : register(t78, space0);
 
@@ -54,6 +55,34 @@ float3 sampleGIDirection(float3 normalWS, float2 random)
 	return normalize(tangent * local.x + normalWS * local.y + bitangent * local.z);
 }
 
+bool isInstanceMoving(uint instanceIndex)
+{
+	if ((loadMotionWord(instanceIndex) & (MOTION_RECORD_MASK | MOTION_NO_PREVIOUS)) != 0)
+	{
+		return true;
+	}
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	return meshEntry.poseSlot != 0 && g_realtimeView.history.y - meshEntry.skinnedFrame < GI_MOVING_POSE_FRAMES;
+}
+
+//How many of the rays of an update hit something that moves. The light that they bring is soon outdated
+struct GIMovingHits
+{
+	uint rays;
+	uint hits;
+
+	void add(bool isMoving)
+	{
+		++rays;
+		hits += isMoving ? 1 : 0;
+	}
+
+	float getShare()
+	{
+		return hits / max((float)rays, 1.f);
+	}
+};
+
 struct GIRayResult
 {
 	bool isHit;
@@ -104,12 +133,14 @@ GIRayResult traceGIRay(float3 origin, float3 direction)
 	return result;
 }
 
-bool isGIRayFree(float3 origin, float3 direction, float rayLength)
+bool isGIRayFree(float3 origin, float3 direction, float rayLength, inout GIMovingHits movingHits)
 {
 	RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
 	query.TraceRayInline(g_giScene, RAY_FLAG_NONE, ~0, makeGIRay(origin, direction, rayLength));
 	PROCEED_ALPHA_TESTED(query)
-	return query.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
+	bool isFree = query.CommittedStatus() != COMMITTED_TRIANGLE_HIT;
+	movingHits.add(!isFree && isInstanceMoving(query.CommittedInstanceID()));
+	return isFree;
 }
 
 #endif

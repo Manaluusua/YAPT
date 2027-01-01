@@ -18,7 +18,7 @@ uint4 traceRecord(float3 positionWS, float3 triangleNormalWS, float3 directionWS
 	GIRayResult ray = traceGIRay(spawnGIRayOrigin(positionWS, triangleNormalWS, directionWS), directionWS);
 	if (!ray.isHit)
 	{
-		return packProbeRayRecord(GI_NO_CELL, 0.f, giAveragedEnvironment(directionWS));
+		return packProbeRayRecord(GI_NO_CELL, 0.f, giAveragedEnvironment(directionWS), false);
 	}
 	float rayWidth = ray.rayLength * sqrt(2.f * PI / GI_PROBE_RAYS);
 	RayHit hit = fetchRayHit(ray.instanceIndex, ray.primitiveIndex, ray.barycentrics, directionWS, rayWidth);
@@ -29,7 +29,7 @@ uint4 traceRecord(float3 positionWS, float3 triangleNormalWS, float3 directionWS
 		cell = requestCacheCell(hit.positionWS, hit.triangleNormalWS, levelsCoarser, GI_CACHE_REQUEST_BY_PIXEL, g_gi.frame);
 	}
 	bool isSampled = any(hit.emission > 0.f) && isSampledEmitter(ray.instanceIndex, positionWS, GI_EMITTER_LIMIT_PROBE);
-	return packProbeRayRecord(cell, hit.albedo, isSampled ? 0.f : hit.emission);
+	return packProbeRayRecord(cell, hit.albedo, isSampled ? 0.f : hit.emission, isInstanceMoving(ray.instanceIndex));
 }
 
 [numthreads(GI_PROBE_RAYS, 1, 1)]
@@ -58,7 +58,8 @@ void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 	{
 		GIRandom random = makeGIRandom(probeIndex * GI_PROBE_EMITTER_SAMPLES + thread, g_gi.randomSeed);
 		float3 toEmitterWS;
-		float3 light = sampleGIEmitters(makeGISurface(probe.positionWS, normalWS, triangleNormalWS), GI_EMITTER_LIMIT_PROBE, random, toEmitterWS);
-		g_probeRecords[firstRecord + GI_PROBE_RAYS + thread] = uint4(asuint(light), packNormal(toEmitterWS));
+		GIMovingHits movingHits = (GIMovingHits)0;
+		float3 light = sampleGIEmitters(makeGISurface(probe.positionWS, normalWS, triangleNormalWS), GI_EMITTER_LIMIT_PROBE, random, movingHits, toEmitterWS);
+		g_probeRecords[firstRecord + GI_PROBE_RAYS + thread] = packProbeEmitterRecord(light, toEmitterWS, movingHits.hits > 0);
 	}
 }

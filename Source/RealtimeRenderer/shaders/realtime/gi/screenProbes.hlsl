@@ -22,6 +22,9 @@ struct ProbeLight
 {
 	float coefficients[GI_PROBE_COEFFICIENTS];
 	float variance; //of the light value for the probe's normal in one update, squared distance in RGB
+	float varianceUpdates; //that the variance is made from. An average that starts again keeps them
+	uint deviation; //packNormal of the difference between the last update and the average, 0 if noise explains it
+	float movingShare; //of the rays, that hit something that moves. Averaged like the light
 };
 
 //The light of the probe and its neighbours, for pixels: half floats, multiplied with the cosine lobe. The sum over the coefficients times the
@@ -116,14 +119,16 @@ static const float MIN_SAME_SURFACE_COSINE = 0.906f;
 
 static const float GI_MAX_HALF = 65504.f;
 static const uint PROBE_RAY_NEEDS_CELL = 1u << 30;
+static const uint PROBE_RAY_HITS_MOVING = 1u << 31;
 
-//What the resolve needs from a ray: x: cell where it hits, or GI_NO_CELL, y: roots of the albedo, 10 bits each, and PROBE_RAY_NEEDS_CELL if any of
-//it is not black, z and w: light that doesn't come from the cell, half floats
-uint4 packProbeRayRecord(uint cell, float3 albedo, float3 light)
+//What the resolve needs from a ray: x: cell where it hits, or GI_NO_CELL, y: roots of the albedo, 10 bits each, PROBE_RAY_NEEDS_CELL if any of it
+//is not black, and PROBE_RAY_HITS_MOVING, z and w: light that doesn't come from the cell, half floats
+uint4 packProbeRayRecord(uint cell, float3 albedo, float3 light, bool hitsMoving)
 {
 	uint3 roots = (uint3)round(sqrt(saturate(albedo)) * 1023.f);
 	uint3 halfs = f32tof16(min(light, GI_MAX_HALF));
-	return uint4(cell, roots.x | (roots.y << 10) | (roots.z << 20) | (any(albedo > 0.f) ? PROBE_RAY_NEEDS_CELL : 0), halfs.x | (halfs.y << 16), halfs.z);
+	uint flags = (any(albedo > 0.f) ? PROBE_RAY_NEEDS_CELL : 0) | (hitsMoving ? PROBE_RAY_HITS_MOVING : 0);
+	return uint4(cell, roots.x | (roots.y << 10) | (roots.z << 20) | flags, halfs.x | (halfs.y << 16), halfs.z);
 }
 
 float3 getProbeRayAlbedo(uint4 record)
@@ -135,6 +140,17 @@ float3 getProbeRayAlbedo(uint4 record)
 float3 getProbeRayLight(uint4 record)
 {
 	return f16tof32(uint3(record.z & 0xFFFF, record.z >> 16, record.w));
+}
+
+//And from a sampled emitter: its light, which is never negative, so the sign of the first number tells whether something that moves is in front of it
+uint4 packProbeEmitterRecord(float3 light, float3 toEmitterWS, bool hitsMoving)
+{
+	return uint4(asuint(light) | uint3(hitsMoving ? PROBE_RAY_HITS_MOVING : 0, 0, 0), packNormal(toEmitterWS));
+}
+
+float3 getProbeEmitterLight(uint4 record)
+{
+	return asfloat(uint3(record.x & ~PROBE_RAY_HITS_MOVING, record.yz));
 }
 
 //Direction of a ray of this frame's update, always above the triangle. The records don't contain it, so the trace and the resolve both call this

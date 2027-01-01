@@ -45,8 +45,9 @@ float3 followPath(GISurface start, float3 directionWS, inout GIRandom random)
 		}
 		start = makeGISurface(hit.positionWS, hit.normalWS, hit.triangleNormalWS);
 		float3 toEmitterWS;
-		light += throughput * (sampleGIPunctualLights(start, random) + sampleGIDirectionalLights(start, random)
-			+ sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, toEmitterWS));
+		GIMovingHits movingHits = (GIMovingHits)0;
+		light += throughput * (sampleGIPunctualLights(start, random, movingHits) + sampleGIDirectionalLights(start, random, movingHits)
+			+ sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, movingHits, toEmitterWS));
 		directionWS = sampleGIDirection(hit.normalWS, random.next2());
 		if (random.next() >= survival || dot(directionWS, hit.triangleNormalWS) <= 0.f)
 		{
@@ -101,7 +102,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			direction += weighDirection(rayDirWS, pathLight, normalWS);
 		}
 		float3 toEmitterWS;
-		float3 emitterLight = sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, toEmitterWS);
+		GIMovingHits movingHits = (GIMovingHits)0;
+		float3 emitterLight = sampleGIEmitters(start, GI_EMITTER_LIMIT_REFERENCE, random, movingHits, toEmitterWS);
 		light += emitterLight;
 		direction += weighDirection(toEmitterWS, emitterLight, normalWS);
 	}

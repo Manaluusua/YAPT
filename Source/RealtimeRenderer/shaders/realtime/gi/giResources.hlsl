@@ -53,9 +53,33 @@ struct GIConstants
 	uint cacheUpdateBudget; //0xFFFFFFFF: no limit
 	uint probeSpacing; //pixels per side of a tile
 	uint probeAreaTiles; //tiles per side of an area, 1, 2, 4 or 8
+	uint changeCount;
+	uint2 pad;
+	float4 changes[GI_MAX_CHANGES]; //spheres, xyz: center, w: squared radius
 };
 ConstantBuffer<GIConstants> g_gi : register(b71, space0);
 Texture2D<float4> g_giAveragedEnvironment : register(t83, space0);
+
+//Whether lights or objects changed near this position in the last frames (RealtimeGIChanges). Averages only keep their newest update then
+bool isLightChanging(float3 positionWS)
+{
+	for (uint i = 0; i < g_gi.changeCount; ++i)
+	{
+		float3 offset = positionWS - g_gi.changes[i].xyz;
+		if (dot(offset, offset) < g_gi.changes[i].w)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//How much shorter an average has to be for this share of rays that hit something that moves, 1 from a tenth on. The share of the
+//newest update must not be part of it, otherwise updates that hit the object would count more than the others
+float getMovingInfluence(float averageShare)
+{
+	return saturate(10.f * averageShare);
+}
 
 static const float3 SKY_TINT = float3(0.6f, 0.7f, 1.f);
 

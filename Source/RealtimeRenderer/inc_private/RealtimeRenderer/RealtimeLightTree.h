@@ -3,6 +3,7 @@
 #include <Math/Math.h>
 #include <Common/JobScheduler.h>
 #include <Common/Vector.h>
+#include <RealtimeRenderer/RealtimeGIChanges.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
 
 namespace YAPT
@@ -41,6 +42,11 @@ namespace YAPT
 		BufferViewHandle getNodesView() const { return m_nodesBuffer.getBufferViewHandle(); }
 		//uint: the light indices of the punctual tree in its order, those of the directional lights, the instance indices of the emitters in their order
 		BufferViewHandle getIndicesView() const { return m_indicesBuffer.getBufferViewHandle(); }
+
+		//After the jobs. The ones that may have changed in the last update are those of getChangedEmitters, or all
+		const Vector<GILightSource>& getEmitterSources() const { return m_emitterSources; }
+		const Vector<uint32_t>& getChangedEmitters() const { return m_changedEmitters; }
+		bool haveAllEmittersChanged() const { return m_allEmittersChanged; }
 
 	private:
 
@@ -130,6 +136,7 @@ namespace YAPT
 		Vector<uint32_t> m_firstEmitters; //by render object id, NO_EMITTER for objects without
 		Vector<uint32_t> m_posedEmitters;
 		Vector<uint32_t> m_changedEmitters;
+		Vector<GILightSource> m_emitterSources;
 		bool m_allEmittersChanged;
 
 		uint64_t m_lastLightVersion;

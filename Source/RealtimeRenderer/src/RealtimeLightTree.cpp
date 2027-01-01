@@ -234,6 +234,7 @@ namespace YAPT
 		m_directionalLights.resize(directionalLightCount);
 		m_punctualTree.beginUpdate(punctualLightCount);
 		m_emitterTree.beginUpdate(emitterCount);
+		m_emitterSources.resize(emitterCount);
 
 		const size_t nodeCount = m_punctualTree.getNodeCount() + m_emitterTree.getNodeCount();
 		if (m_nodesBuffer.getAllocatedEntryCount() < glm::max(nodeCount, size_t(1)))
@@ -388,6 +389,16 @@ namespace YAPT
 		const float sides = (material.materialMask & MaterialMask_TwoSided) != 0 ? 2.f : 1.f;
 		light.power = luminance(vec3(material.emissive)) * area * sides;
 		m_emitterTree.setLight(emitter, light);
+
+		GILightSource& source = m_emitterSources[emitter];
+		source.id = light.id;
+		source.position = light.center;
+		//from afar, a surface is seen with a quarter of its area on average
+		source.range = light.power > 0.f ? light.limit + RealtimeLightData::computeRange(vec3(0.5f * light.power), m_lightData->getLuminanceCutoff()) : 0.f;
+		source.color = vec3p(vec3(material.emissive) * (area * sides));
+		source.axes[0] = vec3p(vec3(objToWorld[0]) / glm::max(scale.x, 1e-20f));
+		source.axes[1] = vec3p(vec3(objToWorld[1]) / glm::max(scale.y, 1e-20f));
+		source.properties = material.emissiveTex.textureIndex;
 	}
 
 	void RealtimeLightTree::upload()

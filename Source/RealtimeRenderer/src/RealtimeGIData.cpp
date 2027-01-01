@@ -14,6 +14,10 @@ namespace YAPT
 	{
 		//Realtime.GI.Probes.Spacing AUTO: larger from this many rows on, which looks about the same from the same distance
 		const int32_t LARGE_SPACING_ROWS = 1400;
+
+		//How long the averages around a change keep only their newest update. Light that surfaces give to each other is gone after a few rounds
+		const uint32_t MIN_CHANGE_FRAMES = 24;
+		const uint32_t MIN_CHANGE_ROUNDS = 3;
 	}
 
 	bool RealtimeGIData::Inputs::operator==(const Inputs& o) const
@@ -38,6 +42,7 @@ namespace YAPT
 		:m_renderer(nullptr),
 		m_sceneResources(nullptr),
 		m_lightData(nullptr),
+		m_changeInputs{},
 		m_supported(false),
 		m_warnedUnsupported(false),
 		m_running(false),
@@ -74,6 +79,7 @@ namespace YAPT
 		m_probeSpacingVar = config.getOptionsVariable(RVARNAME_REALTIME_GI_PROBES_SPACING);
 		m_probeAreaSizeVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE);
 		m_probeUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET);
+		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS);
 	}
 
 	void RealtimeGIData::shutdown()
@@ -168,18 +174,75 @@ namespace YAPT
 		m_lastInputs = inputs;
 		m_running = inputs.mode != GI_MODE_OFF && m_averagedFrames < (uint32_t)m_settleFramesVar.get();
 
-		JobHandle lightTreeJobs = {};
+		JobHandle uploaded = {};
+		updateConstants(inputs);
 		if (inputs.mode != GI_MODE_OFF)
 		{
-			lightTreeJobs = m_lightTree.update(jobs);
+			const JobHandle lightTreeJobs = m_lightTree.update(jobs);
+			prepareChanges(inputs);
+			uploaded = jobs.submit([](void* usrData) { static_cast<RealtimeGIData*>(usrData)->uploadConstants(); }, this, &lightTreeJobs, 1);
 		}
-		updateConstants(inputs);
+		else
+		{
+			m_changes.reset();
+			m_constants.flush();
+		}
 		if (m_running)
 		{
 			++m_averagedFrames;
 			++m_frame;
 		}
-		return lightTreeJobs;
+		return uploaded;
+	}
+
+	uint32_t RealtimeGIData::getChangeDuration() const
+	{
+		uint32_t framesPerRound = 1;
+		if (usesProbes() && getProbeUpdateBudget() > 0)
+		{
+			const ivec2p resolution = m_renderResolutionVar.getVec<ivec2p>();
+			const uint32_t spacing = getProbeSpacing();
+			const uint32_t tileCount = ((uint32_t)resolution.x + spacing - 1) / spacing * (((uint32_t)resolution.y + spacing - 1) / spacing);
+			framesPerRound = (tileCount + getProbeUpdateBudget() - 1) / getProbeUpdateBudget();
+		}
+		return glm::max(MIN_CHANGE_FRAMES, MIN_CHANGE_ROUNDS * framesPerRound);
+	}
+
+	void RealtimeGIData::prepareChanges(const Inputs& inputs)
+	{
+		const Vector<AABB>& objectBounds = m_sceneResources->getReplacedObjectBounds();
+		const GIConstants* constants = m_constants.getData();
+		const float brightness = inputs.environment != nullptr ? inputs.environmentIntensity : inputs.ambient;
+		const vec3p noDirection = vec3p(1.f, 0.f, 0.f);
+		m_changeInputs.frame = m_frame;
+		m_changeInputs.durationInFrames = getChangeDuration();
+		m_changeInputs.environment = { 0, vec3p(0.f), brightness > 0.f ? RealtimeGIChanges::EVERYWHERE : 0.f, vec3p(brightness), { noDirection, noDirection },
+			constants->environmentTexture * 4 + constants->environmentType };
+		m_changeInputs.lights = m_renderer->getLightManager();
+		m_changeInputs.lightData = m_lightData;
+		m_changeInputs.lightTree = &m_lightTree;
+		m_changeInputs.objectBounds = objectBounds.data();
+		m_changeInputs.objectCount = objectBounds.size();
+	}
+
+	//a job behind those of the light trees
+	void RealtimeGIData::uploadConstants()
+	{
+		m_changes.update(m_changeInputs);
+		GIConstants* constants = m_constants.getData();
+		constants->punctualLightCount = m_lightTree.getPunctualLightCount();
+		constants->directionalLightCount = m_lightTree.getDirectionalLightCount();
+		constants->emitterCount = m_lightTree.getEmitterCount();
+		constants->changeCount = m_changes.getSphereCount();
+		for (uint32_t i = 0; i < constants->changeCount; ++i)
+		{
+			constants->changes[i] = m_changes.getSphere(i);
+		}
+		m_constants.flush();
+		if (m_logStatsVar.get() != 0 && m_changes.getNewChangeCount() > 0)
+		{
+			YAPT_LOG_DEBUG("Realtime GI: light changed in frame %u, %u new changes, %u spheres", m_changeInputs.frame, m_changes.getNewChangeCount(), constants->changeCount);
+		}
 	}
 
 	void RealtimeGIData::updateConstants(const Inputs& inputs)
@@ -189,9 +252,6 @@ namespace YAPT
 		constants->unchangedFrames = m_averagedFrames;
 		constants->referencePaths = inputs.referencePaths;
 		constants->referenceUsesAveragedEnvironment = inputs.referenceEnvironment;
-		constants->punctualLightCount = m_lightTree.getPunctualLightCount();
-		constants->directionalLightCount = m_lightTree.getDirectionalLightCount();
-		constants->emitterCount = m_lightTree.getEmitterCount();
 		constants->environmentType = GI_ENVIRONMENT_NONE;
 		constants->environmentTexture = 0;
 		constants->environmentIntensity = inputs.environmentIntensity;
@@ -203,11 +263,11 @@ namespace YAPT
 		constants->cacheUpdateBudget = m_cacheUpdateBudgetVar.get() > 0 ? (uint32_t)m_cacheUpdateBudgetVar.get() : ~0u;
 		constants->probeSpacing = inputs.probeSpacing;
 		constants->probeAreaTiles = getProbeAreaTiles();
+		constants->changeCount = 0;
 		if (inputs.environment != nullptr)
 		{
 			constants->environmentType = inputs.environment->getDesc().dimension == ResourceDimension::TEXTURE_CUBEMAP ? GI_ENVIRONMENT_CUBE : GI_ENVIRONMENT_LONGLAT;
 			constants->environmentTexture = static_cast<const TextureImpl*>(inputs.environment)->getBindlessResourceArrayIndex();
 		}
-		m_constants.flush();
 	}
 }

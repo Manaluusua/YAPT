@@ -2,6 +2,7 @@
 
 #include <Math/Math.h>
 #include <Common/JobScheduler.h>
+#include <RealtimeRenderer/RealtimeGIChanges.h>
 #include <RealtimeRenderer/RealtimeLightTree.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
 #include <Renderer/Shared/Utility/GpuBufferHelper.h>
@@ -34,9 +35,12 @@ namespace YAPT
 		uint32_t cacheUpdateBudget;
 		uint32_t probeSpacing;
 		uint32_t probeAreaTiles;
+		uint32_t changeCount;
+		uint32_t pad[2];
+		vec4p changes[GI_MAX_CHANGES];
 	};
 
-	//what the stages of global illumination share: the mode, the environment, the light trees, and for how many frames nothing has changed.
+	//what the stages of global illumination share: the mode, the environment, the light trees, where light changes, and for how many frames nothing has changed.
 	//The passes average their results over these frames, and record nothing once there were Realtime.GI.SettleFrames of them
 	class RealtimeGIData
 	{
@@ -100,11 +104,16 @@ namespace YAPT
 
 		Inputs gatherInputs() const;
 		void updateConstants(const Inputs& inputs);
+		uint32_t getChangeDuration() const;
+		void prepareChanges(const Inputs& inputs);
+		void uploadConstants();
 
 		CRenderer* m_renderer;
 		const RealtimeSceneResources* m_sceneResources;
 		const RealtimeLightData* m_lightData;
 		RealtimeLightTree m_lightTree;
+		RealtimeGIChanges m_changes;
+		RealtimeGIChanges::Inputs m_changeInputs;
 		FixedSizeGpuBufferHelper<GIConstants> m_constants;
 		OptionsVarHandle m_modeVar;
 		IntVarHandle m_settleFramesVar;
@@ -120,6 +129,7 @@ namespace YAPT
 		OptionsVarHandle m_probeSpacingVar;
 		IntVarHandle m_probeAreaSizeVar;
 		IntVarHandle m_probeUpdateBudgetVar;
+		OptionsVarHandle m_logStatsVar;
 		bool m_supported;
 		bool m_warnedUnsupported;
 		bool m_running;

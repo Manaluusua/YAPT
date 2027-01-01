@@ -28,6 +28,8 @@ static const float MAX_BORROW_DISTANCE = 0.8f;
 //see getProbePlaneWeight
 static const float MIN_BORROW_PLANE_WEIGHT = 0.5f;
 static const uint MAX_PIXELS_PER_SIDE = 8;
+//Probes where light changes are this many priorities ahead of the others
+static const uint CHANGING_PRIORITY_LEAD = 12;
 
 //the pixel next to the middle of the tile that shows a surface
 bool findSurfacePixel(uint2 tile, out uint2 pixel)
@@ -149,8 +151,10 @@ uint getNewProbePriority(uint2 tileInGroup)
 //Priority for the next update of a probe
 uint getUpdatePriority(ScreenProbe probe)
 {
-	bool hasFewUpdates = probe.updates < GI_PROBE_FEW_UPDATES;
-	return agedBucket(hasFewUpdates ? GI_PROBE_PRIORITY_FEW_UPDATES : GI_PROBE_PRIORITIES - 1, getFramesSinceUpdate(probe),
+	bool isChanging = isLightChanging(probe.positionWS);
+	bool hasFewUpdates = probe.updates < GI_PROBE_FEW_UPDATES && !isChanging;
+	uint priority = GI_PROBE_PRIORITIES - 1 - (isChanging ? CHANGING_PRIORITY_LEAD : 0);
+	return agedBucket(hasFewUpdates ? GI_PROBE_PRIORITY_FEW_UPDATES : priority, getFramesSinceUpdate(probe),
 		hasFewUpdates ? GI_PROBE_FRAMES_PER_PRIORITY : g_request.framesPerPriority, GI_PROBE_PRIORITY_FINER_LEVELS);
 }
 

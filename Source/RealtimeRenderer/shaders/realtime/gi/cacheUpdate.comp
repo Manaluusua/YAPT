@@ -7,17 +7,26 @@
 
 RWByteAddressBuffer g_grantedRequests : register(u92, space0);
 
-float3 averageCacheLight(float3 average, float3 light, bool isUnchanged, inout uint updates)
+struct AverageState
 {
-	updates = (isUnchanged ? updates : min(updates, GI_CACHE_KEPT_UPDATES)) + 1;
-	uint kept = updates <= GI_CACHE_KEPT_UPDATES ? updates : max(updates / GI_CACHE_KEPT_SHARE_DIVISOR, GI_CACHE_KEPT_UPDATES);
-	return lerp(average, light, 1.f / kept);
-}
+	bool isChanging;
+	bool isUnchanged; //nothing in the scene changed since the last update of the cell
+	float movingInfluence;
+
+	//weight of the next update
+	float addUpdate(inout uint updates)
+	{
+		updates = isChanging ? 1 : (isUnchanged ? updates : min(updates, GI_CACHE_KEPT_UPDATES)) + 1;
+		float kept = updates <= GI_CACHE_KEPT_UPDATES ? updates : max(updates / GI_CACHE_KEPT_SHARE_DIVISOR, GI_CACHE_KEPT_UPDATES);
+		return 1.f / lerp(kept, min(kept, GI_CACHE_KEPT_UPDATES_AROUND_MOVING), movingInfluence);
+	}
+};
 
 //surfaceLight: what arrives at the start of the ray
-float3 fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 directionWS, bool createsCells)
+float3 fetchCacheRayLight(GISurface surface, float3 surfaceLight, float3 directionWS, bool createsCells, inout GIMovingHits movingHits)
 {
 	GIRayResult ray = traceGIRay(spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, directionWS), directionWS);
+	movingHits.add(ray.isHit && isInstanceMoving(ray.instanceIndex));
 	if (!ray.isHit)
 	{
 		return giAveragedEnvironment(directionWS);
@@ -63,10 +72,14 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		float3 normalWS = unpackNormal(cell.normal);
 		GISurface surface = makeGISurface(cell.positionWS, normalWS, normalWS);
 		GIRandom random = makeGIRandom(g_cacheKeys.Load(index * 4), g_gi.randomSeed);
-		bool isUnchanged = g_gi.frame - cell.updateFrame <= g_gi.unchangedFrames;
+		AverageState state;
+		state.isChanging = isLightChanging(cell.positionWS);
+		state.isUnchanged = g_gi.frame - cell.updateFrame <= g_gi.unchangedFrames;
+		state.movingInfluence = getMovingInfluence(cell.movingShare);
 
-		float3 directLight = sampleGIPunctualLights(surface, random) + sampleGIDirectionalLights(surface, random);
-		cell.directLight = averageCacheLight(cell.directLight, directLight, isUnchanged, cell.directUpdates);
+		GIMovingHits movingHits = (GIMovingHits)0;
+		float3 directLight = sampleGIPunctualLights(surface, random, movingHits) + sampleGIDirectionalLights(surface, random, movingHits);
+		cell.directLight = lerp(cell.directLight, directLight, state.addUpdate(cell.directUpdates));
 
 		//only cells that pixels asked for create others, otherwise the cells of a room would keep each other after the camera has left it
 		bool createsCells = (request & GI_CACHE_LIST_BY_PIXEL) != 0;
@@ -76,11 +89,12 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		{
 			//one ray per quarter of the directions
 			float2 position = (float2(i & 1, i >> 1) + random.next2()) * 0.5f;
-			raySum += fetchCacheRayLight(surface, surfaceLight, sampleGIDirection(normalWS, position), createsCells);
+			raySum += fetchCacheRayLight(surface, surfaceLight, sampleGIDirection(normalWS, position), createsCells, movingHits);
 		}
 		float3 toEmitterWS;
-		float3 indirectLight = raySum / GI_CACHE_RAYS_PER_UPDATE + sampleGIEmitters(surface, GI_EMITTER_LIMIT_CACHE, random, toEmitterWS);
-		cell.indirectLight = averageCacheLight(cell.indirectLight, indirectLight, isUnchanged, cell.indirectUpdates);
+		float3 indirectLight = raySum / GI_CACHE_RAYS_PER_UPDATE + sampleGIEmitters(surface, GI_EMITTER_LIMIT_CACHE, random, movingHits, toEmitterWS);
+		float weight = state.addUpdate(cell.indirectUpdates);
+		cell.indirectLight = lerp(cell.indirectLight, indirectLight, weight);
 
 		//the position may already be the one for the next frame
 		g_cacheCells[index].directLight = cell.directLight;
@@ -88,6 +102,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		g_cacheCells[index].indirectLight = cell.indirectLight;
 		g_cacheCells[index].indirectUpdates = cell.indirectUpdates;
 		g_cacheCells[index].updateFrame = g_gi.frame;
+		g_cacheCells[index].movingShare = lerp(cell.movingShare, movingHits.getShare(), weight);
 	}
 	addToCounter(g_cacheState, cacheStateAddress(GI_CACHE_STATE_UPDATED), isGranted ? 1 : 0);
 }

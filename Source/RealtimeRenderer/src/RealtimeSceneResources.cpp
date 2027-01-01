@@ -75,6 +75,7 @@ namespace YAPT
 			countMeshlets();
 		}
 		m_shadowInvalidations.clear();
+		m_replacedObjectBounds.clear();
 		m_instanceMotion.beginFrame();
 		updateObjectStates();
 		uploadShadowInvalidations();
@@ -239,6 +240,15 @@ namespace YAPT
 			m_instanceMotion.addObjectWithoutPrevious(dataIndex);
 		}
 
+		if (!hasPreviousSurface)
+		{
+			if (state.exists)
+			{
+				m_replacedObjectBounds.push_back(state.bounds);
+			}
+			m_replacedObjectBounds.push_back(bounds);
+		}
+
 		const bool changed = !hasPreviousSurface || moved || state.castShadow != castShadow || state.poseSlot != pose.slot ||
 			state.poseVersion != poseVersion || state.bounds.min != bounds.min || state.bounds.max != bounds.max;
 		if (changed && state.castShadow)
@@ -261,6 +271,10 @@ namespace YAPT
 		if (state.castShadow)
 		{
 			addShadowInvalidation(state.bounds);
+		}
+		if (state.exists)
+		{
+			m_replacedObjectBounds.push_back(state.bounds);
 		}
 		m_shadowCasterListsOutdated |= state.isPosedShadowCaster() || state.alwaysInvalidate;
 		state = {};

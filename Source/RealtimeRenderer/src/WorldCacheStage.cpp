@@ -404,6 +404,7 @@ namespace YAPT
 			BufferViewHandle lightNodes = m_giData->getLightTree().getNodesView();
 			BufferViewHandle lightIndices = m_giData->getLightTree().getIndicesView();
 			TextureViewHandle environment = getGraph()->getTextureViewFromNodeSlot(m_updateNode->getSortedIndex(), UPDATE_SLOT_ENVIRONMENT);
+			BufferViewHandle instanceMotion = m_sceneResources->getInstanceMotion().getInstanceWordsView();
 			DescriptorSetUpdate updates[] = {
 				{0, 0, 1, DescriptorPtr(&viewConstants)},
 				{3, 0, 1, DescriptorPtr(&transforms)},
@@ -411,6 +412,7 @@ namespace YAPT
 				{5, 0, 1, DescriptorPtr(&lights)},
 				{6, 0, 1, DescriptorPtr(&materialEntries)},
 				{7, 0, 1, DescriptorPtr(&meshEntries)},
+				{65, 0, 1, DescriptorPtr(&instanceMotion)},
 				{71, 0, 1, DescriptorPtr(&giConstants)},
 				{78, 0, 1, DescriptorPtr(&scene)},
 				{81, 0, 1, DescriptorPtr(&lightNodes)},

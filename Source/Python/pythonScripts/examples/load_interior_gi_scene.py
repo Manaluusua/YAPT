@@ -7,6 +7,8 @@ Only the narrow sides of the door opening and the EXTRAS look different in the t
 Tests change the constants with the replacements of TestHarness.load_scene. "interior" in the returned context moves door and light.
 """
 
+import math
+
 from PySide6.QtCore import QBuffer, QIODevice
 from PySide6.QtGui import QColor, QImage
 from py_yapt import Light, Material, vec2, vec3, vec4
@@ -20,6 +22,8 @@ CAMERA = "BRIGHT"
 DOOR_OPENING = 1.0
 #a gold sphere, a subsurface bunny, a two-sided and an alpha tested tile
 EXTRAS = False
+#a small white sphere that moves back and forth in a corner of the lit room, in every frame
+MOVING_OBJECT = False
 
 ROOM_SIZE = (6, 3, 5)
 WALL_THICKNESS = 0.05
@@ -33,6 +37,10 @@ BOX_CENTER = (-2.5, 0.375, -1.0) #its bottom is below the floor, two tiles must 
 LIGHT_POSITION = (-3.5, 2.25, 0.5)
 #of the emissive sphere, which always gives the same amount of light
 LIGHT_RADIUS = 0.1
+#of the moving sphere, and how far it gets along z
+SPHERE_POSITION = (-0.5, 0.15, 2.2)
+SPHERE_RADIUS = 0.1
+SPHERE_PATH = -0.2
 CAMERAS = {
     "BRIGHT": ((-5.75, 1.75, 0.0), (0.0, 1.0, 0.0)),
     "DARK": ((5.5, 1.75, 1.75), (0.0, 1.0, -0.5)),
@@ -145,6 +153,8 @@ class Interior:
         for tile, _ in self._door:
             tile.getTransform().setScale(vec3(0.5 * DOOR_HEIGHT + DOOR_OVERLAP))
         self.light = None #the light, or the emissive sphere. None with an environment
+        self.sphere = None
+        self._frame = 0
         self.set_door(DOOR_OPENING)
 
     def set_door(self, opening):
@@ -154,6 +164,11 @@ class Interior:
 
     def set_light_position(self, position):
         self.light.getTransform().setTranslation(vec3(position))
+
+    def tick(self, dt):
+        x, y, z = SPHERE_POSITION
+        self.sphere.getTransform().setTranslation(vec3([x, y, z + SPHERE_PATH * abs(math.sin(self._frame / 20.0))]))
+        self._frame += 1
 
 
 def add_light():
@@ -229,5 +244,8 @@ interior = Interior(create_diffuse_material("interior_door_mat", [0.55, 0.4, 0.2
 interior.light = add_light()
 if EXTRAS:
     add_extras()
+if MOVING_OBJECT:
+    interior.sphere = add_object("interior_sphere", sphere_mesh, white, SPHERE_POSITION, SPHERE_RADIUS)
+    yapt_instance.add_tick_listener(interior.tick)
 
 scene.get_main_camera().getTransform().lookAt(*[vec3(v) for v in CAMERAS[CAMERA]], vec3([0.0, 1.0, 0.0]))

@@ -5,7 +5,7 @@
 #include "realtime/realtimeLights.hlsl"
 
 //The light that arrives directly from lights at a point on a surface, as light values. Every function here picks a light by its brightness
-//at the point and tests it with a ray
+//at the point and tests it with a ray, which is added to movingHits
 
 StructuredBuffer<RealtimeLightGPU> g_realtimeLights : register(t5, space0);
 
@@ -76,7 +76,7 @@ float3 calculateGIPunctualLight(uint lightIndex, GISurface surface)
 	return incidence.irradiance * (calculateReceivedCosine(surface, incidence.toLightWS) * INVPI);
 }
 
-float3 testGIPunctualLight(GILightPick pick, uint lightIndex, GISurface surface)
+float3 testGIPunctualLight(GILightPick pick, uint lightIndex, GISurface surface, inout GIMovingHits movingHits)
 {
 	if (pick.brightness <= 0.f)
 	{
@@ -87,7 +87,7 @@ float3 testGIPunctualLight(GILightPick pick, uint lightIndex, GISurface surface)
 	{
 		float3 toLightWS = evaluateRealtimeLight(light, surface.positionWS).toLightWS;
 		float rayLength = light.type == LIGHT_TYPE_DIRECTIONAL ? GI_MAX_RAY_LENGTH : distance(light.positionRange.xyz, surface.positionWS);
-		if (!isGIRayFree(spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, toLightWS), toLightWS, rayLength))
+		if (!isGIRayFree(spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, toLightWS), toLightWS, rayLength, movingHits))
 		{
 			return 0.f;
 		}
@@ -96,7 +96,7 @@ float3 testGIPunctualLight(GILightPick pick, uint lightIndex, GISurface surface)
 }
 
 //point and spot lights
-float3 sampleGIPunctualLights(GISurface surface, inout GIRandom random)
+float3 sampleGIPunctualLights(GISurface surface, inout GIRandom random, inout GIMovingHits movingHits)
 {
 	LightTree tree = getPunctualLightTree();
 	bool comparesAll = tree.lightCount <= GI_LIGHT_CANDIDATES;
@@ -122,10 +122,10 @@ float3 sampleGIPunctualLights(GISurface surface, inout GIRandom random)
 			}
 		}
 	}
-	return testGIPunctualLight(pick, pickedIndex, surface);
+	return testGIPunctualLight(pick, pickedIndex, surface, movingHits);
 }
 
-float3 sampleGIDirectionalLights(GISurface surface, inout GIRandom random)
+float3 sampleGIDirectionalLights(GISurface surface, inout GIRandom random, inout GIMovingHits movingHits)
 {
 	GILightPick pick = (GILightPick)0;
 	uint pickedIndex = 0;
@@ -137,7 +137,7 @@ float3 sampleGIDirectionalLights(GISurface surface, inout GIRandom random)
 			pickedIndex = lightIndex;
 		}
 	}
-	return testGIPunctualLight(pick, pickedIndex, surface);
+	return testGIPunctualLight(pick, pickedIndex, surface, movingHits);
 }
 
 struct EmitterPoint
@@ -176,7 +176,7 @@ EmitterPoint pickEmitterPoint(uint instanceIndex, inout GIRandom random)
 }
 
 //the emissive meshes for which isSampledEmitter returns true at the surface. toEmitterWS: where the light comes from, if there is any
-float3 sampleGIEmitters(GISurface surface, float emitterLimit, inout GIRandom random, out float3 toEmitterWS)
+float3 sampleGIEmitters(GISurface surface, float emitterLimit, inout GIRandom random, inout GIMovingHits movingHits, out float3 toEmitterWS)
 {
 	toEmitterWS = surface.normalWS;
 	LightTree tree = getEmitterTree(emitterLimit);
@@ -225,7 +225,7 @@ float3 sampleGIEmitters(GISurface surface, float emitterLimit, inout GIRandom ra
 	float3 originWS = spawnGIRayOrigin(surface.positionWS, surface.triangleNormalWS, toEmitterWS);
 	float3 toTarget = targetWS - originWS;
 	float rayLength = length(toTarget);
-	return isGIRayFree(originWS, toTarget / rayLength, rayLength) ? pick.getLight() : 0.f;
+	return isGIRayFree(originWS, toTarget / rayLength, rayLength, movingHits) ? pick.getLight() : 0.f;
 }
 
 #endif

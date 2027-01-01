@@ -19,7 +19,11 @@
     Nothing of the old light is left when GI was off while the camera jumped
   - moving_objects: the same for objects that turn, move and bend in every frame
   - turn: the light is still there when the camera turns away for a second and back, without new cells
-  - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds, with PROBES within five
+  - leak: no light gets through walls and a closed door, and what was in the room before fades within two seconds
+  - light_off: how much of the light is left some frames after a light was turned off, and after an emissive sphere was deleted
+  - door: the same in the dark room after the door was closed slowly, which nothing tells the probes
+  - calm: the light hardly changes between frames while a small object moves in a corner
+  - changes: the log tells which changes restart averages: lights, emissive objects, new and deleted objects, but no small or repeated ones
   - cache_budget: no frame updates more cells than Realtime.GI.Cache.UpdateBudget, and with a small one every cell gets its turn
 
     python Tests/RealtimeGI/gi_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -37,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "light_off", "door", "calm", "changes", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -123,13 +127,23 @@ MAX_TURN_MEAN_DIFFERENCE = 0.03
 MAX_NEW_CELLS_SHARE = 0.01
 #of the light in the bright room, after the door was closed for FADE_FRAMES
 MAX_LEAK = 0.005
-FADE_FRAMES = {"CACHE": 120, "PROBES": 300}
+FADE_FRAMES = 120
+#share of the light that may be left, by the number of frames
+LIGHT_OFF_LIMITS = {40: 0.1, 80: 0.02}
+LIGHT_OFF_FRAMES = (1, 4, 8, 12, 16, 20, 30, 40, 60, 80)
+DOOR_LIMITS = {120: 0.1}
+DOOR_FRAMES = (1, 10, 20, 40, 60, 80, 120)
+DOOR_STEPS = 60
+CALM_FRAMES = 40
+#of the average brightness, between two frames
+MAX_CALM_DIFFERENCE = 0.003
 #so that the smallest value of the view is far below MAX_LEAK
 LEAK_LIGHT_SCALE = 20.0
 #budget and Realtime.GI.Cache.CellScale. The last ones need more updates than the budget has
 CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
 CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
 PROBE_STATS = re.compile(r"Realtime GI: in the last (\d+) frames (\d+) new probes, at most (\d+) new ones, (\d+) requests and (\d+) updates per frame")
+CHANGE_STATS = re.compile(r"Realtime GI: light changed in frame \d+, (\d+) new changes, (\d+) spheres")
 PROBE_STATS_NAMES = ("frames", "new", "most_new", "requests", "updates")
 CACHE_STATS_NAMES = ("cells", "frames", "new", "removed", "requests", "updates", "age", "no_room", "duplicates")
 
@@ -161,7 +175,7 @@ def main():
 
     def load_interior(**constants):
         clear_scene()
-        defaults = {"LIGHT": "POINT", "CAMERA": "BRIGHT", "LIGHT_RADIUS": 0.1, "DOOR_OPENING": 1.0}
+        defaults = {"LIGHT": "POINT", "CAMERA": "BRIGHT", "LIGHT_RADIUS": 0.1, "DOOR_OPENING": 1.0, "MOVING_OBJECT": False}
         replacements = {f"{name} = {defaults[name]!r}".replace("'", '"'): f"{name} = {value!r}" for name, value in constants.items()}
         state["interior"] = harness.load_scene(SCRIPTS_DIR / "examples" / "load_interior_gi_scene.py", replacements)["interior"]
 
@@ -542,10 +556,10 @@ def main():
         x, yaw = -2.0 + WALK_STEP * frame, WALK_TURN * math.sin(2.0 * math.pi * frame / WALK_FRAMES)
         harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([x, 1.6, 0.1]), vec3([x + math.cos(yaw), 1.45, 0.1 + math.sin(yaw)]), vec3([0.0, 1.0, 0.0]))
 
-    def record_indirect(actions):
+    def record_indirect(actions, shown=None):
         harness.set_output(denoise=False, tonemap=False, exposure=1.0)
         harness.set_option("Realtime.DebugView", "GIIndirect")
-        frames = record(harness, actions)
+        frames = record(harness, actions, shown)
         harness.set_option("Realtime.DebugView", "Lit")
         return frames
 
@@ -669,13 +683,124 @@ def main():
             checks.check(sealed == 0.0, f"{mode} behind a closed door: at most {sealed:.5f}, in the bright room {bright:.4f}", f"leak, {mode}")
             load("DARK", 1.0)
             open_door = capture_indirect(f"{name}_open").mean()
-            harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES[mode])
+            harness.set_int("Realtime.GI.SettleFrames", FADE_FRAMES)
             state["interior"].set_door(0.0)
             faded = capture_indirect(f"{name}_faded").mean()
             checks.check(open_door > 5.0 * MAX_LEAK * bright and faded < MAX_LEAK * bright,
-                         f"{mode} in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES[mode]} frames", f"fading light, {mode}")
+                         f"{mode} in the dark room {open_door:.4f}, {faded:.5f} when the door was closed for {FADE_FRAMES} frames", f"fading light, {mode}")
             set_defaults()
         return action
+
+    def check_fading(name, actions, shown, limits):
+        """How much of the light that the last of the actions changes is left, by the frames since then."""
+        start_mode("PROBES", REFERENCE_FRAMES)
+        before = average_blocks(capture_indirect(f"{name}_before"))
+        frames = record_indirect(actions + [None] * (shown[-1] - 1), [len(actions) + frame - 2 for frame in shown])
+        after = average_blocks(capture_indirect(f"{name}_after"))
+        left = {}
+        for frame, image in zip(shown, frames):
+            checks.save(f"{name}_{frame}", REALTIME, image)
+            left[frame] = float(np.abs(average_blocks(to_light(image)) - after).mean() / np.abs(before - after).mean())
+        checks.check(all(left[frame] < limit for frame, limit in limits.items()), f"{name}: left after some frames: {', '.join(f'{frame}: {100 * share:.1f} %' for frame, share in left.items())}", name)
+
+    def check_light_off():
+        load_interior()
+        check_fading("light_off", [lambda: state["interior"].light.setIntensity(0.0)], LIGHT_OFF_FRAMES, LIGHT_OFF_LIMITS)
+        load_interior(LIGHT="EMISSIVE")
+
+        def delete_light():
+            harness._app.get_scene().destroy_object(state["interior"].light)
+            state["interior"].light = None
+        check_fading("emitter_deleted", [delete_light], LIGHT_OFF_FRAMES, LIGHT_OFF_LIMITS)
+        set_defaults()
+
+    def check_door():
+        load_interior(CAMERA="DARK")
+        steps = [lambda step=step: state["interior"].set_door(1.0 - step / DOOR_STEPS) for step in range(1, DOOR_STEPS + 1)]
+        check_fading("door", steps, DOOR_FRAMES, DOOR_LIMITS)
+        set_defaults()
+
+    def check_calm():
+        load_interior(MOVING_OBJECT=True)
+        start_mode("PROBES", REFERENCE_FRAMES)
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.process_events(4.0)
+        frames = record_indirect([None] * CALM_FRAMES)
+        harness._app.remove_tick_listener(state["interior"].tick)
+        checks.save("calm", REALTIME, frames[-1])
+        images = [to_light(frame) for frame in frames]
+        differences = np.array([np.abs(a - b) for a, b in zip(images, images[1:])]) / np.mean(images)
+        blocks = average_blocks(differences.mean(axis=0))
+        checks.check(0.0 < differences.mean() < MAX_CALM_DIFFERENCE, f"calm: pixels change by {100 * differences.mean():.3f} % between frames, {100 * blocks.max():.3f} % in the worst block", "calm")
+        set_defaults()
+
+    def check_changes():
+        from py_yapt import vec3
+        scene, resources = harness._app.get_scene(), harness._app.get_resources()
+        material = harness.renderer.createMaterial("gi_test_change")
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        log = DebugLog(output_dir / "changes_log.txt")
+
+        def count(name, expected, *actions):
+            harness.process_events(0.3)
+            first_line = log.count_lines()
+            record(harness, [*actions, None, None])
+            harness.process_events(0.6)
+            lines = log.get_lines(first_line)
+            new = [int(match.group(1)) for match in map(CHANGE_STATS.search, lines) if match]
+            if not any("Realtime GI:" in line for line in lines):
+                print(f"  SKIPPED {name}: no log lines, is another debug output listener or a debugger running?", flush=True)
+                return
+            checks.check(sum(new) == expected, f"changes, {name}: {sum(new)} announced, expected {expected}", f"changes, {name}")
+
+        def start():
+            harness.set_float("Realtime.Lights.LuminanceCutoff", 0.01)
+            start_mode("PROBES", 100000)
+            harness.process_events(1.0)
+
+        try:
+            load_interior()
+            start()
+            light = state["interior"].light
+            intensity, position = light.getIntensity(), [-3.5, 2.25, 0.5]
+            count("nothing", 0)
+            count("one percent brighter", 0, lambda: light.setIntensity(1.01 * intensity))
+            count("another two percent brighter", 2, lambda: light.setIntensity(1.03 * intensity))
+            count("light moves a little", 0, lambda: state["interior"].set_light_position([position[0] + 0.05, *position[1:]]))
+            count("light moves", 2, lambda: state["interior"].set_light_position([position[0] + 0.5, *position[1:]]))
+            count("the same position again", 0, lambda: state["interior"].set_light_position([position[0] + 0.5, *position[1:]]))
+
+            def create_object():
+                sphere = scene.create_render_object("gi_test_change")
+                sphere.setMesh(resources.load_meshes_from_path("models/Sphere.glb")[0][0][0])
+                sphere.setMaterial(material, 0)
+                sphere.getTransform().setTranslation(vec3([-2.0, 1.5, 0.0]))
+                sphere.getTransform().setScale(vec3(0.3))
+                state["sphere"] = sphere
+            count("object created", 1, create_object)
+            count("object moves", 0, lambda: state["sphere"].getTransform().setTranslation(vec3([-2.5, 1.5, 0.0])))
+            count("object deleted", 1, lambda: scene.destroy_object(state.pop("sphere")))
+
+            load_interior(LIGHT="EMISSIVE")
+            start()
+            count("emissive object moves", 2, lambda: state["interior"].set_light_position([-3.0, 2.0, 0.0]))
+
+            load_interior(LIGHT="ENVIRONMENT")
+            start()
+            count("environment", 2, lambda: harness.set_float("World.EnvIntensityScale", 0.5))
+
+            clear_scene()
+            harness.load_scene(SCRIPTS_DIR / "examples" / "load_many_lights_scene.py", {})
+            start()
+            lights = [obj for obj in scene.get_all_objects_list() if hasattr(obj, "setIntensity")]
+            middle = len(lights) // 2
+            count(f"one of {len(lights)} lights deleted", 1, lambda: scene.destroy_object(lights.pop(middle)))
+            lights.clear()
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+            set_defaults()
 
     def check_cache_budget():
         load_interior()
@@ -720,7 +845,7 @@ def main():
     if "leak" in cases:
         steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
     steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle),
-                                                    ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("cache_budget", check_cache_budget)) if case in cases]
+                                                    ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("light_off", check_light_off), ("door", check_door), ("calm", check_calm), ("changes", check_changes), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

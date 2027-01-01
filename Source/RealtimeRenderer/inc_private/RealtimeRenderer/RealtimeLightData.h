@@ -38,6 +38,7 @@ namespace YAPT
 		uint64_t getVersion() const { return m_version; }
 		//the range in RealtimeLightGPU
 		float getLightRange(const PunctualLightParameters& light) const;
+		float getLuminanceCutoff() const { return m_lastLuminanceCutoff; }
 
 		static float computeRange(const vec3& intensity, float luminanceCutoff);
 

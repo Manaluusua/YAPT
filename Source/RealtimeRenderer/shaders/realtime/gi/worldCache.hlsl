@@ -16,7 +16,8 @@ struct CacheCell
 	float3 indirectLight; //light value from everything else, also the direct light of emissive meshes and the environment
 	uint indirectUpdates;
 	uint updateFrame; //GIConstants::frame
-	uint3 pad;
+	float movingShare; //of the rays, that hit something that moves. Averaged like the light
+	uint2 pad;
 };
 
 #ifdef GI_CACHE_READ_ONLY

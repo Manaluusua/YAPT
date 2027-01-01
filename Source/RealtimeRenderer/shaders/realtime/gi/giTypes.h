@@ -1,7 +1,7 @@
 #ifndef GI_TYPES_H
 #define GI_TYPES_H
 
-//shared by C++ and HLSL, see RealtimeGIData, GIReferenceStage, WorldCacheStage, ScreenProbeStage and realtime/gi/giResources.hlsl
+//shared by C++ and HLSL, see RealtimeGIData, RealtimeGIChanges, GIReferenceStage, WorldCacheStage, ScreenProbeStage and realtime/gi/giResources.hlsl
 
 //Realtime.GI.Mode
 #define GI_MODE_OFF 0
@@ -22,6 +22,11 @@
 
 #define GI_REFERENCE_MAX_PATHS 64 //per pixel and frame
 #define GI_REFERENCE_MAX_HITS 16 //per path
+
+//spheres in which light changes, see isLightChanging
+#define GI_MAX_CHANGES 64
+//an instance counts as moving for this many frames after its last pose
+#define GI_MOVING_POSE_FRAMES 8
 
 //from the light trees, a point compares them before it tests one with a ray
 #define GI_LIGHT_CANDIDATES 4
@@ -50,6 +55,7 @@
 //there is less noise, but light that is gone fades slower, because the cells give it to each other
 #define GI_CACHE_KEPT_UPDATES 4
 #define GI_CACHE_KEPT_SHARE_DIVISOR 8
+#define GI_CACHE_KEPT_UPDATES_AROUND_MOVING 2 //where many rays hit something that moves
 
 //frames without a request until a cell is removed, the short time is for a bucket that is nearly full, and for a table that is half full
 #define GI_CACHE_RETENTION_FRAMES 120
@@ -105,7 +111,7 @@
 #define GI_PROBE_RECORD_SIZE_IN_BYTES 16
 #define GI_PROBE_SIZE_IN_BYTES 32
 #define GI_PROBE_COEFFICIENTS 27 //three bands of spherical harmonics, RGB
-#define GI_PROBE_LIGHT_SIZE_IN_BYTES 112
+#define GI_PROBE_LIGHT_SIZE_IN_BYTES 124
 #define GI_PROBE_PIXEL_LIGHT_SIZE_IN_BYTES 56
 //in place of the number of updates
 #define GI_PROBE_SKY 0xFFFFFFFFu
@@ -117,6 +123,8 @@
 //See NEW_UPDATE_WEIGHT in probeResolve.comp
 #define GI_PROBE_KEPT_UPDATES 61
 #define GI_PROBE_KEPT_UPDATES_MOVING 13
+//where many rays hit something that moves, with a weight of 1/2
+#define GI_PROBE_KEPT_UPDATES_AROUND_MOVING 5
 
 //Every tile can ask for an update. A new probe is only asked for at the coarsest level of its area that is not complete: the area, then its quarters,
 //and so on down to its tiles

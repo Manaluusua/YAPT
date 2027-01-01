@@ -34,7 +34,28 @@ float3 calculateProbeLightValue(ProbeLight light, float3 normalWS)
 //updates is NEW_UPDATE_WEIGHT / (n + NEW_UPDATE_WEIGHT - 1)
 static const float NEW_UPDATE_WEIGHT = 4.f;
 
+float calculateUpdateWeight(uint updates)
+{
+	return NEW_UPDATE_WEIGHT / (updates + NEW_UPDATE_WEIGHT - 1.f);
+}
+
+//a plain average of this many updates would have as much noise
+float getEffectiveUpdates(uint updates)
+{
+	return max(updates * ((2.f * NEW_UPDATE_WEIGHT - 1.f) / (NEW_UPDATE_WEIGHT * NEW_UPDATE_WEIGHT)), 1.f);
+}
+
+//with fewer updates the variance is not reliable yet
+static const float MIN_VARIANCE_UPDATES = 16.f;
+
 #if defined(GI_PROBE_RESOLVE)
+
+//An average starts again if the light of two updates in a row is off in the same direction, by more than this many times the squared difference that
+//noise explains, and by more than this share of the light. This finds changes that nobody reports, like a door that closes in the next room
+static const float MAX_NOISE_DIFFERENCE = 9.f;
+static const float MIN_RELATIVE_DIFFERENCE = 0.02f;
+//In this many rounds after the last change of the scene. Later it could only be noise
+static const uint MAX_ROUNDS_TO_COMPARE = 32;
 
 //light along the surface stands for a large solid angle
 static const float MIN_RECEIVED_COSINE = 0.05f;
@@ -95,11 +116,13 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	ProbeSum cellSum = (ProbeSum)0;
 	uint cellRays = 0;
 	uint knownCellRays = 0;
+	float movingShare = 0.f;
 	for (i = 0; i < GI_PROBE_RAYS; ++i)
 	{
 		uint4 record = g_probeRecords[firstRecord + i];
 		float3 directionWS = getProbeRayDirection(probeIndex, probe, i);
 		float3 light = getProbeRayLight(record) * (2.f * PI / GI_PROBE_RAYS);
+		movingShare += (record.y & PROBE_RAY_HITS_MOVING) != 0 ? 1.f / GI_PROBE_RECORDS : 0.f;
 		if ((record.y & PROBE_RAY_NEEDS_CELL) == 0)
 		{
 			sum.add(directionWS, normalWS, light);
@@ -124,7 +147,8 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	for (i = 0; i < GI_PROBE_EMITTER_SAMPLES; ++i)
 	{
 		uint4 record = g_probeRecords[firstRecord + GI_PROBE_RAYS + i];
-		float3 light = asfloat(record.xyz);
+		float3 light = getProbeEmitterLight(record);
+		movingShare += (record.x & PROBE_RAY_HITS_MOVING) != 0 ? 1.f / GI_PROBE_RECORDS : 0.f;
 		if (any(light > 0.f))
 		{
 			float3 toEmitterWS = unpackNormal(record.w);
@@ -134,22 +158,45 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 	sum.correct(normalWS);
 
 	uint unchangedRounds = (uint)asfloat(g_probeUpdates.Load(GI_PROBE_UPDATES_ROUNDS * 4));
-	uint updates = min(probe.updates + 1, max(GI_PROBE_KEPT_UPDATES, unchangedRounds));
-	float weight = NEW_UPDATE_WEIGHT / (updates + NEW_UPDATE_WEIGHT - 1.f);
 	ProbeLight previous = (ProbeLight)0;
-	if (updates > 1)
+	if (probe.updates > 0)
 	{
 		previous = g_probeLight[probeIndex];
 	}
 	ProbeLight difference = (ProbeLight)0;
-	ProbeLight average = (ProbeLight)0;
 	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
 	{
 		difference.coefficients[i] = sum.coefficients[i / 3][i % 3] - previous.coefficients[i];
-		average.coefficients[i] = previous.coefficients[i] + weight * difference.coefficients[i];
 	}
 	float3 lightDifference = calculateProbeLightValue(difference, normalWS);
-	average.variance = (1.f - weight) * (previous.variance + weight * dot(lightDifference, lightDifference));
+	float differenceSquared = dot(lightDifference, lightDifference);
+	float3 previousLight = calculateProbeLightValue(previous, normalWS);
+	//the average is not exact either
+	float differenceToVariance = 1.f + 1.f / getEffectiveUpdates(probe.updates);
+	float maxDifferenceSquared = MAX_NOISE_DIFFERENCE * differenceToVariance * previous.variance
+		+ MIN_RELATIVE_DIFFERENCE * MIN_RELATIVE_DIFFERENCE * dot(previousLight, previousLight);
+	bool isOff = unchangedRounds < MAX_ROUNDS_TO_COMPARE && previous.varianceUpdates >= MIN_VARIANCE_UPDATES && differenceSquared > maxDifferenceSquared;
+	bool startsAgain = isOff && previous.deviation != 0 && dot(lightDifference, unpackNormal(previous.deviation)) > 0.f;
+
+	uint mostUpdates = max(GI_PROBE_KEPT_UPDATES, unchangedRounds);
+	float minWeight = calculateUpdateWeight(mostUpdates);
+	minWeight = lerp(minWeight, calculateUpdateWeight(GI_PROBE_KEPT_UPDATES_AROUND_MOVING), getMovingInfluence(previous.movingShare));
+	uint keptUpdates = (uint)round(NEW_UPDATE_WEIGHT / minWeight - NEW_UPDATE_WEIGHT + 1.f);
+	uint updates = startsAgain || isLightChanging(probe.positionWS) ? 1 : min(probe.updates + 1, keptUpdates);
+	float weight = calculateUpdateWeight(updates);
+
+	ProbeLight average = (ProbeLight)0;
+	for (i = 0; i < GI_PROBE_COEFFICIENTS; ++i)
+	{
+		average.coefficients[i] = previous.coefficients[i] + weight * difference.coefficients[i];
+	}
+	if (probe.updates > 0)
+	{
+		average.varianceUpdates = min(previous.varianceUpdates + 1.f, mostUpdates);
+		average.variance = lerp(previous.variance, differenceSquared / differenceToVariance, calculateUpdateWeight((uint)average.varianceUpdates));
+	}
+	average.deviation = isOff && !startsAgain ? packNormal(normalize(lightDifference)) | 1 : 0;
+	average.movingShare = lerp(previous.movingShare, movingShare, weight);
 	g_probeLight[probeIndex] = average;
 	g_probes[probeIndex].updates = updates;
 }
@@ -159,8 +206,6 @@ void resolveProbes(uint3 dispatchId : SV_DispatchThreadID)
 //in tiles
 static const int FILTER_RADIUS = 3;
 static const float FILTER_RANGE_SQUARED = 16.f;
-//With fewer updates the variance is not reliable yet, and neighbours count although their light is different
-static const float MIN_VARIANCE_UPDATES = 16.f;
 //Neighbours count less the more their light differs from what noise explains, and not at all from this many times the squared difference on. This
 //way the filter fades out by itself, and doesn't blur edges
 static const float MAX_FILTER_DIFFERENCE = 9.f;
@@ -169,8 +214,7 @@ static const float MIN_FILTER_COSINE = 0.9f;
 //expected squared difference between the average of a probe and the true light
 float calculateProbeNoise(ScreenProbe probe, ProbeLight light)
 {
-	float effectiveUpdates = max(probe.updates * ((2.f * NEW_UPDATE_WEIGHT - 1.f) / (NEW_UPDATE_WEIGHT * NEW_UPDATE_WEIGHT)), 1.f);
-	return light.variance / effectiveUpdates;
+	return light.variance / getEffectiveUpdates(probe.updates);
 }
 
 [numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
@@ -191,7 +235,9 @@ void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
 
 	ProbeLight light = g_probeLight[probeIndex];
 	uint i;
-	float ignoredDifference = saturate(1.f - probe.updates / MIN_VARIANCE_UPDATES);
+	//while the variance is not reliable, neighbours count although their light is different
+	float ignoredDifference = saturate(1.f - light.varianceUpdates / MIN_VARIANCE_UPDATES);
+	bool isChanging = isLightChanging(probe.positionWS);
 	float3 normalWS = unpackNormal(probe.normal);
 	float tolerance = getProbeTileSize(-mul(g_realtimeView.worldToView, float4(probe.positionWS, 1.f)).z);
 	float weightSum = probe.updates;
@@ -209,7 +255,8 @@ void filterProbes(uint3 dispatchId : SV_DispatchThreadID)
 		{
 			uint otherIndex = getProbeIndex(uint2(x, y));
 			ScreenProbe other = g_probes[otherIndex];
-			if (otherIndex == probeIndex || !isProbe(other))
+			//where light changes, one with several updates still has the old light
+			if (otherIndex == probeIndex || !isProbe(other) || (isChanging && other.updates > 1))
 			{
 				continue;
 			}

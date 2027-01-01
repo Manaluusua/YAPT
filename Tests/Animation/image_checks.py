@@ -187,8 +187,8 @@ class ImageChecks:
         return 0
 
 
-def record(harness, actions):
-    """One frame per action, the first that shows it. The actions run in consecutive ticks, None changes nothing."""
+def record(harness, actions, shown=None):
+    """One frame per action, the first that shows it. The actions run in consecutive ticks, None changes nothing. shown: indices of the frames to return"""
     from py_yapt import ReadbackTarget
     from yapt_harness import readback_to_rgb
     remaining, readbacks, errors = list(actions), [], []
@@ -198,7 +198,8 @@ def record(harness, actions):
             action = remaining.pop(0)
             if action is not None:
                 action()
-            readbacks.append(harness.renderer.readback(ReadbackTarget.FinalColor))
+            if shown is None or len(actions) - len(remaining) - 1 in shown:
+                readbacks.append(harness.renderer.readback(ReadbackTarget.FinalColor))
         except Exception as error:
             errors.append(error)
             remaining.clear()

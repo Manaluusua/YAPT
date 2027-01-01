@@ -77,6 +77,9 @@ namespace YAPT
 		BufferViewHandle getShadowInvalidationsView() const { return m_shadowInvalidationBuffer.getBufferViewHandle(); }
 		uint32_t getShadowInvalidationCount() const { return (uint32_t)m_shadowInvalidations.size(); }
 
+		//of the objects that were created or destroyed since the last update, or got another mesh (old and new bounds)
+		const Vector<AABB>& getReplacedObjectBounds() const { return m_replacedObjectBounds; }
+
 	private:
 
 		//what a render object's shadow and motion depend on, as of the last update
@@ -135,6 +138,7 @@ namespace YAPT
 		Vector<RenderObjectId> m_posedShadowCasters;
 		Vector<RenderObjectId> m_alwaysInvalidateCasters;
 		bool m_shadowCasterListsOutdated = false; //the two above
+		Vector<AABB> m_replacedObjectBounds;
 		Vector<ShadowInvalidationGPU> m_shadowInvalidations;
 		DynamicSizeGpuBufferHelper<ShadowInvalidationGPU> m_shadowInvalidationBuffer;
 	};
