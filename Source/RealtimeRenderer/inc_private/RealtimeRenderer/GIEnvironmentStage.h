@@ -53,6 +53,7 @@ namespace YAPT
 		PostProcessComputePassUtility m_passes[PASS_COUNT];
 		ComputeNode* m_nodes[PASS_COUNT];
 		const Texture* m_averagedEnvironment; //what the textures have, nullptr for nothing
+		uint64_t m_averagedVersion;
 		bool m_hasFullTextures;
 		bool m_runs;
 	};

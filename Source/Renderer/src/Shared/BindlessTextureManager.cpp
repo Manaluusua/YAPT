@@ -7,7 +7,9 @@ namespace YAPT
 {
 	BindlessTextureManager::BindlessTextureManager(CRenderer* renderer)
 		:m_renderer(renderer),
-		m_indexAllocator(nullptr)
+		m_indexAllocator(nullptr),
+		m_uploadCount(0),
+		m_uploadVersion(0)
 	{
 
 	}
@@ -46,6 +48,7 @@ namespace YAPT
 	{
 		m_indexAllocator->flush();
 		m_resourceUtility.flush();
+		m_uploadVersion = m_uploadCount.load();
 	}
 
 	void BindlessTextureManager::textureToBeCreated(TextureDesc& d)
@@ -88,6 +91,16 @@ namespace YAPT
 	{
 		removeTextureView(tex->getBindlessResourceArrayIndex());
 		tex->setBindlessResourceArrayIndex(uint32_t(-1));
+	}
+
+	void BindlessTextureManager::textureUploaded()
+	{
+		m_uploadCount.fetchAdd(1);
+	}
+
+	uint64_t BindlessTextureManager::getUploadVersion() const
+	{
+		return m_uploadVersion;
 	}
 
 }

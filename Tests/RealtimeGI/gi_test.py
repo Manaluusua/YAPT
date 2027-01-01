@@ -7,7 +7,10 @@
   - normals: the floor is as bright as in BPT_WITH_NEE with normal maps that tilt it to four sides, which needs the direction of the light
   - large_floor: a floor of a kilometer below an even sky gets the same light everywhere, so no ray hits the triangle that it starts from
   - view: the debug view GIIndirect shows the light that the image is made of
-  - settle: the image stops changing after Realtime.GI.SettleFrames, starts again when something changes, and is the same again after OFF
+  - settle: GI stops after Realtime.GI.SettleFrames in every mode, and the image stays the same until a light changes. Two starts settle to the
+    same image, and OFF shows the same one as before
+  - restart: the log tells for every kind of change that GI runs again, and nothing else makes it run. Nothing of the light is lost while GI is
+    stopped, and the light follows new contents of the environment texture
   - cache: the world cache (CACHE) shows the light of REFERENCE after many frames, and every pixel has a cell
   - probes: the same for the screen probes (PROBES), with every type of light, below an environment map and after few frames
   - probe_spacing: every tile has a probe at every Realtime.GI.Probes.Spacing, which doesn't change the light
@@ -33,6 +36,7 @@ import gc
 import math
 import re
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "light_off", "door", "calm", "changes", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "restart", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "light_off", "door", "calm", "changes", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -81,6 +85,13 @@ LARGE_FLOOR_SCALE = 500.0
 MAX_LARGE_FLOOR_DIFFERENCE = 0.01
 
 WHITE_ALBEDO = 0.7
+
+#between two starts, and what the first frame after a pause may be off compared with one without any light to begin with
+MAX_STARTS_DIFFERENCE = 0.01
+MAX_RESTART_ERROR_RATIO = 0.5
+#the view has 8 bits, and the whole floor the same value
+MAX_DOUBLED_SKY_DIFFERENCE = 0.04
+RESTART_FRAMES = 30
 
 CACHE_FRAMES = 1000
 MAX_CACHE_BLOCK_DIFFERENCE = 0.05
@@ -144,6 +155,8 @@ CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
 CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
 PROBE_STATS = re.compile(r"Realtime GI: in the last (\d+) frames (\d+) new probes, at most (\d+) new ones, (\d+) requests and (\d+) updates per frame")
 CHANGE_STATS = re.compile(r"Realtime GI: light changed in frame \d+, (\d+) new changes, (\d+) spheres")
+STOPPED = re.compile(r"Realtime GI: stopped after (\d+) frames without a change")
+RESTARTED = re.compile(r"Realtime GI: runs again from frame \d+ on \((.+)\)")
 PROBE_STATS_NAMES = ("frames", "new", "most_new", "requests", "updates")
 CACHE_STATS_NAMES = ("cells", "frames", "new", "removed", "requests", "updates", "age", "no_room", "duplicates")
 
@@ -371,14 +384,149 @@ def main():
         checks.check(np.array_equal(off, capture("settle_off_again", REALTIME)), "OFF shows the same image as before", "OFF after REFERENCE")
         for mode in ("CACHE", "PROBES"):
             start_mode(mode, REFERENCE_FRAMES)
-            settled = capture(f"settle_{mode.lower()}", REALTIME)
-            harness.process_events(1.0)
-            later = harness.grab_frame()
-            changes = np.abs(later.astype(int) - settled.astype(int)).max(axis=2)
-            checks.check(changes.max() == 0, f"with {mode} the image stays the same after {REFERENCE_FRAMES} frames: {np.count_nonzero(changes)} pixels changed, by at most {changes.max()}", f"settling of {mode}")
+            harness.process_events(0.5)
             harness.set_option("Realtime.GI.Mode", "OFF")
             checks.check(np.array_equal(off, capture(f"settle_off_after_{mode.lower()}", REALTIME)), f"OFF shows the same image as before {mode}", f"OFF after {mode}")
+        for mode in ("REFERENCE", "CACHE", "PROBES"):
+            check_stop(mode)
         set_defaults()
+
+    def wait_for_line(log, pattern, first_line, timeout_s=15.0):
+        """The first group of the first line that matches, None without one."""
+        end = time.monotonic() + timeout_s
+        while time.monotonic() < end:
+            harness.process_events(0.1)
+            for line in log.get_lines(first_line):
+                match = pattern.search(line)
+                if match:
+                    return match.group(1)
+        return None
+
+    def open_gi_log(name):
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        return DebugLog(output_dir / f"{name}_log.txt")
+
+    def close_gi_log(log):
+        log.close()
+        harness.set_option("_DEBUG.GI.LogStats", "OFF")
+
+    def check_stop(mode):
+        from py_yapt import vec3
+        log = open_gi_log(f"settle_{mode.lower()}")
+        try:
+            images = []
+            for _ in range(2):
+                load_interior()
+                first_line = log.count_lines()
+                start_mode(mode, REFERENCE_FRAMES)
+                stopped = wait_for_line(log, STOPPED, first_line)
+                images.append(capture(f"settle_{mode.lower()}_{len(images)}", REALTIME))
+            if stopped is None and not any("Realtime GI:" in line for line in log.get_lines()):
+                print(f"  SKIPPED the stop of {mode}: no log lines, is another debug output listener or a debugger running?", flush=True)
+                return
+            harness.process_events(1.0)
+            changes = np.abs(harness.grab_frame().astype(int) - images[1].astype(int)).max(axis=2)
+            checks.check(stopped == str(REFERENCE_FRAMES) and changes.max() == 0, f"{mode} stops after {stopped} frames, then {np.count_nonzero(changes)} pixels change, by at most {changes.max()}", f"stop of {mode}")
+            difference = get_block_difference(*(to_linear(image) for image in images))
+            checks.check(difference < MAX_STARTS_DIFFERENCE, f"two starts of {mode}: blocks {100 * difference:.3f} %", f"two starts of {mode}")
+
+            first_line = log.count_lines()
+            state["interior"].light.setColor(vec3([0.4, 0.6, 1.0]))
+            restarted, stopped = (wait_for_line(log, pattern, first_line) for pattern in (RESTARTED, STOPPED))
+            difference = get_block_difference(to_linear(capture(f"settle_{mode.lower()}_color", REALTIME)), to_linear(images[1]))
+            checks.check(restarted == "lights" and stopped == str(REFERENCE_FRAMES) and difference > 0.1, f"{mode} runs again after a light changed ({restarted}), for {stopped} frames: blocks {100 * difference:.1f} % different", f"{mode} after a changed light")
+        finally:
+            close_gi_log(log)
+
+    def check_restart():
+        from py_yapt import vec3
+        load_interior()
+        scene, resources, interior = harness._app.get_scene(), harness._app.get_resources(), state["interior"]
+        transform = scene.get_main_camera().getTransform()
+        position = transform.getTranslation()
+        material = harness.renderer.createMaterial("gi_test_restart")
+        width, height = WINDOW_SIZE
+        log = open_gi_log("restart")
+
+        def switch_pipelines():
+            harness.set_option("RenderPipeline", PATH_TRACER)
+            harness.process_events(0.3)
+            harness.set_option("RenderPipeline", REALTIME)
+
+        changes = (
+            ("nothing", None, lambda: None),
+            ("the same camera position", None, lambda: transform.setTranslation(position)),
+            ("a budget", None, lambda: harness.set_int("Realtime.GI.Probes.UpdateBudget", 4096)),
+            ("the camera", "the camera", lambda: transform.setTranslation(vec3([position.x + 0.01, position.y, position.z]))),
+            ("the door", "render objects", lambda: interior.set_door(0.9)),
+            ("the light", "lights", lambda: interior.set_light_position((-3.0, 2.25, 0.5))),
+            ("a new mesh", "meshes", lambda: resources.load_meshes_from_path("models/bunny.glb")),
+            ("a material", "materials", lambda: material.setRoughness(0.25)),
+            ("a new texture", "textures", lambda: state.update(texture=load_color((0.123, 0.456, 0.789)))),
+            ("the sky", "the environment", lambda: harness.set_float("World.EnvIntensityScale", 0.25)),
+            ("the size of the cells", "settings", lambda: harness.set_float("Realtime.GI.Cache.CellScale", 0.05)),
+            ("the mode", "the mode", lambda: harness.set_option("Realtime.GI.Mode", "CACHE")),
+            ("the window", "the render resolution changed", lambda: harness.resize(width - 64, height)),
+            ("another pipeline", "first frame of the pipeline", switch_pipelines),
+            ("more frames", "more frames to average", lambda: harness.set_int("Realtime.GI.SettleFrames", RESTART_FRAMES + 10)))
+        try:
+            first_line = log.count_lines()
+            start_mode("PROBES", RESTART_FRAMES)
+            if wait_for_line(log, STOPPED, first_line) is None:
+                lines = any("Realtime GI:" in line for line in log.get_lines())
+                checks.check(not lines, "GI never stops" if lines else "SKIPPED the restarts: no log lines, is another debug output listener or a debugger running?", "stop before the restarts")
+                return
+            for name, expected, action in changes:
+                harness.process_events(0.3)
+                first_line = log.count_lines()
+                action()
+                restarted = wait_for_line(log, RESTARTED, first_line, 15.0 if expected else 1.0)
+                stopped = wait_for_line(log, STOPPED, first_line) if expected else None
+                checks.check(restarted == expected and (stopped is not None) == (expected is not None), f"{name}: {f'runs again ({restarted})' if restarted else 'stays stopped'}", f"restart, {name}")
+        finally:
+            close_gi_log(log)
+            harness.resize(width, height)
+        set_defaults()
+
+        #the camera moves a little after a pause
+        load_interior()
+        place_camera(WALK_INTERVAL)
+        start_mode("PROBES", REFERENCE_FRAMES)
+        expected = capture_indirect("restart_settled")
+        place_camera(0)
+        capture_indirect("restart_before")
+        errors = []
+        for name in ("pause", "fresh"):
+            if name == "fresh":
+                harness.set_option("Realtime.GI.Mode", "OFF")
+                record(harness, [None] * 2)
+            frame = record_indirect([lambda: (place_camera(WALK_INTERVAL), harness.set_option("Realtime.GI.Mode", "PROBES"))])[0]
+            checks.save(f"restart_{name}", REALTIME, frame)
+            errors.append(get_block_difference(to_light(frame), expected))
+        checks.check(errors[0] < MAX_RESTART_ERROR_RATIO * errors[1], f"the first frame after a pause: blocks {100 * errors[0]:.2f} %, {100 * errors[1]:.2f} % without a history", "light after a pause")
+        check_environment_contents()
+        set_defaults()
+
+    def check_environment_contents():
+        from py_yapt import ResourceDimension, ResourceFormat, ResourceUsageBits
+        load_environment(sky_color=(0.5, 0.5, 0.5))
+        size = (8, 4)
+        sky = harness.renderer.createTexture("gi_test_sky", ResourceDimension.TEXTURE_2D, ResourceFormat.RGBA16_SFLOAT,
+                                             ResourceUsageBits.COPY_DESTINATION | ResourceUsageBits.SAMPLED_TEXTURE, *size, 1, 1)
+
+        def fill(brightness):
+            pixels = np.full((size[1], size[0], 4), brightness, dtype=np.float16)
+            sky.upload(0, 0, 1, 1, size[0] * 8, pixels.ctypes.data, 0)
+
+        fill(0.2)
+        harness.renderer.getRendererVariable("World.Skycube").setTexture(sky)
+        start_mode("PROBES", REFERENCE_FRAMES)
+        before = capture_indirect("restart_sky_before")[-WINDOW_SIZE[1] // 3:].mean()
+        fill(0.4)
+        harness.process_events(0.5)
+        after = capture_indirect("restart_sky_after")[-WINDOW_SIZE[1] // 3:].mean()
+        checks.check(before > 0.01 and abs(after / before - 2.0) < MAX_DOUBLED_SKY_DIFFERENCE, f"new contents of the environment texture, twice as bright: the floor gets {after / before:.3f} times the light", "new contents of the environment texture")
 
     def start_mode(mode, settle_frames=CACHE_FRAMES):
         """With an empty cache."""
@@ -844,7 +992,7 @@ def main():
         steps += [(check_probes(light, camera), 0.0) for light, camera in PROBES_CASES]
     if "leak" in cases:
         steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
-    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle),
+    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle), ("restart", check_restart),
                                                     ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("light_off", check_light_off), ("door", check_door), ("calm", check_calm), ("changes", check_changes), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 

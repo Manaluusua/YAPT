@@ -87,6 +87,7 @@ namespace YAPT
 			uint64_t viewVersion;
 			uint64_t meshVersion;
 			uint64_t materialVersion;
+			uint64_t textureVersion;
 			uint64_t renderObjectVersion;
 			uint64_t lightVersion;
 			const Texture* environment;
@@ -99,10 +100,13 @@ namespace YAPT
 			uint32_t referencePaths;
 			uint32_t referenceEnvironment;
 
-			bool operator==(const Inputs& o) const;
+			//what differs, nullptr if nothing does
+			const char* findDifference(const Inputs& o) const;
 		};
 
 		Inputs gatherInputs() const;
+		//what the light depends on that is not the same as in the previous frame, nullptr if nothing changed
+		const char* findChange(const Inputs& inputs) const;
 		void updateConstants(const Inputs& inputs);
 		uint32_t getChangeDuration() const;
 		void prepareChanges(const Inputs& inputs);

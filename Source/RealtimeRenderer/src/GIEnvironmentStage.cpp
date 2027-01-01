@@ -24,6 +24,7 @@ namespace YAPT
 		:m_giData(giData),
 		m_nodes{},
 		m_averagedEnvironment(nullptr),
+		m_averagedVersion(0),
 		m_hasFullTextures(false),
 		m_runs(false)
 	{
@@ -126,8 +127,10 @@ namespace YAPT
 	JobHandle GIEnvironmentStage::update(const UpdateData& data)
 	{
 		const Texture* environment = m_hasFullTextures ? m_giData->getEnvironment() : nullptr;
-		m_runs = environment != nullptr && (environment != m_averagedEnvironment || !m_giData->hasHistory());
+		const uint64_t version = getRenderer()->getTextureManager()->getUploadVersion();
+		m_runs = environment != nullptr && (environment != m_averagedEnvironment || version != m_averagedVersion || !m_giData->hasHistory());
 		m_averagedEnvironment = environment;
+		m_averagedVersion = version;
 		return {};
 	}
 

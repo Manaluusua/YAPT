@@ -2,6 +2,7 @@
 #include <RealtimeRenderer/RealtimeLightData.h>
 #include <RealtimeRenderer/RealtimeSceneResources.h>
 #include <RealtimeRenderer/RealtimeVariables.h>
+#include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/LightManager.h>
 #include <Renderer/Shared/RendererVariables.h>
@@ -20,22 +21,19 @@ namespace YAPT
 		const uint32_t MIN_CHANGE_ROUNDS = 3;
 	}
 
-	bool RealtimeGIData::Inputs::operator==(const Inputs& o) const
+	const char* RealtimeGIData::Inputs::findDifference(const Inputs& o) const
 	{
-		return viewVersion == o.viewVersion
-			&& meshVersion == o.meshVersion
-			&& materialVersion == o.materialVersion
-			&& renderObjectVersion == o.renderObjectVersion
-			&& lightVersion == o.lightVersion
-			&& environment == o.environment
-			&& environmentIntensity == o.environmentIntensity
-			&& ambient == o.ambient
-			&& lightCutoff == o.lightCutoff
-			&& cacheCellScale == o.cacheCellScale
-			&& probeSpacing == o.probeSpacing
-			&& mode == o.mode
-			&& referencePaths == o.referencePaths
-			&& referenceEnvironment == o.referenceEnvironment;
+		if (mode != o.mode) return "the mode";
+		if (viewVersion != o.viewVersion) return "the camera";
+		if (meshVersion != o.meshVersion) return "meshes";
+		if (renderObjectVersion != o.renderObjectVersion) return "render objects";
+		if (materialVersion != o.materialVersion) return "materials";
+		if (textureVersion != o.textureVersion) return "textures";
+		if (lightVersion != o.lightVersion) return "lights";
+		if (environment != o.environment || environmentIntensity != o.environmentIntensity || ambient != o.ambient) return "the environment";
+		if (lightCutoff != o.lightCutoff || cacheCellScale != o.cacheCellScale || probeSpacing != o.probeSpacing
+			|| referencePaths != o.referencePaths || referenceEnvironment != o.referenceEnvironment) return "settings";
+		return nullptr;
 	}
 
 	RealtimeGIData::RealtimeGIData()
@@ -140,6 +138,7 @@ namespace YAPT
 		inputs.viewVersion = m_renderer->getViewVersion();
 		inputs.meshVersion = m_renderer->getMeshManager().getVersion();
 		inputs.materialVersion = m_renderer->getMaterialManager().getVersion();
+		inputs.textureVersion = m_renderer->getTextureManager()->getUploadVersion();
 		inputs.renderObjectVersion = m_renderer->getRenderObjectManager().getVersion();
 		inputs.lightVersion = m_renderer->getLightManager()->getPunctualLightVersion();
 		inputs.environment = getEnvironment();
@@ -154,6 +153,14 @@ namespace YAPT
 		return inputs;
 	}
 
+	const char* RealtimeGIData::findChange(const Inputs& inputs) const
+	{
+		const RealtimeFrameHistory& history = m_sceneResources->getFrameHistory();
+		if (!history.isValid()) return history.getInvalidReason();
+		const char* difference = inputs.findDifference(m_lastInputs);
+		return difference == nullptr && history.haveSurfacesMoved() ? "poses" : difference;
+	}
+
 	JobHandle RealtimeGIData::update(JobScheduler& jobs)
 	{
 		if (!m_supported && !m_warnedUnsupported && m_modeVar.get() != GI_MODE_OFF)
@@ -166,13 +173,26 @@ namespace YAPT
 		const RealtimeFrameHistory& history = m_sceneResources->getFrameHistory();
 		m_visibleSurfacesChanged = !history.isValid() || history.haveSurfacesMoved() || inputs.viewVersion != m_lastInputs.viewVersion
 			|| inputs.meshVersion != m_lastInputs.meshVersion || inputs.renderObjectVersion != m_lastInputs.renderObjectVersion;
-		m_changed = m_visibleSurfacesChanged || !(inputs == m_lastInputs);
+		const char* change = findChange(inputs);
+		m_changed = change != nullptr;
 		if (m_changed)
 		{
 			m_averagedFrames = 0;
 		}
 		m_lastInputs = inputs;
+		const bool wasRunning = m_running;
 		m_running = inputs.mode != GI_MODE_OFF && m_averagedFrames < (uint32_t)m_settleFramesVar.get();
+		if (m_logStatsVar.get() != 0 && inputs.mode != GI_MODE_OFF && m_running != wasRunning)
+		{
+			if (m_running)
+			{
+				YAPT_LOG_DEBUG("Realtime GI: runs again from frame %u on (%s)", m_frame, m_changed ? change : "more frames to average");
+			}
+			else
+			{
+				YAPT_LOG_DEBUG("Realtime GI: stopped after %u frames without a change", m_averagedFrames);
+			}
+		}
 
 		JobHandle uploaded = {};
 		updateConstants(inputs);
