@@ -41,6 +41,7 @@ namespace YAPT
 		m_lastMaterialVersion(0),
 		m_lastRenderObjectVersion(0),
 		m_lastPoseVersion(0),
+		m_lastTextureUploadVersion(0),
 		m_accelerationStructureNeedsRebuild(true),
 		m_lastEnvMap(nullptr),
 		m_lastEnvIntensityScale(1.f),
@@ -145,8 +146,11 @@ namespace YAPT
 		m_lastMaterialVersion = materialVersion;
 		m_lastRenderObjectVersion = renderObjectVersion;
 		bool skymapChanged = m_rendererVars.skybox.get() != m_lastEnvMap;
-		
-		return objectsChanged || skymapChanged;
+		uint64_t textureUploadVersion = getRenderer()->getTextureManager()->getUploadVersion();
+		bool textureContentsChanged = textureUploadVersion != m_lastTextureUploadVersion;
+		m_lastTextureUploadVersion = textureUploadVersion;
+
+		return objectsChanged || skymapChanged || textureContentsChanged;
 	}
 
 	void PathTraceStage::onRenderGraphCompiled(const RenderGraphLifetimeData& data)

@@ -96,6 +96,7 @@ namespace YAPT
 		uint64_t m_lastMaterialVersion;
 		uint64_t m_lastRenderObjectVersion;
 		uint64_t m_lastPoseVersion;
+		uint64_t m_lastTextureUploadVersion;
 
 		bool m_accelerationStructureNeedsRebuild;
 		bool m_firstTimeUpdate;

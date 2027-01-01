@@ -14,6 +14,7 @@ set(HEADERS
 	inc_private/PathTracer/BidirectionalPathIntegratorSubStage.h
 	inc_private/PathTracer/CombineSamplesSubStage.h
 	inc_private/PathTracer/RaytraceCommonResources.h
+	inc_private/PathTracer/EnvironmentImportanceMap.h
 )
 
 set(SOURCE
@@ -25,6 +26,7 @@ set(SOURCE
 	src/BidirectionalPathIntegratorSubStage.cpp
 	src/CombineSamplesSubStage.cpp
 	src/RaytraceCommonResources.cpp
+	src/EnvironmentImportanceMap.cpp
 )
 
 add_library(PathTracer SHARED)
@@ -35,7 +37,7 @@ generateVSFilters("${SOURCE}" ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(PathTracer PRIVATE ${SOURCE} ${HEADERS})
 
 #only PathTracerModule.h is public, the rest is free to use STL in its layouts
-target_include_directories(PathTracer PUBLIC inc PRIVATE inc_private)
+target_include_directories(PathTracer PUBLIC inc PRIVATE inc_private shaders)
 target_link_libraries(PathTracer PUBLIC Common Renderer)
 
 target_compile_definitions(PathTracer

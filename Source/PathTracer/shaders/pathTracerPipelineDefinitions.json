@@ -46,6 +46,23 @@
 				}
 			]
 		},
+		"environmentImportance": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "pathtracer/raytracing/environmentImportance.comp"
+				}
+			]
+		},
+		"environmentImportanceCoarse": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "pathtracer/raytracing/environmentImportance.comp",
+					"defines": [ "ENVIRONMENT_IMPORTANCE_COARSE" ]
+				}
+			]
+		},
 		"resetCountersBDPT": {
 			"stages": [
 				{

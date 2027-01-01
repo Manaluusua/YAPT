@@ -26,8 +26,8 @@ struct RaytraceConstantData
     uint flags;
     uint regularizeAfterVertices;
     uint punctualLightCount;
-    uint pad1;
-    uint pad2;
+    float lightPower; //estimate for all lights without the environment
+    uint pad0;
     float4 lensParams; //x: aperture radius, y: focus distance, z: view space forward z sign, w: unused
 };
 
@@ -53,6 +53,7 @@ ByteAddressBuffer g_instanceLightSelectionPDFs : register(t26, space0);
 #define g_targetOffsetScaleBias g_rayGenConstants.targetOffsetScaleBias
 #define g_lightCount g_rayGenConstants.lightCount
 #define g_punctualLightCount g_rayGenConstants.punctualLightCount
+#define g_lightPower g_rayGenConstants.lightPower
 #define g_worldBoundsMin g_rayGenConstants.worldBoundsMin.xyz
 #define g_worldBoundsMax g_rayGenConstants.worldBoundsMax.xyz
 #define g_envType g_rayGenConstants.envType

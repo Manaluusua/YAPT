@@ -762,8 +762,9 @@ bool calculateConnectingLightNodeWeightsAndPDFs(ExtractedLightPathNodeData light
     }
     else if (lightNodeIndex == 0 && isEnvLightNode(lightNode))
     {
-        //environment: the light subpath picked a direction, connecting along it is like sampling that direction from the vertex
-        float pdfDir = environmentSelectionPDF() * pdfEnvironmentDirection(getInfiniteLightNodeDirection(lightNode));
+        //environment: the light subpath picked a direction, connecting along it is like sampling that direction from the vertex.
+        //The density comes from the node, the encoded direction could round to a neighbouring texel of the importance map
+        float pdfDir = lightNode.pdfForwardMIS;
         if (pdfDir <= 0.f)
         {
             pdfForwardMISOut = 0;
@@ -965,8 +966,8 @@ uint lightVertexIndex, in LightVertexContext lightVertex, in LightPathNode light
         else if (isEnvLight)
         {
             //the camera path would find the environment by sampling the same direction: both densities are per solid angle
-            pdfForSamplingEnv(getInfiniteLightNodeDirection(lightNode), lightPickPDF, lightPosPDF, lightDirPDF);
-            lightPosPDF = lightDirPDF;
+            lightPickPDF = 1;
+            lightPosPDF = lightNode.pdfForwardMIS;
             misWeightToLight = pdfs.pdfForwardLastCameraNode;
         }
         else
@@ -1050,7 +1051,7 @@ float calculateMISWeightOnCameraPathMissing(uint cameraVertexIndex, CameraVertex
     float pdfEnvToLastVertex = pdfEnvironmentPosition() * abs(dot(context.prevNodeNormalWS, rayDir));
     riSumCam = accumulateRISum(riSumCam, pdfEnvToLastVertex, context.previousPDFForwardMIS, !context.prevIsSubsurfaceExit);
 
-    float pdfEnvDirection = environmentSelectionPDF() * pdfEnvironmentDirection(-rayDir);
+    float pdfEnvDirection = environmentSelectionPDF() * pdfEnvironmentDirection(rayDir);
     riSumCam = accumulateRISum(riSumCam, pdfEnvDirection, context.currentNodeForwardPDFMIS);
 
     float misWeight = 1.f / (1 + riSumCam);

@@ -155,11 +155,14 @@ namespace YAPT
 		m_pureLightPathHeadersGPU.init(m_renderer->getGfxHandle());
 		m_pureLightPathNodesGPU.init(m_renderer->getGfxHandle());
 
-		m_raytraceCommon.initialize(m_renderer, data.pipelineLifetimeResources, m_materialMngr, m_meshMngr);
+		m_environmentImportance.initialize(m_renderer, m_graph);
+		m_raytraceCommon.initialize(m_renderer, data.pipelineLifetimeResources, m_materialMngr, m_meshMngr, &m_environmentImportance);
 	}
 
 	void BidirectionalPathIntegratorSubStage::createNodes()
 	{
+		m_environmentImportance.createNodes();
+
 		//RESET COUNTERS
 		{
 			RenderGraphNodeSlotDefinition slotdefsResetCounters[] =
@@ -197,6 +200,7 @@ namespace YAPT
 					ACCESS_FLAGS_READ_WRITE,
 					SHADERSTAGE_COMPUTE)
 				},
+				EnvironmentImportanceMap::getReaderSlotDefinition(SHADERSTAGE_COMPUTE)
 			};
 			m_lightPathsNode = m_graph->createComputeNode(countOf(slotdefsLightPaths), slotdefsLightPaths, []
 			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -285,7 +289,8 @@ namespace YAPT
 					RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER,
 					ACCESS_FLAGS_READ,
 					SHADERSTAGE_COMPUTE)
-				}
+				},
+				EnvironmentImportanceMap::getReaderSlotDefinition(SHADERSTAGE_COMPUTE)
 			};
 			m_cameraPathsNode = m_graph->createComputeNode(countOf(slotdefsCameraRaysNode), slotdefsCameraRaysNode, []
 			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -343,6 +348,7 @@ namespace YAPT
 					ACCESS_FLAGS_READ,
 					SHADERSTAGE_COMPUTE)
 				},
+				EnvironmentImportanceMap::getReaderSlotDefinition(SHADERSTAGE_COMPUTE)
 			};
 
 			m_calculatePureLightPathResourcesNode = m_graph->createComputeNode(countOf(slotdefsCalculatePureLightPaths), slotdefsCalculatePureLightPaths, []
@@ -387,6 +393,10 @@ namespace YAPT
 		
 
 
+		m_environmentImportance.connectReader(m_lightPathsNode, 3);
+		m_environmentImportance.connectReader(m_cameraPathsNode, 6);
+		m_environmentImportance.connectReader(m_calculatePureLightPathResourcesNode, 5);
+
 		m_graph->createEdge(m_resetCountersNode, 0, m_lightPathsNode, 2); //counters
 
 		m_graph->createEdge(m_initPureLightPathResourcesNode, 0, m_calculatePureLightPathResourcesNode, 0); //pure light path headers
@@ -411,6 +421,7 @@ namespace YAPT
 	void BidirectionalPathIntegratorSubStage::shutdown()
 	{
 		m_raytraceCommon.shutdown();
+		m_environmentImportance.shutdown();
 		m_resetCountersNodeUtility.deinit();
 		m_cameraPathHelperUtility.deinit();
 		m_lightPathHelperUtility.deinit();
@@ -441,6 +452,7 @@ namespace YAPT
 	void BidirectionalPathIntegratorSubStage::onRenderResolutionChanged(const RenderStage::RenderResolutionDependantResourcesData& data, uvec2 newResolution)
 	{
 		m_renderResolution = newResolution;
+		m_environmentImportance.onRenderResolutionChanged(data);
 
 		{
 			RenderGraphResourceId rtTarget = m_cameraPathsNode->getRenderGraphResourceIdForSlot(0);
@@ -535,6 +547,7 @@ namespace YAPT
 		p.spectralSampleOffset = params.sampleOffset; //TODO: should make sure that light paths and camera paths share the same wavelength sampleset and maybe try reuse some (?)
 		p.updateTasksPool = params.stageUpdateContext->updateTasksPool;
 		JobHandle h = m_raytraceCommon.update(p);
+		m_environmentImportance.update(m_raytraceCommon.getConstantsView());
 
 		m_lastUpdateParams = params;
 

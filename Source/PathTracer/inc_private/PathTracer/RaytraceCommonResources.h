@@ -6,6 +6,7 @@
 #include <spectralConstants.h>
 #include <lightTypes.h>
 #include <PathTracer/PathIntegratorSubStage.h>
+#include <PathTracer/EnvironmentImportanceMap.h>
 #include <Renderer/Shared/Utility/PostProcessUtility.h>
 #include <Renderer/Shared/CRenderer.h>
 #include <Renderer/Shared/SceneInstanceData.h>
@@ -42,8 +43,8 @@ namespace YAPT
 		uint32_t flags;
 		uint32_t regularizeAfterVertices;
 		uint32_t punctualLightCount;
-		uint32_t pad1;
-		uint32_t pad2;
+		float lightPower; //estimate for all lights without the environment
+		uint32_t pad0;
 		vec4p lensParams; //x: aperture radius, y: focus distance, z: view space forward z sign, w: unused
 	};
 
@@ -105,9 +106,11 @@ namespace YAPT
 
 		static void setupCommonSamplers(CRenderer* rend, PipelineLayoutHelper& helper, const ShaderPipelineReflection& refl, ShaderModuleType module);
 
-		void initialize(CRenderer* rend, RenderResourcesPool* resourcesPool, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr);
+		//environmentImportance: for integrators that sample the environment, nullptr otherwise. Initialized, updated and shut down by its owner
+		void initialize(CRenderer* rend, RenderResourcesPool* resourcesPool, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr, const EnvironmentImportanceMap* environmentImportance = nullptr);
 		void shutdown();
 		void updateCommonResourcesToDescriptorSet(DescriptorSetHandle handle);
+		BufferViewHandle getConstantsView() { return m_rayTraceConstants.getView(); }
 		JobHandle prepare(const RaytraceCommonResources::PrepareParams& params);
 		JobHandle update(const RaytraceCommonResources::UpdateParams& params);
 
@@ -126,7 +129,8 @@ namespace YAPT
 
 		void updateSamples(size_t sampleOffset);
 		JobHandle setupLightDataJob(JobScheduler* threadPool);
-		void uploadLightData();
+		//returns the estimated power of all lights
+		float uploadLightData();
 		float estimateMeshLightPower(size_t meshLightIndex) const;
 		float estimatePunctualLightPower(const PunctualLightParameters& light) const;
 		JobHandle setupWorldBoundsJob(JobScheduler* threadPool);
@@ -135,6 +139,7 @@ namespace YAPT
 		CRenderer* m_renderer;
 		BindlessMaterialManager* m_materialMngr;
 		BindlessMeshManager* m_meshMngr;
+		const EnvironmentImportanceMap* m_environmentImportance;
 		FixedSizeGpuBufferHelper<RaytraceConstantData> m_rayTraceConstants;
 		FixedSizeGpuBufferHelper<RandomSamples> m_randomSamples;
 		SceneInstanceData m_instanceData;

@@ -3,6 +3,7 @@
 
 #include "common/miscBrdf.hlsl"
 #include "common/punctualLights.hlsl"
+#include "environmentImportance.hlsl"
 
 struct LightSampleOutput
 {
@@ -20,12 +21,24 @@ struct LightSampleOutput
     bool sampledAsTwoSided;
 };
 
-//chance of starting a BDPT light subpath from the environment when the scene has lights
-#define ENV_LIGHT_SELECTION_PROBABILITY 0.0f
+#define ENVIRONMENT_MIN_SELECTION_PDF 0.1f
+#define ENVIRONMENT_MAX_SELECTION_PDF 0.5f
 
+//chance of sampling the environment instead of a light: its share of the estimated power
 float environmentSelectionPDF()
 {
-    return g_lightCount == 0 ? 1.f : ENV_LIGHT_SELECTION_PROBABILITY;
+    if (g_lightCount == 0)
+    {
+        return 1.f;
+    }
+    float radiance = getEnvironmentAverageLuminance() * g_envIntensityScale;
+    if (!(radiance > 0.f))
+    {
+        return 0.f;
+    }
+    //through the disk of pdfEnvironmentPosition, like directional lights in RaytraceCommonResources::estimatePunctualLightPower
+    float power = 4.f * PI * radiance * PI * getWorldCenterAndRadiusSqr().w;
+    return clamp(safeDiv(power, power + g_lightPower), ENVIRONMENT_MIN_SELECTION_PDF, ENVIRONMENT_MAX_SELECTION_PDF);
 }
 
 //light selection uses an alias table over all lights, built on the CPU from estimated light power
@@ -63,14 +76,6 @@ float meshLightSelectionPDFForInstance(uint instanceIndex)
     return asfloat(g_instanceLightSelectionPDFs.Load(instanceIndex << 2));
 }
 
-//directions are sampled uniformly in spherical coordinates around +z
-float pdfEnvironmentDirection(float3 dir)
-{
-    float cosTheta = clamp(dir.z, -1.f, 1.f);
-    float sinTheta = sqrt(max(0.f, 1.f - cosTheta * cosTheta));
-    return safeDiv(1.f, 2.f * PI * PI * sinTheta);
-}
-
 float pdfEnvironmentPosition()
 {
     return safeDiv(1.f, PI * getWorldCenterAndRadiusSqr().w);
@@ -78,24 +83,9 @@ float pdfEnvironmentPosition()
 
 void sampleEnvironmentLighting(float4 randValues, out SpectralSamples radianceOut, out float3 posOut, out float3 dirOut, out float pdfPosOut, out float pdfDirOut)
 {
-	//sample direction
     float pdfDir;
-    float3 lightDir;
-	{
-        float2 uv = randValues.xy;
-        float theta = uv.x * PI;
-        float phi = uv.y * 2 * PI;
-        float cosTheta;
-        float sinTheta;
-        float cosPhi;
-        float sinPhi;
-
-        sincos(theta, sinTheta, cosTheta);
-        sincos(phi, sinPhi, cosPhi);
-
-        lightDir = float3(sinTheta * cosPhi, sinTheta * sinPhi, cosTheta);
-        pdfDir = safeDiv(1.f, (2.f * PI * PI * sinTheta));
-    }
+    float3 toSky = sampleEnvironmentDirection(randValues.xy, pdfDir);
+    float3 lightDir = -toSky;
 
 	//sample position
     float pdfPos;
@@ -111,7 +101,7 @@ void sampleEnvironmentLighting(float4 randValues, out SpectralSamples radianceOu
         pdfPos = safeDiv(1.f, PI * worldCenterRadSqr.w);
     }
 
-    radianceOut.setFromRGBUnbounded(getSkyBoxColor(-lightDir, g_envType, g_envTexIndex).xyz * g_envIntensityScale);
+    radianceOut.setFromRGBUnbounded(getSkyBoxColor(toSky, g_envType, g_envTexIndex).xyz * g_envIntensityScale);
     posOut = lightPos;
     dirOut = lightDir;
     pdfPosOut = pdfPos;
@@ -224,15 +214,6 @@ void pdfForSamplingLight(uint instanceIndex, uint primitiveIndex, float2 bary, f
         dirPDF = cosTheta >= 0 ? pdfCosinePowerWeightedHemisphere(cosTheta, lightMatEntry.emissionFocus) : 0;
     }
 
-}
-
-
-
-void pdfForSamplingEnv(float3 towardsDir, out float lightPickPDF, out float posPDF, out float dirPDF)
-{
-    lightPickPDF = environmentSelectionPDF();
-    dirPDF = pdfEnvironmentDirection(towardsDir);
-    posPDF = pdfEnvironmentPosition();
 }
 
 

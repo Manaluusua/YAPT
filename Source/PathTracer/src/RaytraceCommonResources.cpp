@@ -14,13 +14,15 @@
 #include <Renderer/Shared/Utility/SpectralUtility.h>
 #include <Renderer/Shared/TextureImpl.h>
 #include <array>
+#include <numeric>
 
 namespace YAPT
 {
 	
 
 	RaytraceCommonResources::RaytraceCommonResources()
-		:m_lightDataGPU(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
+		:m_environmentImportance(nullptr),
+		m_lightDataGPU(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER),
 		m_instanceLightSelectionPDFs(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true, false),
 		m_randomSamples(RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_STORAGE_BUFFER, true),
 		m_worldBoundsVersions{}
@@ -33,11 +35,12 @@ namespace YAPT
 
 	}
 
-	void RaytraceCommonResources::initialize( CRenderer* rend, RenderResourcesPool* resourcesPool, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr)
+	void RaytraceCommonResources::initialize( CRenderer* rend, RenderResourcesPool* resourcesPool, BindlessMaterialManager* matMngr, BindlessMeshManager* meshMngr, const EnvironmentImportanceMap* environmentImportance)
 	{
 		m_renderer = rend;
 		m_materialMngr = matMngr;
 		m_meshMngr = meshMngr;
+		m_environmentImportance = environmentImportance;
 
 		CRendererConfiguration& config = m_renderer->getConcreteRendererConfiguration();
 		m_rendererVars.regularizeAfterVertices = config.getIntVariable(RVARNAME_REGULARIZE_AFTER_VERTICES);
@@ -137,8 +140,6 @@ namespace YAPT
 			rtConstants->worldBoundsMin = vec4p(m_worldBounds.min, 0.f);
 		}
 
-		m_rayTraceConstants.flush();
-
 		JobHandle jobsToWait[1];
 		jobsToWait[0] = setupLightDataJob(params.updateTasksPool); //need to schedule this in update for now since bindlessmaterialmanager gets updated in update: once its jobified can move this earlier
 		return params.updateTasksPool->combineDependencies(jobsToWait, countOf(jobsToWait));
@@ -216,6 +217,13 @@ namespace YAPT
 		};
 
 		Gfx::updateDescriptorSet(m_renderer->getGfxHandle(), handle, updates, countOf(updates));
+
+		if (m_environmentImportance != nullptr)
+		{
+			TextureViewHandle importance = m_environmentImportance->getView();
+			DescriptorSetUpdate importanceUpdate = { 27, 0, 1, DescriptorPtr(&importance) };
+			Gfx::updateDescriptorSet(m_renderer->getGfxHandle(), handle, &importanceUpdate, 1);
+		}
 	}
 
 	void RaytraceCommonResources::sceneChanged()
@@ -364,7 +372,7 @@ namespace YAPT
 		return intensity;
 	}
 
-	void RaytraceCommonResources::uploadLightData()
+	float RaytraceCommonResources::uploadLightData()
 	{
 		LightManager* lightManager = m_renderer->getLightManager();
 		RenderObjectManager& roMngr = m_renderer->getRenderObjectManager();
@@ -388,7 +396,7 @@ namespace YAPT
 			char* instancePDFs = m_instanceLightSelectionPDFs.map(0, instanceEntries);
 			memset(instancePDFs, 0, instanceEntries * sizeof(float));
 			m_instanceLightSelectionPDFs.unmap();
-			return;
+			return 0.f;
 		}
 
 		const PunctualLightParameters* punctualLights = lightManager->getAllPunctualLights();
@@ -405,6 +413,7 @@ namespace YAPT
 			m_lightSelectionPDFs[meshLightCount + i] = power;
 			m_punctualSelectionPDFs[i] = power;
 		}
+		const float totalPower = std::accumulate(m_lightSelectionPDFs.begin(), m_lightSelectionPDFs.end(), 0.f);
 		calculateSelectionPDFs(m_lightSelectionPDFs);
 		buildAliasTable(m_lightSelectionPDFs, m_lightAliasThresholds, m_lightAliasIndices);
 		if (punctualLightCount > 0)
@@ -486,13 +495,16 @@ namespace YAPT
 
 		m_lightDataGPU.unmap();
 		m_instanceLightSelectionPDFs.unmap();
+		return totalPower;
 	}
 
 	JobHandle RaytraceCommonResources::setupLightDataJob(JobScheduler* threadPool)
 	{
 		auto uploadLightDataJob = [](void* usrData)
 		{
-			static_cast<RaytraceCommonResources*>(usrData)->uploadLightData();
+			RaytraceCommonResources* resources = static_cast<RaytraceCommonResources*>(usrData);
+			resources->m_rayTraceConstants.getData()->lightPower = resources->uploadLightData();
+			resources->m_rayTraceConstants.flush();
 		};
 
 		return threadPool->submit(uploadLightDataJob, this);

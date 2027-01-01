@@ -1,0 +1,66 @@
+#define ENVIRONMENT_IMPORTANCE_NO_SAMPLING
+#define GET_SPECTRAL_SAMPLE_WAVELENGTH 0.f //has to be defined, nothing here samples spectra
+#include "raytraceCommonResources.hlsl"
+#include "environmentImportance.hlsl"
+
+//Builds the map of environmentImportance.hlsl in two passes. A group gets a tile of the first mip, reduces it to a texel and writes all mips on the way.
+//The first pass calculates its tiles from the sky. With ENVIRONMENT_IMPORTANCE_COARSE, the second one goes on with the last mip of the first pass
+
+#define SKY_SAMPLES 4
+#define GROUP_SIZE (ENVIRONMENT_IMPORTANCE_TILE_SIZE / 2)
+
+RWTexture2D<float> g_mips[ENVIRONMENT_IMPORTANCE_TILE_MIPS] : register(u28, space0);
+
+groupshared float gs_values[GROUP_SIZE][GROUP_SIZE];
+
+float getSkyLuminance(float2 uv)
+{
+    float3 color = getSkyBoxColor(decodeEqualAreaOctahedral(uv), g_envType, g_envTexIndex).rgb;
+    float luminance = dot(max(color, 0.f), float3(0.2126f, 0.7152f, 0.0722f));
+    return isfinite(luminance) ? luminance : 0.f;
+}
+
+float getFirstMip(uint2 texel)
+{
+#ifdef ENVIRONMENT_IMPORTANCE_COARSE
+    return g_mips[0][texel];
+#else
+    float sum = 0.f;
+    for (uint i = 0; i < SKY_SAMPLES * SKY_SAMPLES; ++i)
+    {
+        float2 samplePosition = texel * SKY_SAMPLES + uint2(i % SKY_SAMPLES, i / SKY_SAMPLES) + 0.5f;
+        sum += getSkyLuminance(samplePosition / (ENVIRONMENT_IMPORTANCE_SIZE * SKY_SAMPLES));
+    }
+    float value = sum / (SKY_SAMPLES * SKY_SAMPLES);
+    g_mips[0][texel] = value;
+    return value;
+#endif
+}
+
+[numthreads(GROUP_SIZE, GROUP_SIZE, 1)]
+void main(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID)
+{
+    uint2 texel = dispatchThreadId.xy * 2;
+    float value = 0.25f * (getFirstMip(texel) + getFirstMip(texel + uint2(1, 0)) + getFirstMip(texel + uint2(0, 1)) + getFirstMip(texel + uint2(1, 1)));
+    g_mips[1][dispatchThreadId.xy] = value;
+    gs_values[groupThreadId.y][groupThreadId.x] = value;
+
+    [unroll]
+    for (uint mip = 2; mip < ENVIRONMENT_IMPORTANCE_TILE_MIPS; ++mip)
+    {
+        const uint size = uint(ENVIRONMENT_IMPORTANCE_TILE_SIZE) >> mip;
+        const bool isActive = all(groupThreadId.xy < size);
+        GroupMemoryBarrierWithGroupSync();
+        if (isActive)
+        {
+            uint2 source = groupThreadId.xy * 2;
+            value = 0.25f * (gs_values[source.y][source.x] + gs_values[source.y][source.x + 1] + gs_values[source.y + 1][source.x] + gs_values[source.y + 1][source.x + 1]);
+            g_mips[mip][groupId.xy * size + groupThreadId.xy] = value;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (isActive)
+        {
+            gs_values[groupThreadId.y][groupThreadId.x] = value;
+        }
+    }
+}
