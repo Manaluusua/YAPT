@@ -6,6 +6,7 @@
   - few_rays: how far REFERENCE is off after 16 frames with one path, with a small emissive sphere and with 600 lights
   - normals: the floor is as bright as in BPT_WITH_NEE with normal maps that tilt it to four sides, which needs the direction of the light
   - large_floor: a floor of a kilometer below an even sky gets the same light everywhere, so no ray hits the triangle that it starts from
+  - grooves: no probe in a narrow groove stays black because its rays start inside the object
   - view: the debug view GIIndirect shows the light that the image is made of
   - settle: GI stops after Realtime.GI.SettleFrames in every mode, and the image stays the same until a light changes. Two starts settle to the
     same image, and OFF shows the same one as before
@@ -27,6 +28,8 @@
   - door: the same in the dark room after the door was closed slowly, which nothing tells the probes
   - calm: the light hardly changes between frames while a small object moves in a corner
   - changes: the log tells which changes restart averages: lights, emissive objects, new and deleted objects, but no small or repeated ones
+  - random: the camera, the door, objects, pose slots, lights and settings change at random in every frame (random_interior.py). No frame is above the
+    budgets, and the image settles to the one of a fresh start
   - cache_budget: no frame updates more cells than Realtime.GI.Cache.UpdateBudget, and with a small one every cell gets its turn
 
     python Tests/RealtimeGI/gi_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
@@ -45,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "view", "settle", "restart", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "light_off", "door", "calm", "changes", "cache_budget")
+CASES = ("reference", "environment", "environment_average", "few_rays", "normals", "large_floor", "grooves", "view", "settle", "restart", "cache", "probes", "probe_spacing", "cut", "probe_budget", "small_budget", "walk", "moving_objects", "turn", "leak", "light_off", "door", "calm", "changes", "random", "cache_budget")
 WINDOW_SIZE = (960, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 #the path tracer is darker for the same lights
@@ -83,6 +86,9 @@ MANY_LIGHTS_SCALE = 200.0
 #a kilometer, and the height where the offset of spawnRayOrigin is the smallest
 LARGE_FLOOR_SCALE = 500.0
 MAX_LARGE_FLOOR_DIFFERENCE = 0.01
+GROOVE_COUNT, GROOVE_WIDTH, GROOVES_X = 150, 0.02, 200.0
+GROOVES_VIEW_SHARE = 0.4
+MIN_GROOVES_BRIGHTNESS = 0.8
 
 WHITE_ALBEDO = 0.7
 
@@ -150,6 +156,13 @@ CALM_FRAMES = 40
 MAX_CALM_DIFFERENCE = 0.003
 #so that the smallest value of the view is far below MAX_LEAK
 LEAK_LIGHT_SCALE = 20.0
+RANDOM_SEED = 1
+#after each of these parts the image is compared with a fresh start
+RANDOM_PARTS, RANDOM_FRAMES = 5, 80
+RANDOM_PROBE_BUDGET, RANDOM_CACHE_BUDGET = 6400, 10240
+MAX_RANDOM_DIFFERENCE = 0.02
+#requests in all frames. With 100000 cells a few of the 16384 buckets are full
+MAX_RANDOM_WITHOUT_ROOM = 200
 #budget and Realtime.GI.Cache.CellScale. The last ones need more updates than the budget has
 CACHE_BUDGETS = ((64, 0.04), (1024, 0.04), (16384, 0.02))
 CACHE_STATS = re.compile(r"Realtime GI: (\d+) cells, in the last (\d+) frames (\d+) new, (\d+) removed, at most (\d+) requests and (\d+) updates per frame, light up to (\d+) frames old, (\d+) without room, (\d+) duplicates")
@@ -343,6 +356,36 @@ def main():
             view = capture_indirect(f"large_floor_{mode.lower()}")[-WINDOW_SIZE[1] // 3:]
             difference = float(np.abs(view / view.mean(axis=(0, 1)) - 1.0).max())
             checks.check(view.mean() > 0.01 and difference < MAX_LARGE_FLOOR_DIFFERENCE, f"large floor, {mode}: brightness {view.mean():.4f}, pixels at most {100 * difference:.2f} % off", f"large floor, {mode}")
+
+    def check_grooves():
+        #a solid block with sharp grooves, one next to the other. Far from the origin, rays start further away from their surface
+        from py_yapt import vec3
+        from yapt import bending_tube
+        load_environment(sky_color=(0.5, 0.5, 0.5))
+        edges = np.arange(-GROOVE_COUNT, GROOVE_COUNT + 1)
+        x, height, end = edges * GROOVE_WIDTH / 2, (edges % 2) * GROOVE_WIDTH * math.cos(math.radians(30.0)), GROOVE_COUNT * GROOVE_WIDTH / 2
+        quads = [[(x0, y0, -end), (x0, y0, end), (x1, y1, end), (x1, y1, -end)] for x0, x1, y0, y1 in zip(x, x[1:], height, height[1:])]
+        quads.append([(-end, -GROOVE_WIDTH, -end), (end, -GROOVE_WIDTH, -end), (end, -GROOVE_WIDTH, end), (-end, -GROOVE_WIDTH, end)])
+        quads = np.array(quads, dtype=np.float32)
+        normals = np.cross(quads[:, 1] - quads[:, 0], quads[:, 2] - quads[:, 0])
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        indices = (np.arange(len(quads))[:, None] * 4 + [0, 1, 2, 0, 2, 3]).astype(np.uint32).reshape(-1)
+        count = len(quads) * 4
+        geometry = bending_tube.Geometry(quads.reshape(-1, 3), np.repeat(normals, 4, axis=0), None, np.zeros((count, 2)), indices, [(0, len(indices), 0)])
+        scene = harness._app.get_scene()
+        block = scene.create_render_object("gi_test_grooves")
+        block.setMesh(bending_tube.create_mesh(harness.renderer, "gi_test_grooves", geometry, False))
+        block.setMaterial(state["material"], 0)
+        block.getTransform().setTranslation(vec3([GROOVES_X, 1.0, 0.0]))
+        scene.get_main_camera().getTransform().lookAt(vec3([GROOVES_X, 2.0, 0.01]), vec3([GROOVES_X, 1.0, 0.0]), vec3([0.0, 1.0, 0.0]))
+        harness.wait_for_meshlet_builds()
+        harness.set_option("Realtime.GI.Mode", "PROBES")
+        view = capture_indirect("grooves")
+        #further out, pixels show sides almost edge on. Those have no probe and take the light of a cell, whose rays can still start inside the block
+        margin = int(view.shape[1] * (1.0 - GROOVES_VIEW_SHARE) / 2)
+        blocks = average_blocks(view[:, margin:-margin])
+        darkest = float(blocks.min() / np.median(blocks))
+        checks.check(np.median(blocks) > 0.01 and darkest > MIN_GROOVES_BRIGHTNESS, f"grooves: brightness {np.median(blocks):.4f}, darkest block {100 * darkest:.1f} % of it", "grooves")
 
     def check_view():
         #only white walls without direct light, apart from what is behind the door
@@ -543,8 +586,9 @@ def main():
         matches = [PROBE_STATS.search(line) for line in log.get_lines(first_line)]
         return [dict(zip(PROBE_STATS_NAMES, map(int, match.groups()))) for match in matches if match]
 
-    def check_no_cell_twice(name, stats):
-        checks.check(sum(line["duplicates"] for line in stats) == 0 and sum(line["no_room"] for line in stats) == 0, f"{name}: no cell exists twice, no bucket was full", f"{name}, table")
+    def check_no_cell_twice(name, stats, max_without_room=0):
+        duplicates, without_room = (sum(line[key] for line in stats) for key in ("duplicates", "no_room"))
+        checks.check(duplicates == 0 and without_room <= max_without_room, f"{name}: {duplicates} cells exist twice, {without_room} requests found their bucket full", f"{name}, table")
 
     def compare_cache_with_reference(name):
         expected = to_linear(capture(f"{name}_reference", REALTIME))
@@ -950,6 +994,39 @@ def main():
             harness.set_option("_DEBUG.GI.LogStats", "OFF")
             set_defaults()
 
+    def check_random():
+        from random_interior import RandomInterior
+        load_interior()
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.process_events(0.3)
+        harness.set_int("Realtime.GI.Probes.UpdateBudget", RANDOM_PROBE_BUDGET)
+        harness.set_int("Realtime.GI.Cache.UpdateBudget", RANDOM_CACHE_BUDGET)
+        changes = state["random"] = RandomInterior(harness, state["interior"], RANDOM_SEED, RANDOM_PARTS * RANDOM_FRAMES)
+        log = open_gi_log("random")
+        errors = []
+        try:
+            first_line = log.count_lines()
+            start_mode("PROBES", REFERENCE_FRAMES)
+            for part in range(RANDOM_PARTS):
+                record(harness, [changes.change] * (RANDOM_FRAMES - 1) + [changes.finish])
+                images = [capture_indirect(f"random_{part}")]
+                start_mode("PROBES", REFERENCE_FRAMES)
+                images.append(capture_indirect(f"random_{part}_fresh"))
+                errors.append(get_block_difference(*images))
+            probes, cells = read_probe_stats(log, first_line), read_cache_stats(log, first_line)
+        finally:
+            close_gi_log(log)
+        print(f"         {RANDOM_PARTS * RANDOM_FRAMES} random frames: {', '.join(f'{count} {name}' for name, count in changes.changes.items())}", flush=True)
+        checks.check(max(errors) < MAX_RANDOM_DIFFERENCE, f"random changes, settled and a fresh start: blocks {', '.join(f'{100 * error:.2f}' for error in errors)} %", "random changes")
+        if probes and cells:
+            updates, requests, cell_updates, cell_requests = (max(line[key] for line in stats) for stats in (probes, cells) for key in ("updates", "requests"))
+            checks.check(updates == RANDOM_PROBE_BUDGET and cell_updates == RANDOM_CACHE_BUDGET, f"random changes: at most {updates} of {requests} probes and {cell_updates} of {cell_requests} cells updated per frame", "budgets with random changes")
+            check_no_cell_twice("random changes", cells, MAX_RANDOM_WITHOUT_ROOM)
+        else:
+            print("  SKIPPED budgets with random changes: no log lines, is another debug output listener or a debugger running?", flush=True)
+        changes.clear()
+        set_defaults()
+
     def check_cache_budget():
         load_interior()
         expected = to_linear(capture("budget_reference", REALTIME))
@@ -992,8 +1069,8 @@ def main():
         steps += [(check_probes(light, camera), 0.0) for light, camera in PROBES_CASES]
     if "leak" in cases:
         steps += [(check_leak(mode), 0.0) for mode in ("CACHE", "PROBES")]
-    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("view", check_view), ("settle", check_settle), ("restart", check_restart),
-                                                    ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("light_off", check_light_off), ("door", check_door), ("calm", check_calm), ("changes", check_changes), ("cache_budget", check_cache_budget)) if case in cases]
+    steps += [(check, 0.0) for case, check in (("environment", check_environment), ("environment_average", check_environment_average), ("normals", check_normals), ("large_floor", check_large_floor), ("grooves", check_grooves), ("view", check_view), ("settle", check_settle), ("restart", check_restart),
+                                                    ("probe_spacing", check_probe_spacing), ("cut", check_cut), ("probe_budget", check_probe_budget), ("small_budget", check_small_budget), ("walk", check_walk), ("moving_objects", check_moving_objects), ("turn", check_turn), ("light_off", check_light_off), ("door", check_door), ("calm", check_calm), ("changes", check_changes), ("random", check_random), ("cache_budget", check_cache_budget)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

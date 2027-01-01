@@ -22,15 +22,15 @@ namespace YAPT
 		config.registerFloat(RVARNAME_REALTIME_LIGHTING_AMBIENT, 0.05f, 0.f, 10.f);
 
 		const char* const giModes[] = { "OFF", "REFERENCE", "CACHE", "PROBES" };
-		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_OFF, giModes);
+		config.registerOptions(RVARNAME_REALTIME_GI_MODE, GI_MODE_PROBES, giModes);
 		config.registerInt(RVARNAME_REALTIME_GI_SETTLE_FRAMES, 240, 1, 100000);
 		config.registerFloat(RVARNAME_REALTIME_GI_CACHE_CELL_SCALE, 0.04f, 0.005f, 0.2f);
-		config.registerInt(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET, 16384, 0, GI_CACHE_CELL_COUNT);
+		config.registerInt(RVARNAME_REALTIME_GI_CACHE_UPDATE_BUDGET, 32768, 0, GI_CACHE_CELL_COUNT);
 		//RealtimeGIData::getProbeSpacing
 		const char* const giProbeSpacings[] = { "AUTO", "4", "8", "16", "32" };
 		config.registerOptions(RVARNAME_REALTIME_GI_PROBES_SPACING, 0, giProbeSpacings);
 		config.registerInt(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE, 32, 4, 256);
-		config.registerInt(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET, 8192, 0, 262144);
+		config.registerInt(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET, 16384, 0, 262144);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS, 0, offOn);
 		config.registerInt(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS, 1, 1, GI_REFERENCE_MAX_PATHS);
 		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };

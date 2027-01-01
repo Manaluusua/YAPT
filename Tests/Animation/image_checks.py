@@ -95,6 +95,8 @@ class DebugLog:
 class ImageChecks:
     def __init__(self, harness):
         self._harness = harness
+        #it has a test of its own, builds acceleration structures in realtime and takes seconds to settle
+        harness.set_option("Realtime.GI.Mode", "OFF")
         self._captures = {}
         self.failures = []
 

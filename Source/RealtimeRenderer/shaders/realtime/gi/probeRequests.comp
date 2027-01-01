@@ -1,4 +1,5 @@
 #include "realtime/gi/probePlacement.hlsl"
+#include "realtime/gi/giTracing.hlsl"
 #include "realtime/priorityBuckets.hlsl"
 #include "realtime/reprojection.hlsl"
 
@@ -30,6 +31,8 @@ static const float MIN_BORROW_PLANE_WEIGHT = 0.5f;
 static const uint MAX_PIXELS_PER_SIDE = 8;
 //Probes where light changes are this many priorities ahead of the others
 static const uint CHANGING_PRIORITY_LEAD = 12;
+//see createProbe
+static const uint MAX_OTHER_PIXELS = 4;
 
 //the pixel next to the middle of the tile that shows a surface
 bool findSurfacePixel(uint2 tile, out uint2 pixel)
@@ -253,6 +256,55 @@ uint getScatteredTile(uint group, uint thread)
 	return part * g_request.grantGroups + (group * g_request.grantGroupFactor % g_request.grantGroups + first) % g_request.grantGroups;
 }
 
+//In narrow grooves and next to other objects, the offset of spawnGIRayOrigin can lead through the surface on the other side. All rays of the probe
+//would then see the back of surfaces, which is black
+bool startsInsideObject(ScreenProbe probe)
+{
+	float3 normalWS = unpackNormal(probe.triangleNormal);
+	RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+	query.TraceRayInline(g_giScene, RAY_FLAG_NONE, ~0, makeGIRay(spawnGIRayOrigin(probe.positionWS, normalWS, normalWS), normalWS, GI_MAX_RAY_LENGTH));
+	query.Proceed();
+	if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+	{
+		return false;
+	}
+	uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(query.CommittedInstanceID());
+	if (isSurfaceTwoSided(getMaterialEntry(matMeshIndices.x).materialMask))
+	{
+		return false;
+	}
+	MeshEntryGPU meshEntry = getMeshEntry(matMeshIndices.y);
+	float3 p0;
+	float3 p1;
+	float3 p2;
+	fetchMeshPositions(meshEntry.positionBuffer, fetchIndices(meshEntry.indexBuffer, query.CommittedPrimitiveIndex()), p0, p1, p2);
+	float3x3 worldToObj = (float3x3)getTransformDataForInstance(query.CommittedInstanceID()).getWorldToObj();
+	return dot(mul(cross(p1 - p0, p2 - p0), worldToObj), normalWS) > 0.f;
+}
+
+//A new probe for a tile on this pixel, or on another one if its rays would start inside an object there
+ScreenProbe createProbe(uint probeIndex, uint2 pixel)
+{
+	ScreenProbe probe = placeProbe(pixel);
+	GIRandom random = makeGIRandom(probeIndex, g_gi.randomSeed);
+	uint2 firstPixel = pixel / g_gi.probeSpacing * g_gi.probeSpacing;
+	bool isInside = startsInsideObject(probe);
+	for (uint i = 0; i < MAX_OTHER_PIXELS && isInside; ++i)
+	{
+		uint2 otherPixel = firstPixel + min((uint2)(random.next2() * g_gi.probeSpacing), g_gi.probeSpacing - 1);
+		if (all(otherPixel < (uint2)g_realtimeView.renderResolution.xy) && loadViewDistance(g_surfaces, otherPixel) > 0.f)
+		{
+			ScreenProbe other = placeProbe(otherPixel);
+			isInside = startsInsideObject(other);
+			if (!isInside)
+			{
+				probe = other;
+			}
+		}
+	}
+	return probe;
+}
+
 [numthreads(GI_PROBE_LIST_GROUP_SIZE, 1, 1)]
 void grantProbes(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 {
@@ -274,7 +326,7 @@ void grantProbes(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
 			isNew = probe.updates == 0;
 			if (isNew)
 			{
-				probe = placeProbe(getProbePixel(probe));
+				probe = createProbe(probeIndex, getProbePixel(probe));
 				updateNumber = g_gi.randomSeed;
 			}
 			probe.lastUpdate = packLastUpdate(updateNumber);

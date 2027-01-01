@@ -2,8 +2,8 @@
 Cornell box: a white room with a red and a green wall, open towards the camera, with two boxes and a lamp in the ceiling.
 A small scene for color bleeding, soft shadows and light from an emissive surface. load_interior_gi_scene.py is the larger one
 with two rooms and a door.
-All surfaces are purely diffuse. The lamp is the only light, so Realtime (WIP) needs Realtime.GI.Mode REFERENCE or CACHE to show
-more than the lamp. The path tracer is about 3 times darker.
+All surfaces are purely diffuse. The lamp is the only light, so Realtime (WIP) shows nothing else with Realtime.GI.Mode OFF.
+The path tracer is about 3 times darker.
 """
 
 import math
