@@ -9,6 +9,11 @@
     every pixel calculated in numpy, which would also find a surface that reflects itself. So does a sphere that is alone in the sky. With objects in
     front of the mirror the image is compared with BPT_WITH_NEE wherever the view says that it comes from the screen and
     isn't a guess
+  - glossy: a floor that reflects glowing tiles, by its roughness, compared with BPT_WITH_NEE. Every frame is noisy, so many are averaged. The rays of
+    a pixel count by how well they fit to it, as they will in the average over time. Without the rays of the neighbours the result is nearly exact,
+    and the other ones have to agree with it
+  - resolution: with Half every pixel of a mirror gets its own ray in one of four frames, and that one brings the same light as with Full. With an odd
+    number of pixels the last ones get more
 
     python Tests/RealtimeReflections/reflection_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -22,9 +27,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
-from image_checks import REALTIME, ImageChecks, parse_args
+from image_checks import REALTIME, ImageChecks, parse_args, record
 
-CASES = ("off", "reflectance", "mirror")
+CASES = ("off", "reflectance", "mirror", "glossy", "resolution")
 WINDOW_SIZE = (640, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 PATH_TRACER_FRAMES = 256
@@ -35,8 +40,8 @@ CAMERA_DISTANCE = 5.0
 ROUGHNESSES = (0.0, 0.1, 0.25, 0.5, 0.75, 1.0)
 #realtimeLighting.frag
 MIN_ROUGHNESS = 0.0448
-#the default of Realtime.Reflections.MaxRoughness
-MAX_ROUGHNESS = 0.6
+#the defaults of Realtime.Reflections
+MAX_ROUGHNESS, THICKNESS = 0.6, 0.01
 METAL_ALBEDO, METAL_TINT = (0.9, 0.5, 0.1), (1.0, 0.9, 0.6)
 #averages over rings of the sphere, by the cosine between normal and view
 RING_EDGES = np.linspace(0.1, 1.0, 19)
@@ -70,10 +75,32 @@ MAX_MIRROR_ERROR, MAX_WRONG_MIRROR_PIXELS = 0.03, 0.01
 MIN_MIRROR_PIXELS = 3000
 MIRROR_FLOOR = "[0.2, 0.2, 0.2]"
 
+#color, center and size. All of them are on the screen with some distance to its borders, so no ray misses anything
+GLOWING_TILES = (((0.8, 0.1, 0.05), (-1.2, 0.5), 1.0), ((0.1, 0.7, 0.1), (0.0, 0.5), 1.0), ((0.8, 0.8, 0.8), (1.2, 0.25), 0.5),
+                 ((0.1, 0.2, 0.9), (-0.6, 1.3), 0.4), ((0.9, 0.7, 0.2), (1.2, 1.0), 0.3))
+GLOWING_TILES_Z, GLOSSY_FLOOR_SIZE = -1.5, 14.0
+GLOSSY_CAMERA, GLOSSY_TARGET = (0.3, 1.5, 3.0), (0.0, 0.3, -1.0)
+#Name, metalness, exposure, size of the blocks for the path tracer, largest error of the average, roughnesses. The metal reflects everything. The path
+#tracer is noisy for the dielectric, and realtime only approximates its Fresnel term
+GLOSSY_FLOORS = (("metal", 1.0, 1.0, 8, 0.03, (0.1, 0.2, 0.3, 0.5)), ("dielectric", 0.0, 5.0, 32, 0.06, (0.3,)))
+#Resolution and ReuseRays
+GLOSSY_MODES = (("own", "Full", "OFF"), ("full", "Full", "ON"), ("half", "Half", "ON"))
+GLOSSY_FRAMES, FRAMES_PER_READBACK, REUSE_BLOCK_SIZE = 128, 64, 8
+#Average of the floor, compared with the image without the neighbours' rays. Then the worst block of pixels, as a share of the brightest one
+MAX_REUSE_ERROR, MAX_BLOCK_ERROR = 0.02, 0.08
+MAX_NOISE_RATIO = 0.6
+
+ODD_SIZE = (641, 433)
+
+
+SRGB_VALUES = np.arange(256) / 255.0
+LINEAR_VALUES = np.where(SRGB_VALUES <= 0.04045, SRGB_VALUES / 12.92, ((SRGB_VALUES + 0.055) / 1.055) ** 2.4)
+#the view Reflections shows x / (1 + x), also in its alpha channel, which is linear
+REFLECTION_LIGHT, REFLECTION_RAYS = ((values / np.maximum(1.0 - values, 1.0 / 255.0)).astype(np.float32) for values in (LINEAR_VALUES, SRGB_VALUES))
+
 
 def to_linear(image):
-    values = image.astype(np.float64) / 255.0
-    return np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+    return LINEAR_VALUES[image]
 
 
 def calculate_ray_sources(scene, shape, fov_y):
@@ -193,6 +220,13 @@ def main():
         state["size"] = image.shape
         return image
 
+    def capture_frame(name):
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.process_events(0.5)
+        image = harness.grab_frame()
+        checks.save(name, REALTIME, image)
+        return image
+
     def check_off():
         clear_scene()
         harness.load_scene(SCRIPTS_DIR / "examples" / "load_interior_gi_scene.py", {"EXTRAS = False": "EXTRAS = True"})
@@ -202,7 +236,9 @@ def main():
             images = []
             for name, option in (("before", "OFF"), ("on", "ON"), ("after", "OFF")):
                 harness.set_option("Realtime.Reflections.ScreenTrace", option)
-                images.append(capture(f"off_gi_{mode.lower()}_{name}").astype(int))
+                #the rays are different ones in every frame
+                get_image = capture_frame if option == "ON" else capture
+                images.append(get_image(f"off_gi_{mode.lower()}_{name}").astype(int))
             on, after = (int((np.abs(image - images[0]).max(axis=2) > 1).sum()) for image in images[1:])
             checks.check(on > 1000 and after == 0, f"GI {mode}: {on} pixels change with ScreenTrace ON, {after} are different after it", f"off, GI {mode}")
         harness.set_option("Realtime.GI.Mode", "OFF")
@@ -323,6 +359,7 @@ def main():
         constants = {name: scene[name] for name in ("CAMERA_POSITION", "CAMERA_TARGET", "MIRROR_SIZE", "MIRROR_Z", "FLOOR_SIZE")}
         scene.clear()
         harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+        harness.set_option("Realtime.Reflections.Resolution", "Full")
         return constants
 
     def capture_sources(name):
@@ -332,7 +369,7 @@ def main():
         return sources
 
     def check_sources():
-        constants = load_mirror({"\nadd_objects()\n": "\n"})
+        constants = load_mirror({"\nadd_objects()\n": "\n", "FLOOR_ROUGHNESS = 0.05": "FLOOR_ROUGHNESS = 0.0"})
         harness.set_option("Realtime.GI.Mode", "OFF")
         sources = capture_sources("mirror_and_floor")
         expected, on_mirror, on_floor = calculate_ray_sources(constants, sources.shape, harness._app.get_scene().get_main_camera().getFOVY())
@@ -373,8 +410,121 @@ def main():
         check_sources()
         check_mirror_image()
 
+    def load_glowing_tiles():
+        clear_scene()
+        nothing = {f"\nadd_{name}()\n": "\n" for name in ("mirror", "floor", "objects", "sun")}
+        scene = harness.load_scene(SCRIPTS_DIR / "examples" / "load_reflection_test_scene.py", {"SPHERES = True": "SPHERES = False", "ENVIRONMENT = True": "ENVIRONMENT = False", **nothing})
+        state["material"] = scene["create_material"]("glossy_mat", [0.0, 0.0, 0.0])
+        scene["add_tile"]("glossy_floor", "+y", state["material"], [0.0, 0.0, 0.0], GLOSSY_FLOOR_SIZE)
+        for i, (color, center, size) in enumerate(GLOWING_TILES):
+            material = scene["create_material"](f"glowing_{i}_mat", [0.0, 0.0, 0.0])
+            material.setEmission(vec3(list(color)))
+            scene["add_tile"](f"glowing_{i}", "+z", material, [*center, GLOWING_TILES_Z], size)
+        scene.clear()
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3(list(GLOSSY_CAMERA)), vec3(list(GLOSSY_TARGET)), vec3([0.0, 1.0, 0.0]))
+        harness.wait_for_meshlet_builds()
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+        #the tiles are infinitely thin
+        harness.set_float("Realtime.Reflections.Thickness", 0.0)
+
+    def capture_floor_reflectance(name, exposure):
+        """Every channel the same. What the floor shows in even light without rays."""
+        harness.set_float("Realtime.Reflections.MaxRoughness", 0.0)
+        harness.set_float("Realtime.Lighting.Ambient", 0.9 / exposure)
+        harness.set_output(denoise=False, tonemap=False, exposure=exposure)
+        reflectance = to_linear(capture(name)) / 0.9
+        harness.set_float("Realtime.Reflections.MaxRoughness", 1.0)
+        harness.set_float("Realtime.Lighting.Ambient", 0.0)
+        return reflectance
+
+    def read_reflections(frame_count):
+        """The view Reflections in consecutive frames: the light, and how many rays each pixel took it from."""
+        for start in range(0, frame_count, FRAMES_PER_READBACK):
+            for frame in record(harness, [None] * min(FRAMES_PER_READBACK, frame_count - start), channels="RGBA"):
+                yield REFLECTION_LIGHT[frame[..., :3]], REFLECTION_RAYS[frame[..., 3:]]
+
+    def average_reflections(name):
+        """Also returns the noise of a frame and the pixels that had a ray in every frame."""
+        light_sum, ray_sum, traced = 0.0, 0.0, True
+        for light, rays in read_reflections(GLOSSY_FRAMES):
+            light_sum, ray_sum, traced = light_sum + rays * light, ray_sum + rays, traced & (rays[..., 0] > 0.0)
+        average = light_sum / np.maximum(ray_sum, 1e-6)
+        checks.save(name, REALTIME, (255.0 * np.clip(average, 0.0, 1.0) ** (1.0 / 2.2)).astype(np.uint8))
+        return average, math.sqrt(((light - average)[traced] ** 2).mean()), traced
+
+    def average_blocks(image, block_size):
+        height, width = (size // block_size for size in image.shape[:2])
+        return image[:height * block_size, :width * block_size].reshape(height, block_size, width, block_size, -1).mean(axis=(1, 3))
+
+    def compare_floors(image, expected, traced, block_size):
+        """Errors of the average and of the worst block, and where that is."""
+        blocks, expected_blocks = average_blocks(image, block_size), average_blocks(expected, block_size)
+        on_floor = average_blocks(traced[..., None].astype(float), block_size)[..., 0] == 1.0
+        errors = np.where(on_floor[..., None], np.abs(blocks - expected_blocks), 0.0).max(axis=2) / expected_blocks[on_floor].max()
+        y, x = np.unravel_index(errors.argmax(), errors.shape)
+        return image[traced].mean() / expected[traced].mean() - 1.0, errors.max(), f"{100 * errors.max():.1f} % at {x * block_size}, {y * block_size}"
+
+    def check_glossy():
+        load_glowing_tiles()
+        for floor, metalness, exposure, block_size, max_error, roughnesses in GLOSSY_FLOORS:
+            for roughness in roughnesses:
+                set_material(roughness, (metalness,) * 3, (1.0, 1.0, 1.0), metalness)
+                name = f"{floor}_{roughness:g}"
+                harness.set_output(denoise=False, tonemap=False, exposure=exposure * PATH_TRACER_BRIGHTNESS)
+                expected = to_linear(capture(name, PATH_TRACER)) / exposure
+                reflectance = capture_floor_reflectance(f"{name}_reflectance", exposure)
+                harness.set_option("Realtime.DebugView", "Reflections")
+                own, own_noise = None, 0.0
+                for mode, resolution, reuse in GLOSSY_MODES:
+                    harness.set_option("Realtime.Reflections.Resolution", resolution)
+                    harness.set_option("_DEBUG.Reflections.ReuseRays", reuse)
+                    harness.process_events(0.3)
+                    average, noise, traced = average_reflections(f"{name}_{mode}")
+                    error, worst, worst_text = compare_floors(average * reflectance, expected, traced, block_size)
+                    text = f"{name} {mode}"
+                    checks.check(abs(error) < max_error and worst < MAX_BLOCK_ERROR,
+                                 f"{text:20s} like the path tracer: {100 * error:+.1f} %, worst block {worst_text}", f"{text} like the path tracer")
+                    if own is None:
+                        own, own_noise, own_traced = average, noise, traced
+                        continue
+                    error, worst, worst_text = compare_floors(average, own, traced & own_traced, REUSE_BLOCK_SIZE)
+                    checks.check(abs(error) < MAX_REUSE_ERROR and worst < MAX_BLOCK_ERROR and noise < MAX_NOISE_RATIO * own_noise,
+                                 f"{text:20s} like its own rays:    {100 * error:+.1f} %, worst block {worst_text}, {noise / own_noise:.2f} times the noise", f"{text} like its own rays")
+                harness.set_option("Realtime.DebugView", "Lit")
+        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        harness.set_float("Realtime.Reflections.MaxRoughness", MAX_ROUGHNESS)
+        harness.set_float("Realtime.Reflections.Thickness", THICKNESS)
+        harness.set_option("Realtime.Reflections.Resolution", "Half")
+
+    def check_resolution():
+        load_mirror({"FLOOR_ROUGHNESS = 0.05": "FLOOR_ROUGHNESS = 0.0"})
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("Realtime.DebugView", "Reflections")
+        for size in (WINDOW_SIZE, ODD_SIZE):
+            harness.resize(*size)
+            harness.set_option("Realtime.Reflections.Resolution", "Full")
+            harness.process_events(1.0)
+            expected, rays = next(read_reflections(1))
+            traced = rays[..., 0] > 0.5
+            harness.set_option("Realtime.Reflections.Resolution", "Half")
+            harness.process_events(0.5)
+            own_rays, errors = 0, []
+            for light, rays in read_reflections(4):
+                is_own = (rays[..., 0] > 0.5) & traced
+                own_rays = own_rays + is_own.astype(int)
+                errors.append(np.abs(light - expected)[is_own].max())
+            height, width = traced.shape
+            own_rays = own_rays[:height // 2 * 2, :width // 2 * 2][traced[:height // 2 * 2, :width // 2 * 2]]
+            wrong = int((own_rays != 1).sum())
+            checks.check(traced.sum() > 0.2 * traced.size and wrong == 0 and max(errors) < 1e-6,
+                         f"Half at {width} x {height}: {wrong} of {own_rays.size} pixels don't get one ray of their own in 4 frames, light {max(errors):.4f} different from Full at most", f"Half at {width} x {height}")
+        harness.resize(*WINDOW_SIZE)
+        harness.set_option("Realtime.DebugView", "Lit")
+
     steps = [(set_defaults, 0.0)]
-    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror)) if case in cases]
+    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror), ("glossy", check_glossy), ("resolution", check_resolution)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

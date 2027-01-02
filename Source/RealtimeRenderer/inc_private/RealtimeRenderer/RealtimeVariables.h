@@ -88,10 +88,14 @@
 #define RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE "Realtime.Reflections.ScreenTrace"
 //from this roughness on surfaces only reflect the indirect light. The reflections fade over the last fifth before it
 #define RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS "Realtime.Reflections.MaxRoughness"
+//One ray per pixel, or per 2x2 pixels (Half)
+#define RVARNAME_REALTIME_REFLECTIONS_RESOLUTION "Realtime.Reflections.Resolution"
 //how far behind a visible surface a ray still hits it, relative to the surface's distance from the camera
 #define RVARNAME_REALTIME_REFLECTIONS_THICKNESS "Realtime.Reflections.Thickness"
 //logs how the rays ended, every 30 frames
 #define RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS "_DEBUG.Reflections.LogStats"
+//OFF: pixels only show the ray of their own block
+#define RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS "_DEBUG.Reflections.ReuseRays"
 //constant ambient light, scaled by the material's occlusion. With global illumination only the color of the sky without an environment
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse

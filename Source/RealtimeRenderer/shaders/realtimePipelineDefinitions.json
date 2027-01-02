@@ -544,6 +544,15 @@
 				}
 			]
 		},
+		"realtimeReflectResolve": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/reflections/reflectResolve.comp"
+				}
+			]
+		},
 		"realtimeReflectAdd": {
 			"stages":
 			[

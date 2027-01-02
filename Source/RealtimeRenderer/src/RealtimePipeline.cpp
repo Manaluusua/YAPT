@@ -298,6 +298,7 @@ namespace YAPT
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_LIGHT, giLight);
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_DIRECTION, giDirection);
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_REFLECTION));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION_RAY_LIGHT, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_RAY_LIGHT));
 		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_COLOR));

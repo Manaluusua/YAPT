@@ -9,9 +9,12 @@
 //t109: pyramid of the nearest depths
 //t110: lit color
 //u111: reflected light, where it is written
-//t112: reflected light
-//s113: linear, clamped to the edge
+//t112: reflected light. Alpha: number of rays, each counts by how well it fits
 //u114: REFLECTION_STATS_COUNTERS counters
+//u115: light of the rays, where it is written
+//t116: light of the rays. Alpha: REFLECTION_SOURCE_*
+//u117: packReflectionRay, where it is written
+//t118: packReflectionRay
 
 //Share of the reflected light that is traced, the rest is the indirect light of the surface. The lighting pass leaves this share out, and reflectAdd.frag
 //adds it. Both have to use values from the shading info, which are rounded
@@ -22,7 +25,13 @@ float reflectionWeight(ShadingInfo info, float maxRoughness)
 	return strongest < MIN_REFLECTANCE ? 0.f : saturate((maxRoughness - info.roughness) / max(0.2f * maxRoughness, 1e-6f));
 }
 
-//alpha of the reflected light, only for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
+//The average of (1 - cos)^5 in fresnelSchlick over the visible normals, fitted to its integral. At most 0.05 off. cosTheta: between normal and camera
+float averageGrazingShare(float cosTheta, float roughness)
+{
+	return pow(saturate(1.f - cosTheta), 5.f * exp(-1.2f * roughness)) / (1.f + 22.f * pow(roughness, 2.45f));
+}
+
+//What a ray found, for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
 static const float REFLECTION_SOURCE_NOT_TRACED = 0.f;
 static const float REFLECTION_SOURCE_INDIRECT = 1.f; //the indirect light of the surface. Up to 2 for the share that comes from the screen
 static const float REFLECTION_SOURCE_SCREEN = 2.f;

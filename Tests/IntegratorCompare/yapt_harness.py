@@ -99,8 +99,8 @@ py_yapt.enableFailFastOnAssert(3)
 from yapt.screenshot_writer import FORMAT_LAYOUTS, _read_pixels
 
 
-def readback_to_rgb(data):
-    """Unpack a ready FinalColor readback into an RGB uint8 array.
+def readback_to_rgb(data, channels="RGB"):
+    """Unpack a ready FinalColor readback into an RGB uint8 array. channels: others to return, e.g. "RGBA"
 
     FinalColor is display encoded 8 bit (RGBA8_SRGB), so the bytes are used as is. Float
     formats are clamped to [0, 1] the same way screenshot_writer does."""
@@ -117,7 +117,7 @@ def readback_to_rgb(data):
 
     if len(order) == 1:
         return np.ascontiguousarray(np.repeat(pixels, 3, axis=2))
-    return np.ascontiguousarray(pixels[:, :, [order.index(c) for c in "RGB"]])
+    return np.ascontiguousarray(pixels[:, :, [order.index(c) for c in channels]])
 
 
 # ---------------------------------------------------------------- test driver

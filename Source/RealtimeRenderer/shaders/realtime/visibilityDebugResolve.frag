@@ -23,7 +23,9 @@ Texture2D<float4> g_displacement : register(t67, space0);
 Texture2D<uint2> g_previousSurfaces : register(t68, space0);
 Texture2D<uint4> g_previousVisibility : register(t69, space0);
 Texture2D<float4> g_giDebugColor : register(t80, space0); //a single pixel in all other views
-Texture2D<float4> g_reflection : register(t112, space0); //a single pixel while nothing is traced
+//a single pixel while nothing is traced
+Texture2D<float4> g_reflection : register(t112, space0);
+Texture2D<float4> g_reflectionRayLight : register(t116, space0);
 
 struct Input
 {
@@ -75,10 +77,19 @@ float4 main(Input input) : SV_TARGET
 	{
 		return g_giDebugColor.Load(int3(input.pos.xy, 0));
 	}
-	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTIONS || g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTION_RAYS)
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTIONS)
 	{
-		float4 reflection = g_reflection.Load(int3(input.pos.xy, 0));
-		return float4(g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTIONS ? reflection.rgb / (1.f + reflection.rgb) : getReflectionSourceColor(reflection.a), 1.f);
+		//the alpha is for tests, nobody sees it
+		float4 light = g_reflection.Load(int3(input.pos.xy, 0));
+		return light / (1.f + light);
+	}
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTION_RAYS)
+	{
+		//every pixel shows the ray of its block
+		uint2 blocks;
+		g_reflectionRayLight.GetDimensions(blocks.x, blocks.y);
+		uint2 raySpacing = min(((uint2)g_realtimeView.renderResolution.xy + blocks - 1) / blocks, 2);
+		return float4(getReflectionSourceColor(g_reflectionRayLight.Load(int3((uint2)input.pos.xy / raySpacing, 0)).a), 1.f);
 	}
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_DEPTH)
 	{

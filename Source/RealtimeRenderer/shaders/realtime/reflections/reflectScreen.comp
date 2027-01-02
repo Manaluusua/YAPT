@@ -1,42 +1,56 @@
-#include "realtime/gi/giPixelLight.hlsl"
-#include "realtime/reflections/reflectionCommon.hlsl"
+#include "realtime/reflections/indirectReflection.hlsl"
+#include "realtime/reflections/reflectionLobe.hlsl"
+#include "realtime/reflections/reflectionRays.hlsl"
 #include "realtime/reflections/screenTrace.hlsl"
 
 //keep in sync with ReflectionStage::TracePushConstants
 struct ReflectScreenPushConstants
 {
-	float ambient; //Realtime.Lighting.Ambient
 	float maxRoughness; //Realtime.Reflections.MaxRoughness
 	float thickness; //Realtime.Reflections.Thickness
+	uint raySpacing;
 	uint countsStats;
 };
 PUSH_CONSTANTS_DECLARE(ReflectScreenPushConstants, g_trace);
 
 Texture2D<uint4> g_shadingInfo : register(t5, space0);
 Texture2D<float4> g_litColor : register(t110, space0);
-[[vk::image_format("rgba16f")]]
-RWTexture2D<float4> g_reflection : register(u111, space0);
-SamplerState g_screenSampler : register(s113, space0);
 RWByteAddressBuffer g_stats : register(u114, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_rayLight : register(u115, space0);
+[[vk::image_format("rg32ui")]]
+RWTexture2D<uint2> g_rays : register(u117, space0);
 
 static const float MIN_RAY_ELEVATION = 0.01f;
+static const uint MAX_DIRECTION_ATTEMPTS = 4;
 //hits fade to the indirect light of the surface in this share of the screen's height, along its borders
 static const float BORDER_FADE = 0.05f;
 
-//the same as in the lighting pass
-float3 getIndirectReflection(uint2 pixel, ShadingInfo info, float3 normalWS, float3 directionWS)
+//Bilinear, without the pixels that don't show the surface that was hit. position: of the hit, from the camera
+float3 sampleLitColor(ScreenTrace hit, float3 position)
 {
-	if (g_gi.mode == GI_MODE_OFF)
+	const float TOLERANCE = 1.5f; //pixels
+	const float MIN_NORMAL_COSINE = 0.8f;
+	float maxOffset = TOLERANCE * dot(position, -g_realtimeView.worldToView[2].xyz) / g_realtimeView.nearFar.w;
+	int2 first = (int2)floor(hit.pixel - 0.5f);
+	float2 f = hit.pixel - 0.5f - first;
+	float4 sum = 0.f;
+	for (uint i = 0; i < 4; ++i)
 	{
-		return g_trace.ambient * info.ambientOcclusion;
+		uint2 corner = uint2(i & 1, i >> 1);
+		int2 pixel = clamp(first + (int2)corner, 0, (int2)g_realtimeView.renderResolution.xy - 1);
+		PixelSurface surface = loadPixelSurface(g_pixelSurfaces, pixel);
+		float3 offset = viewRay(pixel + 0.5f) * surface.viewDistance - position;
+		bool isSameSurface = abs(dot(offset, hit.normalWS)) < maxOffset && dot(surface.normalWS, hit.normalWS) > MIN_NORMAL_COSINE;
+		float2 weights = lerp(1.f - f, f, (float2)corner);
+		sum += isSameSurface ? weights.x * weights.y * float4(g_litColor.Load(int3(pixel, 0)).rgb, 1.f) : 0.f;
 	}
-	float3 indirect = g_giLight.Load(int3(pixel, 0)).rgb * info.ambientOcclusion;
-	return indirect * giDirectionRatio(unpackGIDirection(g_giDirection.Load(int3(pixel, 0))), normalWS, directionWS);
+	return sum.a > 0.f ? sum.rgb / sum.a : g_litColor.Load(int3(hit.pixel, 0)).rgb;
 }
 
-float3 getHitLight(ScreenTrace hit, float3 directionWS)
+float3 getHitLight(ScreenTrace hit, float3 position, float3 directionWS)
 {
-	float3 light = g_litColor.SampleLevel(g_screenSampler, hit.pixel * g_realtimeView.renderResolution.zw, 0).rgb;
+	float3 light = sampleLitColor(hit, position);
 	//what reflectAdd.frag adds to the lit color of that pixel later. Without it metals would look black
 	uint2 pixel = min((uint2)hit.pixel, (uint2)g_realtimeView.renderResolution.xy - 1);
 	ShadingInfo info = unpackShadingInfo(g_shadingInfo.Load(int3(pixel, 0)));
@@ -48,8 +62,30 @@ float3 getHitLight(ScreenTrace hit, float3 directionWS)
 	return light;
 }
 
-float4 reflectPixel(uint2 pixel)
+//without a hit
+ReflectionRay chooseRay(uint2 pixel, ReflectionLobe lobe, float3 mirroredWS, float3 surfaceNormalWS)
 {
+	ReflectionRay ray;
+	ray.distance = MAX_RAY_DISTANCE;
+	for (uint attempt = 0; attempt < MAX_DIRECTION_ATTEMPTS && !lobe.isMirror(); ++attempt)
+	{
+		float3 direction = lobe.sampleDirection(getReflectionRandom(pixel, getTracedFrame(g_trace.raySpacing), attempt));
+		ray.directionWS = lobe.toWorld(direction);
+		if (direction.y > 0.f && dot(ray.directionWS, surfaceNormalWS) >= MIN_RAY_ELEVATION)
+		{
+			ray.density = lobe.getDensity(direction);
+			return ray;
+		}
+	}
+	//normal maps can mirror rays into their own surface
+	ray.directionWS = normalize(mirroredWS + surfaceNormalWS * max(MIN_RAY_ELEVATION - dot(mirroredWS, surfaceNormalWS), 0.f));
+	ray.density = 0.f;
+	return ray;
+}
+
+float4 traceReflection(uint2 pixel, out ReflectionRay ray)
+{
+	ray = (ReflectionRay)0;
 	ShadingInfo info = unpackShadingInfo(g_shadingInfo.Load(int3(pixel, 0)));
 	if (reflectionWeight(info, g_trace.maxRoughness) <= 0.f)
 	{
@@ -58,10 +94,10 @@ float4 reflectPixel(uint2 pixel)
 
 	PixelSurface surface = loadPixelSurface(g_pixelSurfaces, pixel);
 	float3 start = viewRay(pixel + 0.5f) * surface.viewDistance;
-	float3 mirroredWS = reflect(normalize(start), info.normalWS);
-	//normal maps can mirror rays into their own surface
-	float3 directionWS = normalize(mirroredWS + surface.normalWS * max(MIN_RAY_ELEVATION - dot(mirroredWS, surface.normalWS), 0.f));
-	ScreenTrace trace = traceScreen(pixel, start, surface.viewDistance, directionWS, g_trace.thickness);
+	float3 viewDirectionWS = normalize(start);
+	float3 mirroredWS = reflect(viewDirectionWS, info.normalWS);
+	ray = chooseRay(pixel, makeReflectionLobe(info, -viewDirectionWS), mirroredWS, surface.normalWS);
+	ScreenTrace trace = traceScreen(pixel, start, surface.viewDistance, ray.directionWS, g_trace.thickness);
 	if (g_trace.countsStats != 0)
 	{
 		g_stats.InterlockedAdd(trace.end * 4, 1);
@@ -71,24 +107,29 @@ float4 reflectPixel(uint2 pixel)
 	float certainty = trace.isGuess ? -1.f : 1.f;
 	if (trace.end == SCREEN_RAY_SKY)
 	{
-		return float4(g_gi.mode == GI_MODE_OFF ? SKY_TINT * g_trace.ambient : giEnvironment(directionWS), certainty * REFLECTION_SOURCE_SKY);
+		return float4(g_gi.mode == GI_MODE_OFF ? SKY_TINT * g_gi.ambient : giEnvironment(ray.directionWS), certainty * REFLECTION_SOURCE_SKY);
 	}
 	float3 indirect = getIndirectReflection(pixel, info, surface.normalWS, mirroredWS);
 	if (trace.end != SCREEN_RAY_HIT)
 	{
 		return float4(indirect, REFLECTION_SOURCE_INDIRECT);
 	}
+	ray.distance = trace.distance;
 	float2 resolution = g_realtimeView.renderResolution.xy;
 	float2 toBorder = min(trace.pixel, resolution - trace.pixel);
 	float share = saturate(min(toBorder.x, toBorder.y) / (BORDER_FADE * resolution.y));
-	return float4(lerp(indirect, getHitLight(trace, directionWS), share), certainty * lerp(REFLECTION_SOURCE_INDIRECT, REFLECTION_SOURCE_SCREEN, share));
+	return float4(lerp(indirect, getHitLight(trace, start + trace.distance * ray.directionWS, ray.directionWS), share), certainty * lerp(REFLECTION_SOURCE_INDIRECT, REFLECTION_SOURCE_SCREEN, share));
 }
 
 [numthreads(REFLECTION_GROUP_SIZE, REFLECTION_GROUP_SIZE, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
 {
-	if (all(dispatchId.xy < (uint2)g_realtimeView.renderResolution.xy))
+	uint2 blocks;
+	g_rayLight.GetDimensions(blocks.x, blocks.y);
+	if (all(dispatchId.xy < blocks))
 	{
-		g_reflection[dispatchId.xy] = reflectPixel(dispatchId.xy);
+		ReflectionRay ray;
+		g_rayLight[dispatchId.xy] = traceReflection(getTracedPixel(dispatchId.xy, g_trace.raySpacing), ray);
+		g_rays[dispatchId.xy] = packReflectionRay(ray);
 	}
 }

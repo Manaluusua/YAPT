@@ -465,9 +465,7 @@ float3 getReflectance(SurfaceSamplingContext context, SurfaceLayers layers)
 	}
 	if (material.metalness > 0.f)
 	{
-		//the average of (1 - cos)^5 in fresnelSchlick over the visible normals, fitted to its integral. At most 0.05 off
-		float grazing = pow(saturate(1.f - cosTheta), 5.f * exp(-1.2f * material.roughness)) / (1.f + 22.f * pow(material.roughness, 2.45f));
-		float3 fresnel = lerp(layers.conductor.color0, layers.conductor.color1, grazing);
+		float3 fresnel = lerp(layers.conductor.color0, layers.conductor.color1, averageGrazingShare(cosTheta, material.roughness));
 		reflectance += material.metalness * getReflectedShare(fresnel, layers.conductor.dirAlbedoWo);
 	}
 	return reflectance;

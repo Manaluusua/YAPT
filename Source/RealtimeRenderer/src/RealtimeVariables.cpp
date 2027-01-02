@@ -37,9 +37,12 @@ namespace YAPT
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);
 
 		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE, 0, offOn);
+		const char* const reflectionResolutions[] = { "Half", "Full" };
+		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_RESOLUTION, 0, reflectionResolutions);
 		config.registerFloat(RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS, 0.6f, 0.f, 1.f);
 		config.registerFloat(RVARNAME_REALTIME_REFLECTIONS_THICKNESS, 0.01f, 0.f, 1.f);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS, 0, offOn);
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS, 1, offOn);
 
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);
