@@ -5,8 +5,12 @@
 #include <Gfx/RenderGraph/RenderGraph.h>
 #include <Renderer/Shared/Utility/RenderResourcesPool.h>
 #include <Renderer/Shared/Utility/CoreRenderResourcesUtility.h>
+#include <Renderer/Shared/BindlessBufferManager.h>
+#include <Renderer/Shared/BindlessMaterialManager.h>
+#include <Renderer/Shared/BindlessMeshManager.h>
 #include <Renderer/Shared/BindlessTextureManager.h>
 #include <Renderer/Shared/CRenderer.h>
+#include <Renderer/Shared/SceneGpuData.h>
 #include <Renderer/Shared/RendererVariables.h>
 
 namespace YAPT
@@ -32,7 +36,37 @@ namespace YAPT
 			TRACE_SLOT_SURFACES,
 			TRACE_SLOT_DISPLACEMENT,
 			TRACE_SLOT_GI_LIGHT,
-			TRACE_SLOT_GI_DIRECTION
+			TRACE_SLOT_GI_DIRECTION,
+			TRACE_SLOT_ENVIRONMENT,
+			TRACE_SLOT_FINE_ENVIRONMENT,
+			TRACE_SLOT_RAY_LIST,
+			TRACE_SLOT_RAY_COUNTS
+		};
+
+		enum CountSlots
+		{
+			COUNT_SLOT_RAY_COUNTS,
+			COUNT_SLOT_ARGUMENTS
+		};
+
+		enum RaysSlots
+		{
+			RAYS_SLOT_CACHE, //+ WorldCacheStage::CacheBuffer
+			RAYS_SLOT_RAY_LIGHT = RAYS_SLOT_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT,
+			RAYS_SLOT_RAYS,
+			RAYS_SLOT_HIT_DISPLACEMENT,
+			RAYS_SLOT_STATS,
+			RAYS_SLOT_RAY_LIST,
+			RAYS_SLOT_RAY_COUNTS,
+			RAYS_SLOT_ARGUMENTS,
+			RAYS_SLOT_VISIBILITY,
+			RAYS_SLOT_LIT_COLOR,
+			RAYS_SLOT_SHADING_INFO,
+			RAYS_SLOT_SURFACES,
+			RAYS_SLOT_GI_LIGHT,
+			RAYS_SLOT_GI_DIRECTION,
+			RAYS_SLOT_ENVIRONMENT,
+			RAYS_SLOT_FINE_ENVIRONMENT
 		};
 
 		enum ResolveSlots
@@ -71,6 +105,7 @@ namespace YAPT
 		};
 
 		const size_t STATS_SIZE_IN_BYTES = REFLECTION_STATS_COUNTERS * sizeof(uint32_t);
+		const size_t RAY_COUNTS_SIZE_IN_BYTES = REFLECTION_RAYS_COUNTERS * sizeof(uint32_t);
 		const uint64_t STATS_INTERVAL_IN_FRAMES = 30;
 
 		RenderGraphTextureSlotDefinition sampledTexture(ShaderStages stages, uint32_t mipCount = 1)
@@ -78,9 +113,21 @@ namespace YAPT
 			return RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, stages, mipCount, 1);
 		}
 
-		RenderGraphTextureSlotDefinition writtenTexture(ResourceFormat format)
+		RenderGraphTextureSlotDefinition writtenTexture(ResourceFormat format, AccessFlags access = ACCESS_FLAGS_WRITE)
 		{
-			return RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, format, RESOURCE_USAGE_STORAGE_TEXTURE, ACCESS_FLAGS_WRITE, SHADERSTAGE_COMPUTE, 1, 1);
+			return RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, format, RESOURCE_USAGE_STORAGE_TEXTURE, access, SHADERSTAGE_COMPUTE, 1, 1);
+		}
+
+		RenderGraphBufferSlotDefinition storageBuffer(AccessFlags access)
+		{
+			return RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, access, SHADERSTAGE_COMPUTE);
+		}
+
+		BufferViewHandle getRawView(GfxApiHandle gfx, BufferHandle buffer)
+		{
+			BufferViewDesc desc;
+			desc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
+			return Gfx::getBufferView(gfx, buffer, desc);
 		}
 
 		uvec2 getGroupCount(uvec2 size)
@@ -94,22 +141,30 @@ namespace YAPT
 		m_giData(giData),
 		m_depthNode(nullptr),
 		m_traceNode(nullptr),
+		m_countNode(nullptr),
+		m_raysNode(nullptr),
 		m_resolveNode(nullptr),
 		m_averageNode(nullptr),
 		m_addNode(nullptr),
 		m_pyramid(YAPT_NULL_HANDLE),
 		m_pyramidCounter(YAPT_NULL_HANDLE),
 		m_pyramidMipCount(1),
+		m_rayList(YAPT_NULL_HANDLE),
+		m_rayCounts(YAPT_NULL_HANDLE),
+		m_rayArguments(YAPT_NULL_HANDLE),
 		m_averages{},
 		m_currentAverage(0),
 		m_isAverageValid(false),
 		m_hasFullTextures(false),
 		m_hasHistoryView(false),
+		m_hasRayList(false),
 		m_runs(false),
+		m_tracesRays(false),
 		m_raySpacing(1),
 		m_renderWidth(0),
 		m_renderHeight(0),
 		m_tracePushConstants{},
+		m_raysPushConstants{},
 		m_resolvePushConstants{},
 		m_averagePushConstants{},
 		m_statsBuffer(YAPT_NULL_HANDLE),
@@ -168,18 +223,30 @@ namespace YAPT
 		m_statsBuffer = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_STORAGE_BUFFER | RESOURCE_USAGE_COPY_DESTINATION | RESOURCE_USAGE_COPY_SOURCE, STATS_SIZE_IN_BYTES),
 			{ RESOURCE_USAGE_COPY_DESTINATION, ACCESS_FLAGS_WRITE, SHADERSTAGE_NONE }, "Reflection Stats");
 		Gfx::uploadBuffer(gfx, m_statsBuffer, 0, STATS_SIZE_IN_BYTES, zeros, GpuUploadStage::DURING_RENDER);
+		m_rayCounts = Gfx::createBuffer(gfx, BufferDesc(RESOURCE_USAGE_STORAGE_BUFFER | RESOURCE_USAGE_COPY_DESTINATION, RAY_COUNTS_SIZE_IN_BYTES),
+			{ RESOURCE_USAGE_COPY_DESTINATION, ACCESS_FLAGS_WRITE, SHADERSTAGE_NONE }, "Reflection Ray Counts");
+		Gfx::uploadBuffer(gfx, m_rayCounts, 0, RAY_COUNTS_SIZE_IN_BYTES, zeros, GpuUploadStage::DURING_RENDER);
 
 		BindlessTextureManager* texMngr = getRenderer()->getTextureManager();
+		BindlessBufferManager* buffMngr = getRenderer()->getBufferManager();
 		ExplicitDescriptorSetDefinition explicitDescSetDefs[] =
 		{
-			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()}
+			{1, &texMngr->getBindingDefinition(), 1, texMngr->getLayout()},
+			{2, &buffMngr->getBindingDefinition(), 1, buffMngr->getLayout()}
 		};
 		StaticSamplerEntry samplers[] =
 		{
 			{"g_colorSampler", getRenderer()->getCoreResources()->getDefaultSampler(DefaultSamplerType::ANISOTROPIC_REPEAT)}
 		};
-		m_tracePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectScreen"), samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
+		m_tracePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectScreen"), samplers, countOf(samplers), explicitDescSetDefs, 1);
 		m_tracePass.createPipelineState();
+		if (m_giData->isSupported())
+		{
+			m_countPass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectCountRays"), nullptr, 0);
+			m_countPass.createPipelineState();
+			m_raysPass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectRays"), samplers, countOf(samplers), explicitDescSetDefs, countOf(explicitDescSetDefs));
+			m_raysPass.createPipelineState();
+		}
 		m_resolvePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectResolve"), nullptr, 0);
 		m_resolvePass.createPipelineState();
 		m_averagePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectAverage"), nullptr, 0);
@@ -196,25 +263,37 @@ namespace YAPT
 	{
 		m_hasFullTextures = isEnabled();
 		m_hasHistoryView = isHistoryViewSelected();
+		m_hasRayList = m_giData->usesRayTracedReflections();
 		m_pyramidMipCount = calculatePyramidMipCount();
 		m_raySpacing = calculateRaySpacing();
 		createDepthNode();
 		createTraceNode();
+		createRayNodes();
 		createResolveNode();
 		createAverageNode();
 		createAddNode();
 
 		RenderGraph* graph = getGraph();
 		graph->createEdge(m_depthNode, DEPTH_SLOT_PYRAMID, m_traceNode, TRACE_SLOT_PYRAMID);
-		graph->createEdge(m_traceNode, TRACE_SLOT_RAY_LIGHT, m_resolveNode, RESOLVE_SLOT_RAY_LIGHT);
-		graph->createEdge(m_traceNode, TRACE_SLOT_RAYS, m_resolveNode, RESOLVE_SLOT_RAYS);
-		graph->createEdge(m_traceNode, TRACE_SLOT_HIT_DISPLACEMENT, m_resolveNode, RESOLVE_SLOT_HIT_DISPLACEMENT);
+		graph->createEdge(m_traceNode, TRACE_SLOT_RAY_COUNTS, m_countNode, COUNT_SLOT_RAY_COUNTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_RAY_COUNTS, m_raysNode, RAYS_SLOT_RAY_COUNTS);
+		graph->createEdge(m_countNode, COUNT_SLOT_ARGUMENTS, m_raysNode, RAYS_SLOT_ARGUMENTS);
+		graph->createEdge(m_traceNode, TRACE_SLOT_RAY_LIST, m_raysNode, RAYS_SLOT_RAY_LIST);
+		graph->createEdge(m_traceNode, TRACE_SLOT_STATS, m_raysNode, RAYS_SLOT_STATS);
+		graph->createEdge(m_traceNode, TRACE_SLOT_RAY_LIGHT, m_raysNode, RAYS_SLOT_RAY_LIGHT);
+		graph->createEdge(m_traceNode, TRACE_SLOT_RAYS, m_raysNode, RAYS_SLOT_RAYS);
+		graph->createEdge(m_traceNode, TRACE_SLOT_HIT_DISPLACEMENT, m_raysNode, RAYS_SLOT_HIT_DISPLACEMENT);
+		graph->createEdge(m_raysNode, RAYS_SLOT_RAY_LIGHT, m_resolveNode, RESOLVE_SLOT_RAY_LIGHT);
+		graph->createEdge(m_raysNode, RAYS_SLOT_RAYS, m_resolveNode, RESOLVE_SLOT_RAYS);
+		graph->createEdge(m_raysNode, RAYS_SLOT_HIT_DISPLACEMENT, m_resolveNode, RESOLVE_SLOT_HIT_DISPLACEMENT);
 		graph->createEdge(m_resolveNode, RESOLVE_SLOT_LIGHT, m_averageNode, AVERAGE_SLOT_NEW_LIGHT);
 		graph->createEdge(m_resolveNode, RESOLVE_SLOT_REFLECTED_POINT, m_averageNode, AVERAGE_SLOT_REFLECTED_POINT);
 		graph->createEdge(m_averageNode, AVERAGE_SLOT_LIGHT, m_addNode, ADD_SLOT_REFLECTION);
-		graph->createEdge(m_traceNode, TRACE_SLOT_LIT_COLOR, m_addNode, ADD_SLOT_COLOR);
+		graph->createEdge(m_traceNode, TRACE_SLOT_LIT_COLOR, m_raysNode, RAYS_SLOT_LIT_COLOR);
+		graph->createEdge(m_raysNode, RAYS_SLOT_LIT_COLOR, m_addNode, ADD_SLOT_COLOR);
 		graph->markSlotUsedAfterGraph(m_depthNode, DEPTH_SLOT_COUNTER);
-		graph->markSlotUsedAfterGraph(m_traceNode, TRACE_SLOT_STATS);
+		graph->markSlotUsedAfterGraph(m_raysNode, RAYS_SLOT_STATS);
+		graph->markSlotUsedAfterGraph(m_raysNode, RAYS_SLOT_RAY_COUNTS);
 	}
 
 	void ReflectionStage::createDepthNode()
@@ -244,14 +323,18 @@ namespace YAPT
 			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
 			{writtenTexture(ResourceFormat::RG32_UINT)},
 			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
-			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)},
+			{storageBuffer(ACCESS_FLAGS_READ_WRITE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE, m_pyramidMipCount)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
-			{sampledTexture(SHADERSTAGE_COMPUTE)}
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{storageBuffer(ACCESS_FLAGS_WRITE)},
+			{storageBuffer(ACCESS_FLAGS_READ_WRITE)}
 		};
 		m_traceNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
@@ -260,6 +343,50 @@ namespace YAPT
 				stage->dispatch(stage->m_tracePass, &stage->m_tracePushConstants, sizeof(stage->m_tracePushConstants), stage->m_raySpacing, execContext);
 			},
 			this, "reflectScreen");
+	}
+
+	void ReflectionStage::createRayNodes()
+	{
+		{
+			RenderGraphNodeSlotDefinition slotdefs[] = { {storageBuffer(ACCESS_FLAGS_READ_WRITE)}, {storageBuffer(ACCESS_FLAGS_WRITE)} };
+			m_countNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+			(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+				{
+					ReflectionStage* stage = static_cast<ReflectionStage*>(usrData);
+					if (stage->m_tracesRays)
+					{
+						stage->m_countPass.dispatch(execContext.cmdBuffer, 1, 1, 1);
+					}
+				},
+				this, "reflectCountRays");
+		}
+		const RenderGraphNodeSlotDefinition cache = { WorldCacheStage::getBufferSlotDefinition() };
+		RenderGraphNodeSlotDefinition slotdefs[] =
+		{
+			cache, cache, cache, cache, cache,
+			//only the ray traced ones are written
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT, ACCESS_FLAGS_READ_WRITE)},
+			{writtenTexture(ResourceFormat::RG32_UINT, ACCESS_FLAGS_READ_WRITE)},
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT, ACCESS_FLAGS_READ_WRITE)},
+			{storageBuffer(ACCESS_FLAGS_READ_WRITE)},
+			{storageBuffer(ACCESS_FLAGS_READ)},
+			{storageBuffer(ACCESS_FLAGS_READ)},
+			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_INDIRECT_ARGUMENT_BUFFER, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)}
+		};
+		m_raysNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+			{
+				static_cast<ReflectionStage*>(usrData)->executeRays(execContext);
+			},
+			this, "reflectRays");
 	}
 
 	void ReflectionStage::createResolveNode()
@@ -328,7 +455,7 @@ namespace YAPT
 
 	bool ReflectionStage::needsRecompile()
 	{
-		return isEnabled() != m_hasFullTextures || isHistoryViewSelected() != m_hasHistoryView || calculatePyramidMipCount() != m_pyramidMipCount || calculateRaySpacing() != m_raySpacing;
+		return isEnabled() != m_hasFullTextures || isHistoryViewSelected() != m_hasHistoryView || m_giData->usesRayTracedReflections() != m_hasRayList || calculatePyramidMipCount() != m_pyramidMipCount || calculateRaySpacing() != m_raySpacing;
 	}
 
 	void ReflectionStage::shutdown()
@@ -336,6 +463,11 @@ namespace YAPT
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		m_pyramidBuilder.deinit();
 		m_tracePass.deinit();
+		if (m_giData->isSupported())
+		{
+			m_countPass.deinit();
+			m_raysPass.deinit();
+		}
 		m_resolvePass.deinit();
 		m_averagePass.deinit();
 		m_addPass.deinit();
@@ -343,6 +475,8 @@ namespace YAPT
 		m_pyramidCounter = YAPT_NULL_HANDLE;
 		Gfx::destroyBuffer(gfx, m_statsBuffer);
 		m_statsBuffer = YAPT_NULL_HANDLE;
+		Gfx::destroyBuffer(gfx, m_rayCounts);
+		m_rayCounts = YAPT_NULL_HANDLE;
 		if (m_statsFence != InvalidFenceHandle)
 		{
 			Gfx::freeFence(gfx, m_statsFence);
@@ -363,6 +497,7 @@ namespace YAPT
 		const RenderGraphResourceId statsId = m_traceNode->getRenderGraphResourceIdForSlot(TRACE_SLOT_STATS);
 		graph->markExtraUsageFlagsForResource(statsId, RESOURCE_USAGE_COPY_SOURCE);
 		graph->setRenderGraphResourceBuffer(statsId, m_statsBuffer);
+		graph->setRenderGraphResourceBuffer(m_traceNode->getRenderGraphResourceIdForSlot(TRACE_SLOT_RAY_COUNTS), m_rayCounts);
 		graph->setRenderGraphResourceBuffer(m_depthNode->getRenderGraphResourceIdForSlot(DEPTH_SLOT_COUNTER), m_pyramidCounter);
 	}
 
@@ -390,6 +525,15 @@ namespace YAPT
 		setTexture(m_traceNode, TRACE_SLOT_RAY_LIGHT, rayCount, "Reflection Ray Light");
 		setTexture(m_traceNode, TRACE_SLOT_RAYS, rayCount, "Reflection Rays");
 		setTexture(m_traceNode, TRACE_SLOT_HIT_DISPLACEMENT, rayCount, "Reflection Hit Displacement");
+		auto setBuffer = [&](RenderGraphNode* node, uint32_t slot, size_t sizeInBytes, const char* name)
+			{
+				const RenderGraphResourceId id = node->getRenderGraphResourceIdForSlot(slot);
+				const BufferHandle buffer = data.resolutionDependantResourcesPool->requestBuffer(BufferDesc(graph->getRenderGraphResourceDescription(id).resourceUsage, sizeInBytes), name);
+				graph->setRenderGraphResourceBuffer(id, buffer);
+				return buffer;
+			};
+		m_rayList = setBuffer(m_traceNode, TRACE_SLOT_RAY_LIST, m_hasRayList ? size_t(rayCount.x) * rayCount.y * sizeof(uint32_t) : sizeof(uint32_t), "Reflection Ray List");
+		m_rayArguments = setBuffer(m_countNode, COUNT_SLOT_ARGUMENTS, sizeof(DispatchIndirectArguments), "Reflection Ray Args");
 		setTexture(m_resolveNode, RESOLVE_SLOT_LIGHT, size, "New Reflected Light");
 		setTexture(m_resolveNode, RESOLVE_SLOT_REFLECTED_POINT, size, "Reflected Points");
 		setTexture(m_averageNode, AVERAGE_SLOT_VIEW, m_hasHistoryView ? size : uvec2(1), "Reflection History View");
@@ -431,6 +575,7 @@ namespace YAPT
 	JobHandle ReflectionStage::update(const UpdateData& data)
 	{
 		m_runs = m_hasFullTextures && m_giData->isRunning();
+		m_tracesRays = false;
 		if (!m_hasFullTextures)
 		{
 			return {};
@@ -440,6 +585,11 @@ namespace YAPT
 		m_tracePushConstants.thickness = m_thicknessVar.get();
 		m_tracePushConstants.raySpacing = m_raySpacing;
 		m_tracePushConstants.countsStats = m_logStatsVar.get() != 0 && statsAreDue && m_runs;
+		m_tracePushConstants.tracesScreen = m_giData->usesScreenTracedReflections();
+		m_tracePushConstants.tracesRays = m_hasRayList;
+		m_raysPushConstants.maxRoughness = m_maxRoughnessVar.get();
+		m_raysPushConstants.raySpacing = m_raySpacing;
+		m_raysPushConstants.countsStats = m_tracePushConstants.countsStats;
 		m_resolvePushConstants.maxRoughness = m_maxRoughnessVar.get();
 		m_resolvePushConstants.raySpacing = m_raySpacing;
 		m_resolvePushConstants.reusesRays = m_reuseRaysVar.get() != 0;
@@ -472,19 +622,22 @@ namespace YAPT
 	{
 		RenderGraph* graph = getGraph();
 		const size_t nodeIndex = m_traceNode->getSortedIndex();
-		BufferViewDesc rawDesc;
-		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
+		GfxApiHandle gfx = getRenderer()->getGfxHandle();
 		TextureViewHandle rayLight = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_RAY_LIGHT);
 		TextureViewHandle rays = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_RAYS);
 		TextureViewHandle hitDisplacement = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_HIT_DISPLACEMENT);
 		TextureViewHandle displacement = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_DISPLACEMENT);
-		BufferViewHandle stats = Gfx::getBufferView(getRenderer()->getGfxHandle(), m_statsBuffer, rawDesc);
+		BufferViewHandle stats = getRawView(gfx, m_statsBuffer);
+		BufferViewHandle rayList = getRawView(gfx, m_rayList);
+		BufferViewHandle rayCounts = getRawView(gfx, m_rayCounts);
 		TextureViewHandle pyramid = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_PYRAMID);
 		TextureViewHandle litColor = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_LIT_COLOR);
 		TextureViewHandle shadingInfo = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_SHADING_INFO);
 		TextureViewHandle surfaces = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_SURFACES);
 		TextureViewHandle giLight = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_GI_LIGHT);
 		TextureViewHandle giDirection = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_GI_DIRECTION);
+		TextureViewHandle environment = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_ENVIRONMENT);
+		TextureViewHandle fineEnvironment = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_FINE_ENVIRONMENT);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle giConstants = m_giData->getConstantsView();
 		DescriptorSetUpdate updates[] = {
@@ -493,6 +646,8 @@ namespace YAPT
 			{71, 0, 1, DescriptorPtr(&giConstants)},
 			{72, 0, 1, DescriptorPtr(&giLight)},
 			{73, 0, 1, DescriptorPtr(&giDirection)},
+			{83, 0, 1, DescriptorPtr(&environment)},
+			{85, 0, 1, DescriptorPtr(&fineEnvironment)},
 			{99, 0, 1, DescriptorPtr(&surfaces)},
 			{105, 0, 1, DescriptorPtr(&displacement)},
 			{109, 0, 1, DescriptorPtr(&pyramid)},
@@ -500,10 +655,99 @@ namespace YAPT
 			{114, 0, 1, DescriptorPtr(&stats)},
 			{115, 0, 1, DescriptorPtr(&rayLight)},
 			{117, 0, 1, DescriptorPtr(&rays)},
-			{119, 0, 1, DescriptorPtr(&hitDisplacement)}
+			{119, 0, 1, DescriptorPtr(&hitDisplacement)},
+			{129, 0, 1, DescriptorPtr(&rayList)},
+			{130, 0, 1, DescriptorPtr(&rayCounts)}
 		};
 		m_tracePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_tracePass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+	}
+
+	void ReflectionStage::beforeExecute(const ExecuteData& data)
+	{
+		//only known once the pipelines are recorded. Without objects no pixel has sent a ray
+		const TopLevelAccelerationStructureHandle scene = getRenderer()->getSceneGpuData()->getTopLevelAccelerationStructure();
+		m_tracesRays = m_runs && m_hasRayList && scene != YAPT_NULL_HANDLE;
+		if (m_tracesRays)
+		{
+			updateRayPasses(scene);
+		}
+	}
+
+	void ReflectionStage::updateRayPasses(TopLevelAccelerationStructureHandle scene)
+	{
+		RenderGraph* graph = getGraph();
+		GfxApiHandle gfx = getRenderer()->getGfxHandle();
+		const size_t nodeIndex = m_raysNode->getSortedIndex();
+		BufferViewHandle rayList = getRawView(gfx, m_rayList);
+		BufferViewHandle rayCounts = getRawView(gfx, m_rayCounts);
+		BufferViewHandle rayArguments = getRawView(gfx, m_rayArguments);
+		{
+			DescriptorSetUpdate updates[] = {
+				{130, 0, 1, DescriptorPtr(&rayCounts)},
+				{131, 0, 1, DescriptorPtr(&rayArguments)}
+			};
+			m_countPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		}
+
+		BufferViewHandle cache[WorldCacheStage::CACHE_BUFFER_COUNT];
+		for (size_t i = 0; i < WorldCacheStage::CACHE_BUFFER_COUNT; ++i)
+		{
+			cache[i] = WorldCacheStage::getBufferView(gfx, (WorldCacheStage::CacheBuffer)i, graph->getBufferFromNodeSlot(nodeIndex, RAYS_SLOT_CACHE + i));
+		}
+		TextureViewHandle rayLight = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_RAY_LIGHT);
+		TextureViewHandle rays = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_RAYS);
+		TextureViewHandle hitDisplacement = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_HIT_DISPLACEMENT);
+		TextureViewHandle visibility = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_VISIBILITY);
+		TextureViewHandle litColor = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_LIT_COLOR);
+		TextureViewHandle shadingInfo = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_SHADING_INFO);
+		TextureViewHandle surfaces = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_SURFACES);
+		TextureViewHandle giLight = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_GI_LIGHT);
+		TextureViewHandle giDirection = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_GI_DIRECTION);
+		TextureViewHandle environment = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_ENVIRONMENT);
+		TextureViewHandle fineEnvironment = graph->getTextureViewFromNodeSlot(nodeIndex, RAYS_SLOT_FINE_ENVIRONMENT);
+		BufferViewHandle stats = getRawView(gfx, m_statsBuffer);
+		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
+		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
+		BufferViewHandle materialEntries = m_sceneResources->getMaterialManager()->getBufferViewHandle();
+		BufferViewHandle meshEntries = m_sceneResources->getMeshManager()->getBufferViewHandle();
+		BufferViewHandle instanceMotion = m_sceneResources->getInstanceMotion().getInstanceWordsView();
+		BufferViewHandle objectMotion = m_sceneResources->getInstanceMotion().getObjectRecordsView();
+		BufferViewHandle giConstants = m_giData->getConstantsView();
+		DescriptorSetUpdate updates[] = {
+			{0, 0, 1, DescriptorPtr(&viewConstants)},
+			{2, 0, 1, DescriptorPtr(&visibility)},
+			{3, 0, 1, DescriptorPtr(&transforms)},
+			{4, 0, 1, DescriptorPtr(&matMeshIndices)},
+			{5, 0, 1, DescriptorPtr(&shadingInfo)},
+			{6, 0, 1, DescriptorPtr(&materialEntries)},
+			{7, 0, 1, DescriptorPtr(&meshEntries)},
+			{65, 0, 1, DescriptorPtr(&instanceMotion)},
+			{66, 0, 1, DescriptorPtr(&objectMotion)},
+			{71, 0, 1, DescriptorPtr(&giConstants)},
+			{72, 0, 1, DescriptorPtr(&giLight)},
+			{73, 0, 1, DescriptorPtr(&giDirection)},
+			{78, 0, 1, DescriptorPtr(&scene)},
+			{83, 0, 1, DescriptorPtr(&environment)},
+			{85, 0, 1, DescriptorPtr(&fineEnvironment)},
+			{86, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_KEYS])},
+			{87, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_REQUEST_FRAMES])},
+			{88, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_CELLS])},
+			{89, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_STATE])},
+			{90, 0, 1, DescriptorPtr(&cache[WorldCacheStage::CACHE_BUFFER_REQUESTS])},
+			{99, 0, 1, DescriptorPtr(&surfaces)},
+			{110, 0, 1, DescriptorPtr(&litColor)},
+			{114, 0, 1, DescriptorPtr(&stats)},
+			{115, 0, 1, DescriptorPtr(&rayLight)},
+			{117, 0, 1, DescriptorPtr(&rays)},
+			{119, 0, 1, DescriptorPtr(&hitDisplacement)},
+			{129, 0, 1, DescriptorPtr(&rayList)},
+			{130, 0, 1, DescriptorPtr(&rayCounts)}
+		};
+		m_raysPass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
+		m_raysPass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
+		m_raysPass.setExternallyOwnedDescriptorSet(2, getRenderer()->getBufferManager()->getBufferArrayDescSet());
 	}
 
 	void ReflectionStage::updateResolvePass()
@@ -584,6 +828,17 @@ namespace YAPT
 		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, groupCount.x, groupCount.y, 1);
 	}
 
+	void ReflectionStage::executeRays(const RenderGraphNodeExecutionContext& execContext)
+	{
+		if (!m_tracesRays)
+		{
+			return;
+		}
+		m_raysPass.bindForDispatch(execContext.cmdBuffer);
+		m_raysPass.pushConstants(execContext.cmdBuffer, &m_raysPushConstants, sizeof(m_raysPushConstants));
+		Gfx::dispatchIndirect(getRenderer()->getGfxHandle(), execContext.cmdBuffer, m_rayArguments, 0);
+	}
+
 	void ReflectionStage::executeAdd(const RenderGraphNodeExecutionContext& execContext)
 	{
 		if (!m_hasFullTextures || m_sceneResources->getDebugView() == REALTIME_DEBUG_VIEW_OPTION_DIFFUSE_LIGHTING)
@@ -651,10 +906,22 @@ namespace YAPT
 		YAPT_LOG_DEBUG("Realtime reflections: %u rays with %.1f steps on average, %.1f %% hit the screen, %.1f %% the sky, %.1f %% left the screen, %.1f %% ended behind something, %.1f %% ran out of steps", rays,
 			(float)counts[REFLECTION_STATS_STEPS] / glm::max(rays, 1u), percent * counts[SCREEN_RAY_HIT], percent * counts[SCREEN_RAY_SKY], percent * counts[SCREEN_RAY_LEFT_SCREEN],
 			percent * counts[SCREEN_RAY_BEHIND], percent * counts[SCREEN_RAY_OUT_OF_STEPS]);
+		if (m_hasRayList)
+		{
+			const uint32_t tracedRays = counts[REFLECTION_STATS_RAYS_SCREEN] + counts[REFLECTION_STATS_RAYS_CACHE] + counts[REFLECTION_STATS_RAYS_UNKNOWN] + counts[REFLECTION_STATS_RAYS_SKY];
+			const float tracedPercent = 100.f / glm::max(tracedRays, 1u);
+			YAPT_LOG_DEBUG("Realtime reflections: %u rays were ray traced, %.1f %% hit what the camera sees, %.1f %% took their light from the world cache, %.1f %% found none there, %.1f %% hit the sky", tracedRays,
+				tracedPercent * counts[REFLECTION_STATS_RAYS_SCREEN], tracedPercent * counts[REFLECTION_STATS_RAYS_CACHE], tracedPercent * counts[REFLECTION_STATS_RAYS_UNKNOWN],
+				tracedPercent * counts[REFLECTION_STATS_RAYS_SKY]);
+		}
 	}
 
 	RenderStageConnection ReflectionStage::getOutputConnection(size_t id)
 	{
+		if (id >= REFLECTION_STAGE_CONNECTION_REQUESTED_CACHE && id < REFLECTION_STAGE_CONNECTION_REQUESTED_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT)
+		{
+			return { m_raysNode, RAYS_SLOT_CACHE + id - REFLECTION_STAGE_CONNECTION_REQUESTED_CACHE };
+		}
 		RenderStageConnection conn = {};
 		switch (id)
 		{
@@ -665,7 +932,7 @@ namespace YAPT
 			conn = { m_averageNode, AVERAGE_SLOT_LIGHT };
 			break;
 		case REFLECTION_STAGE_CONNECTION_RAY_LIGHT:
-			conn = { m_traceNode, TRACE_SLOT_RAY_LIGHT };
+			conn = { m_raysNode, RAYS_SLOT_RAY_LIGHT };
 			break;
 		case REFLECTION_STAGE_CONNECTION_HISTORY_VIEW:
 			conn = { m_averageNode, AVERAGE_SLOT_VIEW };
@@ -678,6 +945,11 @@ namespace YAPT
 
 	void ReflectionStage::setInputConnection(size_t id, const RenderStageConnection& connection)
 	{
+		if (id >= REFLECTION_STAGE_CONNECTION_CACHE && id < REFLECTION_STAGE_CONNECTION_CACHE + WorldCacheStage::CACHE_BUFFER_COUNT)
+		{
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_CACHE + id - REFLECTION_STAGE_CONNECTION_CACHE);
+			return;
+		}
 		switch (id)
 		{
 		case REFLECTION_STAGE_CONNECTION_LIT_COLOR:
@@ -688,12 +960,14 @@ namespace YAPT
 			break;
 		case REFLECTION_STAGE_CONNECTION_SHADING_INFO:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_SHADING_INFO);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_SHADING_INFO);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_SHADING_INFO);
 			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_SHADING_INFO);
 			getGraph()->createEdge(connection.node, connection.slot, m_addNode, ADD_SLOT_SHADING_INFO);
 			break;
 		case REFLECTION_STAGE_CONNECTION_SURFACES:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_SURFACES);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_SURFACES);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_SURFACES);
 			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_SURFACES);
 			break;
@@ -706,11 +980,24 @@ namespace YAPT
 			break;
 		case REFLECTION_STAGE_CONNECTION_GI_LIGHT:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_GI_LIGHT);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_GI_LIGHT);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_GI_LIGHT);
 			break;
 		case REFLECTION_STAGE_CONNECTION_GI_DIRECTION:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_GI_DIRECTION);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_GI_DIRECTION);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_GI_DIRECTION);
+			break;
+		case REFLECTION_STAGE_CONNECTION_VISIBILITY:
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_VISIBILITY);
+			break;
+		case REFLECTION_STAGE_CONNECTION_ENVIRONMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_ENVIRONMENT);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_ENVIRONMENT);
+			break;
+		case REFLECTION_STAGE_CONNECTION_FINE_ENVIRONMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_FINE_ENVIRONMENT);
+			getGraph()->createEdge(connection.node, connection.slot, m_raysNode, RAYS_SLOT_FINE_ENVIRONMENT);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

@@ -1,13 +1,11 @@
 #ifndef SCREEN_TRACE_HLSL_INCL
 #define SCREEN_TRACE_HLSL_INCL
 
-#include "realtime/reprojection.hlsl"
-#include "realtime/reflections/reflectionTypes.h"
+#include "realtime/reflections/reflectionTracing.hlsl"
 
 //Follows a ray over the screen until it goes behind a visible surface. In pixels and depth a ray is a straight line. Points are vectors from the camera,
 //in world space, so that they stay exact far from the origin
 
-Texture2D<uint2> g_pixelSurfaces : register(t99, space0);
 Texture2D<float> g_nearestDepths : register(t109, space0); //DepthPyramidBuilder::Type::NEAREST
 
 static const uint SCREEN_TRACE_MAX_STEPS = 128;
@@ -46,16 +44,6 @@ float getDistance(ScreenRay ray, float position)
 float getPosition(ScreenRay ray, float distance)
 {
 	return distance / (ray.viewDistance + distance * ray.viewDistanceChange);
-}
-
-//of a vector from the camera: pixel * view distance, and the view distance
-float3 projectToPixels(float3 v)
-{
-	float3 right = g_realtimeView.viewRays[1].xyz;
-	float3 down = g_realtimeView.viewRays[2].xyz;
-	float viewDistance = -dot(g_realtimeView.worldToView[2].xyz, v);
-	float3 fromCorner = v - viewDistance * g_realtimeView.viewRays[0].xyz;
-	return float3(dot(fromCorner, right) / dot(right, right), dot(fromCorner, down) / dot(down, down), viewDistance);
 }
 
 ScreenRay makeScreenRay(float2 pixel, float viewDistance, float3 directionWS)
@@ -97,8 +85,9 @@ float getDistanceRange(int2 pixel, PixelSurface surface)
 	return (0.5f + 2.f * SCREEN_TRACE_NUDGE) * range + MIN_RANGE * surface.viewDistance;
 }
 
-//pixel: where the ray starts, its own surface is never hit. start: the surface there. thickness: surfaces are this thick, relative to their distance
-ScreenTrace traceScreen(uint2 startPixel, float3 start, float viewDistance, float3 directionWS, float thickness)
+//pixel: where the ray starts, its own surface is never hit. start: the surface there. thickness: surfaces are this thick, relative to their distance.
+//goesOn: rays are also followed behind surfaces, as a guess. Otherwise they end with SCREEN_RAY_BEHIND as soon as it would be one
+ScreenTrace traceScreen(uint2 startPixel, float3 start, float viewDistance, float3 directionWS, float thickness, bool goesOn)
 {
 	ScreenRay ray = makeScreenRay(startPixel + 0.5f, viewDistance, directionWS);
 	float3 inverseDirection = 1.f / select(abs(ray.direction) < 1e-20f, 1e-20f, ray.direction);
@@ -155,7 +144,7 @@ ScreenTrace traceScreen(uint2 startPixel, float3 start, float viewDistance, floa
 					float hitDistance = max(getDistance(ray, position), planeOffset / approach);
 					float behind = abs(ray.viewDistance + hitDistance * ray.viewDistanceChange - surface.viewDistance);
 					float range = getDistanceRange(cell, surface);
-					if (behind < thickness * surface.viewDistance + range)
+					if (behind < (goesOn ? thickness * surface.viewDistance : 0.f) + range)
 					{
 						result.end = SCREEN_RAY_HIT;
 						result.isGuess = result.isGuess || behind > range;
@@ -166,6 +155,11 @@ ScreenTrace traceScreen(uint2 startPixel, float3 start, float viewDistance, floa
 					}
 				}
 				result.isGuess = true;
+				if (!goesOn)
+				{
+					result.end = SCREEN_RAY_BEHIND;
+					return result;
+				}
 			}
 		}
 		position = exit;

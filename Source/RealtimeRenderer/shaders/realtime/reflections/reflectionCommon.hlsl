@@ -26,6 +26,9 @@
 //t126: packReflectionHistory of the previous frame
 //u127: the view ReflectionHistory, where it is written
 //t128: the view ReflectionHistory
+//u129: rays that are ray traced, x | (y << 16) of their block. t129 where it is read
+//u130: REFLECTION_RAYS_*. t130 where it is read
+//u131: arguments of the dispatch over the list
 
 //Share of the reflected light that is traced, the rest is the indirect light of the surface. The lighting pass leaves this share out, and reflectAdd.frag
 //adds it. Both have to use values from the shading info, which are rounded
@@ -42,14 +45,18 @@ float averageGrazingShare(float cosTheta, float roughness)
 	return pow(saturate(1.f - cosTheta), 5.f * exp(-1.2f * roughness)) / (1.f + 22.f * pow(roughness, 2.45f));
 }
 
-//What a ray found, for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
 //distance in t122 of light that belongs to the surface itself, because its rays found nothing
 static const float REFLECTED_SURFACE_DISTANCE = 1e-3f;
 
+//What a ray found, for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
 static const float REFLECTION_SOURCE_NOT_TRACED = 0.f;
 static const float REFLECTION_SOURCE_INDIRECT = 1.f; //the indirect light of the surface. Up to 2 for the share that comes from the screen
 static const float REFLECTION_SOURCE_SCREEN = 2.f;
 static const float REFLECTION_SOURCE_SKY = 3.f;
+//ray traced, never a guess
+static const float REFLECTION_SOURCE_RAY_SCREEN = 4.f; //the lit color of a surface that the camera sees too
+static const float REFLECTION_SOURCE_RAY_CACHE = 5.f; //light from the world cache
+static const float REFLECTION_SOURCE_RAY_UNKNOWN = 6.f; //the cache has no light there yet
 
 float3 getReflectionSourceColor(float source)
 {
@@ -57,6 +64,10 @@ float3 getReflectionSourceColor(float source)
 	if (type < REFLECTION_SOURCE_INDIRECT)
 	{
 		return 0.05f;
+	}
+	if (type > REFLECTION_SOURCE_SKY)
+	{
+		return type == REFLECTION_SOURCE_RAY_SCREEN ? float3(0.f, 1.f, 1.f) : type == REFLECTION_SOURCE_RAY_CACHE ? float3(1.f, 0.f, 1.f) : 1.f;
 	}
 	float3 color = type > REFLECTION_SOURCE_SCREEN ? float3(0.f, 0.f, 1.f) : lerp(float3(1.f, 0.f, 0.f), float3(0.f, 1.f, 0.f), type - REFLECTION_SOURCE_INDIRECT);
 	return source < 0.f ? 0.25f * color : color;

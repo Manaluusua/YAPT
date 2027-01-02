@@ -17,6 +17,18 @@
 #define SCREEN_RAY_BEHIND 3 //behind a surface all the way to the far plane
 #define SCREEN_RAY_OUT_OF_STEPS 4
 #define REFLECTION_STATS_STEPS 5 //of all rays
-#define REFLECTION_STATS_COUNTERS 6
+//what the ray traced ones brought
+#define REFLECTION_STATS_RAYS_SCREEN 6 //lit color of a surface that the camera sees too
+#define REFLECTION_STATS_RAYS_CACHE 7 //light from the world cache
+#define REFLECTION_STATS_RAYS_UNKNOWN 8 //the cache has no light there yet
+#define REFLECTION_STATS_RAYS_SKY 9
+#define REFLECTION_STATS_COUNTERS 10
+
+//counters of the list of rays that are ray traced, one uint each
+#define REFLECTION_RAYS_ADDED 0 //so far, 0 between frames
+#define REFLECTION_RAYS_TO_TRACE 1
+#define REFLECTION_RAYS_COUNTERS 2
+#define REFLECTION_RAYS_PER_GROUP 64
+#define REFLECTION_RAY_GROUPS_PER_ROW 32768
 
 #endif

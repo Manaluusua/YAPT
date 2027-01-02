@@ -17,7 +17,8 @@ namespace YAPT
 
 		enum GIEnvironmentStageConnection
 		{
-			GIENVIRONMENT_STAGE_CONNECTION_AVERAGE //output, see giAveragedEnvironment. A single pixel in GI_MODE_OFF
+			GIENVIRONMENT_STAGE_CONNECTION_AVERAGE, //output, see giAveragedEnvironment. A single pixel in GI_MODE_OFF
+			GIENVIRONMENT_STAGE_CONNECTION_FINE //output, the same with GI_ENVIRONMENT_FINE_SIZE
 		};
 
 		explicit GIEnvironmentStage(RealtimeGIData* giData);

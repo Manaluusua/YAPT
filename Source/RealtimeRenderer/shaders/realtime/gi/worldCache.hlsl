@@ -53,11 +53,16 @@ int calculateCacheLevel(float3 positionWS)
 	return (int)(asuint(viewDistance * g_gi.cacheCellScale) >> 23) - 127;
 }
 
+uint getMainAxis(float3 normalWS)
+{
+	float3 size = abs(normalWS);
+	return size.x >= size.y ? (size.x >= size.z ? 0 : 2) : (size.y >= size.z ? 1 : 2);
+}
+
 //normalWS: of the triangle, on the side that is lit
 CacheKey makeCacheKey(float3 positionWS, float3 normalWS, int level)
 {
-	float3 size = abs(normalWS);
-	uint axis = size.x >= size.y ? (size.x >= size.z ? 0 : 2) : (size.y >= size.z ? 1 : 2);
+	uint axis = getMainAxis(normalWS);
 	float cubeSize = calculateCacheCellSize(level);
 
 	CacheKey key;
@@ -148,6 +153,43 @@ CacheLight sampleWorldCache(float3 positionWS, float3 normalWS)
 		}
 	}
 	return (CacheLight)0;
+}
+
+//Another point of the same plane. offset: along the two axes of the cells that are not the main axis of the normal
+float3 moveAlongCacheSurface(float3 positionWS, float3 normalWS, float2 offset)
+{
+	uint axis = getMainAxis(normalWS);
+	uint2 sides = uint2((axis + 1) % 3, (axis + 2) % 3);
+	positionWS[sides.x] += offset.x;
+	positionWS[sides.y] += offset.y;
+	positionWS[axis] -= (offset.x * normalWS[sides.x] + offset.y * normalWS[sides.y]) / normalWS[axis];
+	return positionWS;
+}
+
+//Between the middles of the four cells around the position, without the unknown ones. Shows no edges of cells
+CacheLight interpolateWorldCache(float3 positionWS, float3 normalWS)
+{
+	float cellSize = calculateCacheCellSize(calculateCacheLevel(positionWS));
+	uint axis = getMainAxis(normalWS);
+	float2 position = float2(positionWS[(axis + 1) % 3], positionWS[(axis + 2) % 3]) / cellSize - 0.5f;
+	float2 first = floor(position);
+	float2 f = position - first;
+	CacheLight sum = (CacheLight)0;
+	float weightSum = 0.f;
+	for (uint i = 0; i < 4; ++i)
+	{
+		float2 corner = float2(i & 1, i >> 1);
+		float2 weights = lerp(1.f - f, f, corner);
+		CacheLight light = sampleWorldCache(moveAlongCacheSurface(positionWS, normalWS, (first + corner - position) * cellSize), normalWS);
+		float weight = light.updates > 0 ? weights.x * weights.y : 0.f;
+		sum.directLight += weight * light.directLight;
+		sum.indirectLight += weight * light.indirectLight;
+		sum.updates = max(sum.updates, light.updates);
+		weightSum += weight;
+	}
+	sum.directLight /= max(weightSum, 1e-6f);
+	sum.indirectLight /= max(weightSum, 1e-6f);
+	return sum;
 }
 
 #ifndef GI_CACHE_READ_ONLY

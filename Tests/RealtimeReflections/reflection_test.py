@@ -1,7 +1,7 @@
 """Checks the reflections of the realtime pipeline.
 
-  - off: switching Realtime.Reflections.ScreenTrace on changes the image, and switching it off again gives the same one as before, with and without
-    global illumination
+  - off: switching Realtime.Reflections.ScreenTrace or RayTracing on changes the image, and switching it off again gives the same one as before, with
+    and without global illumination
   - reflectance: how much light a sphere in an even white environment reflects, by roughness and viewing angle. Dielectrics are compared with
     BPT_WITH_NEE, metals with the integral of the realtime pipeline's own material, because the path tracer's metals get brighter in another way
     towards the rim. Only in the middle of the sphere both are the same. With global illumination the same share is taken from its light
@@ -17,14 +17,20 @@
   - settle: the average over time. Half and Full settle to the same image, which is the one of the path tracer. After that it stays the same until
     something changes, then it settles to the image of a fresh start. Also without global illumination
   - reprojection: where the previous frame showed what a mirror reflects, from the colors of the view ReflectionHistory, compared with the exact
-    position calculated in numpy. For a flat and a bulging mirror, while the camera, the reflected objects or the mirror move
+    position calculated in numpy. For a flat and a bulging mirror, while the camera, the reflected objects or the mirror move, with rays through the
+    screen and with ray traced ones
   - walk: frames during a movement compared with settled images, with the history of the reflected position, of the surface, and without any
+  - ray_tracing: mirrors that show what is off the screen or hidden, compared with BPT_WITH_NEE for every source of their light, with both ways to
+    trace rays and with ray tracing alone. All sources have to be equally bright, otherwise there are seams between them. The same with a blurry
+    mirror and with a glossy floor that reflects glowing tiles above the screen. The debug log tells whether the world cache stays within its budget
+  - gi_off: Realtime.Reflections.RayTracing changes nothing without global illumination
 
     python Tests/RealtimeReflections/reflection_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
 
 import gc
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -32,9 +38,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
-from image_checks import REALTIME, ImageChecks, parse_args, record
+from image_checks import REALTIME, DebugLog, ImageChecks, parse_args, record
 
-CASES = ("off", "reflectance", "mirror", "glossy", "resolution", "settle", "reprojection", "walk")
+CASES = ("off", "reflectance", "mirror", "glossy", "resolution", "settle", "reprojection", "walk", "ray_tracing", "gi_off")
 WINDOW_SIZE = (640, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 PATH_TRACER_FRAMES = 256
@@ -85,6 +91,8 @@ GLOWING_TILES = (((0.8, 0.1, 0.05), (-1.2, 0.5), 1.0), ((0.1, 0.7, 0.1), (0.0, 0
                  ((0.1, 0.2, 0.9), (-0.6, 1.3), 0.4), ((0.9, 0.7, 0.2), (1.2, 1.0), 0.3))
 GLOWING_TILES_Z, GLOSSY_FLOOR_SIZE = -1.5, 14.0
 GLOSSY_CAMERA, GLOSSY_TARGET = (0.3, 1.5, 3.0), (0.0, 0.3, -1.0)
+#the tiles are above the screen then, the floor still shows nearly all of them
+GLOSSY_LOW_TARGET = (0.3, 0.712, 2.384)
 #Name, metalness, exposure, size of the blocks for the path tracer, largest error of the average, roughnesses. The metal reflects everything. The path
 #tracer is noisy for the dielectric, and realtime only approximates its Fresnel term
 GLOSSY_FLOORS = (("metal", 1.0, 1.0, 8, 0.03, (0.1, 0.2, 0.3, 0.5)), ("dielectric", 0.0, 5.0, 32, 0.06, (0.3,)))
@@ -121,6 +129,17 @@ MAX_SETTLED_ERROR, MAX_SETTLED_BLOCK_ERROR = 0.01, 0.03
 MAX_RESTART_ERROR = 0.01
 SETTLED_ROUGHNESSES = (0.0, 0.2, 0.4)
 SETTLE_FRAMES = 256
+
+#ScreenTrace and RayTracing
+TRACING_MODES = {"both": ("ON", "ON"), "rays": ("OFF", "ON")}
+#colors of the view ReflectionRays
+RAY_SOURCES = {"screen": (0.0, 1.0, 0.0), "ray, lit color": (0.0, 1.0, 1.0), "ray, world cache": (1.0, 0.0, 1.0), "sky": (0.0, 0.0, 1.0)}
+MIN_SOURCE_PIXELS = 1000
+#between the brightness of two sources, each divided by the one of the path tracer
+MAX_SOURCE_GAP = 0.03
+ROUGH_MIRROR, OFF_SCREEN_ROUGHNESSES = 0.2, (0.2, 0.4)
+CACHE_BUDGET, DEFAULT_CACHE_BUDGET = 500, 32768
+CACHE_STATS = re.compile(r"Realtime GI: \d+ cells, .* at most (\d+) requests and (\d+) updates per frame, .* (\d+) duplicates")
 
 SRGB_VALUES = np.arange(256) / 255.0
 LINEAR_VALUES = np.where(SRGB_VALUES <= 0.04045, SRGB_VALUES / 12.92, ((SRGB_VALUES + 0.055) / 1.055) ** 2.4)
@@ -316,6 +335,11 @@ def main():
         harness.set_int("_DEBUG.Accumulation.MaxFrames", PATH_TRACER_FRAMES)
         harness.set_int("Realtime.GI.SettleFrames", REFERENCE_FRAMES)
         harness.set_int("_DEBUG.GI.ReferencePaths", 8)
+        set_tracing("OFF", "OFF")
+
+    def set_tracing(screen, rays):
+        harness.set_option("Realtime.Reflections.ScreenTrace", screen)
+        harness.set_option("Realtime.Reflections.RayTracing", rays)
 
     def capture(name, pipeline=REALTIME):
         checks.capture_held(name, pipeline)
@@ -332,14 +356,14 @@ def main():
         clear_scene()
         harness.load_scene(SCRIPTS_DIR / "examples" / "load_interior_gi_scene.py", {"EXTRAS = False": "EXTRAS = True"})
         harness.set_float("Realtime.Lighting.Ambient", OFF_AMBIENT)
-        for mode in ("OFF", "REFERENCE"):
+        for mode, variable in (("OFF", "ScreenTrace"), ("REFERENCE", "ScreenTrace"), ("REFERENCE", "RayTracing")):
             harness.set_option("Realtime.GI.Mode", mode)
             images = []
             for name, option in (("before", "OFF"), ("on", "ON"), ("after", "OFF")):
-                harness.set_option("Realtime.Reflections.ScreenTrace", option)
-                images.append(capture(f"off_gi_{mode.lower()}_{name}").astype(int))
+                harness.set_option(f"Realtime.Reflections.{variable}", option)
+                images.append(capture(f"off_gi_{mode.lower()}_{variable.lower()}_{name}").astype(int))
             on, after = (int((np.abs(image - images[0]).max(axis=2) > 1).sum()) for image in images[1:])
-            checks.check(on > 1000 and after == 0, f"GI {mode}: {on} pixels change with ScreenTrace ON, {after} are different after it", f"off, GI {mode}")
+            checks.check(on > 1000 and after == 0, f"GI {mode}: {on} pixels change with {variable} ON, {after} are different after it", f"off, GI {mode}, {variable}")
         harness.set_option("Realtime.GI.Mode", "OFF")
 
     def load_white_sky():
@@ -457,7 +481,7 @@ def main():
         scene = harness.load_scene(SCRIPTS_DIR / "examples" / "load_reflection_test_scene.py", {"SPHERES = True": "SPHERES = False", "ENVIRONMENT = True": "ENVIRONMENT = False", **replacements})
         constants = {name: scene[name] for name in ("CAMERA_POSITION", "CAMERA_TARGET", "MIRROR_SIZE", "MIRROR_Z", "FLOOR_SIZE")}
         scene.clear()
-        harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+        set_tracing("ON", "OFF")
         harness.set_option("Realtime.Reflections.Resolution", "Full")
         return constants
 
@@ -484,19 +508,28 @@ def main():
         reflected = int((sources[..., 1] > 0.1)[sphere].sum())
         checks.check(reflected == 0, f"a sphere on its own: {reflected} of its {sphere.sum()} pixels reflect the sphere", "a sphere reflects itself")
 
+    def load_mirror_image(roughness=0.0):
+        load_mirror({"POLISHED_FLOOR = True": "POLISHED_FLOOR = False", "WHITE = [0.7, 0.7, 0.7]": f"WHITE = {MIRROR_FLOOR}", "MIRROR_ALBEDO, 0.0, 1.0, 1.0": f"MIRROR_ALBEDO, {roughness}, 1.0, 1.0"})
+
+    def capture_bright(name, pipeline=REALTIME):
+        """Linear values that are the same in both pipelines."""
+        harness.set_output(denoise=False, tonemap=False, exposure=MIRROR_EXPOSURE * (PATH_TRACER_BRIGHTNESS if pipeline == PATH_TRACER else 1.0))
+        image = to_linear(capture(name, pipeline))
+        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        return image
+
+    def get_mirror_errors(image, expected):
+        lowest, highest = get_range_of_neighbours(expected)
+        return np.maximum(image - highest, lowest - image).clip(0.0).max(axis=2)
+
     def check_mirror_image():
-        load_mirror({"POLISHED_FLOOR = True": "POLISHED_FLOOR = False", "WHITE = [0.7, 0.7, 0.7]": f"WHITE = {MIRROR_FLOOR}"})
+        load_mirror_image()
         harness.set_option("Realtime.GI.Mode", "REFERENCE")
         sources = capture_sources("mirror")
         from_screen = (sources[..., 1] > 0.99) & (sources[..., 0] < 0.01)
-        harness.set_output(denoise=False, tonemap=False, exposure=MIRROR_EXPOSURE)
-        image = to_linear(capture("mirror_image"))
-        harness.set_output(denoise=False, tonemap=False, exposure=MIRROR_EXPOSURE * PATH_TRACER_BRIGHTNESS)
-        expected = to_linear(capture("mirror_image", PATH_TRACER))
-        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        image, expected = capture_bright("mirror_image"), capture_bright("mirror_image", PATH_TRACER)
         harness.set_option("Realtime.GI.Mode", "OFF")
-        lowest, highest = get_range_of_neighbours(expected)
-        errors = np.maximum(image - highest, lowest - image).clip(0.0).max(axis=2)[from_screen]
+        errors = get_mirror_errors(image, expected)[from_screen]
         wrong = (errors > MAX_MIRROR_ERROR).mean()
         checks.check(from_screen.sum() > MIN_MIRROR_PIXELS and wrong < MAX_WRONG_MIRROR_PIXELS,
                      f"{from_screen.sum()} pixels of the mirror show the screen, mean {expected[from_screen].mean():.3f} / {image[from_screen].mean():.3f}, {100 * wrong:.2f} % are wrong, "
@@ -506,12 +539,12 @@ def main():
         check_sources()
         check_mirror_image()
 
-    def load_glowing_tiles(mirror="flat"):
+    def load_glowing_tiles(mirror="flat", target=GLOSSY_TARGET):
         clear_scene()
         nothing = {f"\nadd_{name}()\n": "\n" for name in ("mirror", "floor", "objects", "sun")}
         scene = harness.load_scene(SCRIPTS_DIR / "examples" / "load_reflection_test_scene.py", {"SPHERES = True": "SPHERES = False", "ENVIRONMENT = True": "ENVIRONMENT = False", **nothing})
         state["material"] = scene["create_material"]("glossy_mat", [0.0, 0.0, 0.0])
-        state["mirror"] = mirror
+        state["mirror"], state["target"] = mirror, target
         if mirror == "flat":
             scene["add_tile"]("glossy_floor", "+y", state["material"], [0.0, 0.0, 0.0], GLOSSY_FLOOR_SIZE)
         else:
@@ -538,13 +571,13 @@ def main():
         place()
         harness.wait_for_meshlet_builds()
         harness.set_option("Realtime.GI.Mode", "OFF")
-        harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+        set_tracing("ON", "OFF")
         #the tiles are infinitely thin
         harness.set_float("Realtime.Reflections.Thickness", 0.0)
 
     def place(camera=(0.0, 0.0, 0.0), tiles=(0.0, 0.0, 0.0), mirror=(0.0, 0.0, 0.0)):
         """Distances from where everything is loaded. The camera also turns a bit when it moves."""
-        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([float(x) for x in np.add(GLOSSY_CAMERA, camera)]), vec3(list(GLOSSY_TARGET)), vec3([0.0, 1.0, 0.0]))
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([float(x) for x in np.add(GLOSSY_CAMERA, camera)]), vec3(list(state["target"])), vec3([0.0, 1.0, 0.0]))
         for objects, offset in ((state["tiles"], tiles), ([state["floor"]], mirror)):
             for transform, position in objects:
                 transform.setTranslation(vec3([float(x) for x in position + offset]))
@@ -688,7 +721,8 @@ def main():
                    ("emission", lambda: tile_material.setEmission(vec3([0.1, 0.1, 0.9]))),
                    ("object", lambda: place(tiles=(0.1, 0.1, 0.0))),
                    ("camera", lambda: place((0.1, 0.0, 0.0), (0.1, 0.1, 0.0))),
-                   ("global illumination", lambda: harness.set_option("Realtime.GI.Mode", "PROBES")))
+                   ("global illumination", lambda: harness.set_option("Realtime.GI.Mode", "PROBES")),
+                   ("ray tracing", lambda: harness.set_option("Realtime.Reflections.RayTracing", "ON")))
         before = capture("restart_start")
         for name, change in changes:
             harness.process_events(0.3)
@@ -714,6 +748,7 @@ def main():
         check_settled_images()
         set_material(WALK_ROUGHNESSES[1], (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
         check_restarts()
+        set_tracing("ON", "OFF")
         harness.set_option("Realtime.GI.Mode", "OFF")
         harness.set_option("_DEBUG.Reflections.ReuseRays", "ON")
         harness.set_float("Realtime.Lighting.Ambient", 0.0)
@@ -722,7 +757,7 @@ def main():
     def get_floor():
         """Pixels of the mirror, without those of the tiles in front of it."""
         shape = state["size"]
-        camera = NumpyCamera(GLOSSY_CAMERA, GLOSSY_TARGET, shape, harness._app.get_scene().get_main_camera().getFOVY())
+        camera = NumpyCamera(GLOSSY_CAMERA, state["target"], shape, harness._app.get_scene().get_main_camera().getFOVY())
         y, x = np.mgrid[0:shape[0], 0:shape[1]] + 0.5
         starts, points = reflect_to_plane(camera, np.stack([x, y], axis=-1).reshape(-1, 2), state["mirror"], (0.0, 0.0, 0.0), GLOWING_TILES_Z)
         return (np.isfinite(points).all(axis=1) & (starts[:, 2] > GLOWING_TILES_Z) & (np.abs(starts[:, 0]) < 0.5 * GLOSSY_FLOOR_SIZE)).reshape(shape[:2])
@@ -732,16 +767,19 @@ def main():
         harness.set_option("Realtime.Reflections.Resolution", "Full")
         harness.set_int("Realtime.GI.SettleFrames", 1 << 20)
         harness.set_option("Realtime.DebugView", "ReflectionHistory")
-        for mirror in MIRRORS:
+        for mirror, tracing in ((mirror, tracing) for tracing in ("screen", "rays") for mirror in MIRRORS):
             load_glowing_tiles(mirror)
             set_material(0.0, (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+            if tracing == "rays":
+                harness.set_option("Realtime.GI.Mode", "PROBES")
+                set_tracing("OFF", "ON")
             harness.process_events(1.0)
             fov_y = harness._app.get_scene().get_main_camera().getFOVY()
             for name, steps in STEPS.items():
                 place()
                 harness.process_events(0.3)
                 view = record(harness, [None, lambda: place(*steps)], shown=[1])[0]
-                checks.save(f"reprojection_{mirror}_{name}", REALTIME, view)
+                checks.save(f"reprojection_{mirror}_{tracing}_{name}", REALTIME, view)
                 colors = to_linear(view)
                 camera, previous_camera = (NumpyCamera(np.add(GLOSSY_CAMERA, offset), GLOSSY_TARGET, view.shape, fov_y) for offset in (steps[0], (0.0, 0.0, 0.0)))
                 y, x = np.mgrid[0:view.shape[0], 0:view.shape[1]] + 0.5
@@ -761,8 +799,10 @@ def main():
                 errors = np.linalg.norm(decode_motion(colors) - exact, axis=1)[used]
                 surface_errors = np.linalg.norm(of_surface - exact, axis=1)
                 checks.check(used.mean() > MIN_REFLECTED_SHARE and errors.mean() < MAX_POSITION_ERRORS[0] * motion and np.percentile(errors, 95) < MAX_POSITION_ERRORS[1] * motion,
-                             f"{mirror} mirror, {name} moved: {100 * used.mean():.1f} % of {len(pixels)} pixels use the reflected position, motion {motion:.2f} pixels, "
-                             f"error {errors.mean():.3f}, 95 % below {np.percentile(errors, 95):.3f}. The surface would be {surface_errors.mean():.2f} off", f"reprojection, {mirror} mirror, {name}")
+                             f"{mirror} mirror, {tracing}, {name} moved: {100 * used.mean():.1f} % of {len(pixels)} pixels use the reflected position, motion {motion:.2f} pixels, "
+                             f"error {errors.mean():.3f}, 95 % below {np.percentile(errors, 95):.3f}. The surface would be {surface_errors.mean():.2f} off", f"reprojection, {mirror} mirror, {tracing}, {name}")
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        set_tracing("ON", "OFF")
         reset_glossy()
 
     def check_walk():
@@ -797,9 +837,107 @@ def main():
                                  f"surface's history and {others['OFF']:.2f} times the one without any", f"walk, {mirror} mirror, roughness {roughness:g}, {name}")
         reset_glossy()
 
+    def check_sources_of_light(name, image, expected, sources):
+        """Returns the brightness of the lit color."""
+        errors, traced, known, brightness = get_mirror_errors(image, expected), sources.max(axis=2) > 0.1, 0, {}
+        for source, color in RAY_SOURCES.items():
+            pixels = np.abs(sources - color).max(axis=2) < 0.01
+            known += pixels.sum()
+            if pixels.sum() < MIN_SOURCE_PIXELS:
+                continue
+            wrong = (errors[pixels] > MAX_MIRROR_ERROR).mean()
+            if source != "sky":
+                brightness[source] = image[pixels].mean() / expected[pixels].mean()
+            checks.check(wrong < MAX_WRONG_MIRROR_PIXELS, f"{name}, {source}: {pixels.sum()} pixels, mean {expected[pixels].mean():.4f} / {image[pixels].mean():.4f}, {100 * wrong:.2f} % are wrong, "
+                         f"error {errors[pixels].mean():.4f} on average", f"ray tracing, {name}, {source}")
+        gap = max(brightness.values()) - min(brightness.values())
+        checks.check("ray, world cache" in brightness and "ray, lit color" in brightness and gap < MAX_SOURCE_GAP and known == traced.sum(),
+                     f"{name}: the brightness of the sources is {100 * gap:.1f} % apart, {traced.sum() - known} pixels have no light or a guess", f"ray tracing, {name}, sources")
+        return brightness["ray, lit color"]
+
+    def check_mirrors_of_everything():
+        load_mirror_image()
+        expected = capture_bright("rays_mirror", PATH_TRACER)
+        for mode in ("REFERENCE", "PROBES"):
+            harness.set_option("Realtime.GI.Mode", mode)
+            for tracing, options in TRACING_MODES.items():
+                set_tracing(*options)
+                name = f"rays_mirror_{mode.lower()}_{tracing}"
+                brightness = check_sources_of_light(f"GI {mode}, {tracing}", capture_bright(name), expected, capture_sources(f"{name}_sources"))
+        load_mirror_image(ROUGH_MIRROR)
+        #the sun isn't exactly as bright in the path tracer
+        expected = brightness * capture_bright("rays_rough_mirror", PATH_TRACER)
+        for tracing, options in TRACING_MODES.items():
+            set_tracing(*options)
+            #the path tracer smooths the edges of the objects in front of it
+            on_mirror = get_range_of_neighbours(capture_sources(f"rays_rough_mirror_{tracing}_sources").max(axis=2, keepdims=True))[0][..., 0] > 0.1
+            error, worst, worst_text = compare_floors(capture_bright(f"rays_rough_mirror_{tracing}"), expected, on_mirror, REUSE_BLOCK_SIZE)
+            checks.check(abs(error) < GLOSSY_FLOORS[0][4] and worst < MAX_BLOCK_ERROR, f"mirror with roughness {ROUGH_MIRROR:g}, {tracing}: {100 * error:+.1f} %, worst block {worst_text}",
+                         f"ray tracing, rough mirror, {tracing}")
+
+    def check_off_screen_tiles():
+        load_glowing_tiles(target=GLOSSY_LOW_TARGET)
+        harness.set_float("Realtime.Reflections.MaxRoughness", 1.0)
+        harness.set_int("Realtime.GI.SettleFrames", SETTLE_FRAMES)
+        harness.set_option("Realtime.GI.Mode", "PROBES")
+        for roughness in OFF_SCREEN_ROUGHNESSES:
+            set_material(roughness, (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+            expected = capture_bright(f"rays_tiles_{roughness:g}", PATH_TRACER)
+            for tracing, options in TRACING_MODES.items():
+                set_tracing(*options)
+                error, worst, worst_text = compare_floors(capture_bright(f"rays_tiles_{roughness:g}_{tracing}"), expected, get_floor(), REUSE_BLOCK_SIZE)
+                checks.check(abs(error) < GLOSSY_FLOORS[0][4] and worst < MAX_BLOCK_ERROR, f"tiles above the screen, roughness {roughness:g}, {tracing}: {100 * error:+.1f} %, worst block {worst_text}",
+                             f"ray tracing, tiles, roughness {roughness:g}, {tracing}")
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        reset_glossy()
+
+    def check_cache_budget():
+        load_mirror_image()
+        set_tracing("ON", "ON")
+        harness.set_option("Realtime.GI.Mode", "REFERENCE")
+        harness.set_int("Realtime.GI.SettleFrames", 1 << 20)
+        harness.set_int("Realtime.GI.Cache.UpdateBudget", CACHE_BUDGET)
+        harness.set_option("_DEBUG.GI.LogStats", "ON")
+        harness.process_events(1.0)
+        log = DebugLog(harness.output_dir / "debug_log.txt")
+        try:
+            harness.process_events(4.0)
+            matches = [match for match in map(CACHE_STATS.search, log.get_lines()) if match]
+        finally:
+            log.close()
+            harness.set_option("_DEBUG.GI.LogStats", "OFF")
+            harness.set_int("Realtime.GI.Cache.UpdateBudget", DEFAULT_CACHE_BUDGET)
+            harness.set_int("Realtime.GI.SettleFrames", REFERENCE_FRAMES)
+            harness.set_option("Realtime.GI.Mode", "OFF")
+        if not matches:
+            print("  SKIPPED budget of the world cache: no log lines, is another debug output listener or a debugger running?", flush=True)
+            return
+        requests, updates, duplicates = np.array([match.groups() for match in matches], dtype=int).T
+        checks.check(requests.min() > CACHE_BUDGET and updates.max() <= CACHE_BUDGET and duplicates.sum() == 0,
+                     f"{len(matches)} lines: at least {requests.min()} cells requested, at most {updates.max()} updated with a budget of {CACHE_BUDGET}, {duplicates.sum()} duplicates", "ray tracing, budget of the cache")
+
+    def check_ray_tracing():
+        check_mirrors_of_everything()
+        check_off_screen_tiles()
+        check_cache_budget()
+        set_tracing("ON", "OFF")
+
+    def check_gi_off():
+        load_mirror({})
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        for screen in ("ON", "OFF"):
+            set_tracing(screen, "OFF")
+            before = capture(f"gi_off_{screen.lower()}")
+            frames = record(harness, [lambda: set_tracing(screen, "ON")] + [None] * 8)
+            frames.append(capture(f"gi_off_{screen.lower()}_rays"))
+            changed = sum(not np.array_equal(before, frame) for frame in frames)
+            checks.check(changed == 0, f"ScreenTrace {screen}: {changed} of {len(frames)} frames change with RayTracing ON", f"gi_off, ScreenTrace {screen}")
+        set_tracing("ON", "OFF")
+        harness.set_option("Realtime.Reflections.Resolution", "Half")
+
     steps = [(set_defaults, 0.0)]
     steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror), ("glossy", check_glossy), ("resolution", check_resolution),
-                                               ("settle", check_settle), ("reprojection", check_reprojection), ("walk", check_walk)) if case in cases]
+                                               ("settle", check_settle), ("reprojection", check_reprojection), ("walk", check_walk), ("ray_tracing", check_ray_tracing), ("gi_off", check_gi_off)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

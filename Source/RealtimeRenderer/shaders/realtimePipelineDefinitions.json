@@ -544,6 +544,24 @@
 				}
 			]
 		},
+		"realtimeReflectCountRays": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/reflections/reflectCountRays.comp"
+				}
+			]
+		},
+		"realtimeReflectRays": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/reflections/reflectRays.comp"
+				}
+			]
+		},
 		"realtimeReflectResolve": {
 			"stages":
 			[

@@ -81,7 +81,7 @@ namespace YAPT
 
 	void GIPixelStage::createNodes()
 	{
-		m_hasFullTextures = m_giData->usesWorldCache();
+		m_hasFullTextures = m_giData->usesPixelStage();
 
 		const RenderGraphNodeSlotDefinition cache = { WorldCacheStage::getBufferSlotDefinition() };
 		const RenderGraphNodeSlotDefinition sampledTexture = { RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::UNKNOWN, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1) };
@@ -106,7 +106,7 @@ namespace YAPT
 
 	bool GIPixelStage::needsRecompile()
 	{
-		return m_giData->usesWorldCache() != m_hasFullTextures;
+		return m_giData->usesPixelStage() != m_hasFullTextures;
 	}
 
 	void GIPixelStage::shutdown()

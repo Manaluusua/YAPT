@@ -172,6 +172,9 @@ namespace YAPT
 		case GIENVIRONMENT_STAGE_CONNECTION_AVERAGE:
 			conn = { m_nodes[PASS_AVERAGE], SLOT_TARGET };
 			break;
+		case GIENVIRONMENT_STAGE_CONNECTION_FINE:
+			conn = { m_nodes[PASS_FINE], SLOT_TARGET };
+			break;
 		default:
 			assert(false && "Stage connection id not recognized");
 		}

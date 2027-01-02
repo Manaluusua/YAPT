@@ -93,7 +93,6 @@ namespace YAPT
 		TextureHandle m_targets[TargetCount];
 		FloatVarHandle m_ambientVar;
 		FloatVarHandle m_normalBiasVar;
-		OptionsVarHandle m_screenTraceVar;
 		FloatVarHandle m_reflectionMaxRoughnessVar;
 		PushConstants m_pushConstants;
 	};

@@ -87,11 +87,15 @@
 #define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT "_DEBUG.GI.ReferenceEnvironment"
 //reflections that follow from roughness and viewing angle, smooth surfaces show what is on the screen
 #define RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE "Realtime.Reflections.ScreenTrace"
+//The same with ray tracing, for what the screen doesn't show. Without ScreenTrace for everything. Needs global illumination, whose world cache has
+//the light
+#define RVARNAME_REALTIME_REFLECTIONS_RAY_TRACING "Realtime.Reflections.RayTracing"
 //from this roughness on surfaces only reflect the indirect light. The reflections fade over the last fifth before it
 #define RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS "Realtime.Reflections.MaxRoughness"
 //One ray per pixel, or per 2x2 pixels (Half)
 #define RVARNAME_REALTIME_REFLECTIONS_RESOLUTION "Realtime.Reflections.Resolution"
-//how far behind a visible surface a ray still hits it, relative to the surface's distance from the camera
+//How far behind a visible surface a ray still hits it, relative to the surface's distance from the camera. Without effect while rays that go behind
+//a surface are ray traced
 #define RVARNAME_REALTIME_REFLECTIONS_THICKNESS "Realtime.Reflections.Thickness"
 //logs how the rays ended, every 30 frames
 #define RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS "_DEBUG.Reflections.LogStats"

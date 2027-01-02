@@ -58,10 +58,14 @@ namespace YAPT
 		bool isSupported() const { return m_supported; }
 		//GI_MODE_*
 		uint32_t getMode() const;
-		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE || usesProbes(); }
+		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE || usesProbes() || usesRayTracedReflections(); }
+		//whether the indirect light of pixels comes from GIPixelStage, not from GIReferenceStage
+		bool usesPixelStage() const { return getMode() == GI_MODE_CACHE || usesProbes(); }
 		bool usesProbes() const { return getMode() == GI_MODE_PROBES; }
 		//whether ReflectionStage traces rays
-		bool usesReflections() const { return m_screenTraceVar.get() != 0; }
+		bool usesReflections() const { return usesScreenTracedReflections() || usesRayTracedReflections(); }
+		bool usesScreenTracedReflections() const { return m_screenTraceVar.get() != 0; }
+		bool usesRayTracedReflections() const { return m_rayTracedReflectionsVar.get() != 0 && getMode() != GI_MODE_OFF; }
 		//pixels per side of a tile with one probe
 		uint32_t getProbeSpacing() const;
 		//tiles per side of an area, 1, 2, 4 or 8
@@ -106,7 +110,7 @@ namespace YAPT
 			uint32_t mode;
 			uint32_t referencePaths;
 			uint32_t referenceEnvironment;
-			//0 without reflections, which show what the lighting pass has drawn
+			//0 without reflections, which show what the lighting pass has drawn. Otherwise a bit for each way to trace them
 			uint32_t usesReflections;
 			uint32_t debugView;
 			uint32_t reflectionSettings[MAX_REFLECTION_SETTINGS];
@@ -147,6 +151,7 @@ namespace YAPT
 		IntVarHandle m_probeUpdateBudgetVar;
 		OptionsVarHandle m_logStatsVar;
 		OptionsVarHandle m_screenTraceVar;
+		OptionsVarHandle m_rayTracedReflectionsVar;
 		OptionsVarHandle m_debugViewVar;
 		OptionsVarHandle m_logReflectionStatsVar;
 		Vector<const void*> m_reflectionSettings; //values of variables, 4 bytes each

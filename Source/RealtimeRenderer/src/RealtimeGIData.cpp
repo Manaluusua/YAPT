@@ -110,6 +110,7 @@ namespace YAPT
 		m_probeUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET);
 		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS);
 		m_screenTraceVar = config.getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE);
+		m_rayTracedReflectionsVar = config.getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_RAY_TRACING);
 		m_debugViewVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
 		m_logReflectionStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS);
 
@@ -191,7 +192,7 @@ namespace YAPT
 		inputs.referenceEnvironment = m_referenceEnvironmentVar.get();
 		if (usesReflections())
 		{
-			inputs.usesReflections = 1;
+			inputs.usesReflections = (usesScreenTracedReflections() ? 1u : 0u) | (usesRayTracedReflections() ? 2u : 0u);
 			inputs.debugView = getViewOfReflections(m_debugViewVar.get());
 			for (size_t i = 0; i < m_reflectionSettings.size(); ++i)
 			{
@@ -211,9 +212,9 @@ namespace YAPT
 
 	JobHandle RealtimeGIData::update(JobScheduler& jobs)
 	{
-		if (!m_supported && !m_warnedUnsupported && m_modeVar.get() != GI_MODE_OFF)
+		if (!m_supported && !m_warnedUnsupported && (m_modeVar.get() != GI_MODE_OFF || m_rayTracedReflectionsVar.get() != 0))
 		{
-			YAPT_LOG_WARNING("%s has no effect, the device does not support ray queries in compute shaders", RVARNAME_REALTIME_GI_MODE);
+			YAPT_LOG_WARNING("%s and %s have no effect, the device does not support ray queries in compute shaders", RVARNAME_REALTIME_GI_MODE, RVARNAME_REALTIME_REFLECTIONS_RAY_TRACING);
 			m_warnedUnsupported = true;
 		}
 

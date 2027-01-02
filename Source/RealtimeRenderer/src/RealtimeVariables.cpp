@@ -38,6 +38,7 @@ namespace YAPT
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);
 
 		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE, 0, offOn);
+		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_RAY_TRACING, 0, offOn);
 		const char* const reflectionResolutions[] = { "Half", "Full" };
 		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_RESOLUTION, 0, reflectionResolutions);
 		config.registerFloat(RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS, 0.6f, 0.f, 1.f);

@@ -104,6 +104,16 @@ float3 viewRay(float2 pixel)
 	return g_realtimeView.viewRays[0].xyz + g_realtimeView.viewRays[1].xyz * pixel.x + g_realtimeView.viewRays[2].xyz * pixel.y;
 }
 
+//the opposite, of a vector from the camera: pixel * view distance, and the view distance
+float3 projectToPixels(float3 v)
+{
+	float3 right = g_realtimeView.viewRays[1].xyz;
+	float3 down = g_realtimeView.viewRays[2].xyz;
+	float viewDistance = -dot(g_realtimeView.worldToView[2].xyz, v);
+	float3 fromCorner = v - viewDistance * g_realtimeView.viewRays[0].xyz;
+	return float3(dot(fromCorner, right) / dot(right, right), dot(fromCorner, down) / dot(down, down), viewDistance);
+}
+
 float3 previousViewRay(float2 pixel)
 {
 	return g_realtimeView.prevViewRays[0].xyz + g_realtimeView.prevViewRays[1].xyz * pixel.x + g_realtimeView.prevViewRays[2].xyz * pixel.y;

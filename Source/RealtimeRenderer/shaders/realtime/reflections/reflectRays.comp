@@ -1,0 +1,153 @@
+#include "realtime/gi/worldCache.hlsl"
+#include "realtime/gi/giTracing.hlsl"
+#include "realtime/reflections/reflectionTracing.hlsl"
+#include "realtime/visibilitySurface.hlsl"
+
+//Ray traces the reflections that reflectScreen.comp could not find on the screen. Where the camera sees what a ray hit, it brings the lit color from
+//there, so that nobody notices which way it was traced. Everything else gets its light from the world cache
+
+//keep in sync with ReflectionStage::RaysPushConstants
+struct ReflectRaysPushConstants
+{
+	float maxRoughness; //Realtime.Reflections.MaxRoughness
+	uint raySpacing;
+	uint countsStats;
+};
+PUSH_CONSTANTS_DECLARE(ReflectRaysPushConstants, g_trace);
+
+Texture2D<uint4> g_visibility : register(t2, space0);
+ByteAddressBuffer g_rayList : register(t129, space0);
+ByteAddressBuffer g_rayCounts : register(t130, space0);
+
+//How many rays per cell ask for it on average, like in giPixels.comp
+static const float REQUESTS_PER_CELL = 2.f;
+//rays that are wider than this many cells where they end ask for cells of twice the size, like those of the probes
+static const float MAX_CELLS_PER_RAY = 2.f;
+
+struct HitLight
+{
+	float3 light;
+	float source; //REFLECTION_SOURCE_*
+	uint counter; //REFLECTION_STATS_*
+};
+
+//rayWidth: at the hit, in world units
+HitLight getCachedLight(Reflector reflector, ReflectionRay ray, RayHit hit, float rayWidth)
+{
+	HitLight result;
+	result.light = hit.emission;
+	result.source = REFLECTION_SOURCE_RAY_CACHE;
+	result.counter = REFLECTION_STATS_RAYS_CACHE;
+	if (all(hit.albedo <= 0.f))
+	{
+		return result;
+	}
+
+	float3 normalWS = hit.triangleNormalWS;
+	float cellSize = calculateCacheCellSize(calculateCacheLevel(hit.positionWS));
+	GIRandom random = makeGIRandom(reflector.pixel, g_gi.randomSeed);
+	CacheLight arriving = (CacheLight)0;
+	if (ray.density == 0.f)
+	{
+		//nothing averages the noise of a mirror
+		arriving = interpolateWorldCache(hit.positionWS, normalWS);
+	}
+	else
+	{
+		arriving = sampleWorldCache(moveAlongCacheSurface(hit.positionWS, normalWS, (random.next2() - 0.5f) * cellSize), normalWS);
+		if (arriving.updates == 0)
+		{
+			arriving = sampleWorldCache(hit.positionWS, normalWS);
+		}
+	}
+
+	float raysPerCell = sqr(cellSize / (rayWidth * g_trace.raySpacing)) * abs(dot(normalWS, ray.directionWS));
+	if (arriving.updates == 0 || random.next() * raysPerCell < REQUESTS_PER_CELL)
+	{
+		requestCacheCell(hit.positionWS, normalWS, rayWidth > MAX_CELLS_PER_RAY * cellSize ? 1 : 0, GI_CACHE_REQUEST_BY_PIXEL, g_gi.frame + 1);
+	}
+	float3 light = arriving.directLight + arriving.indirectLight;
+	if (arriving.updates == 0)
+	{
+		light = reflector.getIndirectLight();
+		result.source = REFLECTION_SOURCE_RAY_UNKNOWN;
+		result.counter = REFLECTION_STATS_RAYS_UNKNOWN;
+	}
+	result.light += min(hit.albedo, GI_CACHE_MAX_ALBEDO) * light;
+	return result;
+}
+
+HitLight getHitLight(Reflector reflector, ReflectionRay ray, RayHit hit, float rayWidth)
+{
+	float3 position = hit.positionWS - g_realtimeView.cameraPositionWS.xyz;
+	float3 projected = projectToPixels(position);
+	float2 screenPosition = projected.xy / projected.z;
+	if (projected.z > g_realtimeView.nearFar.x && isOnScreen(screenPosition))
+	{
+		float4 visibleLight = sampleVisibleLight(screenPosition, position, hit.normalWS, ray.directionWS, g_trace.maxRoughness);
+		if (visibleLight.a > 0.f)
+		{
+			HitLight result;
+			result.light = visibleLight.rgb;
+			result.source = REFLECTION_SOURCE_RAY_SCREEN;
+			result.counter = REFLECTION_STATS_RAYS_SCREEN;
+			return result;
+		}
+	}
+	return getCachedLight(reflector, ray, hit, rayWidth);
+}
+
+TracedReflection traceReflection(uint2 pixel)
+{
+	Reflector reflector = loadReflector(pixel);
+	TracedReflection reflection = (TracedReflection)0;
+	reflection.ray = reflector.chooseRay(g_trace.raySpacing);
+
+	uint4 visibility = g_visibility.Load(int3(pixel, 0));
+	uint instanceIndex = getVisibilityInstanceIndex(visibility);
+	MeshEntryGPU meshEntry = getMeshEntry(getMaterialAndMeshIndicesForInstance(instanceIndex).y);
+	VisibilitySurface surface = fetchVisibilitySurface(visibility, meshEntry, getTransformDataForInstance(instanceIndex), viewRayDirection(pixel + 0.5f));
+	float3 positionWS = calculateHitPositionWS(instanceIndex, visibility.y, surface.barycentrics.yz);
+	float3 directionWS = keepAboveSurface(reflection.ray.directionWS, surface.normalWS);
+	reflection.ray.directionWS = directionWS;
+
+	GIRayResult result = traceGIRay(spawnGIRayOrigin(positionWS, surface.normalWS, directionWS), directionWS);
+	HitLight hitLight;
+	hitLight.light = 0.f;
+	hitLight.source = REFLECTION_SOURCE_SKY;
+	hitLight.counter = REFLECTION_STATS_RAYS_SKY;
+	if (result.isHit)
+	{
+		//a mirror shows pixels of the same size as without it
+		float pixelWidth = (length(reflector.start) + result.rayLength) / g_realtimeView.nearFar.w;
+		float rayWidth = max(pixelWidth, result.rayLength * sqrt(getSolidAngle(reflection.ray)));
+		RayHit hit = fetchRayHit(result.instanceIndex, result.primitiveIndex, result.barycentrics, directionWS, rayWidth);
+		float3 barycentrics = float3(1.f - result.barycentrics.x - result.barycentrics.y, result.barycentrics);
+		bool hasPrevious = surfaceDisplacement(result.instanceIndex, result.primitiveIndex, barycentrics, hit.positionWS, reflection.hitDisplacement.xyz);
+		reflection.hitDisplacement.w = hasPrevious ? 0.f : 1.f;
+		reflection.ray.distance = result.rayLength;
+		hitLight = getHitLight(reflector, reflection.ray, hit, rayWidth);
+	}
+	else
+	{
+		hitLight.light = getReflectedSky(reflection.ray);
+	}
+	if (g_trace.countsStats != 0)
+	{
+		countReflection(hitLight.counter, 1);
+	}
+	reflection.light = float4(hitLight.light, hitLight.source);
+	return reflection;
+}
+
+[numthreads(REFLECTION_RAYS_PER_GROUP, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint thread : SV_GroupIndex)
+{
+	uint index = (groupId.y * REFLECTION_RAY_GROUPS_PER_ROW + groupId.x) * REFLECTION_RAYS_PER_GROUP + thread;
+	if (index < g_rayCounts.Load(REFLECTION_RAYS_TO_TRACE * 4))
+	{
+		uint packed = g_rayList.Load(index * 4);
+		uint2 block = uint2(packed & 0xFFFF, packed >> 16);
+		writeReflection(block, traceReflection(getTracedPixel(block, g_trace.raySpacing)));
+	}
+}

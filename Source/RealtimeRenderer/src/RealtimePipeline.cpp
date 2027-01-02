@@ -262,7 +262,8 @@ namespace YAPT
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
 		m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_UPDATED_CELLS, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + WorldCacheStage::CACHE_BUFFER_CELLS));
-		//the cache: prepared, probes ask for cells, updated, read by the probes, read by pixels that ask for the next frame's cells, finished
+		//the cache: prepared, probes ask for cells, updated, read by the probes, read by pixels and then reflections, which ask for the next frame's
+		//cells, finished
 		for (uint32_t i = 0; i < WorldCacheStage::CACHE_BUFFER_COUNT; ++i)
 		{
 			m_screenProbeStage->setInputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_CACHE + i, m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_PREPARED + i));
@@ -270,12 +271,13 @@ namespace YAPT
 			m_giPixelStage->setInputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_CACHE + i, i == WorldCacheStage::CACHE_BUFFER_CELLS
 				? m_screenProbeStage->getOutputConnection(ScreenProbeStage::SCREENPROBE_STAGE_CONNECTION_READ_CELLS)
 				: m_worldCacheStage->getOutputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_UPDATED + i));
-			m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_REQUESTED + i, m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE + i));
+			m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_CACHE + i, m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_REQUESTED_CACHE + i));
+			m_worldCacheStage->setInputConnection(WorldCacheStage::WORLDCACHE_STAGE_CONNECTION_REQUESTED + i, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_REQUESTED_CACHE + i));
 		}
 		//the graph is compiled again when the mode changes
-		const bool usesWorldCache = m_giData->usesWorldCache();
-		const RenderStageConnection giLight = usesWorldCache ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_LIGHT) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT);
-		const RenderStageConnection giDirection = usesWorldCache ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_DIRECTION) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION);
+		const bool usesPixelStage = m_giData->usesPixelStage();
+		const RenderStageConnection giLight = usesPixelStage ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_LIGHT) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_LIGHT);
+		const RenderStageConnection giDirection = usesPixelStage ? m_giPixelStage->getOutputConnection(GIPixelStage::GIPIXEL_STAGE_CONNECTION_DIRECTION) : m_giReferenceStage->getOutputConnection(GIReferenceStage::GIREFERENCE_STAGE_CONNECTION_DIRECTION);
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_LIGHT, giLight);
 		m_lightingStage->setInputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_GI_DIRECTION, giDirection);
 		m_giDebugViewStage->setInputConnection(GIDebugViewStage::GIDEBUGVIEW_STAGE_CONNECTION_LIGHT, giLight);
@@ -297,6 +299,9 @@ namespace YAPT
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_CURRENT));
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_PREVIOUS_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_PREVIOUS));
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_DISPLACEMENT, m_motionStage->getOutputConnection(RealtimeMotionStage::REALTIMEMOTION_STAGE_CONNECTION_DISPLACEMENT));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_AVERAGE));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_FINE_ENVIRONMENT, m_giEnvironmentStage->getOutputConnection(GIEnvironmentStage::GIENVIRONMENT_STAGE_CONNECTION_FINE));
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_LIGHT, giLight);
 		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_DIRECTION, giDirection);
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_REFLECTION));

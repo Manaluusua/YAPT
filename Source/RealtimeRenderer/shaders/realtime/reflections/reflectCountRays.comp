@@ -1,0 +1,17 @@
+#include "realtime/realtimeCommon.hlsl"
+#include "realtime/reflections/reflectionTypes.h"
+
+//A dispatch of reflectRays.comp for the rays that reflectScreen.comp left
+
+RWByteAddressBuffer g_rayCounts : register(u130, space0);
+RWByteAddressBuffer g_rayArguments : register(u131, space0);
+
+[numthreads(1, 1, 1)]
+void main()
+{
+	uint count = g_rayCounts.Load(REFLECTION_RAYS_ADDED * 4);
+	g_rayCounts.Store(REFLECTION_RAYS_ADDED * 4, 0);
+	g_rayCounts.Store(REFLECTION_RAYS_TO_TRACE * 4, count);
+	uint groups = (count + REFLECTION_RAYS_PER_GROUP - 1) / REFLECTION_RAYS_PER_GROUP;
+	g_rayArguments.Store3(0, uint3(min(groups, REFLECTION_RAY_GROUPS_PER_ROW), (groups + REFLECTION_RAY_GROUPS_PER_ROW - 1) / REFLECTION_RAY_GROUPS_PER_ROW, 1));
+}

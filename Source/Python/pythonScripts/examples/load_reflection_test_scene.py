@@ -1,7 +1,7 @@
 """
 A mirror wall, a polished floor and a row of metal spheres that get rougher from left to right, the test scene for reflections.
 Colored boxes, a pole and a ball stand in front of the mirror, which shows their back sides. The columns behind the camera are
-only visible in reflections. Turn on Realtime.Reflections.ScreenTrace.
+only visible in reflections, if the rays are ray traced. Turn on Realtime.Reflections.ScreenTrace and RayTracing.
 The sun shines along the mirror, because Realtime (WIP) doesn't show light that a mirror throws on other surfaces. The path
 tracer is about 3 times darker.
 Tests change the constants with the replacements of TestHarness.load_scene.
