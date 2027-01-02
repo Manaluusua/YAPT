@@ -1,6 +1,7 @@
 #include <RealtimeRenderer/RealtimeVariables.h>
 #include <Renderer/Shared/CRendererConfiguration.h>
 #include <realtime/gi/giTypes.h>
+#include <realtime/reflections/reflectionTypes.h>
 #include <realtime/shadowTypes.h>
 #include <realtime/subsurfaceTypes.h>
 
@@ -8,7 +9,7 @@ namespace YAPT
 {
 	void registerRealtimeVariables(CRendererConfiguration& config)
 	{
-		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells", "GIProbes", "GIUpdates", "Reflections", "ReflectionRays" };
+		const char* const debugViews[] = { "Lit", "Instances", "Meshlets", "Depth", "DepthPyramid", "CullPhase", "LightCount", "ShadowTiles", "ShadowAtlas", "ShadowFactor", "DiffuseLighting", "Specular", "SubsurfaceRadius", "FroxelLights", "PoseSlots", "Motion", "Reprojection", "GIIndirect", "GICells", "GIProbes", "GIUpdates", "Reflections", "ReflectionRays", "ReflectionHistory" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_VIEW, 0, debugViews);
 
 		const char* const offOn[] = { "OFF", "ON" };
@@ -43,6 +44,8 @@ namespace YAPT
 		config.registerFloat(RVARNAME_REALTIME_REFLECTIONS_THICKNESS, 0.01f, 0.f, 1.f);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS, 0, offOn);
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS, 1, offOn);
+		const char* const reflectionHistories[] = { "OFF", "SURFACE", "REFLECTED" };
+		config.registerOptions(RVARNAME_REALTIME_DEBUG_REFLECTIONS_HISTORY, REFLECTION_HISTORY_REFLECTED, reflectionHistories);
 
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);

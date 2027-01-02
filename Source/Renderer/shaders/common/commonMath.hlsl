@@ -92,6 +92,13 @@ void constructVectorBase(float3 v, out float3 v2Out, out float3 v3Out) {
 	v3Out = cross(v, v2Out);
 }
 
+//A half float next to the value, by chance such that it is right on average. Otherwise small changes would get lost, and an average would never
+//arrive at its value
+float3 roundToHalf(float3 value, float random)
+{
+	return asfloat((asuint(value) + (uint)(random * 0x2000)) & ~0x1FFFu);
+}
+
 //octahedral mapping of a unit vector to [-1, 1]^2
 float2 encodeOctahedral(float3 n)
 {

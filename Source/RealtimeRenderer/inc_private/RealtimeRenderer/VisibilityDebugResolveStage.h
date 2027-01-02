@@ -29,6 +29,7 @@ namespace YAPT
 			VISIBILITYRESOLVE_STAGE_CONNECTION_PREVIOUS_SURFACES, //input, RealtimeSurfaceStage
 			VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION, //input, ReflectionStage
 			VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION_RAY_LIGHT, //input, ReflectionStage
+			VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION_HISTORY_VIEW, //input, ReflectionStage
 			VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY_HISTORY //output: where the previous frame's visibility was read, for the next node that uses the texture
 		};
 

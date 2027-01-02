@@ -553,6 +553,15 @@
 				}
 			]
 		},
+		"realtimeReflectAverage": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/reflections/reflectAverage.comp"
+				}
+			]
+		},
 		"realtimeReflectAdd": {
 			"stages":
 			[

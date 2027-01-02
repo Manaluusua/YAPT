@@ -103,7 +103,7 @@ def create_ball(segments=SEGMENTS):
     triangles = _grid_indices(rows, segments).reshape(-1, 3)
     corners = positions[triangles]
     area = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
-    indices = triangles[area > 1e-6].reshape(-1)
+    indices = triangles[area > 1e-6 * area.max()].reshape(-1)
     return Geometry(positions, normals, tangents, uvs, indices, [(0, len(indices), 0)])
 
 

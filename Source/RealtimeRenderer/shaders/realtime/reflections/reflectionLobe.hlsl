@@ -2,6 +2,7 @@
 #define REFLECTION_LOBE_HLSL_INCL
 
 #include "common/ggx.hlsl"
+#include "realtime/realtimeCommon.hlsl"
 #include "realtime/reflections/reflectionCommon.hlsl"
 
 //the same surfaces as in isDeltaGGX
@@ -60,6 +61,12 @@ struct ReflectionLobe
 		return fresnel / fresnelAverage * masking / (masking + smithLambdaGGX(direction, alpha, alpha));
 	}
 };
+
+//In pixels, how wide the cone is that a surface reflects, seen where it hits something at this distance. viewDistance: of the surface
+float getLobeRadius(float alpha, float hitDistance, float viewDistance)
+{
+	return 2.f * alpha * hitDistance / (hitDistance + viewDistance) * g_realtimeView.nearFar.w;
+}
 
 ReflectionLobe makeReflectionLobe(ShadingInfo info, float3 toCameraWS)
 {

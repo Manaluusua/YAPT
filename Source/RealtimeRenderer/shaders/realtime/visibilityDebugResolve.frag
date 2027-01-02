@@ -1,6 +1,7 @@
 #include "realtimeCommon.hlsl"
 #include "reprojection.hlsl"
 #include "reprojectionCheck.hlsl"
+#include "motionColor.hlsl"
 #include "realtime/reflections/reflectionCommon.hlsl"
 #include "common/commonMath.hlsl"
 #include "sharedIncludes/depthConventions.h"
@@ -26,6 +27,7 @@ Texture2D<float4> g_giDebugColor : register(t80, space0); //a single pixel in al
 //a single pixel while nothing is traced
 Texture2D<float4> g_reflection : register(t112, space0);
 Texture2D<float4> g_reflectionRayLight : register(t116, space0);
+Texture2D<float4> g_reflectionHistoryView : register(t128, space0); //a single pixel in all other views
 
 struct Input
 {
@@ -49,18 +51,6 @@ float4 depthToDebugColor(float depth)
 	float distance = depthToViewDistance(depth, nearFar);
 	float t = saturate(log(distance / nearFar.x) / log(nearFar.y / nearFar.x));
 	return float4((1.f - t).xxx, 1.f);
-}
-
-//black only if it is exactly 0. Otherwise the hue is the direction and the brightness the length, from 0.15 at 0.01 pixels to 1 at 100 pixels
-float3 motionToColor(float2 motion)
-{
-	if (all(motion == 0.f))
-	{
-		return 0.f;
-	}
-	float hue = atan2(motion.y, motion.x) / (2.f * PI) + 0.5f;
-	float brightness = lerp(0.15f, 1.f, saturate(log10(length(motion)) * 0.25f + 0.5f));
-	return saturate(abs(frac(hue + float3(0.f, 2.f, 1.f) / 3.f) * 6.f - 3.f) - 1.f) * brightness;
 }
 
 float4 main(Input input) : SV_TARGET
@@ -90,6 +80,10 @@ float4 main(Input input) : SV_TARGET
 		g_reflectionRayLight.GetDimensions(blocks.x, blocks.y);
 		uint2 raySpacing = min(((uint2)g_realtimeView.renderResolution.xy + blocks - 1) / blocks, 2);
 		return float4(getReflectionSourceColor(g_reflectionRayLight.Load(int3((uint2)input.pos.xy / raySpacing, 0)).a), 1.f);
+	}
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTION_HISTORY)
+	{
+		return g_reflectionHistoryView.Load(int3(input.pos.xy, 0));
 	}
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_DEPTH)
 	{

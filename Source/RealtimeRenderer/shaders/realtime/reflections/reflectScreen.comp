@@ -14,12 +14,15 @@ struct ReflectScreenPushConstants
 PUSH_CONSTANTS_DECLARE(ReflectScreenPushConstants, g_trace);
 
 Texture2D<uint4> g_shadingInfo : register(t5, space0);
+Texture2D<float4> g_displacement : register(t105, space0);
 Texture2D<float4> g_litColor : register(t110, space0);
 RWByteAddressBuffer g_stats : register(u114, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> g_rayLight : register(u115, space0);
 [[vk::image_format("rg32ui")]]
 RWTexture2D<uint2> g_rays : register(u117, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_hitDisplacement : register(u119, space0);
 
 static const float MIN_RAY_ELEVATION = 0.01f;
 static const uint MAX_DIRECTION_ATTEMPTS = 4;
@@ -83,9 +86,10 @@ ReflectionRay chooseRay(uint2 pixel, ReflectionLobe lobe, float3 mirroredWS, flo
 	return ray;
 }
 
-float4 traceReflection(uint2 pixel, out ReflectionRay ray)
+float4 traceReflection(uint2 pixel, out ReflectionRay ray, out float4 displacement)
 {
 	ray = (ReflectionRay)0;
+	displacement = 0.f;
 	ShadingInfo info = unpackShadingInfo(g_shadingInfo.Load(int3(pixel, 0)));
 	if (reflectionWeight(info, g_trace.maxRoughness) <= 0.f)
 	{
@@ -116,6 +120,7 @@ float4 traceReflection(uint2 pixel, out ReflectionRay ray)
 	}
 	ray.distance = trace.distance;
 	float2 resolution = g_realtimeView.renderResolution.xy;
+	displacement = loadDisplacement(g_displacement, min((int2)trace.pixel, (int2)resolution - 1));
 	float2 toBorder = min(trace.pixel, resolution - trace.pixel);
 	float share = saturate(min(toBorder.x, toBorder.y) / (BORDER_FADE * resolution.y));
 	return float4(lerp(indirect, getHitLight(trace, start + trace.distance * ray.directionWS, ray.directionWS), share), certainty * lerp(REFLECTION_SOURCE_INDIRECT, REFLECTION_SOURCE_SCREEN, share));
@@ -129,7 +134,12 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	if (all(dispatchId.xy < blocks))
 	{
 		ReflectionRay ray;
-		g_rayLight[dispatchId.xy] = traceReflection(getTracedPixel(dispatchId.xy, g_trace.raySpacing), ray);
+		float4 displacement;
+		g_rayLight[dispatchId.xy] = traceReflection(getTracedPixel(dispatchId.xy, g_trace.raySpacing), ray, displacement);
 		g_rays[dispatchId.xy] = packReflectionRay(ray);
+		if (haveSurfacesMoved())
+		{
+			g_hitDisplacement[dispatchId.xy] = displacement;
+		}
 	}
 }

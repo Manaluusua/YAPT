@@ -2,6 +2,7 @@
 
 #include <Math/Math.h>
 #include <Common/JobScheduler.h>
+#include <Common/Vector.h>
 #include <RealtimeRenderer/RealtimeGIChanges.h>
 #include <RealtimeRenderer/RealtimeLightTree.h>
 #include <Renderer/Shared/RendererVariableHandles.h>
@@ -41,7 +42,8 @@ namespace YAPT
 	};
 
 	//what the stages of global illumination share: the mode, the environment, the light trees, where light changes, and for how many frames nothing has changed.
-	//The passes average their results over these frames, and record nothing once there were Realtime.GI.SettleFrames of them
+	//The passes average their results over these frames, and record nothing once there were Realtime.GI.SettleFrames of them. The reflections use the same
+	//count, also in GI_MODE_OFF
 	class RealtimeGIData
 	{
 	public:
@@ -58,13 +60,16 @@ namespace YAPT
 		uint32_t getMode() const;
 		bool usesWorldCache() const { return getMode() == GI_MODE_CACHE || usesProbes(); }
 		bool usesProbes() const { return getMode() == GI_MODE_PROBES; }
+		//whether ReflectionStage traces rays
+		bool usesReflections() const { return m_screenTraceVar.get() != 0; }
 		//pixels per side of a tile with one probe
 		uint32_t getProbeSpacing() const;
 		//tiles per side of an area, 1, 2, 4 or 8
 		uint32_t getProbeAreaTiles() const;
 		//0: no limit
 		uint32_t getProbeUpdateBudget() const;
-		//after update: whether the passes have to run in this frame. Otherwise their results stay as they are
+		//After update: whether the passes have to run in this frame. Otherwise their results stay as they are. Also true in GI_MODE_OFF if there are
+		//reflections
 		bool isRunning() const { return m_running; }
 		//after update: something changed, so averages of earlier frames are wrong
 		bool hasChanged() const { return m_changed; }
@@ -80,6 +85,8 @@ namespace YAPT
 		bool hasHistory() const;
 
 	private:
+
+		static const uint32_t MAX_REFLECTION_SETTINGS = 24;
 
 		//everything the light in the scene depends on, apart from moving surfaces
 		struct Inputs
@@ -99,6 +106,10 @@ namespace YAPT
 			uint32_t mode;
 			uint32_t referencePaths;
 			uint32_t referenceEnvironment;
+			//0 without reflections, which show what the lighting pass has drawn
+			uint32_t usesReflections;
+			uint32_t debugView;
+			uint32_t reflectionSettings[MAX_REFLECTION_SETTINGS];
 
 			//what differs, nullptr if nothing does
 			const char* findDifference(const Inputs& o) const;
@@ -110,6 +121,7 @@ namespace YAPT
 		void updateConstants(const Inputs& inputs);
 		uint32_t getChangeDuration() const;
 		void prepareChanges(const Inputs& inputs);
+		void logRunning(const Inputs& inputs, const char* change) const;
 		void uploadConstants();
 
 		CRenderer* m_renderer;
@@ -134,6 +146,10 @@ namespace YAPT
 		IntVarHandle m_probeAreaSizeVar;
 		IntVarHandle m_probeUpdateBudgetVar;
 		OptionsVarHandle m_logStatsVar;
+		OptionsVarHandle m_screenTraceVar;
+		OptionsVarHandle m_debugViewVar;
+		OptionsVarHandle m_logReflectionStatsVar;
+		Vector<const void*> m_reflectionSettings; //values of variables, 4 bytes each
 		bool m_supported;
 		bool m_warnedUnsupported;
 		bool m_running;

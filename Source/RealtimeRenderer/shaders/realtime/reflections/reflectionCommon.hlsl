@@ -8,13 +8,24 @@
 //realtime/gi/giResources.hlsl
 //t109: pyramid of the nearest depths
 //t110: lit color
-//u111: reflected light, where it is written
-//t112: reflected light. Alpha: number of rays, each counts by how well it fits
+//u111: what the rays of this frame bring to a pixel, where it is written
+//t112: average over the last frames. Alpha: number of rays per frame, each counts by how well it fits
+//t113: what the rays of this frame bring to a pixel. Alpha: number of rays
 //u114: REFLECTION_STATS_COUNTERS counters
 //u115: light of the rays, where it is written
 //t116: light of the rays. Alpha: REFLECTION_SOURCE_*
 //u117: packReflectionRay, where it is written
 //t118: packReflectionRay
+//u119: displacement of what the rays hit, where it is written
+//t120: displacement of what the rays hit, see loadDisplacement. Not written in frames in which nothing moved
+//u121: what a pixel reflects, where it is written
+//t122: what a pixel reflects. xyz: its displacement, w: its distance from the surface, 0 without a reflection, negative without a previous position
+//u123: average over the last frames, where it is written
+//t124: the average up to the previous frame
+//u125: packReflectionHistory, where it is written
+//t126: packReflectionHistory of the previous frame
+//u127: the view ReflectionHistory, where it is written
+//t128: the view ReflectionHistory
 
 //Share of the reflected light that is traced, the rest is the indirect light of the surface. The lighting pass leaves this share out, and reflectAdd.frag
 //adds it. Both have to use values from the shading info, which are rounded
@@ -32,6 +43,9 @@ float averageGrazingShare(float cosTheta, float roughness)
 }
 
 //What a ray found, for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
+//distance in t122 of light that belongs to the surface itself, because its rays found nothing
+static const float REFLECTED_SURFACE_DISTANCE = 1e-3f;
+
 static const float REFLECTION_SOURCE_NOT_TRACED = 0.f;
 static const float REFLECTION_SOURCE_INDIRECT = 1.f; //the indirect light of the surface. Up to 2 for the share that comes from the screen
 static const float REFLECTION_SOURCE_SCREEN = 2.f;

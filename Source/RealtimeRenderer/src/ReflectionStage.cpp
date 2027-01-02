@@ -24,24 +24,43 @@ namespace YAPT
 		{
 			TRACE_SLOT_RAY_LIGHT,
 			TRACE_SLOT_RAYS,
+			TRACE_SLOT_HIT_DISPLACEMENT,
 			TRACE_SLOT_STATS,
 			TRACE_SLOT_PYRAMID,
 			TRACE_SLOT_LIT_COLOR,
 			TRACE_SLOT_SHADING_INFO,
 			TRACE_SLOT_SURFACES,
+			TRACE_SLOT_DISPLACEMENT,
 			TRACE_SLOT_GI_LIGHT,
 			TRACE_SLOT_GI_DIRECTION
 		};
 
 		enum ResolveSlots
 		{
-			RESOLVE_SLOT_REFLECTION,
+			RESOLVE_SLOT_LIGHT,
+			RESOLVE_SLOT_REFLECTED_POINT,
 			RESOLVE_SLOT_RAY_LIGHT,
 			RESOLVE_SLOT_RAYS,
+			RESOLVE_SLOT_HIT_DISPLACEMENT,
 			RESOLVE_SLOT_SHADING_INFO,
 			RESOLVE_SLOT_SURFACES,
 			RESOLVE_SLOT_GI_LIGHT,
 			RESOLVE_SLOT_GI_DIRECTION
+		};
+
+		enum AverageSlots
+		{
+			AVERAGE_SLOT_LIGHT,
+			AVERAGE_SLOT_HISTORY,
+			AVERAGE_SLOT_VIEW,
+			AVERAGE_SLOT_NEW_LIGHT,
+			AVERAGE_SLOT_REFLECTED_POINT,
+			AVERAGE_SLOT_SHADING_INFO,
+			AVERAGE_SLOT_SURFACES,
+			AVERAGE_SLOT_PREVIOUS_SURFACES,
+			AVERAGE_SLOT_DISPLACEMENT,
+			AVERAGE_SLOT_PREVIOUS_LIGHT,
+			AVERAGE_SLOT_PREVIOUS_HISTORY
 		};
 
 		enum AddSlots
@@ -76,16 +95,23 @@ namespace YAPT
 		m_depthNode(nullptr),
 		m_traceNode(nullptr),
 		m_resolveNode(nullptr),
+		m_averageNode(nullptr),
 		m_addNode(nullptr),
 		m_pyramid(YAPT_NULL_HANDLE),
 		m_pyramidCounter(YAPT_NULL_HANDLE),
 		m_pyramidMipCount(1),
+		m_averages{},
+		m_currentAverage(0),
+		m_isAverageValid(false),
 		m_hasFullTextures(false),
+		m_hasHistoryView(false),
+		m_runs(false),
 		m_raySpacing(1),
 		m_renderWidth(0),
 		m_renderHeight(0),
 		m_tracePushConstants{},
 		m_resolvePushConstants{},
+		m_averagePushConstants{},
 		m_statsBuffer(YAPT_NULL_HANDLE),
 		m_statsReadback(YAPT_NULL_HANDLE),
 		m_statsFence(InvalidFenceHandle),
@@ -102,7 +128,12 @@ namespace YAPT
 
 	bool ReflectionStage::isEnabled() const
 	{
-		return m_screenTraceVar.get() != 0;
+		return m_giData->usesReflections();
+	}
+
+	bool ReflectionStage::isHistoryViewSelected() const
+	{
+		return isEnabled() && m_sceneResources->getDebugView() == REALTIME_DEBUG_VIEW_OPTION_REFLECTION_HISTORY;
 	}
 
 	uint32_t ReflectionStage::calculatePyramidMipCount() const
@@ -119,12 +150,12 @@ namespace YAPT
 	void ReflectionStage::initialize(const InitializeData& data)
 	{
 		const CRendererConfiguration& config = getRenderer()->getConcreteRendererConfiguration();
-		m_screenTraceVar = config.getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE);
 		m_resolutionVar = config.getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_RESOLUTION);
 		m_maxRoughnessVar = config.getFloatVariable(RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS);
 		m_thicknessVar = config.getFloatVariable(RVARNAME_REALTIME_REFLECTIONS_THICKNESS);
 		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS);
 		m_reuseRaysVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS);
+		m_historyVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_REFLECTIONS_HISTORY);
 		m_renderResolutionVar = config.getIntVariable(RVARNAME_RENDER_RESOLUTION);
 
 		GfxApiHandle gfx = getRenderer()->getGfxHandle();
@@ -151,6 +182,8 @@ namespace YAPT
 		m_tracePass.createPipelineState();
 		m_resolvePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectResolve"), nullptr, 0);
 		m_resolvePass.createPipelineState();
+		m_averagePass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectAverage"), nullptr, 0);
+		m_averagePass.createPipelineState();
 
 		m_addPass.init(getRenderer(), shaders->getShaderPipeline("realtimeReflectAdd"), nullptr, 0);
 		BlendTargetDescription& blending = m_addPass.getPipelineStateHelper().setDefaults(1, true).blendTargetDescriptions[0];
@@ -162,18 +195,23 @@ namespace YAPT
 	void ReflectionStage::createNodes()
 	{
 		m_hasFullTextures = isEnabled();
+		m_hasHistoryView = isHistoryViewSelected();
 		m_pyramidMipCount = calculatePyramidMipCount();
 		m_raySpacing = calculateRaySpacing();
 		createDepthNode();
 		createTraceNode();
 		createResolveNode();
+		createAverageNode();
 		createAddNode();
 
 		RenderGraph* graph = getGraph();
 		graph->createEdge(m_depthNode, DEPTH_SLOT_PYRAMID, m_traceNode, TRACE_SLOT_PYRAMID);
 		graph->createEdge(m_traceNode, TRACE_SLOT_RAY_LIGHT, m_resolveNode, RESOLVE_SLOT_RAY_LIGHT);
 		graph->createEdge(m_traceNode, TRACE_SLOT_RAYS, m_resolveNode, RESOLVE_SLOT_RAYS);
-		graph->createEdge(m_resolveNode, RESOLVE_SLOT_REFLECTION, m_addNode, ADD_SLOT_REFLECTION);
+		graph->createEdge(m_traceNode, TRACE_SLOT_HIT_DISPLACEMENT, m_resolveNode, RESOLVE_SLOT_HIT_DISPLACEMENT);
+		graph->createEdge(m_resolveNode, RESOLVE_SLOT_LIGHT, m_averageNode, AVERAGE_SLOT_NEW_LIGHT);
+		graph->createEdge(m_resolveNode, RESOLVE_SLOT_REFLECTED_POINT, m_averageNode, AVERAGE_SLOT_REFLECTED_POINT);
+		graph->createEdge(m_averageNode, AVERAGE_SLOT_LIGHT, m_addNode, ADD_SLOT_REFLECTION);
 		graph->createEdge(m_traceNode, TRACE_SLOT_LIT_COLOR, m_addNode, ADD_SLOT_COLOR);
 		graph->markSlotUsedAfterGraph(m_depthNode, DEPTH_SLOT_COUNTER);
 		graph->markSlotUsedAfterGraph(m_traceNode, TRACE_SLOT_STATS);
@@ -191,7 +229,7 @@ namespace YAPT
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				ReflectionStage* stage = static_cast<ReflectionStage*>(usrData);
-				if (stage->m_hasFullTextures)
+				if (stage->m_runs)
 				{
 					stage->m_pyramidBuilder.dispatch(execContext.cmdBuffer);
 				}
@@ -205,8 +243,10 @@ namespace YAPT
 		{
 			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
 			{writtenTexture(ResourceFormat::RG32_UINT)},
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
 			{RenderGraphBufferSlotDefinition(RESOURCE_USAGE_STORAGE_BUFFER, ACCESS_FLAGS_READ_WRITE, SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE, m_pyramidMipCount)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
@@ -216,7 +256,8 @@ namespace YAPT
 		m_traceNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
-				static_cast<ReflectionStage*>(usrData)->executeTrace(execContext);
+				ReflectionStage* stage = static_cast<ReflectionStage*>(usrData);
+				stage->dispatch(stage->m_tracePass, &stage->m_tracePushConstants, sizeof(stage->m_tracePushConstants), stage->m_raySpacing, execContext);
 			},
 			this, "reflectScreen");
 	}
@@ -226,6 +267,8 @@ namespace YAPT
 		RenderGraphNodeSlotDefinition slotdefs[] =
 		{
 			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
 			{sampledTexture(SHADERSTAGE_COMPUTE)},
@@ -236,9 +279,35 @@ namespace YAPT
 		m_resolveNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
-				static_cast<ReflectionStage*>(usrData)->executeResolve(execContext);
+				ReflectionStage* stage = static_cast<ReflectionStage*>(usrData);
+				stage->dispatch(stage->m_resolvePass, &stage->m_resolvePushConstants, sizeof(stage->m_resolvePushConstants), 1, execContext);
 			},
 			this, "reflectResolve");
+	}
+
+	void ReflectionStage::createAverageNode()
+	{
+		RenderGraphNodeSlotDefinition slotdefs[] =
+		{
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
+			{writtenTexture(ResourceFormat::R32_UINT)},
+			{writtenTexture(ResourceFormat::RGBA16_SFLOAT)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{sampledTexture(SHADERSTAGE_COMPUTE)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::RGBA16_SFLOAT, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D, ResourceFormat::R32_UINT, RESOURCE_USAGE_SAMPLED_TEXTURE, ACCESS_FLAGS_READ, SHADERSTAGE_COMPUTE, 1, 1)}
+		};
+		m_averageNode = getGraph()->createComputeNode(countOf(slotdefs), slotdefs, []
+		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
+			{
+				ReflectionStage* stage = static_cast<ReflectionStage*>(usrData);
+				stage->dispatch(stage->m_averagePass, &stage->m_averagePushConstants, sizeof(stage->m_averagePushConstants), 1, execContext);
+			},
+			this, "reflectAverage");
 	}
 
 	void ReflectionStage::createAddNode()
@@ -259,7 +328,7 @@ namespace YAPT
 
 	bool ReflectionStage::needsRecompile()
 	{
-		return isEnabled() != m_hasFullTextures || calculatePyramidMipCount() != m_pyramidMipCount || calculateRaySpacing() != m_raySpacing;
+		return isEnabled() != m_hasFullTextures || isHistoryViewSelected() != m_hasHistoryView || calculatePyramidMipCount() != m_pyramidMipCount || calculateRaySpacing() != m_raySpacing;
 	}
 
 	void ReflectionStage::shutdown()
@@ -268,6 +337,7 @@ namespace YAPT
 		m_pyramidBuilder.deinit();
 		m_tracePass.deinit();
 		m_resolvePass.deinit();
+		m_averagePass.deinit();
 		m_addPass.deinit();
 		Gfx::destroyBuffer(gfx, m_pyramidCounter);
 		m_pyramidCounter = YAPT_NULL_HANDLE;
@@ -319,10 +389,38 @@ namespace YAPT
 		const uvec2 rayCount = (size + uvec2(m_raySpacing - 1)) / uvec2(m_raySpacing);
 		setTexture(m_traceNode, TRACE_SLOT_RAY_LIGHT, rayCount, "Reflection Ray Light");
 		setTexture(m_traceNode, TRACE_SLOT_RAYS, rayCount, "Reflection Rays");
-		setTexture(m_resolveNode, RESOLVE_SLOT_REFLECTION, size, "Reflected Light");
+		setTexture(m_traceNode, TRACE_SLOT_HIT_DISPLACEMENT, rayCount, "Reflection Hit Displacement");
+		setTexture(m_resolveNode, RESOLVE_SLOT_LIGHT, size, "New Reflected Light");
+		setTexture(m_resolveNode, RESOLVE_SLOT_REFLECTED_POINT, size, "Reflected Points");
+		setTexture(m_averageNode, AVERAGE_SLOT_VIEW, m_hasHistoryView ? size : uvec2(1), "Reflection History View");
+
+		const ResourceUsage usage = RESOURCE_USAGE_STORAGE_TEXTURE | RESOURCE_USAGE_SAMPLED_TEXTURE;
+		const ResourceFormat formats[] = { ResourceFormat::RGBA16_SFLOAT, ResourceFormat::R32_UINT };
+		const char* const names[][2] = { { "Reflected Light 0", "Reflection History 0" }, { "Reflected Light 1", "Reflection History 1" } };
+		for (size_t i = 0; i < 2; ++i)
+		{
+			for (size_t k = 0; k < 2; ++k)
+			{
+				const TextureHandle previous = m_averages[i][k];
+				m_averages[i][k] = data.resolutionDependantResourcesPool->requestTexture(TextureDesc(ResourceDimension::TEXTURE_2D, formats[k], usage, size.x, size.y, 1, 1), names[i][k]);
+				m_isAverageValid = m_isAverageValid && m_averages[i][k] == previous;
+			}
+		}
+		bindAverages();
 
 		m_addPass.setViewportSize(m_renderWidth, m_renderHeight);
 		m_addPass.createPsoIfRenderPassChanged();
+	}
+
+	void ReflectionStage::bindAverages()
+	{
+		RenderGraph* graph = getGraph();
+		const TextureHandle* current = m_averages[m_currentAverage];
+		const TextureHandle* previous = m_averages[1 - m_currentAverage];
+		graph->setRenderGraphResourceTexture(m_averageNode->getRenderGraphResourceIdForSlot(AVERAGE_SLOT_LIGHT), current[0]);
+		graph->setRenderGraphResourceTexture(m_averageNode->getRenderGraphResourceIdForSlot(AVERAGE_SLOT_HISTORY), current[1]);
+		graph->setRenderGraphResourceTexture(m_averageNode->getRenderGraphResourceIdForSlot(AVERAGE_SLOT_PREVIOUS_LIGHT), previous[0]);
+		graph->setRenderGraphResourceTexture(m_averageNode->getRenderGraphResourceIdForSlot(AVERAGE_SLOT_PREVIOUS_HISTORY), previous[1]);
 	}
 
 	JobHandle ReflectionStage::prepare(const PrepareData& data)
@@ -332,6 +430,7 @@ namespace YAPT
 
 	JobHandle ReflectionStage::update(const UpdateData& data)
 	{
+		m_runs = m_hasFullTextures && m_giData->isRunning();
 		if (!m_hasFullTextures)
 		{
 			return {};
@@ -340,15 +439,24 @@ namespace YAPT
 		m_tracePushConstants.maxRoughness = m_maxRoughnessVar.get();
 		m_tracePushConstants.thickness = m_thicknessVar.get();
 		m_tracePushConstants.raySpacing = m_raySpacing;
-		m_tracePushConstants.countsStats = m_logStatsVar.get() != 0 && statsAreDue;
+		m_tracePushConstants.countsStats = m_logStatsVar.get() != 0 && statsAreDue && m_runs;
 		m_resolvePushConstants.maxRoughness = m_maxRoughnessVar.get();
 		m_resolvePushConstants.raySpacing = m_raySpacing;
 		m_resolvePushConstants.reusesRays = m_reuseRaysVar.get() != 0;
+		m_averagePushConstants.history = m_isAverageValid && m_giData->hasHistory() ? m_historyVar.get() : REFLECTION_HISTORY_OFF;
+		m_averagePushConstants.drawsView = m_hasHistoryView;
 
 		RenderGraph* graph = getGraph();
-		m_pyramidBuilder.update(graph->getTextureViewFromNodeSlot(m_depthNode->getSortedIndex(), DEPTH_SLOT_DEPTH), uvec2(m_renderWidth, m_renderHeight), m_pyramid, m_pyramidCounter);
-		updateTracePass();
-		updateResolvePass();
+		if (m_runs)
+		{
+			m_currentAverage = 1 - m_currentAverage;
+			bindAverages();
+			m_pyramidBuilder.update(graph->getTextureViewFromNodeSlot(m_depthNode->getSortedIndex(), DEPTH_SLOT_DEPTH), uvec2(m_renderWidth, m_renderHeight), m_pyramid, m_pyramidCounter);
+			updateTracePass();
+			updateResolvePass();
+			updateAveragePass();
+			m_isAverageValid = true;
+		}
 
 		TextureViewHandle reflection = graph->getTextureViewFromNodeSlot(m_addNode->getSortedIndex(), ADD_SLOT_REFLECTION);
 		TextureViewHandle shadingInfo = graph->getTextureViewFromNodeSlot(m_addNode->getSortedIndex(), ADD_SLOT_SHADING_INFO);
@@ -368,6 +476,8 @@ namespace YAPT
 		rawDesc.flags = BufferViewFlagBits::BUFFERVIEWFLAGS_RAW;
 		TextureViewHandle rayLight = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_RAY_LIGHT);
 		TextureViewHandle rays = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_RAYS);
+		TextureViewHandle hitDisplacement = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_HIT_DISPLACEMENT);
+		TextureViewHandle displacement = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_DISPLACEMENT);
 		BufferViewHandle stats = Gfx::getBufferView(getRenderer()->getGfxHandle(), m_statsBuffer, rawDesc);
 		TextureViewHandle pyramid = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_PYRAMID);
 		TextureViewHandle litColor = graph->getTextureViewFromNodeSlot(nodeIndex, TRACE_SLOT_LIT_COLOR);
@@ -384,11 +494,13 @@ namespace YAPT
 			{72, 0, 1, DescriptorPtr(&giLight)},
 			{73, 0, 1, DescriptorPtr(&giDirection)},
 			{99, 0, 1, DescriptorPtr(&surfaces)},
+			{105, 0, 1, DescriptorPtr(&displacement)},
 			{109, 0, 1, DescriptorPtr(&pyramid)},
 			{110, 0, 1, DescriptorPtr(&litColor)},
 			{114, 0, 1, DescriptorPtr(&stats)},
 			{115, 0, 1, DescriptorPtr(&rayLight)},
-			{117, 0, 1, DescriptorPtr(&rays)}
+			{117, 0, 1, DescriptorPtr(&rays)},
+			{119, 0, 1, DescriptorPtr(&hitDisplacement)}
 		};
 		m_tracePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_tracePass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -398,7 +510,9 @@ namespace YAPT
 	{
 		RenderGraph* graph = getGraph();
 		const size_t nodeIndex = m_resolveNode->getSortedIndex();
-		TextureViewHandle reflection = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_REFLECTION);
+		TextureViewHandle light = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_LIGHT);
+		TextureViewHandle reflectedPoint = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_REFLECTED_POINT);
+		TextureViewHandle hitDisplacement = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_HIT_DISPLACEMENT);
 		TextureViewHandle rayLight = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_RAY_LIGHT);
 		TextureViewHandle rays = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_RAYS);
 		TextureViewHandle shadingInfo = graph->getTextureViewFromNodeSlot(nodeIndex, RESOLVE_SLOT_SHADING_INFO);
@@ -414,34 +528,59 @@ namespace YAPT
 			{72, 0, 1, DescriptorPtr(&giLight)},
 			{73, 0, 1, DescriptorPtr(&giDirection)},
 			{99, 0, 1, DescriptorPtr(&surfaces)},
-			{111, 0, 1, DescriptorPtr(&reflection)},
+			{111, 0, 1, DescriptorPtr(&light)},
 			{116, 0, 1, DescriptorPtr(&rayLight)},
-			{118, 0, 1, DescriptorPtr(&rays)}
+			{118, 0, 1, DescriptorPtr(&rays)},
+			{120, 0, 1, DescriptorPtr(&hitDisplacement)},
+			{121, 0, 1, DescriptorPtr(&reflectedPoint)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 	}
 
-	void ReflectionStage::executeTrace(const RenderGraphNodeExecutionContext& execContext)
+	void ReflectionStage::updateAveragePass()
 	{
-		if (!m_hasFullTextures)
-		{
-			return;
-		}
-		m_tracePass.bindForDispatch(execContext.cmdBuffer);
-		m_tracePass.pushConstants(execContext.cmdBuffer, &m_tracePushConstants, sizeof(m_tracePushConstants));
-		const uvec2 groupCount = getGroupCount((uvec2(m_renderWidth, m_renderHeight) + uvec2(m_raySpacing - 1)) / uvec2(m_raySpacing));
-		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, groupCount.x, groupCount.y, 1);
+		RenderGraph* graph = getGraph();
+		const size_t nodeIndex = m_averageNode->getSortedIndex();
+		TextureViewHandle light = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_LIGHT);
+		TextureViewHandle history = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_HISTORY);
+		TextureViewHandle view = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_VIEW);
+		TextureViewHandle newLight = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_NEW_LIGHT);
+		TextureViewHandle reflectedPoint = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_REFLECTED_POINT);
+		TextureViewHandle shadingInfo = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_SHADING_INFO);
+		TextureViewHandle surfaces = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_SURFACES);
+		TextureViewHandle previousSurfaces = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_PREVIOUS_SURFACES);
+		TextureViewHandle displacement = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_DISPLACEMENT);
+		TextureViewHandle previousLight = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_PREVIOUS_LIGHT);
+		TextureViewHandle previousHistory = graph->getTextureViewFromNodeSlot(nodeIndex, AVERAGE_SLOT_PREVIOUS_HISTORY);
+		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
+		BufferViewHandle giConstants = m_giData->getConstantsView();
+		DescriptorSetUpdate updates[] = {
+			{0, 0, 1, DescriptorPtr(&viewConstants)},
+			{5, 0, 1, DescriptorPtr(&shadingInfo)},
+			{71, 0, 1, DescriptorPtr(&giConstants)},
+			{99, 0, 1, DescriptorPtr(&surfaces)},
+			{105, 0, 1, DescriptorPtr(&displacement)},
+			{107, 0, 1, DescriptorPtr(&previousSurfaces)},
+			{113, 0, 1, DescriptorPtr(&newLight)},
+			{122, 0, 1, DescriptorPtr(&reflectedPoint)},
+			{123, 0, 1, DescriptorPtr(&light)},
+			{124, 0, 1, DescriptorPtr(&previousLight)},
+			{125, 0, 1, DescriptorPtr(&history)},
+			{126, 0, 1, DescriptorPtr(&previousHistory)},
+			{127, 0, 1, DescriptorPtr(&view)}
+		};
+		m_averagePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 	}
 
-	void ReflectionStage::executeResolve(const RenderGraphNodeExecutionContext& execContext)
+	void ReflectionStage::dispatch(PostProcessComputePassUtility& pass, const void* pushConstants, uint32_t sizeInBytes, uint32_t pixelsPerThread, const RenderGraphNodeExecutionContext& execContext)
 	{
-		if (!m_hasFullTextures)
+		if (!m_runs)
 		{
 			return;
 		}
-		m_resolvePass.bindForDispatch(execContext.cmdBuffer);
-		m_resolvePass.pushConstants(execContext.cmdBuffer, &m_resolvePushConstants, sizeof(m_resolvePushConstants));
-		const uvec2 groupCount = getGroupCount(uvec2(m_renderWidth, m_renderHeight));
+		pass.bindForDispatch(execContext.cmdBuffer);
+		pass.pushConstants(execContext.cmdBuffer, pushConstants, sizeInBytes);
+		const uvec2 groupCount = getGroupCount((uvec2(m_renderWidth, m_renderHeight) + uvec2(pixelsPerThread - 1)) / uvec2(pixelsPerThread));
 		Gfx::dispatch(getRenderer()->getGfxHandle(), execContext.cmdBuffer, groupCount.x, groupCount.y, 1);
 	}
 
@@ -523,10 +662,13 @@ namespace YAPT
 			conn = { m_addNode, ADD_SLOT_COLOR };
 			break;
 		case REFLECTION_STAGE_CONNECTION_REFLECTION:
-			conn = { m_resolveNode, RESOLVE_SLOT_REFLECTION };
+			conn = { m_averageNode, AVERAGE_SLOT_LIGHT };
 			break;
 		case REFLECTION_STAGE_CONNECTION_RAY_LIGHT:
 			conn = { m_traceNode, TRACE_SLOT_RAY_LIGHT };
+			break;
+		case REFLECTION_STAGE_CONNECTION_HISTORY_VIEW:
+			conn = { m_averageNode, AVERAGE_SLOT_VIEW };
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");
@@ -547,11 +689,20 @@ namespace YAPT
 		case REFLECTION_STAGE_CONNECTION_SHADING_INFO:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_SHADING_INFO);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_SHADING_INFO);
+			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_SHADING_INFO);
 			getGraph()->createEdge(connection.node, connection.slot, m_addNode, ADD_SLOT_SHADING_INFO);
 			break;
 		case REFLECTION_STAGE_CONNECTION_SURFACES:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_SURFACES);
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, RESOLVE_SLOT_SURFACES);
+			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_SURFACES);
+			break;
+		case REFLECTION_STAGE_CONNECTION_PREVIOUS_SURFACES:
+			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_PREVIOUS_SURFACES);
+			break;
+		case REFLECTION_STAGE_CONNECTION_DISPLACEMENT:
+			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_DISPLACEMENT);
+			getGraph()->createEdge(connection.node, connection.slot, m_averageNode, AVERAGE_SLOT_DISPLACEMENT);
 			break;
 		case REFLECTION_STAGE_CONNECTION_GI_LIGHT:
 			getGraph()->createEdge(connection.node, connection.slot, m_traceNode, TRACE_SLOT_GI_LIGHT);

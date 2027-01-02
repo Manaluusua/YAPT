@@ -19,6 +19,34 @@ namespace YAPT
 		//How long the averages around a change keep only their newest update. Light that surfaces give to each other is gone after a few rounds
 		const uint32_t MIN_CHANGE_FRAMES = 24;
 		const uint32_t MIN_CHANGE_ROUNDS = 3;
+
+		//what reflections depend on in addition, without the variables that only change when something is calculated
+		const char* const REFLECTION_OPTIONS[] = { RVARNAME_REALTIME_REFLECTIONS_RESOLUTION, RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS, RVARNAME_REALTIME_DEBUG_REFLECTIONS_HISTORY,
+			RVARNAME_REALTIME_SUBSURFACE_ENABLE, RVARNAME_REALTIME_SHADOWS_ENABLE };
+		const char* const REFLECTION_INTS[] = { RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_CLIPMAP_LEVELS, RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_TILES_PER_AXIS,
+			RVARNAME_REALTIME_SHADOWS_MAX_POOL_SLICES };
+		const char* const REFLECTION_FLOATS[] = { RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS, RVARNAME_REALTIME_REFLECTIONS_THICKNESS, RVARNAME_REALTIME_SHADOWS_RESOLUTION_SCALE,
+			RVARNAME_REALTIME_SHADOWS_LOCAL_TILE_WORLD_SIZE, RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_FIRST_LEVEL_EXTENT, RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_DEPTH_RANGE,
+			RVARNAME_REALTIME_SHADOWS_CONSTANT_BIAS, RVARNAME_REALTIME_SHADOWS_DIRECTIONAL_SLOPE_BIAS, RVARNAME_REALTIME_SHADOWS_LOCAL_SLOPE_BIAS, RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS };
+
+		//0 for views that leave the lit color and the passes of the reflections as they are
+		uint32_t getViewOfReflections(uint32_t debugView)
+		{
+			switch (debugView)
+			{
+			case REALTIME_DEBUG_VIEW_OPTION_LIGHT_COUNT:
+			case REALTIME_DEBUG_VIEW_OPTION_SHADOW_TILES:
+			case REALTIME_DEBUG_VIEW_OPTION_SHADOW_ATLAS:
+			case REALTIME_DEBUG_VIEW_OPTION_SHADOW_FACTOR:
+			case REALTIME_DEBUG_VIEW_OPTION_DIFFUSE_LIGHTING:
+			case REALTIME_DEBUG_VIEW_OPTION_SPECULAR:
+			case REALTIME_DEBUG_VIEW_OPTION_FROXEL_LIGHTS:
+			case REALTIME_DEBUG_VIEW_OPTION_REFLECTION_HISTORY:
+				return debugView;
+			default:
+				return 0;
+			}
+		}
 	}
 
 	const char* RealtimeGIData::Inputs::findDifference(const Inputs& o) const
@@ -33,6 +61,9 @@ namespace YAPT
 		if (environment != o.environment || environmentIntensity != o.environmentIntensity || ambient != o.ambient) return "the environment";
 		if (lightCutoff != o.lightCutoff || cacheCellScale != o.cacheCellScale || probeSpacing != o.probeSpacing
 			|| referencePaths != o.referencePaths || referenceEnvironment != o.referenceEnvironment) return "settings";
+		//nothing else needs to run again when they are switched off
+		if (usesReflections != 0 && (usesReflections != o.usesReflections || debugView != o.debugView
+			|| memcmp(reflectionSettings, o.reflectionSettings, sizeof(reflectionSettings)) != 0)) return "reflections";
 		return nullptr;
 	}
 
@@ -78,6 +109,14 @@ namespace YAPT
 		m_probeAreaSizeVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_AREA_SIZE);
 		m_probeUpdateBudgetVar = config.getIntVariable(RVARNAME_REALTIME_GI_PROBES_UPDATE_BUDGET);
 		m_logStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_GI_LOG_STATS);
+		m_screenTraceVar = config.getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE);
+		m_debugViewVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
+		m_logReflectionStatsVar = config.getOptionsVariable(RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS);
+
+		static_assert(countOf(REFLECTION_OPTIONS) + countOf(REFLECTION_INTS) + countOf(REFLECTION_FLOATS) <= MAX_REFLECTION_SETTINGS, "MAX_REFLECTION_SETTINGS is too small");
+		for (const char* name : REFLECTION_OPTIONS) m_reflectionSettings.push_back(config.getOptionsVariable(name).value);
+		for (const char* name : REFLECTION_INTS) m_reflectionSettings.push_back(config.getIntVariable(name).value);
+		for (const char* name : REFLECTION_FLOATS) m_reflectionSettings.push_back(config.getFloatVariable(name).value);
 	}
 
 	void RealtimeGIData::shutdown()
@@ -134,7 +173,7 @@ namespace YAPT
 
 	RealtimeGIData::Inputs RealtimeGIData::gatherInputs() const
 	{
-		Inputs inputs;
+		Inputs inputs = {};
 		inputs.viewVersion = m_renderer->getViewVersion();
 		inputs.meshVersion = m_renderer->getMeshManager().getVersion();
 		inputs.materialVersion = m_renderer->getMaterialManager().getVersion();
@@ -150,6 +189,15 @@ namespace YAPT
 		inputs.mode = getMode();
 		inputs.referencePaths = (uint32_t)m_referencePathsVar.get();
 		inputs.referenceEnvironment = m_referenceEnvironmentVar.get();
+		if (usesReflections())
+		{
+			inputs.usesReflections = 1;
+			inputs.debugView = getViewOfReflections(m_debugViewVar.get());
+			for (size_t i = 0; i < m_reflectionSettings.size(); ++i)
+			{
+				memcpy(&inputs.reflectionSettings[i], m_reflectionSettings[i], sizeof(uint32_t));
+			}
+		}
 		return inputs;
 	}
 
@@ -181,17 +229,11 @@ namespace YAPT
 		}
 		m_lastInputs = inputs;
 		const bool wasRunning = m_running;
-		m_running = inputs.mode != GI_MODE_OFF && m_averagedFrames < (uint32_t)m_settleFramesVar.get();
-		if (m_logStatsVar.get() != 0 && inputs.mode != GI_MODE_OFF && m_running != wasRunning)
+		const bool isUsed = inputs.mode != GI_MODE_OFF || inputs.usesReflections != 0;
+		m_running = isUsed && m_averagedFrames < (uint32_t)m_settleFramesVar.get();
+		if (isUsed && m_running != wasRunning)
 		{
-			if (m_running)
-			{
-				YAPT_LOG_DEBUG("Realtime GI: runs again from frame %u on (%s)", m_frame, m_changed ? change : "more frames to average");
-			}
-			else
-			{
-				YAPT_LOG_DEBUG("Realtime GI: stopped after %u frames without a change", m_averagedFrames);
-			}
+			logRunning(inputs, change);
 		}
 
 		JobHandle uploaded = {};
@@ -213,6 +255,24 @@ namespace YAPT
 			++m_frame;
 		}
 		return uploaded;
+	}
+
+	void RealtimeGIData::logRunning(const Inputs& inputs, const char* change) const
+	{
+		const bool hasGI = inputs.mode != GI_MODE_OFF;
+		if ((!hasGI || m_logStatsVar.get() == 0) && (inputs.usesReflections == 0 || m_logReflectionStatsVar.get() == 0))
+		{
+			return;
+		}
+		const char* name = hasGI ? "GI" : "reflections";
+		if (m_running)
+		{
+			YAPT_LOG_DEBUG("Realtime %s: runs again from frame %u on (%s)", name, m_frame, change != nullptr ? change : "more frames to average");
+		}
+		else
+		{
+			YAPT_LOG_DEBUG("Realtime %s: stopped after %u frames without a change", name, m_averagedFrames);
+		}
 	}
 
 	uint32_t RealtimeGIData::getChangeDuration() const

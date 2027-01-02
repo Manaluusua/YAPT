@@ -209,13 +209,6 @@ float4 loadHistory(uint2 pixel, PixelSurface surface)
 	return history;
 }
 
-//A half float next to the value, by chance such that it is right on average. Otherwise small changes would get lost, and an average would never
-//arrive at its value
-float3 roundToHalf(float3 value, float random)
-{
-	return asfloat((asuint(value) + (uint)(random * 0x2000)) & ~0x1FFFu);
-}
-
 #endif
 
 [numthreads(GI_GROUP_SIZE, GI_GROUP_SIZE, 1)]

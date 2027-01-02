@@ -1,0 +1,438 @@
+#include "realtime/reflections/reflectionLobe.hlsl"
+#include "realtime/reflections/reflectionRays.hlsl"
+#include "realtime/motionColor.hlsl"
+#include "realtime/reprojection.hlsl"
+
+//The reflected light of every pixel, averaged over the last frames. While something moves, the light of earlier frames is taken from where the
+//reflected point was seen, not from where the surface was
+
+//keep in sync with ReflectionStage::AveragePushConstants
+struct ReflectAveragePushConstants
+{
+	uint history; //REFLECTION_HISTORY_*, OFF also if there is no average of the previous frame
+	uint drawsView; //ReflectionHistory
+};
+PUSH_CONSTANTS_DECLARE(ReflectAveragePushConstants, g_average);
+
+Texture2D<uint4> g_shadingInfo : register(t5, space0);
+Texture2D<uint2> g_pixelSurfaces : register(t99, space0);
+Texture2D<float4> g_displacement : register(t105, space0);
+Texture2D<uint2> g_previousSurfaces : register(t107, space0);
+Texture2D<float4> g_newLight : register(t113, space0);
+Texture2D<float4> g_reflectedPoint : register(t122, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_light : register(u123, space0);
+Texture2D<float4> g_previousLight : register(t124, space0);
+[[vk::image_format("r32ui")]]
+RWTexture2D<uint> g_history : register(u125, space0);
+Texture2D<uint> g_previousHistory : register(t126, space0);
+[[vk::image_format("rgba16f")]]
+RWTexture2D<float4> g_view : register(u127, space0);
+
+//Frames that an average keeps while something changes
+static const float KEPT_FRAMES = 24.f;
+//While something changes, an average keeps this many rays per pixel of the cone's radius for every new one. A mirror needs none, because its own rays
+//bring no noise, and light that is taken from other places in every frame gets blurred
+static const float KEPT_RAYS_PER_RADIUS = 10.f;
+//with the light that the surface showed, because there is none for the reflected point
+static const float SURFACE_KEPT_FRAMES = 4.f;
+//After the last change averages keep this share of the frames since then
+static const float KEPT_SHARE = 0.5f;
+//So long after a change averages are limited to the range of the new light around the pixel. Shadows and indirect light need some frames to follow
+static const uint LIMITED_FRAMES = 16;
+static const int RANGE_RADIUS = 2;
+static const int MIRROR_RANGE_RADIUS = 1;
+//The weight of a mirror's history is 1 / the number of frames since its own ray. Without a limit wrong pixels at edges travel along with the image
+static const float MIN_MIRROR_WEIGHT = 0.3f;
+
+static const float MAX_ROUGHNESS_DIFFERENCE = 0.1f;
+//between the distances that two frames reflected, relative to the way of the light
+static const float MAX_DISTANCE_DIFFERENCE = 0.1f;
+static const float MIN_SAME_MIRROR_COSINE = 0.9f;
+static const float MIN_HISTORY_WEIGHT = 0.01f;
+static const float MAX_HISTORY_FRAMES = 1023.f;
+static const float MAX_LIGHT = 65504.f;
+
+float2x2 inverse2x2(float2x2 m)
+{
+	return float2x2(m._22, -m._12, -m._21, m._11) / determinant(m);
+}
+
+struct ReflectionHistory
+{
+	float3 light;
+	float weight; //number of rays per frame
+	float frames; //0: there is none
+	float distance;
+	float roughness;
+	float coverage; //share of the pixel that showed the same
+};
+
+uint packReflectionHistory(float distance, float frames, float roughness)
+{
+	return f32tof16(distance) | ((uint)(min(frames, MAX_HISTORY_FRAMES) + 0.5f) << 16) | ((uint)(saturate(roughness) * 63.f + 0.5f) << 26);
+}
+
+ReflectionHistory loadHistory(int2 pixel)
+{
+	float4 light = g_previousLight.Load(int3(pixel, 0));
+	uint packed = g_previousHistory.Load(int3(pixel, 0));
+	ReflectionHistory history;
+	history.light = light.rgb;
+	history.weight = light.a;
+	history.frames = (packed >> 16) & 0x3FF;
+	history.distance = f16tof32(packed & 0xFFFF);
+	history.roughness = (packed >> 26) / 63.f;
+	history.coverage = 1.f;
+	return history;
+}
+
+//the surface of a pixel and what it reflects
+struct Mirror
+{
+	float2 pixel; //its center
+	PixelSurface surface;
+	float3 normalWS; //of the material
+	float roughness;
+	float3 start; //from the camera
+	float4 displacement;
+	float hitDistance;
+	float3 hitDisplacement;
+	bool hitHasPrevious;
+	float2 hitDistances; //smallest and largest one that history may have
+
+	//Of the position and the normal towards a side, on the same surface. Flat if no pixel there shows it
+	void getChange(int2 side, out float3 step, out float3 turn)
+	{
+		const float MAX_ERROR = 0.1f;
+		step = 0.f;
+		turn = 0.f;
+		float count = 0.f;
+		for (int direction = -1; direction <= 1; direction += 2)
+		{
+			int2 neighbour = (int2)pixel + direction * side;
+			if (!isOnScreen(neighbour + 0.5f))
+			{
+				continue;
+			}
+			PixelSurface other = loadPixelSurface(g_pixelSurfaces, neighbour);
+			float3 offset = viewRay(neighbour + 0.5f) * other.viewDistance - start;
+			//0 on planes and spheres
+			float error = abs(dot(offset, surface.normalWS + other.normalWS));
+			if (other.viewDistance > 0.f && dot(surface.normalWS, other.normalWS) > MIN_SAME_MIRROR_COSINE && error < MAX_ERROR * length(offset))
+			{
+				step += direction * offset;
+				turn += direction * (other.normalWS - surface.normalWS);
+				count += 1.f;
+			}
+		}
+		if (count == 0.f)
+		{
+			step = (viewRay(pixel + side) - viewRay(pixel)) * surface.viewDistance;
+			return;
+		}
+		step /= count;
+		turn /= count;
+	}
+
+	//How much the surface bends light per length across the view, which depends on the direction. Returns false for a plane. right and up: orthogonal
+	//to the view
+	bool getSpread(float3 view, float3 right, float3 up, out float2x2 spread)
+	{
+		spread = (float2x2)0;
+		//the normals are stored with 16 bits per component
+		const float MIN_TURN = 6e-5f;
+		const int BASELINE = 2;
+		float3 stepX, turnX, stepY, turnY;
+		getChange(int2(BASELINE, 0), stepX, turnX);
+		getChange(int2(0, BASELINE), stepY, turnY);
+		if (max(dot(turnX, turnX), dot(turnY, turnY)) <= MIN_TURN * MIN_TURN)
+		{
+			return false;
+		}
+		float3 normal = surface.normalWS;
+		float3 bendX = reflect(-2.f * (dot(view, turnX) * normal + dot(view, normal) * turnX), normal);
+		float3 bendY = reflect(-2.f * (dot(view, turnY) * normal + dot(view, normal) * turnY), normal);
+		float2x2 bends = float2x2(dot(bendX, right), dot(bendY, right), dot(bendX, up), dot(bendY, up));
+		float2x2 steps = float2x2(dot(stepX, right), dot(stepY, right), dot(stepX, up), dot(stepY, up));
+		spread = mul(bends, inverse2x2(steps));
+		return true;
+	}
+
+	//Where the previous frame showed the reflected point. The view distance is the one of the reflecting surface there
+	Reprojection reprojectReflection()
+	{
+		//of the area that a curved mirror shows. Where it is 0 the image is infinitely large
+		const float MIN_SCALE = 0.01f;
+		//a rough surface reflects more from directions near its normal, which makes the image seem closer
+		float roughScale = (1.f - roughness) * (sqrt(1.f - roughness) + roughness);
+		float behind = roughScale * hitDistance;
+		float mirrorDistance = length(start);
+		//In a flat mirror the image is on the view ray, as far behind the surface as the point is in front of it. Movements are mirrored
+		float3 movement = roughScale * reflect(hitDisplacement - displacement.xyz, normalWS);
+		float3 cameraMovement = g_realtimeView.prevCameraPositionWS.xyz - g_realtimeView.cameraPositionWS.xyz - displacement.xyz;
+		bool isVisible = true;
+
+		float3 view = start / mirrorDistance;
+		float3 right, up;
+		constructVectorBase(view, right, up);
+		float2x2 spread;
+		if (getSpread(view, right, up, spread))
+		{
+			//The angles by which the view ray has to turn to go from the previous camera to the point's previous position, by way of the mirror
+			float2 cameraOffset = float2(dot(cameraMovement, right), dot(cameraMovement, up));
+			float2 pointOffset = float2(dot(movement, right), dot(movement, up));
+			float wayToCamera = mirrorDistance + behind;
+			float2x2 lens = mirrorDistance * behind * spread + float2x2(wayToCamera, 0.f, 0.f, wayToCamera);
+			isVisible = abs(determinant(lens)) > MIN_SCALE * sqr(wayToCamera);
+			float2 angles = isVisible ? mul(inverse2x2(lens), pointOffset - cameraOffset - behind * mul(spread, cameraOffset)) : 0.f;
+			//a flat mirror turns the view ray by (pointOffset - cameraOffset) / wayToCamera
+			float2 correction = wayToCamera * angles - (pointOffset - cameraOffset);
+			movement += correction.x * right + correction.y * up;
+		}
+
+		Reprojection image = reprojectViewDistance(pixel, surface.viewDistance * (1.f + behind / mirrorDistance), float4(displacement.xyz + movement, 0.f));
+		image.viewDistance = dot(start - cameraMovement, surface.normalWS) / dot(previousViewRay(image.pixel), surface.normalWS);
+		image.valid = image.valid && isVisible && hitHasPrevious && image.viewDistance > 0.f;
+		return image;
+	}
+
+	bool isPerfect()
+	{
+		return roughness < MAX_MIRROR_ROUGHNESS;
+	}
+
+	Reprojection reprojectSurface()
+	{
+		return reprojectViewDistance(pixel, surface.viewDistance, displacement);
+	}
+
+	void setReflectedPoint(float4 reflected)
+	{
+		hitDistance = abs(reflected.w);
+		hitDisplacement = reflected.xyz;
+		hitHasPrevious = reflected.w > 0.f;
+		setHitDistances(hitDistance, hitDistance);
+	}
+
+	void setHitDistances(float closest, float farthest)
+	{
+		float wayToCamera = length(start);
+		hitDistances.x = closest - MAX_DISTANCE_DIFFERENCE * (wayToCamera + closest);
+		hitDistances.y = farthest + MAX_DISTANCE_DIFFERENCE * (wayToCamera + farthest);
+	}
+
+	//the light that the previous frame showed at this position, from pixels with the same surface
+	ReflectionHistory fetchHistory(Reprojection previous, bool needsSameDistance)
+	{
+		HistoryTexels texels = findHistory(g_previousSurfaces, previous, surface.normalWS);
+		ReflectionHistory sum = (ReflectionHistory)0;
+		float weightSum = 0.f;
+		float largestWeight = 0.f;
+		for (uint i = 0; i < 4; ++i)
+		{
+			int2 texel = texels.first + int2(i & 1, i >> 1);
+			float weight = texels.weights[i];
+			if (weight <= 0.f || dot(loadPixelSurface(g_previousSurfaces, texel).normalWS, surface.normalWS) < MIN_SAME_MIRROR_COSINE)
+			{
+				continue;
+			}
+			ReflectionHistory history = loadHistory(texel);
+			//without a weight it is only a guess, from the rays of other pixels
+			if (history.weight <= (isPerfect() ? MIN_MIRROR_WEIGHT : 0.f) || abs(history.roughness - roughness) > MAX_ROUGHNESS_DIFFERENCE
+				|| (needsSameDistance && (history.distance < hitDistances.x || history.distance > hitDistances.y)))
+			{
+				continue;
+			}
+			sum.light += weight * history.weight * history.light;
+			sum.weight += weight * history.weight;
+			sum.frames += weight * history.frames;
+			sum.distance = weight > largestWeight ? history.distance : sum.distance;
+			largestWeight = max(largestWeight, weight);
+			weightSum += weight;
+		}
+		if (weightSum < MIN_HISTORY_WEIGHT)
+		{
+			return (ReflectionHistory)0;
+		}
+		sum.light /= sum.weight;
+		sum.weight /= weightSum;
+		sum.frames /= weightSum;
+		sum.coverage = weightSum;
+		return sum;
+	}
+};
+
+//of what the rays of this frame bring to the pixels around one
+struct LightRange
+{
+	float3 lowest;
+	float3 highest;
+	float4 closestHit; //like g_reflectedPoint, MAX_RAY_DISTANCE away if there is none
+	float4 farthestPoint;
+	float closestDistance;
+	float nearness; //see ReflectedPoint in reflectResolve.comp. Weighted by the cone that the surface reflects
+	float3 displacement;
+};
+
+LightRange getLightRange(int2 pixel, int reach, float wayToCamera, float radius)
+{
+	LightRange range;
+	range.lowest = MAX_LIGHT;
+	range.highest = 0.f;
+	range.closestHit = float4(0.f, 0.f, 0.f, MAX_RAY_DISTANCE);
+	range.farthestPoint = 0.f;
+	range.closestDistance = MAX_RAY_DISTANCE;
+	float4 sum = 0.f;
+	float weightSum = 0.f;
+	float falloff = 2.f / max(radius * radius, 1e-4f);
+	for (int y = -reach; y <= reach; ++y)
+	{
+		for (int x = -reach; x <= reach; ++x)
+		{
+			int2 other = clamp(pixel + int2(x, y), 0, (int2)g_realtimeView.renderResolution.xy - 1);
+			float4 reflected = g_reflectedPoint.Load(int3(other, 0));
+			if (reflected.w != 0.f)
+			{
+				float3 light = g_newLight.Load(int3(other, 0)).rgb;
+				range.lowest = min(range.lowest, light);
+				range.highest = max(range.highest, light);
+				float distance = abs(reflected.w);
+				range.closestDistance = min(range.closestDistance, distance);
+				range.closestHit = distance > REFLECTED_SURFACE_DISTANCE && distance < abs(range.closestHit.w) ? reflected : range.closestHit;
+				range.farthestPoint = distance > abs(range.farthestPoint.w) ? reflected : range.farthestPoint;
+				float nearness = 1.f / (wayToCamera + distance);
+				float weight = distance > REFLECTED_SURFACE_DISTANCE ? exp(-falloff * (x * x + y * y)) * nearness : 0.f;
+				sum += weight * float4(reflected.xyz, nearness);
+				weightSum += weight;
+			}
+		}
+	}
+	range.displacement = weightSum > 0.f ? sum.xyz / weightSum : 0.f;
+	range.nearness = weightSum > 0.f ? sum.w / weightSum : 1.f / (wayToCamera + REFLECTED_SURFACE_DISTANCE);
+	return range;
+}
+
+[numthreads(REFLECTION_GROUP_SIZE, REFLECTION_GROUP_SIZE, 1)]
+void main(uint3 dispatchId : SV_DispatchThreadID)
+{
+	uint2 pixel = dispatchId.xy;
+	if (any(pixel >= (uint2)g_realtimeView.renderResolution.xy))
+	{
+		return;
+	}
+	float4 newLight = g_newLight.Load(int3(pixel, 0));
+	float4 reflected = g_reflectedPoint.Load(int3(pixel, 0));
+	if (reflected.w == 0.f)
+	{
+		g_light[pixel] = 0.f;
+		g_history[pixel] = 0;
+		if (g_average.drawsView != 0)
+		{
+			g_view[pixel] = float4(0.05f, 0.05f, 0.05f, 1.f);
+		}
+		return;
+	}
+
+	ShadingInfo info = unpackShadingInfo(g_shadingInfo.Load(int3(pixel, 0)));
+	Mirror mirror;
+	mirror.pixel = pixel + 0.5f;
+	mirror.surface = loadPixelSurface(g_pixelSurfaces, pixel);
+	mirror.normalWS = info.normalWS;
+	mirror.roughness = info.roughness;
+	mirror.start = viewRay(pixel + 0.5f) * mirror.surface.viewDistance;
+	mirror.displacement = loadDisplacement(g_displacement, pixel);
+	mirror.setReflectedPoint(reflected);
+
+	bool isMirror = mirror.isPerfect();
+	float radius = isMirror ? 0.f : getLobeRadius(info.roughness * info.roughness, mirror.hitDistance, mirror.surface.viewDistance);
+	ReflectionHistory history = (ReflectionHistory)0;
+	float3 viewColor = 1.f;
+	if (g_average.history != REFLECTION_HISTORY_OFF)
+	{
+		LightRange range = (LightRange)0;
+		//the history of a mirror that didn't change is exact
+		bool isLimited = g_gi.unchangedFrames < (isMirror ? 1 : LIMITED_FRAMES);
+		if (isLimited)
+		{
+			range = getLightRange(pixel, isMirror ? MIRROR_RANGE_RADIUS : RANGE_RADIUS, length(mirror.start), radius);
+		}
+		if (g_gi.unchangedFrames > 0)
+		{
+			history = loadHistory(pixel);
+			viewColor = history.frames > 0.f ? 0.f : 1.f;
+		}
+		else if (mirror.displacement.w == 0.f)
+		{
+			if (!isMirror)
+			{
+				//rough surfaces see many distances
+				mirror.hitDistance = clamp(1.f / range.nearness - length(mirror.start), 0.f, MAX_RAY_DISTANCE);
+				mirror.hitDisplacement = range.displacement;
+				mirror.setHitDistances(range.closestDistance, abs(range.farthestPoint.w));
+			}
+			if (g_average.history == REFLECTION_HISTORY_REFLECTED)
+			{
+				//A pixel of a mirror without a ray of its own can show what any ray around it hit. The closest point that was visible hides the others
+				const float MIN_COVERAGE = 0.5f;
+				uint candidates = isMirror && newLight.a == 0.f ? 3 : 1;
+				float4 points[3] = { candidates == 1 ? reflected : range.closestHit, range.farthestPoint, reflected };
+				for (uint i = 0; i < candidates && history.coverage < MIN_COVERAGE; ++i)
+				{
+					if (isMirror)
+					{
+						mirror.setReflectedPoint(points[i]);
+					}
+					Reprojection image = mirror.reprojectReflection();
+					ReflectionHistory found = mirror.fetchHistory(image, true);
+					if (found.coverage >= history.coverage)
+					{
+						history = found;
+						viewColor = motionToColor(mirror.pixel - image.pixel);
+					}
+				}
+			}
+			//where something was uncovered in a mirror the rays next to the pixel are closer to the right light
+			bool usesReflected = g_average.history == REFLECTION_HISTORY_REFLECTED;
+			if (history.frames == 0.f && !(usesReflected && isMirror))
+			{
+				history = mirror.fetchHistory(mirror.reprojectSurface(), false);
+				history.frames = min(history.frames, usesReflected ? SURFACE_KEPT_FRAMES : MAX_HISTORY_FRAMES);
+				viewColor = history.frames > 0.f ? 0.5f : 1.f;
+			}
+		}
+		if (isLimited)
+		{
+			history.light = clamp(history.light, range.lowest, range.highest);
+		}
+	}
+
+	float3 light = newLight.rgb;
+	float weight = newLight.a;
+	float frames = 1.f;
+	if (history.frames > 0.f)
+	{
+		float keptFrames = min(history.frames, max(KEPT_FRAMES, KEPT_SHARE * g_gi.unchangedFrames) - 1.f);
+		if (g_gi.unchangedFrames == 0 || isMirror)
+		{
+			float keptRays = max(newLight.a, 1.f) * (1.f + KEPT_RAYS_PER_RADIUS * radius) - newLight.a;
+			keptFrames = min(keptFrames, keptRays / max(history.weight, 1e-6f));
+		}
+		float keptRays = keptFrames * history.weight;
+		float rays = keptRays + newLight.a;
+		light = rays > 0.f ? (keptRays * history.light + newLight.a * newLight.rgb) / rays : light;
+		frames = keptFrames + 1.f;
+		weight = rays / frames;
+		//the distance of other pixels' rays is only a guess
+		mirror.hitDistance = newLight.a > 0.f ? mirror.hitDistance : history.distance;
+		float2 random = getReflectionRandom(pixel, g_gi.randomSeed, 10);
+		light = roundToHalf(min(light, MAX_LIGHT), random.x);
+		weight = roundToHalf(min(weight, MAX_LIGHT), random.y).x;
+	}
+	g_light[pixel] = float4(light, weight);
+	g_history[pixel] = packReflectionHistory(mirror.hitDistance, frames, info.roughness);
+	if (g_average.drawsView != 0)
+	{
+		g_view[pixel] = float4(viewColor, 1.f);
+	}
+}

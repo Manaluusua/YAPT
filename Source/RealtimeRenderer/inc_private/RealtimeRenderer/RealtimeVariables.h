@@ -21,6 +21,7 @@
 #define REALTIME_DEBUG_VIEW_OPTION_GI_UPDATES 20
 #define REALTIME_DEBUG_VIEW_OPTION_REFLECTIONS 21
 #define REALTIME_DEBUG_VIEW_OPTION_REFLECTION_RAYS 22
+#define REALTIME_DEBUG_VIEW_OPTION_REFLECTION_HISTORY 23
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -96,6 +97,9 @@
 #define RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS "_DEBUG.Reflections.LogStats"
 //OFF: pixels only show the ray of their own block
 #define RVARNAME_REALTIME_DEBUG_REFLECTIONS_REUSE_RAYS "_DEBUG.Reflections.ReuseRays"
+//Where pixels look for the light of previous frames. REFLECTED: where the reflected point was, SURFACE: where the reflecting surface was,
+//OFF: nowhere, every frame is shown on its own. Options: REFLECTION_HISTORY_* in realtime/reflections/reflectionTypes.h
+#define RVARNAME_REALTIME_DEBUG_REFLECTIONS_HISTORY "_DEBUG.Reflections.History"
 //constant ambient light, scaled by the material's occlusion. With global illumination only the color of the sky without an environment
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse

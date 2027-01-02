@@ -14,8 +14,9 @@ namespace YAPT
 	class RealtimeSceneResources;
 	class RealtimeGIData;
 
-	//Rays from reflecting surfaces through the visible ones. Every pixel takes the light of the rays around it that fit to its surface, which is added to the
-	//lit color. Rays that find nothing bring the indirect light of their surface. Without Realtime.Reflections.ScreenTrace nothing is recorded, and the
+	//Rays from reflecting surfaces through the visible ones. Every pixel takes the light of the rays around it that fit to its surface and averages it with
+	//the light of the last frames, and the result is added to the lit color. Rays that find nothing bring the indirect light of their surface.
+	//When RealtimeGIData::isRunning returns false only the last result is added. Without Realtime.Reflections.ScreenTrace nothing is recorded, and the
 	//textures have a single pixel
 	class ReflectionStage final : public RenderStage
 	{
@@ -26,10 +27,13 @@ namespace YAPT
 			REFLECTION_STAGE_CONNECTION_COLOR, //output, the lit color with the reflections
 			REFLECTION_STAGE_CONNECTION_REFLECTION, //output, for the debug views
 			REFLECTION_STAGE_CONNECTION_RAY_LIGHT, //output, for the debug views
+			REFLECTION_STAGE_CONNECTION_HISTORY_VIEW, //output, a single pixel if it isn't selected
 			REFLECTION_STAGE_CONNECTION_LIT_COLOR, //input, the reflections are drawn into the same texture
 			REFLECTION_STAGE_CONNECTION_DEPTH, //input
 			REFLECTION_STAGE_CONNECTION_SHADING_INFO, //input
 			REFLECTION_STAGE_CONNECTION_SURFACES, //input, RealtimeSurfaceStage
+			REFLECTION_STAGE_CONNECTION_PREVIOUS_SURFACES, //input, RealtimeSurfaceStage
+			REFLECTION_STAGE_CONNECTION_DISPLACEMENT, //input, RealtimeMotionStage
 			REFLECTION_STAGE_CONNECTION_GI_LIGHT, //input
 			REFLECTION_STAGE_CONNECTION_GI_DIRECTION //input
 		};
@@ -70,6 +74,13 @@ namespace YAPT
 			uint32_t reusesRays;
 		};
 
+		//keep in sync with realtime/reflections/reflectAverage.comp
+		struct AveragePushConstants
+		{
+			uint32_t history;
+			uint32_t drawsView;
+		};
+
 		//keep in sync with realtime/reflections/reflectAdd.frag
 		struct AddPushConstants
 		{
@@ -77,16 +88,19 @@ namespace YAPT
 		};
 
 		bool isEnabled() const;
+		bool isHistoryViewSelected() const;
 		uint32_t calculatePyramidMipCount() const;
 		uint32_t calculateRaySpacing() const;
 		void createDepthNode();
 		void createTraceNode();
 		void createResolveNode();
+		void createAverageNode();
 		void createAddNode();
+		void bindAverages();
 		void updateTracePass();
 		void updateResolvePass();
-		void executeTrace(const RenderGraphNodeExecutionContext& execContext);
-		void executeResolve(const RenderGraphNodeExecutionContext& execContext);
+		void updateAveragePass();
+		void dispatch(PostProcessComputePassUtility& pass, const void* pushConstants, uint32_t sizeInBytes, uint32_t pixelsPerThread, const RenderGraphNodeExecutionContext& execContext);
 		void executeAdd(const RenderGraphNodeExecutionContext& execContext);
 		void updateStats();
 		void logStats();
@@ -96,27 +110,36 @@ namespace YAPT
 		DepthPyramidBuilder m_pyramidBuilder;
 		PostProcessComputePassUtility m_tracePass;
 		PostProcessComputePassUtility m_resolvePass;
+		PostProcessComputePassUtility m_averagePass;
 		PostProcessGraphicsPassUtility m_addPass;
 		ComputeNode* m_depthNode;
 		ComputeNode* m_traceNode;
 		ComputeNode* m_resolveNode;
+		ComputeNode* m_averageNode;
 		RenderNode* m_addNode;
 		TextureHandle m_pyramid;
 		BufferHandle m_pyramidCounter;
 		uint32_t m_pyramidMipCount;
+		//light and history, they swap roles in every frame in which the passes run
+		TextureHandle m_averages[2][2];
+		uint32_t m_currentAverage;
+		bool m_isAverageValid;
 		bool m_hasFullTextures;
+		bool m_hasHistoryView;
+		bool m_runs; //in this frame. Otherwise only the last average is added
 		uint32_t m_raySpacing; //pixels per ray along x and y
 		uint32_t m_renderWidth;
 		uint32_t m_renderHeight;
 		TracePushConstants m_tracePushConstants;
 		ResolvePushConstants m_resolvePushConstants;
+		AveragePushConstants m_averagePushConstants;
 
-		OptionsVarHandle m_screenTraceVar;
 		OptionsVarHandle m_resolutionVar;
 		FloatVarHandle m_maxRoughnessVar;
 		FloatVarHandle m_thicknessVar;
 		OptionsVarHandle m_logStatsVar;
 		OptionsVarHandle m_reuseRaysVar;
+		OptionsVarHandle m_historyVar;
 		IntVarHandle m_renderResolutionVar;
 
 		BufferHandle m_statsBuffer;

@@ -10,10 +10,15 @@
     front of the mirror the image is compared with BPT_WITH_NEE wherever the view says that it comes from the screen and
     isn't a guess
   - glossy: a floor that reflects glowing tiles, by its roughness, compared with BPT_WITH_NEE. Every frame is noisy, so many are averaged. The rays of
-    a pixel count by how well they fit to it, as they will in the average over time. Without the rays of the neighbours the result is nearly exact,
-    and the other ones have to agree with it
+    a pixel count by how well they fit to it, as in the average over time, which is off here. Without the rays of the neighbours the result is
+    nearly exact, and the other ones have to agree with it
   - resolution: with Half every pixel of a mirror gets its own ray in one of four frames, and that one brings the same light as with Full. With an odd
     number of pixels the last ones get more
+  - settle: the average over time. Half and Full settle to the same image, which is the one of the path tracer. After that it stays the same until
+    something changes, then it settles to the image of a fresh start. Also without global illumination
+  - reprojection: where the previous frame showed what a mirror reflects, from the colors of the view ReflectionHistory, compared with the exact
+    position calculated in numpy. For a flat and a bulging mirror, while the camera, the reflected objects or the mirror move
+  - walk: frames during a movement compared with settled images, with the history of the reflected position, of the surface, and without any
 
     python Tests/RealtimeReflections/reflection_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -29,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, ImageChecks, parse_args, record
 
-CASES = ("off", "reflectance", "mirror", "glossy", "resolution")
+CASES = ("off", "reflectance", "mirror", "glossy", "resolution", "settle", "reprojection", "walk")
 WINDOW_SIZE = (640, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 PATH_TRACER_FRAMES = 256
@@ -92,6 +97,30 @@ MAX_NOISE_RATIO = 0.6
 
 ODD_SIZE = (641, 433)
 
+#the ball is a bulging floor, whose highest point is at the origin
+BULGE_RADIUS = 3.0
+MIRRORS = ("flat", "bulge")
+#everything that moves in one frame: camera, tiles, mirror
+STEPS = {"camera": ((0.06, 0.02, 0.03), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+         "tiles": ((0.0, 0.0, 0.0), (0.04, 0.02, 0.03), (0.0, 0.0, 0.0)),
+         "mirror": ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.02, 0.0))}
+#meters, pixels at the edges of the tiles can show something else
+TILE_BORDER = 0.02
+#Average and limit of 95 %, as a share of the average motion. The colors are about 4 % of the length off
+MAX_POSITION_ERRORS = (0.05, 0.12)
+MIN_REFLECTED_SHARE = 0.97
+
+WALK_FRAMES, WALK_ROUGHNESSES = 24, (0.0, 0.2)
+WALK_STEPS = {"camera": ((0.025, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)), "tiles": ((0.0, 0.0, 0.0), (0.012, 0.006, 0.0), (0.0, 0.0, 0.0))}
+
+MAX_WALK_ERROR_RATIO = 0.75
+
+#Share of the light: average of the floor and the worst block of 8x8 pixels
+MAX_SETTLED_ERROR, MAX_SETTLED_BLOCK_ERROR = 0.01, 0.03
+#what is left of the light before a change
+MAX_RESTART_ERROR = 0.01
+SETTLED_ROUGHNESSES = (0.0, 0.2, 0.4)
+SETTLE_FRAMES = 256
 
 SRGB_VALUES = np.arange(256) / 255.0
 LINEAR_VALUES = np.where(SRGB_VALUES <= 0.04045, SRGB_VALUES / 12.92, ((SRGB_VALUES + 0.055) / 1.055) ** 2.4)
@@ -159,6 +188,80 @@ def calculate_ray_sources(scene, shape, fov_y):
     return np.where((on_mirror | on_floor)[..., None], colors, 0.05), on_mirror, on_floor & ~passes_behind
 
 
+class NumpyCamera:
+    def __init__(self, position, target, shape, fov_y):
+        self.position = np.array(position, dtype=float)
+        self.height, self.width = shape[:2]
+        self.forward = np.array(target) - self.position
+        self.forward /= np.linalg.norm(self.forward)
+        self.right = np.cross(self.forward, (0.0, 1.0, 0.0))
+        self.right /= np.linalg.norm(self.right)
+        self.up = np.cross(self.right, self.forward)
+        self.pixels_per_unit = 0.5 * self.height / math.tan(0.5 * fov_y)
+
+    def get_rays(self, pixels):
+        x, y = (pixels[:, 0] - 0.5 * self.width) / self.pixels_per_unit, (pixels[:, 1] - 0.5 * self.height) / self.pixels_per_unit
+        rays = self.forward + x[:, None] * self.right - y[:, None] * self.up
+        return rays / np.linalg.norm(rays, axis=1)[:, None]
+
+    def project(self, points):
+        offsets = points - self.position
+        distances = offsets @ self.forward
+        return np.stack([0.5 * self.width + self.pixels_per_unit * (offsets @ self.right) / distances,
+                         0.5 * self.height - self.pixels_per_unit * (offsets @ self.up) / distances], axis=1)
+
+
+def reflect_to_plane(camera, pixels, mirror, offset, plane_z):
+    """Where the pixels show the mirror, and the points of the plane that they see in it. offset: of the mirror. NaN without any"""
+    rays = camera.get_rays(pixels)
+    if mirror == "flat":
+        distances = (offset[1] - camera.position[1]) / rays[:, 1]
+        distances = np.where(distances > 0.0, distances, np.nan)
+        normals = np.broadcast_to((0.0, 1.0, 0.0), rays.shape)
+    else:
+        center = np.array([0.0, -BULGE_RADIUS, 0.0]) + offset
+        from_center = camera.position - center
+        b = rays @ from_center
+        discriminant = b * b - from_center @ from_center + BULGE_RADIUS * BULGE_RADIUS
+        distances = np.where(discriminant > 0.0, -b - np.sqrt(np.maximum(discriminant, 0.0)), np.nan)
+        normals = (from_center + distances[:, None] * rays) / BULGE_RADIUS
+    starts = camera.position + distances[:, None] * rays
+    mirrored = rays - 2.0 * (rays * normals).sum(axis=1)[:, None] * normals
+    ways = (plane_z - starts[:, 2]) / mirrored[:, 2]
+    return starts, starts + np.where(ways > 0.0, ways, np.nan)[:, None] * mirrored
+
+
+def find_reflection(camera, pixels, mirror, offset, points):
+    """The pixels that show these points in the mirror, with Newton's method from the given ones. The points are in a plane with the same z."""
+    DELTA = 0.01
+    found = pixels.copy()
+    for _ in range(12):
+        errors, x, y = (reflect_to_plane(camera, found + step, mirror, offset, points[0, 2])[1][:, :2] - points[:, :2] for step in ((0.0, 0.0), (DELTA, 0.0), (0.0, DELTA)))
+        a, b = (x - errors) / DELTA, (y - errors) / DELTA
+        determinants = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+        found -= np.stack([errors[:, 0] * b[:, 1] - errors[:, 1] * b[:, 0], a[:, 0] * errors[:, 1] - a[:, 1] * errors[:, 0]], axis=1) / determinants[:, None]
+    return found
+
+
+def decode_motion(colors):
+    """The opposite of motionToColor in motionColor.hlsl, in pixels. colors: linear"""
+    brightness = colors.max(axis=-1)
+    r, g, b = np.moveaxis(colors / np.maximum(brightness, 1e-6)[..., None], -1, 0)
+    sector = np.select([(r >= g) & (r >= b), g >= b], [g - b, 2.0 + b - r], 4.0 + r - g)
+    angle = (sector / 6.0 % 1.0 - 0.5) * 2.0 * math.pi
+    length = np.where(brightness > 0.0, 10.0 ** (((brightness - 0.15) / 0.85 - 0.5) * 4.0), 0.0)
+    return length[..., None] * np.stack([np.cos(angle), np.sin(angle)], axis=-1)
+
+
+def get_range_of_neighbours(image):
+    """Smallest and largest values of the 3x3 pixels around each one."""
+    lowest, highest = image, image
+    for axis in (0, 1):
+        lowest = np.minimum(lowest, np.minimum(np.roll(lowest, 1, axis), np.roll(lowest, -1, axis)))
+        highest = np.maximum(highest, np.maximum(np.roll(highest, 1, axis), np.roll(highest, -1, axis)))
+    return lowest, highest
+
+
 def integrate_metal(cosine, roughness, albedo, tint):
     """Light that a metal reflects when it comes from everywhere: GGX with visible normals, Schlick's Fresnel term and Turquin's compensation. z is up."""
     alpha = max(roughness, MIN_ROUGHNESS) ** 2
@@ -220,12 +323,10 @@ def main():
         state["size"] = image.shape
         return image
 
-    def capture_frame(name):
-        harness.set_option("RenderPipeline", REALTIME)
-        harness.process_events(0.5)
-        image = harness.grab_frame()
-        checks.save(name, REALTIME, image)
-        return image
+    def set_averaging(on):
+        """Without it the frames go on, and each one shows only its own rays."""
+        harness.set_option("_DEBUG.Reflections.History", "REFLECTED" if on else "OFF")
+        harness.set_int("Realtime.GI.SettleFrames", REFERENCE_FRAMES if on else 1 << 20)
 
     def check_off():
         clear_scene()
@@ -236,9 +337,7 @@ def main():
             images = []
             for name, option in (("before", "OFF"), ("on", "ON"), ("after", "OFF")):
                 harness.set_option("Realtime.Reflections.ScreenTrace", option)
-                #the rays are different ones in every frame
-                get_image = capture_frame if option == "ON" else capture
-                images.append(get_image(f"off_gi_{mode.lower()}_{name}").astype(int))
+                images.append(capture(f"off_gi_{mode.lower()}_{name}").astype(int))
             on, after = (int((np.abs(image - images[0]).max(axis=2) > 1).sum()) for image in images[1:])
             checks.check(on > 1000 and after == 0, f"GI {mode}: {on} pixels change with ScreenTrace ON, {after} are different after it", f"off, GI {mode}")
         harness.set_option("Realtime.GI.Mode", "OFF")
@@ -396,10 +495,7 @@ def main():
         expected = to_linear(capture("mirror_image", PATH_TRACER))
         harness.set_output(denoise=False, tonemap=False, exposure=1.0)
         harness.set_option("Realtime.GI.Mode", "OFF")
-        lowest, highest = expected, expected
-        for axis in (0, 1):
-            lowest = np.minimum(lowest, np.minimum(np.roll(lowest, 1, axis), np.roll(lowest, -1, axis)))
-            highest = np.maximum(highest, np.maximum(np.roll(highest, 1, axis), np.roll(highest, -1, axis)))
+        lowest, highest = get_range_of_neighbours(expected)
         errors = np.maximum(image - highest, lowest - image).clip(0.0).max(axis=2)[from_screen]
         wrong = (errors > MAX_MIRROR_ERROR).mean()
         checks.check(from_screen.sum() > MIN_MIRROR_PIXELS and wrong < MAX_WRONG_MIRROR_PIXELS,
@@ -410,23 +506,48 @@ def main():
         check_sources()
         check_mirror_image()
 
-    def load_glowing_tiles():
+    def load_glowing_tiles(mirror="flat"):
         clear_scene()
         nothing = {f"\nadd_{name}()\n": "\n" for name in ("mirror", "floor", "objects", "sun")}
         scene = harness.load_scene(SCRIPTS_DIR / "examples" / "load_reflection_test_scene.py", {"SPHERES = True": "SPHERES = False", "ENVIRONMENT = True": "ENVIRONMENT = False", **nothing})
         state["material"] = scene["create_material"]("glossy_mat", [0.0, 0.0, 0.0])
-        scene["add_tile"]("glossy_floor", "+y", state["material"], [0.0, 0.0, 0.0], GLOSSY_FLOOR_SIZE)
+        state["mirror"] = mirror
+        if mirror == "flat":
+            scene["add_tile"]("glossy_floor", "+y", state["material"], [0.0, 0.0, 0.0], GLOSSY_FLOOR_SIZE)
+        else:
+            geometry = bending_tube.create_ball(SPHERE_SEGMENTS)
+            geometry.positions = geometry.normals
+            mesh = bending_tube.create_mesh(renderer, "glossy_bulge", geometry, False)
+            scene["add_object"]("glossy_floor", mesh, state["material"], [0.0, -BULGE_RADIUS, 0.0], BULGE_RADIUS)
+        glowing = state["glowing"] = []
         for i, (color, center, size) in enumerate(GLOWING_TILES):
             material = scene["create_material"](f"glowing_{i}_mat", [0.0, 0.0, 0.0])
             material.setEmission(vec3(list(color)))
             scene["add_tile"](f"glowing_{i}", "+z", material, [*center, GLOWING_TILES_Z], size)
+            glowing.append(material)
         scene.clear()
-        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3(list(GLOSSY_CAMERA)), vec3(list(GLOSSY_TARGET)), vec3([0.0, 1.0, 0.0]))
+        state["tiles"] = []
+        for obj in harness._app.get_scene().get_all_objects_list():
+            transform = obj.getTransform()
+            position = transform.getTranslation()
+            position = np.array([position.x, position.y, position.z])
+            if obj.getName().startswith("reflection_glowing"):
+                state["tiles"].append((transform, position))
+            elif obj.getName() == "reflection_glossy_floor":
+                state["floor"] = (transform, position)
+        place()
         harness.wait_for_meshlet_builds()
         harness.set_option("Realtime.GI.Mode", "OFF")
         harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
         #the tiles are infinitely thin
         harness.set_float("Realtime.Reflections.Thickness", 0.0)
+
+    def place(camera=(0.0, 0.0, 0.0), tiles=(0.0, 0.0, 0.0), mirror=(0.0, 0.0, 0.0)):
+        """Distances from where everything is loaded. The camera also turns a bit when it moves."""
+        harness._app.get_scene().get_main_camera().getTransform().lookAt(vec3([float(x) for x in np.add(GLOSSY_CAMERA, camera)]), vec3(list(GLOSSY_TARGET)), vec3([0.0, 1.0, 0.0]))
+        for objects, offset in ((state["tiles"], tiles), ([state["floor"]], mirror)):
+            for transform, position in objects:
+                transform.setTranslation(vec3([float(x) for x in position + offset]))
 
     def capture_floor_reflectance(name, exposure):
         """Every channel the same. What the floor shows in even light without rays."""
@@ -467,6 +588,7 @@ def main():
 
     def check_glossy():
         load_glowing_tiles()
+        set_averaging(False)
         for floor, metalness, exposure, block_size, max_error, roughnesses in GLOSSY_FLOORS:
             for roughness in roughnesses:
                 set_material(roughness, (metalness,) * 3, (1.0, 1.0, 1.0), metalness)
@@ -492,16 +614,22 @@ def main():
                     checks.check(abs(error) < MAX_REUSE_ERROR and worst < MAX_BLOCK_ERROR and noise < MAX_NOISE_RATIO * own_noise,
                                  f"{text:20s} like its own rays:    {100 * error:+.1f} %, worst block {worst_text}, {noise / own_noise:.2f} times the noise", f"{text} like its own rays")
                 harness.set_option("Realtime.DebugView", "Lit")
+        reset_glossy()
+
+    def reset_glossy():
+        set_averaging(True)
         harness.set_output(denoise=False, tonemap=False, exposure=1.0)
         harness.set_float("Realtime.Reflections.MaxRoughness", MAX_ROUGHNESS)
         harness.set_float("Realtime.Reflections.Thickness", THICKNESS)
         harness.set_option("Realtime.Reflections.Resolution", "Half")
+        harness.set_option("Realtime.DebugView", "Lit")
 
     def check_resolution():
         load_mirror({"FLOOR_ROUGHNESS = 0.05": "FLOOR_ROUGHNESS = 0.0"})
         harness.set_option("Realtime.GI.Mode", "OFF")
         harness.set_option("RenderPipeline", REALTIME)
         harness.set_option("Realtime.DebugView", "Reflections")
+        set_averaging(False)
         for size in (WINDOW_SIZE, ODD_SIZE):
             harness.resize(*size)
             harness.set_option("Realtime.Reflections.Resolution", "Full")
@@ -521,10 +649,157 @@ def main():
             checks.check(traced.sum() > 0.2 * traced.size and wrong == 0 and max(errors) < 1e-6,
                          f"Half at {width} x {height}: {wrong} of {own_rays.size} pixels don't get one ray of their own in 4 frames, light {max(errors):.4f} different from Full at most", f"Half at {width} x {height}")
         harness.resize(*WINDOW_SIZE)
+        set_averaging(True)
         harness.set_option("Realtime.DebugView", "Lit")
 
+    def count_differences(a, b):
+        """Pixels that are not exactly the same, and the largest difference in steps of 8 bits."""
+        errors = np.abs(a.astype(int) - b).max(axis=2)
+        return int((errors > 0).sum()), int(errors.max())
+
+    def check_settled_images():
+        for roughness in SETTLED_ROUGHNESSES:
+            set_material(roughness, (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+            images = {}
+            for resolution in ("Full", "Half"):
+                harness.set_option("Realtime.Reflections.Resolution", resolution)
+                images[resolution] = capture(f"settled_{roughness:g}_{resolution.lower()}")
+            harness.set_output(denoise=False, tonemap=False, exposure=PATH_TRACER_BRIGHTNESS)
+            images["path tracer"] = capture(f"settled_{roughness:g}", PATH_TRACER)
+            harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+            if roughness == 0.0:
+                different, largest = count_differences(images["Half"], images["Full"])
+                checks.check(largest <= 1, f"a mirror: {different} pixels with Half are not exactly the same as with Full, {largest} steps at most", "settle: a mirror with Half")
+                continue
+            for name, expected, max_error, max_block_error in (("Half", "Full", MAX_SETTLED_ERROR, MAX_SETTLED_BLOCK_ERROR), ("Full", "path tracer", GLOSSY_FLOORS[0][4], MAX_BLOCK_ERROR)):
+                error, worst, worst_text = compare_floors(to_linear(images[name]), to_linear(images[expected]), get_floor(), REUSE_BLOCK_SIZE)
+                checks.check(abs(error) < max_error and worst < max_block_error, f"roughness {roughness:g}: {name} like the {expected}: {100 * error:+.1f} %, worst block {worst_text}", f"settle: {name} like the {expected}")
+
+    def check_restarts():
+        """Every change has to make the average run again, and the new image may not depend on the one before."""
+        tile_material = state["glowing"][0]
+        changes = (("resolution", lambda: harness.set_option("Realtime.Reflections.Resolution", "Full")),
+                   ("rays of the neighbours", lambda: harness.set_option("_DEBUG.Reflections.ReuseRays", "OFF")),
+                   ("thickness", lambda: harness.set_float("Realtime.Reflections.Thickness", 0.001)),
+                   ("roughness", lambda: harness.set_float("Realtime.Reflections.MaxRoughness", 0.3)),
+                   ("ambient light", lambda: harness.set_float("Realtime.Lighting.Ambient", 0.1)),
+                   ("subsurface scattering", lambda: harness.set_int("Realtime.Subsurface.SampleCount", 8)),
+                   ("shadows", lambda: harness.set_float("Realtime.Shadows.ResolutionScale", 0.5)),
+                   ("emission", lambda: tile_material.setEmission(vec3([0.1, 0.1, 0.9]))),
+                   ("object", lambda: place(tiles=(0.1, 0.1, 0.0))),
+                   ("camera", lambda: place((0.1, 0.0, 0.0), (0.1, 0.1, 0.0))),
+                   ("global illumination", lambda: harness.set_option("Realtime.GI.Mode", "PROBES")))
+        before = capture("restart_start")
+        for name, change in changes:
+            harness.process_events(0.3)
+            stays = np.array_equal(before, harness.grab_frame())
+            frames = record(harness, [change, None, None, None])
+            runs = all(not np.array_equal(a, b) for a, b in zip(frames, [before] + frames))
+            image = capture(f"restart_{name.replace(' ', '_')}")
+            harness.set_option("Realtime.Reflections.ScreenTrace", "OFF")
+            harness.process_events(0.2)
+            harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+            before = capture(f"restart_{name.replace(' ', '_')}_fresh")
+            error = np.abs(to_linear(image) - to_linear(before))
+            blocks = average_blocks(error, REUSE_BLOCK_SIZE).max()
+            checks.check(stays and runs and blocks < MAX_RESTART_ERROR, f"{name}: {'the image was still' if stays else 'the image was not still'}, then it {'changes' if runs else 'does not change'} in every frame. "
+                         f"{count_differences(image, before)[0]} pixels are not exactly like after a fresh start, the worst block is {100 * blocks:.2f} % off", f"settle: {name}")
+
+    def check_settle():
+        load_glowing_tiles()
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_float("Realtime.Reflections.MaxRoughness", 1.0)
+        harness.set_float("Realtime.Lighting.Ambient", 0.0)
+        harness.set_int("Realtime.GI.SettleFrames", SETTLE_FRAMES)
+        check_settled_images()
+        set_material(WALK_ROUGHNESSES[1], (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+        check_restarts()
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        harness.set_option("_DEBUG.Reflections.ReuseRays", "ON")
+        harness.set_float("Realtime.Lighting.Ambient", 0.0)
+        reset_glossy()
+
+    def get_floor():
+        """Pixels of the mirror, without those of the tiles in front of it."""
+        shape = state["size"]
+        camera = NumpyCamera(GLOSSY_CAMERA, GLOSSY_TARGET, shape, harness._app.get_scene().get_main_camera().getFOVY())
+        y, x = np.mgrid[0:shape[0], 0:shape[1]] + 0.5
+        starts, points = reflect_to_plane(camera, np.stack([x, y], axis=-1).reshape(-1, 2), state["mirror"], (0.0, 0.0, 0.0), GLOWING_TILES_Z)
+        return (np.isfinite(points).all(axis=1) & (starts[:, 2] > GLOWING_TILES_Z) & (np.abs(starts[:, 0]) < 0.5 * GLOSSY_FLOOR_SIZE)).reshape(shape[:2])
+
+    def check_reprojection():
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_option("Realtime.Reflections.Resolution", "Full")
+        harness.set_int("Realtime.GI.SettleFrames", 1 << 20)
+        harness.set_option("Realtime.DebugView", "ReflectionHistory")
+        for mirror in MIRRORS:
+            load_glowing_tiles(mirror)
+            set_material(0.0, (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+            harness.process_events(1.0)
+            fov_y = harness._app.get_scene().get_main_camera().getFOVY()
+            for name, steps in STEPS.items():
+                place()
+                harness.process_events(0.3)
+                view = record(harness, [None, lambda: place(*steps)], shown=[1])[0]
+                checks.save(f"reprojection_{mirror}_{name}", REALTIME, view)
+                colors = to_linear(view)
+                camera, previous_camera = (NumpyCamera(np.add(GLOSSY_CAMERA, offset), GLOSSY_TARGET, view.shape, fov_y) for offset in (steps[0], (0.0, 0.0, 0.0)))
+                y, x = np.mgrid[0:view.shape[0], 0:view.shape[1]] + 0.5
+                pixels = np.stack([x, y], axis=-1).reshape(-1, 2)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    starts, points = reflect_to_plane(camera, pixels, mirror, steps[2], GLOWING_TILES_Z + steps[1][2])
+                    points -= steps[1]
+                    shows_tile = np.zeros(len(pixels), dtype=bool)
+                    for _, center, size in GLOWING_TILES:
+                        shows_tile |= (np.abs(points[:, :2] - center) < 0.5 * size - TILE_BORDER).all(axis=1)
+                    shows_tile &= starts[:, 2] > GLOWING_TILES_Z + 0.1
+                pixels, points, starts, colors = pixels[shows_tile], points[shows_tile], starts[shows_tile], colors.reshape(-1, 3)[shows_tile]
+                exact = pixels - find_reflection(previous_camera, pixels, mirror, (0.0, 0.0, 0.0), points)
+                of_surface = pixels - previous_camera.project(starts - steps[2])
+                motion = np.linalg.norm(exact, axis=1).mean()
+                used = np.ptp(colors, axis=1) > 0.05
+                errors = np.linalg.norm(decode_motion(colors) - exact, axis=1)[used]
+                surface_errors = np.linalg.norm(of_surface - exact, axis=1)
+                checks.check(used.mean() > MIN_REFLECTED_SHARE and errors.mean() < MAX_POSITION_ERRORS[0] * motion and np.percentile(errors, 95) < MAX_POSITION_ERRORS[1] * motion,
+                             f"{mirror} mirror, {name} moved: {100 * used.mean():.1f} % of {len(pixels)} pixels use the reflected position, motion {motion:.2f} pixels, "
+                             f"error {errors.mean():.3f}, 95 % below {np.percentile(errors, 95):.3f}. The surface would be {surface_errors.mean():.2f} off", f"reprojection, {mirror} mirror, {name}")
+        reset_glossy()
+
+    def check_walk():
+        harness.set_option("RenderPipeline", REALTIME)
+        harness.set_float("Realtime.Reflections.MaxRoughness", 1.0)
+        for mirror in MIRRORS:
+            load_glowing_tiles(mirror)
+            for roughness in WALK_ROUGHNESSES:
+                set_material(roughness, (1.0,) * 3, (1.0, 1.0, 1.0), 1.0)
+                for name, steps in WALK_STEPS.items():
+                    place()
+                    harness.set_option("Realtime.Reflections.Resolution", "Full")
+                    harness.set_int("Realtime.GI.SettleFrames", SETTLE_FRAMES)
+                    expected = to_linear(capture(f"walk_{mirror}_{roughness:g}_{name}"))
+                    harness.set_option("Realtime.Reflections.Resolution", "Half")
+                    floor = get_floor()
+                    #a hard edge that is half a pixel off is no error
+                    lowest, highest = get_range_of_neighbours(expected) if roughness == 0.0 else (expected, expected)
+                    errors = {}
+                    for history in ("REFLECTED", "SURFACE", "OFF"):
+                        harness.set_option("_DEBUG.Reflections.History", history)
+                        positions = [np.array(steps) * (i + 1 - WALK_FRAMES) for i in range(WALK_FRAMES)]
+                        place(*positions[0])
+                        harness.process_events(0.3)
+                        frame = record(harness, [lambda p=p: place(*p) for p in positions], shown=[WALK_FRAMES - 1])[0]
+                        checks.save(f"walk_{mirror}_{roughness:g}_{name}_{history.lower()}", REALTIME, frame)
+                        image = to_linear(frame)
+                        errors[history] = math.sqrt((np.maximum(image - highest, lowest - image).clip(0.0)[floor] ** 2).mean())
+                    harness.set_option("_DEBUG.Reflections.History", "REFLECTED")
+                    others = {history: errors["REFLECTED"] / errors[history] for history in ("SURFACE", "OFF")}
+                    checks.check(max(others.values()) < MAX_WALK_ERROR_RATIO, f"{mirror} mirror, roughness {roughness:g}, {name} moving: error {errors['REFLECTED']:.4f}, {others['SURFACE']:.2f} times the one with the "
+                                 f"surface's history and {others['OFF']:.2f} times the one without any", f"walk, {mirror} mirror, roughness {roughness:g}, {name}")
+        reset_glossy()
+
     steps = [(set_defaults, 0.0)]
-    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror), ("glossy", check_glossy), ("resolution", check_resolution)) if case in cases]
+    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror), ("glossy", check_glossy), ("resolution", check_resolution),
+                                               ("settle", check_settle), ("reprojection", check_reprojection), ("walk", check_walk)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

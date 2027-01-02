@@ -2,7 +2,7 @@
 #define REFLECTION_RAYS_HLSL_INCL
 
 #include "common/random.hlsl"
-#include "realtime/realtimeCommon.hlsl"
+#include "realtime/gi/giResources.hlsl"
 #include "realtime/reflections/reflectionCommon.hlsl"
 
 //The rays of one frame: one per block of raySpacing x raySpacing pixels, for one of its pixels
@@ -35,7 +35,7 @@ ReflectionRay unpackReflectionRay(uint2 packed)
 //a pixel is traced once in so many frames
 uint getTracedFrame(uint raySpacing)
 {
-	return g_realtimeView.history.y / (raySpacing * raySpacing);
+	return g_gi.randomSeed / (raySpacing * raySpacing);
 }
 
 //the pixel of a block that is traced in this frame. Blocks go through their pixels in the same order, but begin at different ones
@@ -45,7 +45,7 @@ uint2 getTracedPixel(uint2 block, uint raySpacing)
 	{
 		return block;
 	}
-	uint step = (g_realtimeView.history.y + hash(block.x | (block.y << 16))) & 3;
+	uint step = (g_gi.randomSeed + hash(block.x | (block.y << 16))) & 3;
 	uint2 offset = uint2(step == 1 || step == 2 ? 1 : 0, step & 1);
 	return min(block * raySpacing + offset, (uint2)g_realtimeView.renderResolution.xy - 1);
 }

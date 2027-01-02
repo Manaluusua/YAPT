@@ -11,8 +11,8 @@ namespace YAPT
 	class RealtimeGIData;
 
 	//writes the distance and the interpolated normal of every pixel, and keeps those of the previous frame: two textures swap roles every time
-	//the pass runs. Read them with realtime/surfaceHistory.hlsl. The pass runs while something uses it. With global illumination alone it stops one
-	//frame after that, when nothing has changed for a while: both textures show the same image then, which stays right until the next change
+	//the pass runs. Read them with realtime/surfaceHistory.hlsl. The pass runs while something uses it. With global illumination and reflections it
+	//stops one frame after they have: both textures show the same image then, which stays right until the next change
 	class RealtimeSurfaceStage final : public RenderStage
 	{
 	public:
@@ -46,7 +46,7 @@ namespace YAPT
 
 	private:
 
-		//the Reprojection view or the reflections
+		//the Reprojection view
 		bool isNeededInEveryFrame() const;
 		bool hasUsers() const;
 		void bindTextures();
@@ -59,10 +59,9 @@ namespace YAPT
 		TextureHandle m_textures[2];
 		uint32_t m_current; //index in m_textures
 		OptionsVarHandle m_debugViewVar;
-		OptionsVarHandle m_screenTraceVar;
 		bool m_isUsed;
 		bool m_running;
-		bool m_giRan; //in the previous frame
+		bool m_giRan; //RealtimeGIData::isRunning in the previous frame
 		uint32_t m_renderWidth;
 		uint32_t m_renderHeight;
 	};

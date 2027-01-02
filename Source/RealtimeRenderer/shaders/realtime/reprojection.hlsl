@@ -41,18 +41,13 @@ bool isOnScreen(float2 pixel)
 	return all(pixel >= 0.f) && all(pixel < g_realtimeView.renderResolution.xy);
 }
 
-//pixel: its center. displacement: see loadDisplacement
-Reprojection reprojectPixel(float2 pixel, float depth, float4 displacement)
+//clipDepth: may be beyond the far plane. viewDistance: the one of this depth, 0 for infinity
+Reprojection reprojectClipPosition(float2 pixel, float clipDepth, float viewDistance, float4 displacement)
 {
-	bool sky = depth <= DEPTH_FAR;
-	float2 nearFar = g_realtimeView.nearFar.xy;
-	float viewDistance = sky ? 0.f : depthToViewDistance(depth, nearFar);
-	//the projection reaches infinity at a depth slightly below DEPTH_FAR
-	float clipDepth = sky ? -nearFar.x / (nearFar.y - nearFar.x) : depth;
 	float4 clip = float4(platformUVToNdc(pixel * g_realtimeView.renderResolution.zw), clipDepth, 1.f);
 	//the previous clip position divided by the current view distance
 	float4 previous = mul(g_realtimeView.clipToPrevClip, clip);
-	if (!sky)
+	if (viewDistance > 0.f)
 	{
 		previous += mul(g_realtimeView.prevWorldToClip, float4(displacement.xyz, 0.f)) / viewDistance;
 	}
@@ -64,6 +59,24 @@ Reprojection reprojectPixel(float2 pixel, float depth, float4 displacement)
 	result.viewDistance = previous.w * viewDistance;
 	result.valid = historyIsValid() && displacement.w == 0.f && previous.w > 0.f && isOnScreen(result.pixel);
 	return result;
+}
+
+//pixel: its center. displacement: see loadDisplacement
+Reprojection reprojectPixel(float2 pixel, float depth, float4 displacement)
+{
+	float2 nearFar = g_realtimeView.nearFar.xy;
+	if (depth <= DEPTH_FAR)
+	{
+		//the projection reaches infinity at a depth slightly below DEPTH_FAR
+		return reprojectClipPosition(pixel, -nearFar.x / (nearFar.y - nearFar.x), 0.f, displacement);
+	}
+	return reprojectClipPosition(pixel, depth, depthToViewDistance(depth, nearFar), displacement);
+}
+
+//for a point on the view ray of a pixel, such as an image in a mirror. Any distance > 0
+Reprojection reprojectViewDistance(float2 pixel, float viewDistance, float4 displacement)
+{
+	return reprojectClipPosition(pixel, viewDistanceToDepth(viewDistance, g_realtimeView.nearFar.xy), viewDistance, displacement);
 }
 
 //for points that are not pixels, such as ray hits. previousPositionWS: position + displacement
