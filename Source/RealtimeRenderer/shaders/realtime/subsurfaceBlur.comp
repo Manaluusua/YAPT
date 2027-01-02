@@ -107,7 +107,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			for (int side = -1; side <= 1; side += 2)
 			{
 				int2 samplePixel = pixel + side * pixelOffset;
-				if (any(samplePixel < 0) || any(samplePixel >= resolution) || g_shadingInfo.Load(int3(samplePixel, 0)).y != info.subsurfaceId)
+				if (any(samplePixel < 0) || any(samplePixel >= resolution) || unpackSubsurfaceId(g_shadingInfo.Load(int3(samplePixel, 0))) != info.subsurfaceId)
 				{
 					continue;
 				}

@@ -5,6 +5,19 @@
 //at most the depth size, each texel covering a 1-2 texel span of depth per axis. A group reduces a
 //DEPTH_PYRAMID_TILE_SIZE^2 tile of mip 0 down to one texel through groupshared memory, the last group to finish reduces
 //the remaining mips from the per group results.
+//DEPTH_PYRAMID_NEAREST: the nearest depths instead. Every texel also covers the depth texels next to its own ones, so that no surface between
+//two depth texels is nearer
+
+#ifdef DEPTH_PYRAMID_NEAREST
+#define NEUTRAL_DEPTH DEPTH_FAR
+#define FOOTPRINT_BORDER 1
+#define reduceDepth depthNearer
+#else
+#define NEUTRAL_DEPTH DEPTH_NEAR
+#define FOOTPRINT_BORDER 0
+#define reduceDepth depthFarther
+#endif
+#define MAX_FOOTPRINT_SIZE (3 + 2 * FOOTPRINT_BORDER)
 
 //keep in sync with DepthPyramidBuilder::Constants
 struct DepthPyramidConstants
@@ -29,10 +42,10 @@ uint2 mipSize(uint mip)
 	return max(g_constants.pyramidSize >> mip, uint2(1, 1));
 }
 
-//texels outside the mip read as the nearest depth, which leaves the farthest unchanged
+//texels outside the mip don't change the result
 float loadMip(uint mip, uint2 coord)
 {
-	return all(coord < mipSize(mip)) ? g_mips[mip][coord] : DEPTH_NEAR;
+	return all(coord < mipSize(mip)) ? g_mips[mip][coord] : NEUTRAL_DEPTH;
 }
 
 void storeMip(uint mip, uint2 coord, float value)
@@ -43,28 +56,28 @@ void storeMip(uint mip, uint2 coord, float value)
 	}
 }
 
-//farthest depth under a mip 0 texel: the depth texels its footprint touches, at most 3 per axis
+//depth under a mip 0 texel: the depth texels its footprint touches, at most 3 per axis without the border
 float reduceDepthFootprint(uint2 coord)
 {
 	if (any(coord >= g_constants.pyramidSize))
 	{
-		return DEPTH_NEAR;
+		return NEUTRAL_DEPTH;
 	}
 	float2 scale = g_constants.depthTexelsPerPyramidTexel;
-	uint2 first = uint2(floor(float2(coord) * scale));
-	uint2 last = min(uint2(ceil(float2(coord + 1) * scale)), g_constants.depthSize) - 1;
+	uint2 first = max(uint2(floor(float2(coord) * scale)), FOOTPRINT_BORDER) - FOOTPRINT_BORDER;
+	uint2 last = min(uint2(ceil(float2(coord + 1) * scale)) + FOOTPRINT_BORDER, g_constants.depthSize) - 1;
 
-	float result = DEPTH_NEAR;
+	float result = NEUTRAL_DEPTH;
 	[unroll]
-	for (uint y = 0; y < 3; ++y)
+	for (uint y = 0; y < MAX_FOOTPRINT_SIZE; ++y)
 	{
 		[unroll]
-		for (uint x = 0; x < 3; ++x)
+		for (uint x = 0; x < MAX_FOOTPRINT_SIZE; ++x)
 		{
 			uint2 p = first + uint2(x, y);
 			if (p.x <= last.x && p.y <= last.y)
 			{
-				result = depthFarther(result, g_depth.Load(int3(p, 0)));
+				result = reduceDepth(result, g_depth.Load(int3(p, 0)));
 			}
 		}
 	}
@@ -73,7 +86,7 @@ float reduceDepthFootprint(uint2 coord)
 
 float reduce4(float a, float b, float c, float d)
 {
-	return depthFarther(depthFarther(a, b), depthFarther(c, d));
+	return reduceDepth(reduceDepth(a, b), reduceDepth(c, d));
 }
 
 [numthreads(DEPTH_PYRAMID_TILE_SIZE / 2, DEPTH_PYRAMID_TILE_SIZE / 2, 1)]
@@ -104,7 +117,7 @@ void main(uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID, ui
 	{
 		GroupMemoryBarrierWithGroupSync();
 		uint size = uint(DEPTH_PYRAMID_TILE_SIZE) >> mip;
-		float reduced = DEPTH_NEAR;
+		float reduced = NEUTRAL_DEPTH;
 		if (all(groupThreadId.xy < size))
 		{
 			uint2 src = groupThreadId.xy * 2;

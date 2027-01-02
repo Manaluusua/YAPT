@@ -76,7 +76,7 @@ namespace YAPT
 			uint32_t poolPageCount;
 			float normalBias;
 			uint32_t reflectionsEnabled;
-			uint32_t pad;
+			float reflectionMaxRoughness;
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
@@ -94,6 +94,7 @@ namespace YAPT
 		FloatVarHandle m_ambientVar;
 		FloatVarHandle m_normalBiasVar;
 		OptionsVarHandle m_screenTraceVar;
+		FloatVarHandle m_reflectionMaxRoughnessVar;
 		PushConstants m_pushConstants;
 	};
 }

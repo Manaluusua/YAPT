@@ -15,7 +15,8 @@ struct ShadingInfo
 {
 	float3 albedo;
 	float diffuseWeight; //share of the light reaching the diffuse layer
-	uint subsurfaceId; //0: no subsurface scattering, otherwise instance index + 1, whose material has the diffusion profile
+	uint subsurfaceId; //0: no subsurface scattering, otherwise instance index + 1, whose material has the diffusion profile. 24 bits
+	float ambientOcclusion;
 	float3 normalWS; //with the normal map
 	float3 reflectance; //share of the light from the reflected directions that gets to the camera, 0 while Realtime.Reflections is off
 	float roughness;
@@ -35,7 +36,13 @@ float4 unpackColorAndFactor(uint packed)
 
 uint4 packShadingInfo(ShadingInfo info)
 {
-	return uint4(packColorAndFactor(info.albedo, info.diffuseWeight), info.subsurfaceId, packNormal(info.normalWS), packColorAndFactor(info.reflectance, info.roughness));
+	uint ambientOcclusion = (uint)(saturate(info.ambientOcclusion) * 255.f + 0.5f);
+	return uint4(packColorAndFactor(info.albedo, info.diffuseWeight), info.subsurfaceId | (ambientOcclusion << 24), packNormal(info.normalWS), packColorAndFactor(info.reflectance, info.roughness));
+}
+
+uint unpackSubsurfaceId(uint4 packed)
+{
+	return packed.y & 0xFFFFFF;
 }
 
 ShadingInfo unpackShadingInfo(uint4 packed)
@@ -45,7 +52,8 @@ ShadingInfo unpackShadingInfo(uint4 packed)
 	ShadingInfo info;
 	info.albedo = albedoAndWeight.rgb;
 	info.diffuseWeight = albedoAndWeight.a;
-	info.subsurfaceId = packed.y;
+	info.subsurfaceId = unpackSubsurfaceId(packed);
+	info.ambientOcclusion = (packed.y >> 24) / 255.f;
 	info.normalWS = unpackNormal(packed.z);
 	info.reflectance = reflectanceAndRoughness.rgb;
 	info.roughness = reflectanceAndRoughness.a;

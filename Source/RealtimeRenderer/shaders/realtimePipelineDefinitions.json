@@ -535,6 +535,29 @@
 				}
 			]
 		},
+		"realtimeReflectScreen": {
+			"stages":
+			[
+				{
+					"type": "compute",
+					"sourceFile": "realtime/reflections/reflectScreen.comp"
+				}
+			]
+		},
+		"realtimeReflectAdd": {
+			"stages":
+			[
+				{
+					"type": "vertex",
+					"sourceFile": "postprocess/vertexCommon.vertex",
+					"defines": ["USE_UV_COORDINATES"]
+				},
+				{
+					"type": "fragment",
+					"sourceFile": "realtime/reflections/reflectAdd.frag"
+				}
+			]
+		},
 		"realtimeVisibilityDebugResolve": {
 			"stages": 
 			[

@@ -58,6 +58,7 @@ namespace YAPT
 		m_ambientVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_LIGHTING_AMBIENT);
 		m_debugShadowLightVar = getRenderer()->getConcreteRendererConfiguration().getIntVariable(RVARNAME_REALTIME_DEBUG_SHADOWS_LIGHT);
 		m_screenTraceVar = getRenderer()->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE);
+		m_reflectionMaxRoughnessVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS);
 		m_normalBiasVar = getRenderer()->getConcreteRendererConfiguration().getFloatVariable(RVARNAME_REALTIME_SHADOWS_NORMAL_BIAS);
 	}
 
@@ -241,6 +242,7 @@ namespace YAPT
 		m_pushConstants.poolPageCount = m_shadowAtlas->getPoolPageCount();
 		m_pushConstants.normalBias = m_normalBiasVar.get();
 		m_pushConstants.reflectionsEnabled = m_screenTraceVar.get() != 0;
+		m_pushConstants.reflectionMaxRoughness = m_reflectionMaxRoughnessVar.get();
 		return {};
 	}
 

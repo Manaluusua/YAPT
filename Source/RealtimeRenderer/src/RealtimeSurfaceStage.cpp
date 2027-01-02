@@ -43,14 +43,14 @@ namespace YAPT
 
 	}
 
-	bool RealtimeSurfaceStage::isReprojectionView() const
+	bool RealtimeSurfaceStage::isNeededInEveryFrame() const
 	{
-		return m_debugViewVar.get() == REALTIME_DEBUG_VIEW_OPTION_REPROJECTION;
+		return m_debugViewVar.get() == REALTIME_DEBUG_VIEW_OPTION_REPROJECTION || m_screenTraceVar.get() != 0;
 	}
 
 	bool RealtimeSurfaceStage::hasUsers() const
 	{
-		return m_giData->getMode() != GI_MODE_OFF || isReprojectionView();
+		return m_giData->getMode() != GI_MODE_OFF || isNeededInEveryFrame();
 	}
 
 	void RealtimeSurfaceStage::initialize(const InitializeData& data)
@@ -65,6 +65,7 @@ namespace YAPT
 		m_pass.init(getRenderer(), getRenderer()->getShaderLibrary()->getShaderPipeline("realtimeSurfaceHistory"), nullptr, 0, explicitDescSetDefs, countOf(explicitDescSetDefs));
 		m_pass.createPipelineState();
 		m_debugViewVar = getRenderer()->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_DEBUG_VIEW);
+		m_screenTraceVar = getRenderer()->getConcreteRendererConfiguration().getOptionsVariable(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE);
 	}
 
 	void RealtimeSurfaceStage::createNodes()
@@ -126,7 +127,7 @@ namespace YAPT
 	JobHandle RealtimeSurfaceStage::update(const UpdateData& data)
 	{
 		const bool giRuns = m_giData->isRunning();
-		m_running = m_isUsed && (giRuns || m_giRan || isReprojectionView());
+		m_running = m_isUsed && (giRuns || m_giRan || isNeededInEveryFrame());
 		m_giRan = giRuns;
 		if (!m_running)
 		{

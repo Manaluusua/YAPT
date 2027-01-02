@@ -1,0 +1,42 @@
+#ifndef REFLECTION_COMMON_HLSL_INCL
+#define REFLECTION_COMMON_HLSL_INCL
+
+#include "realtime/shadingTargets.hlsl"
+#include "realtime/reflections/reflectionTypes.h"
+
+//All registers of the reflections. Every number belongs to one resource, because all types share one range on Vulkan. The ones below are in
+//realtime/gi/giResources.hlsl
+//t109: pyramid of the nearest depths
+//t110: lit color
+//u111: reflected light, where it is written
+//t112: reflected light
+//s113: linear, clamped to the edge
+//u114: REFLECTION_STATS_COUNTERS counters
+
+//Share of the reflected light that is traced, the rest is the indirect light of the surface. The lighting pass leaves this share out, and reflectAdd.frag
+//adds it. Both have to use values from the shading info, which are rounded
+float reflectionWeight(ShadingInfo info, float maxRoughness)
+{
+	const float MIN_REFLECTANCE = 0.005f;
+	float strongest = max(info.reflectance.r, max(info.reflectance.g, info.reflectance.b));
+	return strongest < MIN_REFLECTANCE ? 0.f : saturate((maxRoughness - info.roughness) / max(0.2f * maxRoughness, 1e-6f));
+}
+
+//alpha of the reflected light, only for the debug view ReflectionRays. Negative for a guess (ScreenTrace::isGuess)
+static const float REFLECTION_SOURCE_NOT_TRACED = 0.f;
+static const float REFLECTION_SOURCE_INDIRECT = 1.f; //the indirect light of the surface. Up to 2 for the share that comes from the screen
+static const float REFLECTION_SOURCE_SCREEN = 2.f;
+static const float REFLECTION_SOURCE_SKY = 3.f;
+
+float3 getReflectionSourceColor(float source)
+{
+	float type = abs(source);
+	if (type < REFLECTION_SOURCE_INDIRECT)
+	{
+		return 0.05f;
+	}
+	float3 color = type > REFLECTION_SOURCE_SCREEN ? float3(0.f, 0.f, 1.f) : lerp(float3(1.f, 0.f, 0.f), float3(0.f, 1.f, 0.f), type - REFLECTION_SOURCE_INDIRECT);
+	return source < 0.f ? 0.25f * color : color;
+}
+
+#endif

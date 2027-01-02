@@ -161,8 +161,8 @@ namespace YAPT
 			m_occludedList.init(gfx, name, CULL_LIST_HEADER_SIZE_IN_BYTES, sizeof(uint32_t), MIN_LIST_CAPACITY);
 
 			m_renderResolutionVar = config.getIntVariable(RVARNAME_RENDER_RESOLUTION);
-			m_pyramidBuilders[0].init(getRenderer(), data.pipelineLifetimeResources);
-			m_pyramidBuilders[1].init(getRenderer(), data.pipelineLifetimeResources);
+			m_pyramidBuilders[0].init(getRenderer(), data.pipelineLifetimeResources, DepthPyramidBuilder::Type::FARTHEST);
+			m_pyramidBuilders[1].init(getRenderer(), data.pipelineLifetimeResources, DepthPyramidBuilder::Type::FARTHEST);
 
 			//the builds count finished groups in it and leave it at zero
 			snprintf(name, sizeof(name), "%s Depth Pyramid Counter", m_name);

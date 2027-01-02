@@ -11,17 +11,23 @@ namespace YAPT
 	class CRenderer;
 	class RenderResourcesPool;
 
-	//builds a farthest depth pyramid (R32 float, see culling/depthPyramid.comp) from a depth texture in one dispatch.
+	//builds a depth pyramid (R32 float, see culling/depthPyramid.comp) from a depth texture in one dispatch.
 	//Mip 0 is the largest power of two at most the depth size. The counter buffer (CULL_ENTRY_COUNT_SIZE_IN_BYTES,
 	//starting at zero) is reset by every build, builds of the same pyramid can share it.
 	class DepthPyramidBuilder
 	{
 	public:
+		enum class Type
+		{
+			FARTHEST,
+			NEAREST //a texel also covers the depth texels next to its own ones
+		};
+
 		RENDERER_MODULE_INTERFACE DepthPyramidBuilder();
 		RENDERER_MODULE_INTERFACE ~DepthPyramidBuilder();
 		YAPT_NOCOPY(DepthPyramidBuilder);
 
-		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer, RenderResourcesPool* pipelineLifetimeResources);
+		RENDERER_MODULE_INTERFACE void init(CRenderer* renderer, RenderResourcesPool* pipelineLifetimeResources, Type type);
 		RENDERER_MODULE_INTERFACE void deinit();
 
 		RENDERER_MODULE_INTERFACE static uvec2 getPyramidSize(uvec2 depthSize);

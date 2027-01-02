@@ -17,6 +17,7 @@ namespace YAPT
 	class RealtimeLightingStage;
 	class SubsurfaceScatteringStage;
 	class LightingCompositeStage;
+	class ReflectionStage;
 	class RealtimeMotionStage;
 	class RealtimeSurfaceStage;
 	class RealtimeGIData;
@@ -75,6 +76,7 @@ namespace YAPT
 		SubsurfaceScatteringStage* m_subsurfaceStage;
 		OptionsVarHandle m_subsurfaceVar;
 		LightingCompositeStage* m_compositeStage;
+		ReflectionStage* m_reflectionStage;
 		RenderStage* m_tonemapStage;
 		RealtimeMotionStage* m_motionStage;
 		RealtimeSurfaceStage* m_surfaceStage;

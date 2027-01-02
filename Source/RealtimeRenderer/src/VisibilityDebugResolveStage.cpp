@@ -114,6 +114,13 @@ namespace YAPT
 				ACCESS_FLAGS_READ,
 				SHADERSTAGE_FRAGMENT,
 				1,
+				1)},
+			{RenderGraphTextureSlotDefinition(ResourceDimension::TEXTURE_2D,
+				ResourceFormat::UNKNOWN,
+				RESOURCE_USAGE_SAMPLED_TEXTURE,
+				ACCESS_FLAGS_READ,
+				SHADERSTAGE_FRAGMENT,
+				1,
 				1)}
 		};
 
@@ -164,6 +171,7 @@ namespace YAPT
 		TextureViewHandle previousVisibility = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 7);
 		TextureViewHandle displacement = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 8);
 		TextureViewHandle giDebugColor = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 9);
+		TextureViewHandle reflection = getGraph()->getTextureViewFromNodeSlot(m_resolveNode->getSortedIndex(), 10);
 		BufferViewHandle viewConstants = m_sceneResources->getViewConstantsView();
 		BufferViewHandle transforms = m_sceneResources->getInstanceData().getTransformsBufferView();
 		BufferViewHandle matMeshIndices = m_sceneResources->getInstanceData().getMaterialAndMeshIndicesBufferView();
@@ -186,7 +194,8 @@ namespace YAPT
 			{67, 0, 1, DescriptorPtr(&displacement)},
 			{68, 0, 1, DescriptorPtr(&previousSurfaces)},
 			{69, 0, 1, DescriptorPtr(&previousVisibility)},
-			{80, 0, 1, DescriptorPtr(&giDebugColor)}
+			{80, 0, 1, DescriptorPtr(&giDebugColor)},
+			{112, 0, 1, DescriptorPtr(&reflection)}
 		};
 		m_resolvePass.reserveAndUpdateDescriptorSet(0, updates, countOf(updates));
 		m_resolvePass.setExternallyOwnedDescriptorSet(1, getRenderer()->getTextureManager()->getTextureArrayDescSet());
@@ -249,6 +258,9 @@ namespace YAPT
 			break;
 		case VISIBILITYRESOLVE_STAGE_CONNECTION_GI_DEBUG_COLOR:
 			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 9);
+			break;
+		case VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION:
+			getGraph()->createEdge(connection.node, connection.slot, m_resolveNode, 10);
 			break;
 		default:
 			assert(false && "Stage connection id not recognized");

@@ -27,6 +27,7 @@ set(HEADERS
 	inc_private/RealtimeRenderer/RealtimeLightingStage.h
 	inc_private/RealtimeRenderer/SubsurfaceScatteringStage.h
 	inc_private/RealtimeRenderer/LightingCompositeStage.h
+	inc_private/RealtimeRenderer/ReflectionStage.h
 	inc_private/RealtimeRenderer/RealtimeLightCullEntriesStage.h
 	inc_private/RealtimeRenderer/RealtimeLightGridStage.h
 	inc_private/RealtimeRenderer/ShadowViewManager.h
@@ -60,6 +61,7 @@ set(SOURCE
 	src/RealtimeLightingStage.cpp
 	src/SubsurfaceScatteringStage.cpp
 	src/LightingCompositeStage.cpp
+	src/ReflectionStage.cpp
 	src/RealtimeLightCullEntriesStage.cpp
 	src/RealtimeLightGridStage.cpp
 	src/ShadowViewManager.cpp

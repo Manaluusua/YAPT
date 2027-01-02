@@ -8,6 +8,7 @@
 #include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
 #include "realtime/gi/giPixelLight.hlsl"
+#include "realtime/reflections/reflectionCommon.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
 //keep in sync with RealtimeLightingStage::PushConstants
@@ -20,7 +21,7 @@ struct LightingPushConstants
 	uint poolPageCount; //ShadowAtlas view: pages of the pool's slices
 	float normalBias; //Realtime.Shadows.NormalBias
 	uint reflectionsEnabled; //Realtime.Reflections
-	uint pad;
+	float reflectionMaxRoughness; //Realtime.Reflections.MaxRoughness
 };
 PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
@@ -507,6 +508,20 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3
 	float3 diffuse;
 	float3 specular;
 	fetchIndirectLight(surface, pixel, toViewWS, reflectance, diffuse, specular);
+
+	ShadingInfo info;
+	info.albedo = material.albedo;
+	info.diffuseWeight = getDiffuseLayerWeight(context, layers);
+	bool scatters = info.diffuseWeight > 0.f && material.subsurfaceAmount > 0.f && any(material.subsurfaceRadius > 0.f);
+	info.subsurfaceId = scatters ? instanceIndex + 1 : 0;
+	info.ambientOcclusion = surface.ambientOcclusion;
+	info.normalWS = material.baseLayerNormal;
+	info.reflectance = reflectionsEnabled ? reflectance : 0.f;
+	info.roughness = material.roughness;
+	ShadingTargets targets;
+	targets.info = packShadingInfo(info);
+	specular *= 1.f - reflectionWeight(unpackShadingInfo(targets.info), g_lighting.reflectionMaxRoughness);
+
 	specular += material.emissive;
 	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
 	uint slot;
@@ -529,19 +544,8 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3
 		specular += evaluateSurface(context, layers, toViewWS, incidence.toLightWS, EVALUATE_FLAGS_NO_DIFFUSE).weight * incidence.irradiance;
 	}
 
-	ShadingInfo info;
-	info.albedo = material.albedo;
-	info.diffuseWeight = getDiffuseLayerWeight(context, layers);
-	bool scatters = info.diffuseWeight > 0.f && material.subsurfaceAmount > 0.f && any(material.subsurfaceRadius > 0.f);
-	info.subsurfaceId = scatters ? instanceIndex + 1 : 0;
-	info.normalWS = material.baseLayerNormal;
-	info.reflectance = reflectionsEnabled ? reflectance : 0.f;
-	info.roughness = material.roughness;
-
-	ShadingTargets targets;
 	targets.diffuse = float4(diffuse, 1.f);
 	targets.specular = float4(specular, 1.f);
-	targets.info = packShadingInfo(info);
 	return targets;
 }
 

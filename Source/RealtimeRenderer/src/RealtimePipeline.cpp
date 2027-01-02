@@ -11,6 +11,7 @@
 #include <RealtimeRenderer/RealtimeLightingStage.h>
 #include <RealtimeRenderer/SubsurfaceScatteringStage.h>
 #include <RealtimeRenderer/LightingCompositeStage.h>
+#include <RealtimeRenderer/ReflectionStage.h>
 #include <RealtimeRenderer/RealtimeMotionStage.h>
 #include <RealtimeRenderer/RealtimeSurfaceStage.h>
 #include <RealtimeRenderer/RealtimeGIData.h>
@@ -52,6 +53,7 @@ namespace YAPT
 		m_lightingStage(nullptr),
 		m_subsurfaceStage(nullptr),
 		m_compositeStage(nullptr),
+		m_reflectionStage(nullptr),
 		m_tonemapStage(nullptr),
 		m_motionStage(nullptr),
 		m_surfaceStage(nullptr),
@@ -147,6 +149,7 @@ namespace YAPT
 		m_lightingStage = new RealtimeLightingStage(m_sceneResources, m_lightData, m_shadowViews, m_shadowAtlasStage, m_giData);
 		m_subsurfaceStage = new SubsurfaceScatteringStage(m_sceneResources);
 		m_compositeStage = new LightingCompositeStage(m_sceneResources);
+		m_reflectionStage = new ReflectionStage(m_sceneResources, m_giData);
 		m_tonemapStage = createTonemapStage(false, ResourceFormat::RGBA8_SRGB);
 		m_motionStage = new RealtimeMotionStage(m_sceneResources);
 		m_surfaceStage = new RealtimeSurfaceStage(m_sceneResources, m_giData);
@@ -180,6 +183,7 @@ namespace YAPT
 		addRenderStage(m_lightingStage);
 		addRenderStage(m_subsurfaceStage);
 		addRenderStage(m_compositeStage);
+		addRenderStage(m_reflectionStage);
 		addRenderStage(m_tonemapStage);
 		addRenderStage(m_giDebugViewStage);
 		addRenderStage(m_resolveStage);
@@ -287,9 +291,16 @@ namespace YAPT
 		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_DIFFUSE, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE));
 		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_SPECULAR, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SPECULAR));
 		m_compositeStage->setInputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));
-		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_compositeStage->getOutputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_COLOR));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_LIT_COLOR, m_compositeStage->getOutputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_COLOR));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_SHADING_INFO, m_lightingStage->getOutputConnection(RealtimeLightingStage::REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_SURFACES, m_surfaceStage->getOutputConnection(RealtimeSurfaceStage::REALTIMESURFACE_STAGE_CONNECTION_CURRENT));
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_LIGHT, giLight);
+		m_reflectionStage->setInputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_GI_DIRECTION, giDirection);
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_REFLECTION, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_REFLECTION));
+		m_tonemapStage->setInputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_COLOR));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR, m_tonemapStage->getOutputConnection(TonemapStage::TONEMAP_STAGE_CONNECTION_COLOR));
-		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, m_compositeStage->getOutputConnection(LightingCompositeStage::LIGHTINGCOMPOSITE_STAGE_CONNECTION_COLOR));
+		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_LIT_COLOR_HDR, m_reflectionStage->getOutputConnection(ReflectionStage::REFLECTION_STAGE_CONNECTION_COLOR));
 
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_VISIBILITY, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_VISIBILITY));
 		m_resolveStage->setInputConnection(VisibilityDebugResolveStage::VISIBILITYRESOLVE_STAGE_CONNECTION_DEPTH, m_deferredMaterialsStage->getOutputConnection(DeferredMaterialsStage::DEFERREDMATERIALS_STAGE_CONNECTION_DEPTH));

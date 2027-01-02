@@ -45,6 +45,8 @@ struct RealtimeViewConstants
 #define REALTIME_DEBUG_VIEW_GI_CELLS 18
 #define REALTIME_DEBUG_VIEW_GI_PROBES 19
 #define REALTIME_DEBUG_VIEW_GI_UPDATES 20
+#define REALTIME_DEBUG_VIEW_REFLECTIONS 21
+#define REALTIME_DEBUG_VIEW_REFLECTION_RAYS 22
 
 //only in the CullPhase debug view (REALTIME_DEBUG_CULL_PHASE shader variant): set in the visibility target's x for
 //meshlets drawn in the second culling phase
@@ -60,6 +62,13 @@ float depthToViewDistance(float depth, float2 nearFar)
 	float n = nearFar.x;
 	float f = nearFar.y;
 	return n * f / (n + depth * (f - n));
+}
+
+float viewDistanceToDepth(float viewDistance, float2 nearFar)
+{
+	float n = nearFar.x;
+	float f = nearFar.y;
+	return n * (f - viewDistance) / (viewDistance * (f - n));
 }
 
 float2 getPixelsPerUnit(float viewDistance)

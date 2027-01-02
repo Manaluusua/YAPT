@@ -1,6 +1,7 @@
 #include "realtimeCommon.hlsl"
 #include "reprojection.hlsl"
 #include "reprojectionCheck.hlsl"
+#include "realtime/reflections/reflectionCommon.hlsl"
 #include "common/commonMath.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
@@ -22,6 +23,7 @@ Texture2D<float4> g_displacement : register(t67, space0);
 Texture2D<uint2> g_previousSurfaces : register(t68, space0);
 Texture2D<uint4> g_previousVisibility : register(t69, space0);
 Texture2D<float4> g_giDebugColor : register(t80, space0); //a single pixel in all other views
+Texture2D<float4> g_reflection : register(t112, space0); //a single pixel while nothing is traced
 
 struct Input
 {
@@ -72,6 +74,11 @@ float4 main(Input input) : SV_TARGET
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_INDIRECT || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_CELLS || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_PROBES || g_resolve.debugView == REALTIME_DEBUG_VIEW_GI_UPDATES)
 	{
 		return g_giDebugColor.Load(int3(input.pos.xy, 0));
+	}
+	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTIONS || g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTION_RAYS)
+	{
+		float4 reflection = g_reflection.Load(int3(input.pos.xy, 0));
+		return float4(g_resolve.debugView == REALTIME_DEBUG_VIEW_REFLECTIONS ? reflection.rgb / (1.f + reflection.rgb) : getReflectionSourceColor(reflection.a), 1.f);
 	}
 	if (g_resolve.debugView == REALTIME_DEBUG_VIEW_DEPTH)
 	{

@@ -146,6 +146,15 @@
 					"sourceFile": "culling/depthPyramid.comp"
 				}
 			]
+		},
+		"buildNearestDepthPyramid": {
+			"stages": [
+				{
+					"type": "compute",
+					"sourceFile": "culling/depthPyramid.comp",
+					"defines": ["DEPTH_PYRAMID_NEAREST"]
+				}
+			]
 		}
 	}
 }

@@ -32,6 +32,7 @@
 //t106: giLight of the previous frame
 //t107: distance and normal of the previous frame's pixels
 //u108: requests of the tiles for updates of their probes (probeRequests.comp). Read only shaders use t
+//The ones from 109 on belong to the reflections (realtime/reflections/reflectionCommon.hlsl)
 
 //keep in sync with RealtimeGIData
 struct GIConstants

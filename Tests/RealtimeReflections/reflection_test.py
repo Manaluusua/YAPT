@@ -5,6 +5,10 @@
   - reflectance: how much light a sphere in an even white environment reflects, by roughness and viewing angle. Dielectrics are compared with
     BPT_WITH_NEE, metals with the integral of the realtime pipeline's own material, because the path tracer's metals get brighter in another way
     towards the rim. Only in the middle of the sphere both are the same. With global illumination the same share is taken from its light
+  - mirror: what the rays through the screen find. With only a mirror and a polished floor the view ReflectionRays is compared with the result for
+    every pixel calculated in numpy, which would also find a surface that reflects itself. So does a sphere that is alone in the sky. With objects in
+    front of the mirror the image is compared with BPT_WITH_NEE wherever the view says that it comes from the screen and
+    isn't a guess
 
     python Tests/RealtimeReflections/reflection_test.py --bin-dir Build/SmokeTest/All/Bin/Debug --backend Vulkan
 """
@@ -20,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import REALTIME, ImageChecks, parse_args
 
-CASES = ("off", "reflectance")
+CASES = ("off", "reflectance", "mirror")
 WINDOW_SIZE = (640, 640)
 PATH_TRACER = "BPT_WITH_NEE"
 PATH_TRACER_FRAMES = 256
@@ -31,6 +35,8 @@ CAMERA_DISTANCE = 5.0
 ROUGHNESSES = (0.0, 0.1, 0.25, 0.5, 0.75, 1.0)
 #realtimeLighting.frag
 MIN_ROUGHNESS = 0.0448
+#the default of Realtime.Reflections.MaxRoughness
+MAX_ROUGHNESS = 0.6
 METAL_ALBEDO, METAL_TINT = (0.9, 0.5, 0.1), (1.0, 0.9, 0.6)
 #averages over rings of the sphere, by the cosine between normal and view
 RING_EDGES = np.linspace(0.1, 1.0, 19)
@@ -48,10 +54,82 @@ INTEGRAL_SAMPLES = 1 << 14
 #the coarse Sphere.glb has normals that don't fit to its triangles at the rim
 SPHERE_SEGMENTS = 512
 
+#the path tracer is this much darker for the same lights
+PATH_TRACER_BRIGHTNESS, MIRROR_EXPOSURE = 3.0, 1.0
+#reflectScreen.comp, as a share of the screen's height
+BORDER_FADE = 0.05
+#of the camera
+FAR_PLANE = 1000.0
+#about 3 pixels
+MIRROR_BORDER = 0.05
+#share of the pixels whose ray ends in another way than calculated. They are at the edges of the surfaces
+MAX_SOURCE_ERROR, MAX_WRONG_SOURCES = 0.1, 0.003
+#Share of the pixels with another color than in the path tracer, which smooths edges. Realtime has other indirect light next to the mirror, so the
+#floor is dark
+MAX_MIRROR_ERROR, MAX_WRONG_MIRROR_PIXELS = 0.03, 0.01
+MIN_MIRROR_PIXELS = 3000
+MIRROR_FLOOR = "[0.2, 0.2, 0.2]"
+
 
 def to_linear(image):
     values = image.astype(np.float64) / 255.0
     return np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+
+
+def calculate_ray_sources(scene, shape, fov_y):
+    """The view ReflectionRays in linear values, for a scene with nothing but the mirror and the floor, and the pixels of both that can be compared.
+    scene: the constants of load_reflection_test_scene.py"""
+    height, width = shape[:2]
+    camera, half_width, mirror_height = np.array(scene["CAMERA_POSITION"]), 0.5 * scene["MIRROR_SIZE"][0], scene["MIRROR_SIZE"][1]
+    mirror_z, half_floor, floor_end = scene["MIRROR_Z"], 0.5 * scene["FLOOR_SIZE"], scene["MIRROR_Z"] + scene["FLOOR_SIZE"]
+    forward = np.array(scene["CAMERA_TARGET"]) - camera
+    forward /= np.linalg.norm(forward)
+    right = np.cross(forward, (0.0, 1.0, 0.0))
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    pixels_per_unit = 0.5 * height / math.tan(0.5 * fov_y)
+    y, x = np.mgrid[0:height, 0:width] + 0.5
+    view = forward + ((x - 0.5 * width) / pixels_per_unit)[..., None] * right - ((y - 0.5 * height) / pixels_per_unit)[..., None] * up
+
+    def find_mirror(start, direction, border=0.0):
+        distance = (mirror_z - start[..., 2]) / direction[..., 2]
+        point = start + distance[..., None] * direction
+        return np.where((direction[..., 2] < 0.0) & (np.abs(point[..., 0]) < half_width + border) & (point[..., 1] > 0.0) & (point[..., 1] < mirror_height + border), distance, np.inf)
+
+    def find_floor(start, direction):
+        distance = -start[..., 1] / direction[..., 1]
+        point = start + distance[..., None] * direction
+        return np.where((direction[..., 1] < 0.0) & (np.abs(point[..., 0]) < half_floor) & (point[..., 2] > mirror_z) & (point[..., 2] < floor_end), distance, np.inf)
+
+    def project(vectors):
+        """Distance to the nearest border in pixels, negative outside of the screen."""
+        distance = vectors @ forward
+        px, py = 0.5 * width + pixels_per_unit * (vectors @ right) / distance, 0.5 * height - pixels_per_unit * (vectors @ up) / distance
+        return np.where(distance > 0.0, np.minimum(np.minimum(px, width - px), np.minimum(py, height - py)), -1.0)
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mirror, floor = find_mirror(camera, view), find_floor(camera, view)
+        on_mirror = mirror < floor
+        on_floor = ~on_mirror & np.isfinite(floor)
+        points = camera + np.where(on_mirror, mirror, np.where(on_floor, floor, 0.0))[..., None] * view
+        mirrored = view * np.where(on_mirror[..., None], (1.0, 1.0, -1.0), (1.0, -1.0, 1.0))
+        hit = np.where(on_mirror, find_floor(points, mirrored), find_mirror(points, mirrored))
+        share = np.clip(project(points + np.where(np.isfinite(hit), hit, 0.0)[..., None] * mirrored - camera) / (BORDER_FADE * height), 0.0, 1.0)
+        #to where the ray reaches the far plane
+        starts = points - camera
+        ways = ((FAR_PLANE - starts @ forward) / (mirrored @ forward))[..., None] * mirrored
+        sky = ~np.isfinite(hit) & (mirrored @ forward > 0.0) & (project(starts + ways) > 0.0)
+        #rays that pass behind the mirror, or right next to its edge, are followed for a limited number of steps
+        passes_behind = np.zeros_like(sky)
+        behind_plane = (points[..., 2] - mirror_z) / (ways[..., 2] * -1.0)
+        for part in np.geomspace(1e-4, 1.0, 64):
+            position = starts + part * ways
+            passes_behind |= (part > behind_plane) & np.isfinite(find_mirror(camera, position, MIRROR_BORDER))
+        passes_behind &= sky & on_floor
+    share = np.where(np.isfinite(hit), share, 0.0)
+    colors = np.stack([1.0 - share, share, np.zeros_like(share)], axis=-1)
+    colors = np.where(sky[..., None], (0.0, 0.0, 1.0), colors)
+    return np.where((on_mirror | on_floor)[..., None], colors, 0.05), on_mirror, on_floor & ~passes_behind
 
 
 def integrate_metal(cosine, roughness, albedo, tint):
@@ -197,6 +275,8 @@ def main():
 
     def check_reflectance():
         load_sphere()
+        #no rays, they have a case of their own
+        harness.set_float("Realtime.Reflections.MaxRoughness", 0.0)
         harness.set_option("Realtime.GI.Mode", "OFF")
         harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
         middle = RING_EDGES[:-1] >= MIDDLE_COSINE - 1e-6
@@ -235,9 +315,66 @@ def main():
                      f"{100 * errors.max():.1f} % different from GI OFF at most", "reflectance with GI")
         harness.set_option("Realtime.DebugView", "Lit")
         harness.set_option("Realtime.GI.Mode", "OFF")
+        harness.set_float("Realtime.Reflections.MaxRoughness", MAX_ROUGHNESS)
+
+    def load_mirror(replacements):
+        clear_scene()
+        scene = harness.load_scene(SCRIPTS_DIR / "examples" / "load_reflection_test_scene.py", {"SPHERES = True": "SPHERES = False", "ENVIRONMENT = True": "ENVIRONMENT = False", **replacements})
+        constants = {name: scene[name] for name in ("CAMERA_POSITION", "CAMERA_TARGET", "MIRROR_SIZE", "MIRROR_Z", "FLOOR_SIZE")}
+        scene.clear()
+        harness.set_option("Realtime.Reflections.ScreenTrace", "ON")
+        return constants
+
+    def capture_sources(name):
+        harness.set_option("Realtime.DebugView", "ReflectionRays")
+        sources = to_linear(capture(name))
+        harness.set_option("Realtime.DebugView", "Lit")
+        return sources
+
+    def check_sources():
+        constants = load_mirror({"\nadd_objects()\n": "\n"})
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        sources = capture_sources("mirror_and_floor")
+        expected, on_mirror, on_floor = calculate_ray_sources(constants, sources.shape, harness._app.get_scene().get_main_camera().getFOVY())
+        wrong = np.abs(sources - expected).max(axis=2) > MAX_SOURCE_ERROR
+        for name, pixels in (("mirror", on_mirror), ("floor", on_floor)):
+            hits = expected[..., 1][pixels].astype(bool).mean()
+            checks.check(wrong[pixels].mean() < MAX_WRONG_SOURCES and 0.1 < hits < 0.9,
+                         f"{name}: {100 * hits:.0f} % of its {pixels.sum()} pixels should show the screen, {100 * wrong[pixels].mean():.2f} % of all are wrong", f"rays of the {name}")
+        load_sphere()
+        set_material(0.0)
+        sources = capture_sources("mirror_sphere")
+        sphere = get_cosines(sources.shape) > 0.0
+        reflected = int((sources[..., 1] > 0.1)[sphere].sum())
+        checks.check(reflected == 0, f"a sphere on its own: {reflected} of its {sphere.sum()} pixels reflect the sphere", "a sphere reflects itself")
+
+    def check_mirror_image():
+        load_mirror({"POLISHED_FLOOR = True": "POLISHED_FLOOR = False", "WHITE = [0.7, 0.7, 0.7]": f"WHITE = {MIRROR_FLOOR}"})
+        harness.set_option("Realtime.GI.Mode", "REFERENCE")
+        sources = capture_sources("mirror")
+        from_screen = (sources[..., 1] > 0.99) & (sources[..., 0] < 0.01)
+        harness.set_output(denoise=False, tonemap=False, exposure=MIRROR_EXPOSURE)
+        image = to_linear(capture("mirror_image"))
+        harness.set_output(denoise=False, tonemap=False, exposure=MIRROR_EXPOSURE * PATH_TRACER_BRIGHTNESS)
+        expected = to_linear(capture("mirror_image", PATH_TRACER))
+        harness.set_output(denoise=False, tonemap=False, exposure=1.0)
+        harness.set_option("Realtime.GI.Mode", "OFF")
+        lowest, highest = expected, expected
+        for axis in (0, 1):
+            lowest = np.minimum(lowest, np.minimum(np.roll(lowest, 1, axis), np.roll(lowest, -1, axis)))
+            highest = np.maximum(highest, np.maximum(np.roll(highest, 1, axis), np.roll(highest, -1, axis)))
+        errors = np.maximum(image - highest, lowest - image).clip(0.0).max(axis=2)[from_screen]
+        wrong = (errors > MAX_MIRROR_ERROR).mean()
+        checks.check(from_screen.sum() > MIN_MIRROR_PIXELS and wrong < MAX_WRONG_MIRROR_PIXELS,
+                     f"{from_screen.sum()} pixels of the mirror show the screen, mean {expected[from_screen].mean():.3f} / {image[from_screen].mean():.3f}, {100 * wrong:.2f} % are wrong, "
+                     f"error {errors.mean():.4f} on average", "mirror image")
+
+    def check_mirror():
+        check_sources()
+        check_mirror_image()
 
     steps = [(set_defaults, 0.0)]
-    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance)) if case in cases]
+    steps += [(check, 0.0) for case, check in (("off", check_off), ("reflectance", check_reflectance), ("mirror", check_mirror)) if case in cases]
     return checks.run(steps + [(state.clear, 0.0)])
 
 

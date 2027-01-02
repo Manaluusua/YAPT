@@ -30,10 +30,10 @@ namespace YAPT
 
 	}
 
-	void DepthPyramidBuilder::init(CRenderer* renderer, RenderResourcesPool* pipelineLifetimeResources)
+	void DepthPyramidBuilder::init(CRenderer* renderer, RenderResourcesPool* pipelineLifetimeResources, Type type)
 	{
 		m_renderer = renderer;
-		m_pass.init(renderer, renderer->getShaderLibrary()->getShaderPipeline("buildDepthPyramid"));
+		m_pass.init(renderer, renderer->getShaderLibrary()->getShaderPipeline(type == Type::NEAREST ? "buildNearestDepthPyramid" : "buildDepthPyramid"));
 		m_pass.createPipelineState();
 		m_constants.init(pipelineLifetimeResources, "Depth Pyramid Constants");
 	}

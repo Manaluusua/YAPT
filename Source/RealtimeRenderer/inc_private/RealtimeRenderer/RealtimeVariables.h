@@ -19,6 +19,8 @@
 #define REALTIME_DEBUG_VIEW_OPTION_GI_CELLS 18
 #define REALTIME_DEBUG_VIEW_OPTION_GI_PROBES 19
 #define REALTIME_DEBUG_VIEW_OPTION_GI_UPDATES 20
+#define REALTIME_DEBUG_VIEW_OPTION_REFLECTIONS 21
+#define REALTIME_DEBUG_VIEW_OPTION_REFLECTION_RAYS 22
 #define RVARNAME_REALTIME_CULLING_FRUSTUM "Realtime.Culling.Frustum"
 #define RVARNAME_REALTIME_CULLING_MESHLET_CONE "Realtime.Culling.MeshletCone"
 #define RVARNAME_REALTIME_CULLING_OCCLUSION "Realtime.Culling.Occlusion"
@@ -82,8 +84,14 @@
 #define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_PATHS "_DEBUG.GI.ReferencePaths"
 //what the rays of REFERENCE see where they hit nothing: the environment map, or the average that the faster modes use
 #define RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT "_DEBUG.GI.ReferenceEnvironment"
-//reflections that follow from roughness and viewing angle. Nothing is traced yet
+//reflections that follow from roughness and viewing angle, smooth surfaces show what is on the screen
 #define RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE "Realtime.Reflections.ScreenTrace"
+//from this roughness on surfaces only reflect the indirect light. The reflections fade over the last fifth before it
+#define RVARNAME_REALTIME_REFLECTIONS_MAX_ROUGHNESS "Realtime.Reflections.MaxRoughness"
+//how far behind a visible surface a ray still hits it, relative to the surface's distance from the camera
+#define RVARNAME_REALTIME_REFLECTIONS_THICKNESS "Realtime.Reflections.Thickness"
+//logs how the rays ended, every 30 frames
+#define RVARNAME_REALTIME_DEBUG_REFLECTIONS_LOG_STATS "_DEBUG.Reflections.LogStats"
 //constant ambient light, scaled by the material's occlusion. With global illumination only the color of the sky without an environment
 #define RVARNAME_REALTIME_LIGHTING_AMBIENT "Realtime.Lighting.Ambient"
 //screen space subsurface scattering, off shades the subsurface share as plain diffuse
