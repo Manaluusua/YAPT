@@ -3,6 +3,7 @@
   - agree: BPT, BPT_WITH_NEE and BDPT show the same image below every kind of sky: an environment map, a longlat map and a cube map with a small
     bright spot, and the sky without a texture
   - lights: the same with point, spot, directional and emissive lights next to the environment, and with lights and a black environment
+  - smooth: BPT_WITH_NEE also agrees with BPT on perfectly smooth glass, metal and plastic, where only some of the rays can use explicit samples
   - sun: a spot as large as the sun looks like a directional light with the same irradiance
   - change: new contents of the texture and another texture give the image of a fresh start, with as little noise
   - noise: how far every pipeline is off after a few frames
@@ -21,11 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Animation"))
 
 from image_checks import ImageChecks, parse_args
 
-CASES = ("agree", "lights", "sun", "change", "noise")
+CASES = ("agree", "lights", "smooth", "sun", "change", "noise")
 REFERENCE = "BPT"
 PIPELINES = ("BPT_WITH_NEE", "BDPT")
-#the ones that sample the environment
-SAMPLING_PIPELINES = ("BDPT",)
 WINDOW_SIZE = (480, 320)
 EXPOSURE = 1.0
 #a covered window only renders about 30 per second with DirectX 12, and captures time out after 20 seconds
@@ -50,7 +49,13 @@ LONGLAT_SIZE = (2048, 1024)
 CUBE_SIZE = 512
 
 #of the average brightness after FEW_FRAMES: the limit, and what it was before there was an importance map
-NOISE_LIMITS = {("studio", "BDPT"): (0.4, 1.213), ("spot", "BDPT"): (0.25, 1.727)}
+NOISE_LIMITS = {("studio", "BPT_WITH_NEE"): (0.4, 1.444), ("studio", "BDPT"): (0.4, 1.213), ("spot", "BPT_WITH_NEE"): (0.25, 1.596), ("spot", "BDPT"): (0.25, 1.727)}
+DEFAULT_REGULARIZE_AFTER_VERTICES = 8
+#a light so large and dim that its reflections are below the limit of FinalColor
+SMOOTH_SPOT_DEGREES = 60.0
+SMOOTH_EXPOSURE = 0.2
+#its reflections are small, so they only show in the block that differs the most
+MAX_WORST_BLOCK_DIFFERENCE = 0.1
 MAX_CHANGE_ERROR_RATIO = 1.1
 
 
@@ -144,11 +149,11 @@ def main():
         obj.getTransform().setScale(vec3(float(scale)))
         return obj
 
-    def load_scene(only_rough=False):
+    def load_scene(only_rough=False, roughness=0.5):
         clear_scene()
         diffuse = create_material("env_test_diffuse")
         add_object("env_test_floor", "models/plane.glb", diffuse, (0, 0, 0), 20)
-        materials = [diffuse, create_material("env_test_plastic", albedo=(0.2, 0.4, 0.8), roughness=0.5, specular=1.0), create_material("env_test_copper", "METAL_COPPER", roughness=0.5)]
+        materials = [diffuse, create_material("env_test_plastic", albedo=(0.2, 0.4, 0.8), roughness=roughness, specular=1.0), create_material("env_test_copper", "METAL_COPPER", roughness=roughness)]
         if not only_rough:
             subsurface = create_material("env_test_subsurface", albedo=(0.8, 0.35, 0.25), roughness=0.4, specular=1.0)
             subsurface.setSubsurfaceAmount(1.0)
@@ -197,14 +202,15 @@ def main():
         checks.capture_held(name, pipeline)
         return to_linear(checks.get_capture(name, pipeline))
 
-    def compare(name, image, expected, text, max_block_difference=MAX_BLOCK_DIFFERENCE):
+    def compare(name, image, expected, text, max_worst_block=None):
         """Averages of blocks, without those that are at the limit of FinalColor."""
         clipped = np.maximum(*((to_blocks(i) >= 1.0).any(axis=4).mean(axis=(1, 3)) for i in (image, expected)))
         used = clipped <= MAX_CLIPPED_IN_BLOCK
         a, b = (to_blocks(i).mean(axis=(1, 3))[used] for i in (image, expected))
         mean, difference = a.mean() / b.mean() - 1.0, np.abs(a - b).mean() / b.mean()
-        checks.check(abs(mean) < MAX_MEAN_DIFFERENCE and difference < max_block_difference and 1.0 - used.mean() < MAX_LEFT_OUT,
-                     f"{name:22s} {text}: {b.mean():.4f} / {a.mean():.4f}, {100 * mean:+.2f} %, blocks {100 * difference:.2f} %, {100 * (1.0 - used.mean()):.0f} % left out", f"{name}, {text}")
+        worst = np.abs(a.mean(axis=1) / b.mean(axis=1) - 1.0).max()
+        checks.check(abs(mean) < MAX_MEAN_DIFFERENCE and difference < MAX_BLOCK_DIFFERENCE and 1.0 - used.mean() < MAX_LEFT_OUT and (max_worst_block is None or worst < max_worst_block),
+                     f"{name:22s} {text}: {b.mean():.4f} / {a.mean():.4f}, {100 * mean:+.2f} %, blocks {100 * difference:.2f} %, the worst {100 * worst:.0f} %, {100 * (1.0 - used.mean()):.0f} % left out", f"{name}, {text}")
 
     def get_error(image, expected):
         """Of pixels that are not at the limit of FinalColor in the expected image."""
@@ -244,6 +250,16 @@ def main():
             compare_pipelines(f"lights_{sky}")
         return action
 
+    def check_smooth():
+        load_scene(roughness=0.0)
+        set_sky(create_sky(make_longlat(degrees=SMOOTH_SPOT_DEGREES)))
+        harness.set_output(denoise=False, tonemap=False, exposure=SMOOTH_EXPOSURE)
+        #both make the same surfaces rougher, unlike BDPT
+        harness.set_int("Firefly.RegularizeAfterVertices", DEFAULT_REGULARIZE_AFTER_VERTICES)
+        expected = capture("smooth", REFERENCE)
+        compare("smooth", capture("smooth", "BPT_WITH_NEE"), expected, f"BPT_WITH_NEE like {REFERENCE}", MAX_WORST_BLOCK_DIFFERENCE)
+        set_defaults()
+
     def check_sun():
         load_scene(only_rough=True)
         set_sky(create_sky(make_longlat(degrees=SUN_DEGREES, sky_radiance=0.0)), 0.0)
@@ -254,12 +270,12 @@ def main():
         harness._app.get_scene().destroy_object(sun)
         sun = None
         harness.set_float("World.EnvIntensityScale", 1.0)
-        for pipeline in SAMPLING_PIPELINES:
+        for pipeline in PIPELINES:
             compare("sun", capture("sun", pipeline), expected, f"{pipeline} like a directional light")
 
     def check_change():
         before, after = make_longlat(), make_longlat(OTHER_SPOT_DIRECTION)
-        for pipeline in SAMPLING_PIPELINES:
+        for pipeline in PIPELINES:
             load_scene()
             set_sky(create_sky(after))
             harness.set_int("_DEBUG.Accumulation.MaxFrames", FRAMES)
@@ -302,6 +318,8 @@ def main():
         steps += [(check_agree(sky), 0.2) for sky in ("no_texture", "studio", "spot", "cube")]
     if "lights" in cases:
         steps += [(check_lights(sky), 0.2) for sky in ("spot", "black")]
+    if "smooth" in cases:
+        steps.append((check_smooth, 0.2))
     if "sun" in cases:
         steps.append((check_sun, 0.2))
     if "change" in cases:

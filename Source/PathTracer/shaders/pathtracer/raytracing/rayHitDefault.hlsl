@@ -7,19 +7,22 @@
 
 struct ExplicitLightSample
 {
-    SpectralSamples emission; //radiance (with emission profile) for mesh lights, incident intensity for punctual lights
+    SpectralSamples emission; //radiance (with emission profile) for mesh lights and the environment, incident intensity for punctual lights
     float3 toLightWS;
-    float distance; //DEFAULT_RAY_MAX_T for directional lights
-    float pdf; //solid angle pdf including the light pick for mesh lights, only the pick probability for punctual lights
+    float distance; //DEFAULT_RAY_MAX_T for directional lights and the environment
+    float pdf; //solid angle pdf including the light pick for mesh lights and the environment, only the pick probability for punctual lights
     uint instanceIndex;
     uint primitiveIndex;
     bool isPunctual;
+    bool isEnvironment;
 };
 
-//NEE picks from all lights, without NEE only the punctual lights are sampled explicitly (BSDF sampling can never hit them)
+//NEE picks from all lights and the environment, without NEE only the punctual lights are sampled explicitly (BSDF sampling can never hit them)
 bool hasExplicitlySampledLights()
 {
-#ifdef ENABLE_NEE
+#if defined(ENABLE_NEE) && !defined(WHITE_FURNACE_TEST)
+    return g_lightCount > 0 || !isEnvironmentBlack();
+#elif defined(ENABLE_NEE)
     return g_lightCount > 0;
 #else
     return g_punctualLightCount > 0;
@@ -28,9 +31,24 @@ bool hasExplicitlySampledLights()
 
 void sampleExplicitLight(in float3 currentPosWS, in float4 lightSampleRand, out ExplicitLightSample sampleOut)
 {
+    sampleOut.isPunctual = false;
+    sampleOut.isEnvironment = false;
 #ifdef ENABLE_NEE
-    uint lightIndex = sampleLightIndex(lightSampleRand.w);
-    float pickPDF = lightSelectionPDF(lightIndex);
+    float environmentPDF = environmentSelectionPDF();
+    if (lightSampleRand.w < environmentPDF)
+    {
+        float pdfDirection;
+        sampleOut.toLightWS = sampleEnvironmentDirection(lightSampleRand.xy, pdfDirection);
+        sampleOut.emission.setFromRGBUnbounded(getSkyBoxColor(sampleOut.toLightWS, g_envType, g_envTexIndex).xyz * g_envIntensityScale);
+        sampleOut.distance = DEFAULT_RAY_MAX_T;
+        sampleOut.pdf = environmentPDF * pdfDirection;
+        sampleOut.instanceIndex = -1;
+        sampleOut.primitiveIndex = -1;
+        sampleOut.isEnvironment = true;
+        return;
+    }
+    uint lightIndex = sampleLightIndex((lightSampleRand.w - environmentPDF) / (1.f - environmentPDF));
+    float pickPDF = (1.f - environmentPDF) * lightSelectionPDF(lightIndex);
 #else
     uint lightIndex = samplePunctualLightIndex(lightSampleRand.w);
     float pickPDF = punctualLightSelectionPDF(lightIndex);
@@ -63,7 +81,6 @@ void sampleExplicitLight(in float3 currentPosWS, in float4 lightSampleRand, out 
     sampleOut.distance = toLightLen;
     sampleOut.instanceIndex = lightSampleOutput.instanceIndex;
     sampleOut.primitiveIndex = lightSampleOutput.primitiveIndex;
-    sampleOut.isPunctual = false;
 
     //if light is not two sided, ignore if we are not facing the light (direction pdf would be wrong but we don't care about it here anyway)
     if(!lightSampleOutput.sampledAsTwoSided && dot(toLight, lightSampleOutput.normalWS) >= 0)
@@ -103,7 +120,7 @@ bool checkLightVisibility(in float3 rayPos, in float3 rayDir, float rayLen, uint
     return false;
 }
 
-//punctual lights have no geometry, the light is visible if nothing is hit before reaching it
+//punctual lights and the environment have no geometry, they are visible if nothing is hit before reaching them
 bool checkUnoccluded(in float3 rayPos, in float3 rayDir, float rayLen)
 {
     RayQuery < RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH > q;
@@ -129,7 +146,7 @@ bool checkUnoccluded(in float3 rayPos, in float3 rayDir, float rayLen)
 
 float calculateExplicitLightConnectionPDF(float3 fromPointToLightUnnormalized, in uint instanceIndex, in uint primitiveIndex, float2 bary)
 {
-    float lightPickPDF = meshLightSelectionPDFForInstance(instanceIndex);
+    float lightPickPDF = (1.f - environmentSelectionPDF()) * meshLightSelectionPDFForInstance(instanceIndex);
     
     uint2 matMeshIndices = getMaterialAndMeshIndicesForInstance(instanceIndex);
     RenderObjectTransformDataGPU transformData = getTransformDataForInstance(instanceIndex);
@@ -158,15 +175,6 @@ float calculateExplicitLightConnectionPDF(float3 fromPointToLightUnnormalized, i
     
 }
 #endif
-//power heuristic
-float weightMIS(float a, float b)
-{
-    float aSqr = a * a;
-    float bSqr = b * b;
-    
-    return aSqr / (aSqr + bSqr);
-
-}
 
 struct ClosestHitSurface
 {
@@ -228,7 +236,12 @@ void connectToExplicitLight(in SurfaceSamplingContext surface, in LightConnectio
 		    float3 rayStart = spawnRayOrigin(vertex.positionWS, vertex.normalWS, toLightWS);
             bool visible;
             float wMIS;
-            if (lightSample.isPunctual)
+            if (lightSample.isEnvironment)
+            {
+                visible = checkUnoccluded(rayStart, toLightWS, lightSample.distance);
+                wMIS = weightMIS(lightSample.pdf, brdfPdf);
+            }
+            else if (lightSample.isPunctual)
             {
                 //delta lights can only be reached by explicit sampling, so there is nothing to weight against
                 visible = checkUnoccluded(rayStart, toLightWS, lightSample.distance - DEFAULT_RAY_MIN_T);

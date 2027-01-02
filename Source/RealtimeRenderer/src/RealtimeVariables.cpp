@@ -36,6 +36,8 @@ namespace YAPT
 		const char* const giReferenceEnvironments[] = { "FULL", "AVERAGED" };
 		config.registerOptions(RVARNAME_REALTIME_DEBUG_GI_REFERENCE_ENVIRONMENT, 0, giReferenceEnvironments);
 
+		config.registerOptions(RVARNAME_REALTIME_REFLECTIONS_SCREEN_TRACE, 0, offOn);
+
 		config.registerOptions(RVARNAME_REALTIME_SUBSURFACE_ENABLE, 1, offOn);
 		config.registerInt(RVARNAME_REALTIME_SUBSURFACE_SAMPLE_COUNT, 63, 3, SUBSURFACE_MAX_SAMPLES);
 

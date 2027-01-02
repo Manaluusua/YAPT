@@ -29,7 +29,7 @@ namespace YAPT
 		{
 			REALTIMELIGHTING_STAGE_CONNECTION_DIFFUSE, //lighting without the albedo
 			REALTIMELIGHTING_STAGE_CONNECTION_SPECULAR, //everything else, and the debug views' colors
-			REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO, //albedo, diffuse weight and subsurface id
+			REALTIMELIGHTING_STAGE_CONNECTION_SHADING_INFO, //albedo, diffuse weight, subsurface id, normal, reflectance and roughness
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBILITY, //input
 			REALTIMELIGHTING_STAGE_CONNECTION_VISIBLE_LIGHTS, //input, CullingStage visible list over the light cull entries
 			REALTIMELIGHTING_STAGE_CONNECTION_LIGHT_GRID, //input, RealtimeLightGridStage
@@ -45,7 +45,7 @@ namespace YAPT
 		};
 
 		static constexpr ResourceFormat LightingFormat = ResourceFormat::RGBA16_SFLOAT;
-		static constexpr ResourceFormat ShadingInfoFormat = ResourceFormat::RG32_UINT;
+		static constexpr ResourceFormat ShadingInfoFormat = ResourceFormat::RGBA32_UINT;
 
 		RealtimeLightingStage(RealtimeSceneResources* sceneResources, RealtimeLightData* lightData, ShadowViewManager* shadowViews, const ShadowAtlasStage* shadowAtlas, RealtimeGIData* giData);
 		~RealtimeLightingStage();
@@ -75,7 +75,8 @@ namespace YAPT
 			uint32_t debugShadowLight; //~0u: the first one
 			uint32_t poolPageCount;
 			float normalBias;
-			uint32_t pad[2];
+			uint32_t reflectionsEnabled;
+			uint32_t pad;
 		};
 
 		void execute(const RenderGraphNodeExecutionContext& execContext);
@@ -92,6 +93,7 @@ namespace YAPT
 		TextureHandle m_targets[TargetCount];
 		FloatVarHandle m_ambientVar;
 		FloatVarHandle m_normalBiasVar;
+		OptionsVarHandle m_screenTraceVar;
 		PushConstants m_pushConstants;
 	};
 }

@@ -7,7 +7,7 @@
 #include "realtime/visibilitySurface.hlsl"
 #include "shadingTargets.hlsl"
 #include "realtime/shadowCommon.hlsl"
-#include "realtime/gi/giResources.hlsl"
+#include "realtime/gi/giPixelLight.hlsl"
 #include "sharedIncludes/depthConventions.h"
 
 //keep in sync with RealtimeLightingStage::PushConstants
@@ -19,7 +19,8 @@ struct LightingPushConstants
 	uint debugShadowLight; //_DEBUG.Shadows.Light, ~0u: the first visible shadow caster reaching the pixel
 	uint poolPageCount; //ShadowAtlas view: pages of the pool's slices
 	float normalBias; //Realtime.Shadows.NormalBias
-	uint2 pad;
+	uint reflectionsEnabled; //Realtime.Reflections
+	uint pad;
 };
 PUSH_CONSTANTS_DECLARE(LightingPushConstants, g_lighting);
 
@@ -33,9 +34,6 @@ ByteAddressBuffer g_shadowPageTables : register(t33, space0);
 ByteAddressBuffer g_shadowPageMeta : register(t34, space0);
 //the pool slices (ShadowRasterStage), the ones past the pool's are bound to the first one. Takes registers t50 to t57 in DX12
 Texture2D<float> g_shadowSlices[SHADOW_MAX_POOL_SLICES] : register(t50, space0);
-//a single pixel while GI is off
-Texture2D<float4> g_giLight : register(t72, space0);
-Texture2D<uint> g_giDirection : register(t73, space0);
 
 //neighbouring pixels can read different slices
 float loadShadowSlice(uint slice, uint2 texel)
@@ -444,38 +442,57 @@ ShadingTargets makeUnlitTargets(float3 color)
 	return targets;
 }
 
-//light around direction when the average direction of all light is lightDirection, 1 for light from everywhere.
-//Like 1 + 2 * dot(lightDirection, direction), but never negative (non-linear L1 reconstruction, Geomerics)
-float giLightAround(float3 lightDirection, float3 direction)
+//fresnel: average over the visible normals. Light that is reflected a second time is multiplied with it again, like in getEnergyCompensationTurquin
+float3 getReflectedShare(float3 fresnel, float dirAlbedoNoFresnel)
 {
-	float directionLength = length(lightDirection);
-	float towardsLight = saturate(0.5f + 0.5f * dot(lightDirection, direction) / max(directionLength, 1e-4f));
-	float exponent = 1.f + 2.f * directionLength;
-	return lerp((exponent + 1.f) * pow(towardsLight, exponent), 1.f, (1.f - directionLength) / (1.f + directionLength));
+	return fresnel * lerp(fresnel, 1.f, dirAlbedoNoFresnel);
 }
 
-//light around direction compared with the light around normalWS
-float giDirectionRatio(float3 lightDirection, float3 normalWS, float3 direction)
+//Share of the light from the reflected directions that gets to the camera, without the diffuse layer. The same as evaluateSurface for light from
+//everywhere
+float3 getReflectance(SurfaceSamplingContext context, SurfaceLayers layers)
 {
-	return giLightAround(lightDirection, direction) / max(0.05f, giLightAround(lightDirection, normalWS));
+	SurfaceDefinition material = context.surfaceDef;
+	float cosTheta = context.precalculatedSurfaceData.woBase.y;
+	float dielectricAmount = (1.f - material.metalness) * material.specularAmount;
+	float3 reflectance = 0.f;
+	if (dielectricAmount > 0.f)
+	{
+		//this table multiplies all light only once, so it contains the average
+		float fresnel = getSSMSDirectionalAlbedo(layers.specular.etaR, cosTheta, material.roughness);
+		reflectance += dielectricAmount * getReflectedShare(fresnel, layers.specular.dirAlbedoWo);
+	}
+	if (material.metalness > 0.f)
+	{
+		//the average of (1 - cos)^5 in fresnelSchlick over the visible normals, fitted to its integral. At most 0.05 off
+		float grazing = pow(saturate(1.f - cosTheta), 5.f * exp(-1.2f * material.roughness)) / (1.f + 22.f * pow(material.roughness, 2.45f));
+		float3 fresnel = lerp(layers.conductor.color0, layers.conductor.color1, grazing);
+		reflectance += material.metalness * getReflectedShare(fresnel, layers.conductor.dirAlbedoWo);
+	}
+	return reflectance;
+}
+
+//the same from every angle
+float3 getConstantReflectance(SurfaceDefinition material)
+{
+	float dielectric = g_gi.mode == GI_MODE_OFF ? 0.04f : 0.04f * material.specularAmount;
+	return lerp(dielectric.xxx, material.albedo, material.metalness);
 }
 
 //diffuse: without the albedo
-void fetchIndirectLight(LitSurface surface, uint2 pixel, float3 toViewWS, out float3 diffuse, out float3 specular)
+void fetchIndirectLight(LitSurface surface, uint2 pixel, float3 toViewWS, float3 reflectance, out float3 diffuse, out float3 specular)
 {
 	SurfaceDefinition material = surface.material;
 	if (g_gi.mode == GI_MODE_OFF)
 	{
 		float ambient = g_lighting.ambient * surface.ambientOcclusion;
 		diffuse = ambient;
-		specular = lerp(float3(0.04f, 0.04f, 0.04f), material.albedo, material.metalness) * ambient;
+		specular = reflectance * ambient;
 		return;
 	}
-	//giLight is the light around the interpolated normal, the ratio adapts it to the normal map
 	float3 indirect = g_giLight.Load(int3(pixel, 0)).rgb * surface.ambientOcclusion;
 	float3 lightDirection = unpackGIDirection(g_giDirection.Load(int3(pixel, 0)));
 	diffuse = indirect * giDirectionRatio(lightDirection, surface.normalWS, material.baseLayerNormal);
-	float3 reflectance = lerp((0.04f * material.specularAmount).xxx, material.albedo, material.metalness);
 	specular = reflectance * indirect * giDirectionRatio(lightDirection, surface.normalWS, reflect(-toViewWS, material.baseLayerNormal));
 }
 
@@ -485,9 +502,11 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3
 	SurfaceSamplingContext context = makeSurfaceEvaluationContext(material, 1.f, 1.f, toViewWS, true);
 	SurfaceLayers layers = makeSurfaceLayers(context);
 
+	bool reflectionsEnabled = g_lighting.reflectionsEnabled != 0;
+	float3 reflectance = reflectionsEnabled ? getReflectance(context, layers) : getConstantReflectance(material);
 	float3 diffuse;
 	float3 specular;
-	fetchIndirectLight(surface, pixel, toViewWS, diffuse, specular);
+	fetchIndirectLight(surface, pixel, toViewWS, reflectance, diffuse, specular);
 	specular += material.emissive;
 	FroxelLights lights = beginFroxelLights(pixel, getViewDistance(surface.positionWS), g_lighting.lightCount);
 	uint slot;
@@ -515,6 +534,9 @@ ShadingTargets shade(LitSurface surface, uint instanceIndex, uint2 pixel, float3
 	info.diffuseWeight = getDiffuseLayerWeight(context, layers);
 	bool scatters = info.diffuseWeight > 0.f && material.subsurfaceAmount > 0.f && any(material.subsurfaceRadius > 0.f);
 	info.subsurfaceId = scatters ? instanceIndex + 1 : 0;
+	info.normalWS = material.baseLayerNormal;
+	info.reflectance = reflectionsEnabled ? reflectance : 0.f;
+	info.roughness = material.roughness;
 
 	ShadingTargets targets;
 	targets.diffuse = float4(diffuse, 1.f);

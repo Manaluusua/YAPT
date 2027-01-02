@@ -24,6 +24,11 @@ struct LightSampleOutput
 #define ENVIRONMENT_MIN_SELECTION_PDF 0.1f
 #define ENVIRONMENT_MAX_SELECTION_PDF 0.5f
 
+bool isEnvironmentBlack()
+{
+    return !(getEnvironmentAverageLuminance() * g_envIntensityScale > 0.f);
+}
+
 //chance of sampling the environment instead of a light: its share of the estimated power
 float environmentSelectionPDF()
 {
@@ -31,13 +36,12 @@ float environmentSelectionPDF()
     {
         return 1.f;
     }
-    float radiance = getEnvironmentAverageLuminance() * g_envIntensityScale;
-    if (!(radiance > 0.f))
+    if (isEnvironmentBlack())
     {
         return 0.f;
     }
     //through the disk of pdfEnvironmentPosition, like directional lights in RaytraceCommonResources::estimatePunctualLightPower
-    float power = 4.f * PI * radiance * PI * getWorldCenterAndRadiusSqr().w;
+    float power = 4.f * PI * getEnvironmentAverageLuminance() * g_envIntensityScale * PI * getWorldCenterAndRadiusSqr().w;
     return clamp(safeDiv(power, power + g_lightPower), ENVIRONMENT_MIN_SELECTION_PDF, ENVIRONMENT_MAX_SELECTION_PDF);
 }
 

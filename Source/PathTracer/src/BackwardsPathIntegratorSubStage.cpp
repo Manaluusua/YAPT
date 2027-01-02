@@ -44,7 +44,7 @@ namespace YAPT
 		ShaderLibrary* loader = m_renderer->getShaderLibrary();
 		const ShaderLibrary::ShaderPipelineInfo* rayGen = loader->getShaderPipeline("rayGenPrimaryRays");
 		const ShaderLibrary::ShaderPipelineInfo* rayHit = loader->getShaderPipeline(m_useNEE ? "rayHitDefaultWithNEE" : "rayHitDefault");
-		const ShaderLibrary::ShaderPipelineInfo* rayMiss = loader->getShaderPipeline("rayMissEnvironment");
+		const ShaderLibrary::ShaderPipelineInfo* rayMiss = loader->getShaderPipeline(m_useNEE ? "rayMissEnvironmentWithNEE" : "rayMissEnvironment");
 		const ShaderLibrary::ShaderPipelineInfo* rayAnyHit = loader->getShaderPipeline("rayAnyHitAlphaTest");
 
 		ShaderPipelineReflection* reflArray[] = { rayGen->reflection, rayHit->reflection, rayMiss->reflection, rayAnyHit->reflection };
@@ -126,7 +126,11 @@ namespace YAPT
 		}
 		m_shaderTableHelper.flush();
 
-		m_raytraceCommon.initialize(m_renderer, data.pipelineLifetimeResources, m_materialMngr, m_meshMngr);
+		if (m_useNEE)
+		{
+			m_environmentImportance.initialize(m_renderer, m_graph);
+		}
+		m_raytraceCommon.initialize(m_renderer, data.pipelineLifetimeResources, m_materialMngr, m_meshMngr, m_useNEE ? &m_environmentImportance : nullptr);
 	}
 
 	void BackwardsPathIntegratorSubStage::createNodes()
@@ -152,22 +156,32 @@ namespace YAPT
 			ACCESS_FLAGS_WRITE,
 			SHADERSTAGE_RT_CLOSEST_HIT,
 			1,
-			1}
-
+			1},
+			EnvironmentImportanceMap::getReaderSlotDefinition(SHADERSTAGE_RT_CLOSEST_HIT | SHADERSTAGE_RT_MISS) //only with NEE
 		};
+		const size_t slotCount = m_useNEE ? countOf(slotdefsRtNode) : countOf(slotdefsRtNode) - 1;
 
-
-		m_rtNode = m_graph->createRayTraceNode(countOf(slotdefsRtNode), slotdefsRtNode, []
+		m_rtNode = m_graph->createRayTraceNode(slotCount, slotdefsRtNode, []
 		(RenderGraphNode* node, const RenderGraphNodeExecutionContext& execContext, void* usrData)
 			{
 				static_cast<BackwardsPathIntegratorSubStage*>(usrData)->executeRaytrace(execContext);
 			},
 			this, "RaytraceNode");
+
+		if (m_useNEE)
+		{
+			m_environmentImportance.createNodes();
+			m_environmentImportance.connectReader(m_rtNode, slotCount - 1);
+		}
 	}
 
 	void BackwardsPathIntegratorSubStage::shutdown()
 	{
 		m_raytraceCommon.shutdown();
+		if (m_useNEE)
+		{
+			m_environmentImportance.shutdown();
+		}
 		if (m_raytracePso != YAPT_NULL_HANDLE)
 		{
 			Gfx::destroyRaytracePipelineState(m_renderer->getGfxHandle(), m_raytracePso);
@@ -184,6 +198,10 @@ namespace YAPT
 	void BackwardsPathIntegratorSubStage::onRenderResolutionChanged(const RenderStage::RenderResolutionDependantResourcesData& data, uvec2 newResolution)
 	{
 		m_renderResolution = newResolution;
+		if (m_useNEE)
+		{
+			m_environmentImportance.onRenderResolutionChanged(data);
+		}
 		//RT color target
 		{
 			RenderGraphResourceId rtTarget = m_rtNode->getRenderGraphResourceIdForSlot(0);
@@ -231,7 +249,12 @@ namespace YAPT
 		p.updateTasksPool = params.stageUpdateContext->updateTasksPool;
 
 		m_lastUpdateParams = params;
-		return m_raytraceCommon.update(p);
+		JobHandle h = m_raytraceCommon.update(p);
+		if (m_useNEE)
+		{
+			m_environmentImportance.update(m_raytraceCommon.getConstantsView());
+		}
+		return h;
 	}
 
 	void BackwardsPathIntegratorSubStage::getOutput(OutputResource resource, RenderGraphNode*& node, size_t& slotOut)

@@ -46,6 +46,16 @@
 				}
 			]
 		},
+		"rayMissEnvironmentWithNEE": {
+			"stages": [
+				{
+					"type": "library",
+					"sourceFile": "pathtracer/raytracing/rayMissEnvironment.hlsl",
+					"entryPoint": "rayMissEnvironment",
+					"defines": [ [ "ENABLE_NEE", "1" ] ]
+				}
+			]
+		},
 		"environmentImportance": {
 			"stages": [
 				{

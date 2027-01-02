@@ -58,6 +58,7 @@ namespace YAPT
 		RenderGraph* m_graph;
 		CRenderer* m_renderer;
 		RaytraceCommonResources m_raytraceCommon;
+		EnvironmentImportanceMap m_environmentImportance; //only used with NEE
 		AccelerationStructureProvider* m_accStructProvider;
 		BindlessMaterialManager* m_materialMngr;
 		BindlessMeshManager* m_meshMngr;

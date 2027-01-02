@@ -1,6 +1,9 @@
 #include "BPTShared.hlsl"
 #include "hitShadersCommon.hlsl"
 #include "payload.hlsl"
+#ifdef ENABLE_NEE
+#include "lightSampling.hlsl"
+#endif
 
 SpectralSamples ToSpectralSamples(float3 color)
 {
@@ -24,7 +27,14 @@ void rayMissEnvironment(inout Payload payload)
 #ifdef WHITE_FURNACE_TEST
 	payload.totalLight = payload.totalLight + payload.throughput * ToSpectralSamples(float3(1,1,1));
 #else
-	payload.totalLight = payload.totalLight + payload.throughput * ToSpectralSamples(color.xyz);
+    float wMIS = 1.f;
+#ifdef ENABLE_NEE
+    if (payload.pdfThisRay > 0 && !payload.hasFlags(RAYSTATE_FLAGS_SAMPLED_FROM_DELTA_DISTRIBUTION))
+    {
+        wMIS = weightMIS(payload.pdfThisRay, environmentSelectionPDF() * pdfEnvironmentDirection(WorldRayDirection()));
+    }
+#endif
+	payload.totalLight = payload.totalLight + payload.throughput * ToSpectralSamples(color.xyz) * wMIS;
 #endif
 	//payload.totalLight += payload.throughput * color.a * (rayDir * 0.5 + 0.5) * 0.2 + 0.9;
 	payload.rayState = RAY_STATE_TERMINATED; //terminate ray

@@ -22,7 +22,7 @@ struct SubsurfaceBlurPushConstants
 PUSH_CONSTANTS_DECLARE(SubsurfaceBlurPushConstants, g_blur);
 
 Texture2D<float4> g_lighting : register(t2, space0);
-Texture2D<uint2> g_shadingInfo : register(t5, space0);
+Texture2D<uint4> g_shadingInfo : register(t5, space0);
 Texture2D<float> g_depth : register(t10, space0);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> g_output : register(u26, space0);

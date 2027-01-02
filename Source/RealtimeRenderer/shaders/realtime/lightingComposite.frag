@@ -11,7 +11,7 @@ PUSH_CONSTANTS_DECLARE(CompositePushConstants, g_composite);
 
 Texture2D<float4> g_diffuse : register(t1, space0);
 Texture2D<float4> g_specular : register(t2, space0);
-Texture2D<uint2> g_shadingInfo : register(t5, space0);
+Texture2D<uint4> g_shadingInfo : register(t5, space0);
 Texture2D<float4> g_scatteredDiffuse : register(t10, space0); //only written where there is a subsurface id
 
 struct Input
